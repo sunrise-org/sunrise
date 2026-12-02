@@ -739,6 +739,7 @@ use sunrise_gameplay_common::game::entity_sections::EntitySectionsGameExt1 as _;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sunrise_gameplay_common::game::SideGame as _;
     use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
     use sunrise_gameplay_common::game::transactions::TransactionsGameExt as _;
 
@@ -795,19 +796,19 @@ mod tests {
         use sunrise_level::chunk::Chunk;
 
         crate::game::native_entity_refs::tests::with_game(|game| {
-            game.common
-                .lv
+            game.with_turn(|game, lp| {
+            lp.common.lv
                 .world
                 .chunks
                 .insert((0, 0), std::sync::Arc::new(Chunk::empty(0, 0)));
-            let level = game.level(game.common.lv.dim.id()).unwrap();
+            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
             let compound = |s| match parse_snbt(s).unwrap().0 {
                 Tag::Compound(c) => c,
                 _ => panic!("expected a compound"),
             };
             let existing = level
                 .summon(
-                    game,
+                    &mut game.at(lp),
                     "minecraft:pig",
                     [1.5, 70.0, 1.5],
                     compound("{UUID:[I;22,33,44,55]}"),
@@ -819,12 +820,11 @@ mod tests {
                 r#"{UUID:[I;11,22,33,44],Passengers:[{id:"minecraft:pig",UUID:[I;22,33,44,55]}]}"#,
             );
             assert_eq!(
-                level.summon(game, "minecraft:pig", [2.5, 70.0, 1.5], tree),
+                level.summon(&mut game.at(lp), "minecraft:pig", [2.5, 70.0, 1.5], tree),
                 Ok(None)
             );
             assert_eq!(
-                game.common
-                    .lv
+                lp.common.lv
                     .entities
                     .mobs
                     .iter()
@@ -836,6 +836,7 @@ mod tests {
                 game.server.next_entity, next,
                 "not even the root entered construction"
             );
+        })
         });
     }
 
@@ -846,60 +847,77 @@ mod tests {
         use sunrise_level::chunk::Chunk;
 
         crate::game::native_entity_refs::tests::with_game(|game| {
-            game.common
-                .lv
-                .world
-                .chunks
-                .insert((0, 0), std::sync::Arc::new(Chunk::empty(0, 0)));
-            let overworld = game.level("minecraft:overworld").unwrap();
-            let nether = Dim::Nether;
-            game.enter_command_level(nether).unwrap();
-            game.common
-                .lv
-                .world
-                .chunks
-                .insert((0, 0), std::sync::Arc::new(Chunk::empty(0, 0)));
+            game.with_turn(|game, lp| {
+                lp.common
+                    .lv
+                    .world
+                    .chunks
+                    .insert((0, 0), std::sync::Arc::new(Chunk::empty(0, 0)));
+                let overworld = game.level(lp, "minecraft:overworld").unwrap();
+                let nether = Dim::Nether;
+                game.enter_command_level(lp, nether).unwrap();
+                lp.common
+                    .lv
+                    .world
+                    .chunks
+                    .insert((0, 0), std::sync::Arc::new(Chunk::empty(0, 0)));
 
-            game.storage_scope(|game, lp, _| {
-                assert_eq!(
-                    overworld.summon(game, "minecraft:pig", [1.5, 70.0, 1.5], Compound::new()),
-                    Err(LevelWriteError::InTransaction)
+                game.storage_scope(lp, |game, lp, _| {
+                    assert_eq!(
+                        overworld.summon(
+                            &mut game.at(lp),
+                            "minecraft:pig",
+                            [1.5, 70.0, 1.5],
+                            Compound::new()
+                        ),
+                        Err(LevelWriteError::InTransaction)
+                    );
+                    ((), false)
+                });
+
+                let pig = overworld
+                    .summon(
+                        &mut game.at(lp),
+                        "minecraft:pig",
+                        [1.5, 70.0, 1.5],
+                        Compound::new(),
+                    )
+                    .unwrap()
+                    .expect("summoned in parked overworld");
+                assert_eq!(lp.common.lv.dim, nether);
+                assert!(lp.common.lv.entities.mobs.is_empty());
+                assert!(
+                    game.server
+                        .levels
+                        .0
+                        .parked_mobs(Dim::Overworld)
+                        .unwrap()
+                        .iter()
+                        .any(|mob| mob.core.id == pig.id())
                 );
-                ((), false)
-            });
 
-            let pig = overworld
-                .summon(game, "minecraft:pig", [1.5, 70.0, 1.5], Compound::new())
-                .unwrap()
-                .expect("summoned in parked overworld");
-            assert_eq!(game.common.lv.dim, nether);
-            assert!(game.common.lv.entities.mobs.is_empty());
-            assert!(
-                game.server
-                    .levels
-                    .0
-                    .parked_mobs(Dim::Overworld)
-                    .unwrap()
-                    .iter()
-                    .any(|mob| mob.core.id == pig.id())
-            );
+                let stale_epoch = mod_api::WorldEpoch::new(
+                    game.common
+                        .native_lifecycle
+                        .epoch()
+                        .unwrap()
+                        .get()
+                        .wrapping_add(1),
+                );
+                let stale = LevelRef::new(stale_epoch, mod_api::DimensionKey::OVERWORLD);
+                assert_eq!(
+                    stale.summon(
+                        &mut game.at(lp),
+                        "minecraft:pig",
+                        [1.5, 70.0, 1.5],
+                        Compound::new()
+                    ),
+                    Err(LevelWriteError::Stale)
+                );
 
-            let stale_epoch = mod_api::WorldEpoch::new(
-                game.common
-                    .native_lifecycle
-                    .epoch()
-                    .unwrap()
-                    .get()
-                    .wrapping_add(1),
-            );
-            let stale = LevelRef::new(stale_epoch, mod_api::DimensionKey::OVERWORLD);
-            assert_eq!(
-                stale.summon(game, "minecraft:pig", [1.5, 70.0, 1.5], Compound::new()),
-                Err(LevelWriteError::Stale)
-            );
-
-            game.enter_command_level(Dim::Overworld).unwrap();
-            assert_eq!(game.entity(pig.id()), Some(pig));
+                game.enter_command_level(lp, Dim::Overworld).unwrap();
+                assert_eq!(game.entity(lp, pig.id()), Some(pig));
+            })
         });
     }
 }
@@ -910,51 +928,57 @@ mod departure_order_tests {
     use crate::game::{
         native_entity_refs::tests::with_resident_game, natural_spawning::NaturalAdmission,
     };
+    use sunrise_gameplay_common::game::SideGame as _;
     use sunrise_sim::mobs::Mob;
 
     #[test]
     #[ignore = "daily"]
     fn refused_join_detaches_a_vetoed_candidate_before_forgetting_and_drops_a_panicking_one() {
         with_resident_game(|game| {
-            let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-            for admission in [
-                Ok(()),
-                Err(Box::new("join panicked") as Box<dyn std::any::Any + Send>),
-            ] {
-                let id = game.take_entity_id();
-                game.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(id, kind.clone(), Vec3::ZERO, 0.0));
-                game.server.natural_admission = Some(NaturalAdmission::Placed {
-                    level: game.common.lv.dim,
-                    id,
-                    join: game.common.lv.entities.mobs[0].core.join,
-                });
-                game.common.lv.persist.raw.insert(
-                    id,
-                    Tag::compound([("Tags", Tag::List(vec![Tag::String("candidate".into())]))]),
-                );
+            game.with_turn(|game, lp| {
+                let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
+                for admission in [
+                    Ok(()),
+                    Err(Box::new("join panicked") as Box<dyn std::any::Any + Send>),
+                ] {
+                    let id = game.take_entity_id();
+                    lp.common
+                        .lv
+                        .entities
+                        .mobs
+                        .push(Mob::new(id, kind.clone(), Vec3::ZERO, 0.0));
+                    game.server.natural_admission = Some(NaturalAdmission::Placed {
+                        level: lp.common.lv.dim,
+                        id,
+                        join: lp.common.lv.entities.mobs[0].core.join,
+                    });
+                    lp.common.lv.persist.raw.insert(
+                        id,
+                        Tag::compound([("Tags", Tag::List(vec![Tag::String("candidate".into())]))]),
+                    );
 
-                game.retire_refused_join(
-                    Slot::Walk(super::super::entity::EntityHandle::Mob(0)),
-                    id,
-                    &admission,
-                );
+                    game.retire_refused_join(
+                        lp,
+                        Slot::Walk(super::super::entity::EntityHandle::Mob(0)),
+                        id,
+                        &admission,
+                    );
 
-                match &game.server.natural_admission {
-                    Some(NaturalAdmission::Detached(mob)) if admission.is_ok() => {
-                        assert_eq!(mob.extra.spawn_tags, ["candidate"]);
+                    match &game.server.natural_admission {
+                        Some(NaturalAdmission::Detached(mob)) if admission.is_ok() => {
+                            assert_eq!(mob.extra.spawn_tags, ["candidate"]);
+                        }
+                        Some(NaturalAdmission::Placed { id: candidate, .. })
+                            if admission.is_err() =>
+                        {
+                            assert_eq!(*candidate, id);
+                        }
+                        _ => panic!("wrong natural candidate ownership after refusal"),
                     }
-                    Some(NaturalAdmission::Placed { id: candidate, .. }) if admission.is_err() => {
-                        assert_eq!(*candidate, id);
-                    }
-                    _ => panic!("wrong natural candidate ownership after refusal"),
+                    assert!(lp.common.lv.entities.mobs.is_empty());
+                    assert!(!lp.common.lv.persist.raw.contains_key(&id));
                 }
-                assert!(game.common.lv.entities.mobs.is_empty());
-                assert!(!game.common.lv.persist.raw.contains_key(&id));
-            }
+            })
         });
     }
 }

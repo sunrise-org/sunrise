@@ -3417,6 +3417,7 @@ pub(in crate::game) mod tests {
     use sunrise_gameplay_common::game::lan_mob_metadata::{mob_freeze_meta, mob_meta};
     #[cfg(test)]
     use sunrise_gameplay_common::game::{
+        SideGame as _,
         native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _,
         tables::{GameItems as _, WorldTablesExt as _},
     };
@@ -3546,347 +3547,349 @@ pub(in crate::game) mod tests {
             .into();
         mod_platform::testing::with_mods(mods, || {
             with_game(|game| {
-                let (gate, gate_calls) = mpsc::channel();
-                let net = NetConfig {
-                    compression_threshold: -1,
-                    gate: Some(Arc::new(move |_, addr, uuid, name| {
-                        let _ = gate.send((addr, uuid, name.to_owned()));
-                        None
-                    })),
-                    ..NetConfig::loopback(0, "Handshake fixture".into(), 8)
-                };
-                let sync = Arc::new(SyncData::empty());
-                let lan = Lan::start_with_spawn_preparation(sync.clone(), net).unwrap();
-                let port = lan.port;
-                let shared = lan.shared.clone();
-                let config = super::HubConfig {
-                    default_game_mode: 0,
-                    guest_commands: false,
-                    force_game_mode: false,
-                    hardcore: false,
-                    view_distance: 10,
-                    simulation_distance: 10,
-                    dimension: "minecraft:overworld".into(),
-                    allow_flight: false,
-                    seed: 0,
-                    max_players: 8,
-                    integrated: true,
-                    levels: Default::default(),
-                    level_seeds: Default::default(),
-                };
-                let encoder = ChunkEncoder::new(
-                    [] as [(Arc<str>, bool); 0],
-                    &sync.builtin,
-                    &[],
-                    &[],
-                    Default::default(),
-                );
-                game.server.lan = Some(LanHost::for_test(Hub::new(
-                    lan,
-                    sync,
-                    encoder,
-                    config,
-                    game.loop_context.clone(),
-                )));
-                let tcp = || {
-                    let stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
-                    let connection = Connection::from_stream(stream.try_clone().unwrap()).unwrap();
-                    connection.reader.set_read_timeout(Some(WAIT)).unwrap();
-                    (connection, stream)
-                };
-                let intention = |c: &mut Connection, host: &str, port, protocol, intent| {
-                    c.send(
-                        &handshake::Serverbound::Intention(handshake::Intention {
-                            host: host.into(),
-                            port,
-                            protocol,
-                            intent,
-                        })
-                        .encode(),
-                    )
-                    .unwrap();
-                };
-                let hello = |c: &mut Connection, name: &str| {
-                    c.send(
-                        &login::Serverbound::Hello(login::ServerHello {
-                            name: name.into(),
-                            uuid: 1, // Offline admission derives the UUID from the name instead.
-                        })
-                        .encode(),
-                    )
-                    .unwrap();
-                };
-                let login_packet = |c: &mut Connection| {
-                    let (id, data) = c.recv().unwrap();
-                    login::Clientbound::decode(id, &data).unwrap()
-                };
-                let assert_login = |c: &mut Connection, name: &str, addr| {
-                    let login::Clientbound::LoginFinished(done) = login_packet(c) else {
-                        panic!("expected LoginFinished for {name}");
+                game.with_turn(|game, lp| {
+                    let (gate, gate_calls) = mpsc::channel();
+                    let net = NetConfig {
+                        compression_threshold: -1,
+                        gate: Some(Arc::new(move |_, addr, uuid, name| {
+                            let _ = gate.send((addr, uuid, name.to_owned()));
+                            None
+                        })),
+                        ..NetConfig::loopback(0, "Handshake fixture".into(), 8)
                     };
-                    assert_eq!(done.profile.name, name);
-                    assert_eq!(done.profile.uuid, offline_uuid(name));
-                    assert_eq!(
-                        gate_calls.try_recv().unwrap(),
-                        (addr, offline_uuid(name), name.into())
+                    let sync = Arc::new(SyncData::empty());
+                    let lan = Lan::start_with_spawn_preparation(sync.clone(), net).unwrap();
+                    let port = lan.port;
+                    let shared = lan.shared.clone();
+                    let config = super::HubConfig {
+                        default_game_mode: 0,
+                        guest_commands: false,
+                        force_game_mode: false,
+                        hardcore: false,
+                        view_distance: 10,
+                        simulation_distance: 10,
+                        dimension: "minecraft:overworld".into(),
+                        allow_flight: false,
+                        seed: 0,
+                        max_players: 8,
+                        integrated: true,
+                        levels: Default::default(),
+                        level_seeds: Default::default(),
+                    };
+                    let encoder = ChunkEncoder::new(
+                        [] as [(Arc<str>, bool); 0],
+                        &sync.builtin,
+                        &[],
+                        &[],
+                        Default::default(),
                     );
-                };
-                let assert_closed = |c: &mut Connection| {
-                    assert!(c.recv().unwrap_err().is_end_of_stream());
-                };
-                let observed = |host: &str, port, peer_ip: Option<&str>| Seen {
-                    host: host.into(),
-                    port,
-                    protocol: PROTOCOL_VERSION,
-                    peer_ip: peer_ip.map(str::to_owned),
-                    thread: thread::current().id(),
-                };
-                let pump = |game: &mut crate::game::ServerGame<'_>, count| {
-                    let deadline = Instant::now() + WAIT;
-                    while seen.lock().unwrap().len() < count {
-                        assert!(Instant::now() < deadline, "handshake was not dispatched");
-                        game.server.level_pass = Default::default();
-                        game.tick_lan_packets();
-                        thread::yield_now();
-                    }
-                    std::mem::take(&mut *seen.lock().unwrap())
-                };
-                let tcp_ip = Some("127.0.0.1");
-                let (mut c, stream) = tcp();
-                intention(&mut c, ORIGINAL, 25565, PROTOCOL_VERSION, handshake::LOGIN);
-                hello(&mut c, "FirstPeer");
-                assert_eq!(
-                    pump(game, 2),
-                    [
-                        observed(ORIGINAL, 25565, tcp_ip),
-                        observed(REWRITTEN, 25565, tcp_ip)
-                    ]
-                );
-                assert_login(&mut c, "FirstPeer", stream.local_addr().unwrap());
-                drop((c, stream));
-
-                let generic = json!({"translate": "multiplayer.disconnect.generic"});
-                for (host, expected) in [
-                    ("closed.test", json!("Fixture refused")),
-                    ("default.test", generic.clone()),
-                    ("deep.test", generic.clone()),
-                    ("long.test", generic.clone()),
-                    ("item.test", Value::Null),
-                ] {
-                    let (mut c, _stream) = tcp();
-                    intention(&mut c, host, 25565, PROTOCOL_VERSION, handshake::LOGIN);
-                    assert_eq!(pump(game, 1), [observed(host, 25565, tcp_ip)]);
-                    let login::Clientbound::Disconnect(refusal) = login_packet(&mut c) else {
-                        panic!("expected login disconnect");
+                    game.server.lan = Some(LanHost::for_test(Hub::new(
+                        lan,
+                        sync,
+                        encoder,
+                        config,
+                        game.loop_context.clone(),
+                    )));
+                    let tcp = || {
+                        let stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+                        let connection = Connection::from_stream(stream.try_clone().unwrap()).unwrap();
+                        connection.reader.set_read_timeout(Some(WAIT)).unwrap();
+                        (connection, stream)
                     };
-                    let reason: Value = serde_json::from_str(&refusal.reason_json).unwrap();
-                    if expected.is_null() {
-                        assert_eq!(reason["text"], "Fixture item");
-                        let hover = &reason["hover_event"];
+                    let intention = |c: &mut Connection, host: &str, port, protocol, intent| {
+                        c.send(
+                            &handshake::Serverbound::Intention(handshake::Intention {
+                                host: host.into(),
+                                port,
+                                protocol,
+                                intent,
+                            })
+                            .encode(),
+                        )
+                        .unwrap();
+                    };
+                    let hello = |c: &mut Connection, name: &str| {
+                        c.send(
+                            &login::Serverbound::Hello(login::ServerHello {
+                                name: name.into(),
+                                uuid: 1, // Offline admission derives the UUID from the name instead.
+                            })
+                            .encode(),
+                        )
+                        .unwrap();
+                    };
+                    let login_packet = |c: &mut Connection| {
+                        let (id, data) = c.recv().unwrap();
+                        login::Clientbound::decode(id, &data).unwrap()
+                    };
+                    let assert_login = |c: &mut Connection, name: &str, addr| {
+                        let login::Clientbound::LoginFinished(done) = login_packet(c) else {
+                            panic!("expected LoginFinished for {name}");
+                        };
+                        assert_eq!(done.profile.name, name);
+                        assert_eq!(done.profile.uuid, offline_uuid(name));
                         assert_eq!(
-                            (&hover["action"], &hover["id"]),
-                            (&json!("show_item"), &json!("minecraft:stone"))
+                            gate_calls.try_recv().unwrap(),
+                            (addr, offline_uuid(name), name.into())
                         );
-                        assert_eq!(
-                            hover["components"]["minecraft:custom_model_data"]["floats"],
-                            json!([0.5])
-                        );
-                    } else {
-                        assert_eq!(reason, expected);
+                    };
+                    let assert_closed = |c: &mut Connection| {
+                        assert!(c.recv().unwrap_err().is_end_of_stream());
+                    };
+                    let observed = |host: &str, port, peer_ip: Option<&str>| Seen {
+                        host: host.into(),
+                        port,
+                        protocol: PROTOCOL_VERSION,
+                        peer_ip: peer_ip.map(str::to_owned),
+                        thread: thread::current().id(),
+                    };
+                    let pump = |game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, count| {
+                        let deadline = Instant::now() + WAIT;
+                        while seen.lock().unwrap().len() < count {
+                            assert!(Instant::now() < deadline, "handshake was not dispatched");
+                            game.server.level_pass = Default::default();
+                            game.tick_lan_packets(lp);
+                            thread::yield_now();
+                        }
+                        std::mem::take(&mut *seen.lock().unwrap())
+                    };
+                    let tcp_ip = Some("127.0.0.1");
+                    let (mut c, stream) = tcp();
+                    intention(&mut c, ORIGINAL, 25565, PROTOCOL_VERSION, handshake::LOGIN);
+                    hello(&mut c, "FirstPeer");
+                    assert_eq!(
+                        pump(game, lp, 2),
+                        [
+                            observed(ORIGINAL, 25565, tcp_ip),
+                            observed(REWRITTEN, 25565, tcp_ip)
+                        ]
+                    );
+                    assert_login(&mut c, "FirstPeer", stream.local_addr().unwrap());
+                    drop((c, stream));
+
+                    let generic = json!({"translate": "multiplayer.disconnect.generic"});
+                    for (host, expected) in [
+                        ("closed.test", json!("Fixture refused")),
+                        ("default.test", generic.clone()),
+                        ("deep.test", generic.clone()),
+                        ("long.test", generic.clone()),
+                        ("item.test", Value::Null),
+                    ] {
+                        let (mut c, _stream) = tcp();
+                        intention(&mut c, host, 25565, PROTOCOL_VERSION, handshake::LOGIN);
+                        assert_eq!(pump(game, lp, 1), [observed(host, 25565, tcp_ip)]);
+                        let login::Clientbound::Disconnect(refusal) = login_packet(&mut c) else {
+                            panic!("expected login disconnect");
+                        };
+                        let reason: Value = serde_json::from_str(&refusal.reason_json).unwrap();
+                        if expected.is_null() {
+                            assert_eq!(reason["text"], "Fixture item");
+                            let hover = &reason["hover_event"];
+                            assert_eq!(
+                                (&hover["action"], &hover["id"]),
+                                (&json!("show_item"), &json!("minecraft:stone"))
+                            );
+                            assert_eq!(
+                                hover["components"]["minecraft:custom_model_data"]["floats"],
+                                json!([0.5])
+                            );
+                        } else {
+                            assert_eq!(reason, expected);
+                        }
+                        assert_closed(&mut c);
                     }
+
+                    let mut c = Connection::local(
+                        game.server
+                            .lan
+                            .as_ref()
+                            .unwrap()
+                            .hub
+                            .lan
+                            .connect_local()
+                            .unwrap(),
+                    );
+                    c.reader.set_read_timeout(Some(WAIT)).unwrap();
+                    intention(&mut c, "local.test", 0, PROTOCOL_VERSION, handshake::LOGIN);
+                    let long_host = format!("{REWRITTEN}{}", "a".repeat(255));
+                    assert_eq!(
+                        pump(game, lp, 2),
+                        [
+                            observed("local.test", 0, None),
+                            observed(&long_host, 0, None)
+                        ]
+                    );
+                    hello(&mut c, "LocalPeer");
+                    assert_login(&mut c, "LocalPeer", sunrise_sim::lan::conn::MEMORY_ADDRESS);
+                    drop(c);
+
+                    // A peer that leaves a whole Hello behind once its handshake was taken reaches
+                    // no admission.
+                    let mut c = Connection::local(
+                        game.server
+                            .lan
+                            .as_ref()
+                            .unwrap()
+                            .hub
+                            .lan
+                            .connect_local()
+                            .unwrap(),
+                    );
+                    intention(&mut c, "local.left", 0, PROTOCOL_VERSION, handshake::LOGIN);
+                    let deadline = Instant::now() + WAIT;
+                    let handoffs = loop {
+                        let handoffs = game.server.lan.as_ref().unwrap().hub.lan.take_handoffs();
+                        if !handoffs.is_empty() {
+                            break handoffs;
+                        }
+                        assert!(Instant::now() < deadline, "memory handshake was not queued");
+                        thread::yield_now();
+                    };
+                    hello(&mut c, "LeftPeer");
+                    drop(c);
+                    game.tick_lan_player_handshakes(lp, handoffs);
+                    assert_eq!(seen.lock().unwrap().len(), 2);
+                    seen.lock().unwrap().clear();
+                    assert_eq!(
+                        gate_calls.recv_timeout(Duration::from_millis(500)),
+                        Err(mpsc::RecvTimeoutError::Timeout)
+                    );
+
+                    let (mut c, _stream) = tcp();
+                    intention(&mut c, ORIGINAL, 25565, PROTOCOL_VERSION, handshake::STATUS);
+                    c.send(&status::Serverbound::StatusRequest(Empty).encode())
+                        .unwrap();
+                    let (id, bytes) = c.recv().unwrap();
+                    assert!(matches!(
+                        status::Clientbound::decode(id, &bytes).unwrap(),
+                        status::Clientbound::StatusResponse(_)
+                    ));
+                    c.send(&status::Serverbound::PingRequest(status::Ping { time: 4242 }).encode())
+                        .unwrap();
+                    let (id, bytes) = c.recv().unwrap();
+                    assert_eq!(
+                        status::Clientbound::decode(id, &bytes).unwrap(),
+                        status::Clientbound::PongResponse(status::Ping { time: 4242 })
+                    );
                     assert_closed(&mut c);
-                }
 
-                let mut c = Connection::local(
-                    game.server
-                        .lan
-                        .as_ref()
-                        .unwrap()
-                        .hub
-                        .lan
-                        .connect_local()
-                        .unwrap(),
-                );
-                c.reader.set_read_timeout(Some(WAIT)).unwrap();
-                intention(&mut c, "local.test", 0, PROTOCOL_VERSION, handshake::LOGIN);
-                let long_host = format!("{REWRITTEN}{}", "a".repeat(255));
-                assert_eq!(
-                    pump(game, 2),
-                    [
-                        observed("local.test", 0, None),
-                        observed(&long_host, 0, None)
-                    ]
-                );
-                hello(&mut c, "LocalPeer");
-                assert_login(&mut c, "LocalPeer", sunrise_sim::lan::conn::MEMORY_ADDRESS);
-                drop(c);
-
-                // A peer that leaves a whole Hello behind once its handshake was taken reaches
-                // no admission.
-                let mut c = Connection::local(
-                    game.server
-                        .lan
-                        .as_ref()
-                        .unwrap()
-                        .hub
-                        .lan
-                        .connect_local()
-                        .unwrap(),
-                );
-                intention(&mut c, "local.left", 0, PROTOCOL_VERSION, handshake::LOGIN);
-                let deadline = Instant::now() + WAIT;
-                let handoffs = loop {
-                    let handoffs = game.server.lan.as_ref().unwrap().hub.lan.take_handoffs();
-                    if !handoffs.is_empty() {
-                        break handoffs;
-                    }
-                    assert!(Instant::now() < deadline, "memory handshake was not queued");
-                    thread::yield_now();
-                };
-                hello(&mut c, "LeftPeer");
-                drop(c);
-                game.tick_lan_player_handshakes(handoffs);
-                assert_eq!(seen.lock().unwrap().len(), 2);
-                seen.lock().unwrap().clear();
-                assert_eq!(
-                    gate_calls.recv_timeout(Duration::from_millis(500)),
-                    Err(mpsc::RecvTimeoutError::Timeout)
-                );
-
-                let (mut c, _stream) = tcp();
-                intention(&mut c, ORIGINAL, 25565, PROTOCOL_VERSION, handshake::STATUS);
-                c.send(&status::Serverbound::StatusRequest(Empty).encode())
-                    .unwrap();
-                let (id, bytes) = c.recv().unwrap();
-                assert!(matches!(
-                    status::Clientbound::decode(id, &bytes).unwrap(),
-                    status::Clientbound::StatusResponse(_)
-                ));
-                c.send(&status::Serverbound::PingRequest(status::Ping { time: 4242 }).encode())
-                    .unwrap();
-                let (id, bytes) = c.recv().unwrap();
-                assert_eq!(
-                    status::Clientbound::decode(id, &bytes).unwrap(),
-                    status::Clientbound::PongResponse(status::Ping { time: 4242 })
-                );
-                assert_closed(&mut c);
-
-                let (mut c, _stream) = tcp();
-                intention(
-                    &mut c,
-                    &"a".repeat(256),
-                    25565,
-                    PROTOCOL_VERSION,
-                    handshake::LOGIN,
-                );
-                assert_closed(&mut c);
-
-                for (protocol, intent, key) in [
-                    (
-                        PROTOCOL_VERSION - 1,
+                    let (mut c, _stream) = tcp();
+                    intention(
+                        &mut c,
+                        &"a".repeat(256),
+                        25565,
+                        PROTOCOL_VERSION,
                         handshake::LOGIN,
-                        "multiplayer.disconnect.incompatible",
-                    ),
-                    (
+                    );
+                    assert_closed(&mut c);
+
+                    for (protocol, intent, key) in [
+                        (
+                            PROTOCOL_VERSION - 1,
+                            handshake::LOGIN,
+                            "multiplayer.disconnect.incompatible",
+                        ),
+                        (
+                            PROTOCOL_VERSION,
+                            handshake::TRANSFER,
+                            "multiplayer.disconnect.transfers_disabled",
+                        ),
+                    ] {
+                        let (mut c, _stream) = tcp();
+                        intention(&mut c, ORIGINAL, 25565, protocol, intent);
+                        let login::Clientbound::Disconnect(reason) = login_packet(&mut c) else {
+                            panic!("expected vanilla refusal");
+                        };
+                        assert!(reason.reason_json.contains(key));
+                        assert_closed(&mut c);
+                    }
+                    game.server.level_pass = Default::default();
+                    game.tick_lan_packets(lp);
+                    assert!(seen.lock().unwrap().is_empty());
+                    assert_eq!(gate_calls.try_recv(), Err(mpsc::TryRecvError::Empty));
+
+                    shared.set_accepts_transfers(true);
+                    let (mut c, stream) = tcp();
+                    intention(
+                        &mut c,
+                        ORIGINAL,
+                        25565,
                         PROTOCOL_VERSION,
                         handshake::TRANSFER,
-                        "multiplayer.disconnect.transfers_disabled",
-                    ),
-                ] {
-                    let (mut c, _stream) = tcp();
-                    intention(&mut c, ORIGINAL, 25565, protocol, intent);
-                    let login::Clientbound::Disconnect(reason) = login_packet(&mut c) else {
-                        panic!("expected vanilla refusal");
-                    };
-                    assert!(reason.reason_json.contains(key));
+                    );
+                    hello(&mut c, "TransferPeer");
+                    assert_eq!(
+                        pump(game, lp, 2),
+                        [
+                            observed(ORIGINAL, 25565, tcp_ip),
+                            observed(REWRITTEN, 25565, tcp_ip)
+                        ]
+                    );
+                    assert_login(&mut c, "TransferPeer", stream.local_addr().unwrap());
+                    drop((c, stream));
+
+                    let (mut c, stream) = tcp();
+                    intention(&mut c, ORIGINAL, 25565, PROTOCOL_VERSION, handshake::LOGIN);
+                    hello(&mut c, "Abandoned");
+                    // Signal EOF to the server without giving up our ability to observe its reply.
+                    stream.shutdown(Shutdown::Write).unwrap();
+                    assert_eq!(
+                        pump(game, lp, 2),
+                        [
+                            observed(ORIGINAL, 25565, tcp_ip),
+                            observed(REWRITTEN, 25565, tcp_ip)
+                        ]
+                    );
                     assert_closed(&mut c);
-                }
-                game.server.level_pass = Default::default();
-                game.tick_lan_packets();
-                assert!(seen.lock().unwrap().is_empty());
-                assert_eq!(gate_calls.try_recv(), Err(mpsc::TryRecvError::Empty));
+                    assert_eq!(gate_calls.try_recv(), Err(mpsc::TryRecvError::Empty));
 
-                shared.set_accepts_transfers(true);
-                let (mut c, stream) = tcp();
-                intention(
-                    &mut c,
-                    ORIGINAL,
-                    25565,
-                    PROTOCOL_VERSION,
-                    handshake::TRANSFER,
-                );
-                hello(&mut c, "TransferPeer");
-                assert_eq!(
-                    pump(game, 2),
-                    [
-                        observed(ORIGINAL, 25565, tcp_ip),
-                        observed(REWRITTEN, 25565, tcp_ip)
-                    ]
-                );
-                assert_login(&mut c, "TransferPeer", stream.local_addr().unwrap());
-                drop((c, stream));
+                    assert!(mod_api::__private::set_mod_enabled(
+                        "handshake_rewrite",
+                        false
+                    ));
+                    assert!(mod_api::__private::set_mod_enabled(
+                        "handshake_observe",
+                        false
+                    ));
+                    let (mut c, stream) = tcp();
+                    intention(
+                        &mut c,
+                        "closed.test",
+                        25565,
+                        PROTOCOL_VERSION,
+                        handshake::LOGIN,
+                    );
+                    hello(&mut c, "NoListenerPeer");
+                    // No tick is needed; the worker uses the captured table's current enabled set.
+                    assert_login(&mut c, "NoListenerPeer", stream.local_addr().unwrap());
+                    assert!(seen.lock().unwrap().is_empty());
+                    drop((c, stream));
 
-                let (mut c, stream) = tcp();
-                intention(&mut c, ORIGINAL, 25565, PROTOCOL_VERSION, handshake::LOGIN);
-                hello(&mut c, "Abandoned");
-                // Signal EOF to the server without giving up our ability to observe its reply.
-                stream.shutdown(Shutdown::Write).unwrap();
-                assert_eq!(
-                    pump(game, 2),
-                    [
-                        observed(ORIGINAL, 25565, tcp_ip),
-                        observed(REWRITTEN, 25565, tcp_ip)
-                    ]
-                );
-                assert_closed(&mut c);
-                assert_eq!(gate_calls.try_recv(), Err(mpsc::TryRecvError::Empty));
-
-                assert!(mod_api::__private::set_mod_enabled(
-                    "handshake_rewrite",
-                    false
-                ));
-                assert!(mod_api::__private::set_mod_enabled(
-                    "handshake_observe",
-                    false
-                ));
-                let (mut c, stream) = tcp();
-                intention(
-                    &mut c,
-                    "closed.test",
-                    25565,
-                    PROTOCOL_VERSION,
-                    handshake::LOGIN,
-                );
-                hello(&mut c, "NoListenerPeer");
-                // No tick is needed; the worker uses the captured table's current enabled set.
-                assert_login(&mut c, "NoListenerPeer", stream.local_addr().unwrap());
-                assert!(seen.lock().unwrap().is_empty());
-                drop((c, stream));
-
-                // A server draining for a stop still listens and refuses an accepted login.
-                for id in ["handshake_rewrite", "handshake_observe"] {
-                    assert!(mod_api::__private::set_mod_enabled(id, true));
-                }
-                shared.refuse_logins();
-                let (mut c, _stream) = tcp();
-                intention(&mut c, ORIGINAL, 25565, PROTOCOL_VERSION, handshake::LOGIN);
-                hello(&mut c, "DrainPeer");
-                assert_eq!(
-                    pump(game, 2),
-                    [
-                        observed(ORIGINAL, 25565, tcp_ip),
-                        observed(REWRITTEN, 25565, tcp_ip)
-                    ]
-                );
-                let login::Clientbound::Disconnect(refusal) = login_packet(&mut c) else {
-                    panic!("expected the shutdown refusal");
-                };
-                assert_eq!(
-                    serde_json::from_str::<Value>(&refusal.reason_json).unwrap(),
-                    json!({"translate": "multiplayer.disconnect.server_shutdown"})
-                );
-                assert_closed(&mut c);
-                assert_eq!(gate_calls.try_recv(), Err(mpsc::TryRecvError::Empty));
+                    // A server draining for a stop still listens and refuses an accepted login.
+                    for id in ["handshake_rewrite", "handshake_observe"] {
+                        assert!(mod_api::__private::set_mod_enabled(id, true));
+                    }
+                    shared.refuse_logins();
+                    let (mut c, _stream) = tcp();
+                    intention(&mut c, ORIGINAL, 25565, PROTOCOL_VERSION, handshake::LOGIN);
+                    hello(&mut c, "DrainPeer");
+                    assert_eq!(
+                        pump(game, lp, 2),
+                        [
+                            observed(ORIGINAL, 25565, tcp_ip),
+                            observed(REWRITTEN, 25565, tcp_ip)
+                        ]
+                    );
+                    let login::Clientbound::Disconnect(refusal) = login_packet(&mut c) else {
+                        panic!("expected the shutdown refusal");
+                    };
+                    assert_eq!(
+                        serde_json::from_str::<Value>(&refusal.reason_json).unwrap(),
+                        json!({"translate": "multiplayer.disconnect.server_shutdown"})
+                    );
+                    assert_closed(&mut c);
+                    assert_eq!(gate_calls.try_recv(), Err(mpsc::TryRecvError::Empty));
+                });
             });
         });
     }
@@ -4685,47 +4688,50 @@ pub(in crate::game) mod tests {
     #[ignore = "daily"]
     fn a_mods_custom_name_and_its_visibility_are_sent() {
         super::super::native_entity_refs::tests::with_resident_game(|game| {
-            let kind = game
-                .res
-                .mob_types()
-                .get("minecraft:zombie")
-                .unwrap()
-                .clone();
-            let at = sunrise_core::geometry::Vec3::new(0.5, 70.0, 0.5);
-            game.lv.entities.mobs.push(Mob::new(12, kind, at, 0.0));
-            let mob = game.entity(12).unwrap();
-            let hub = meta_hub("CustomNameMetaTest");
-            let meta_of = |game: &crate::game::ServerGame<'_>| {
-                let m = game
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == 12)
-                    .unwrap();
-                let (mut meta, mut defaults) = (Vec::new(), Vec::new());
-                mob_meta(m, &hub, None, 0, &mut meta, &mut defaults);
-                (meta, defaults)
-            };
-            assert!(
-                mob.set_custom_name(game, Some(mod_api::Text::literal("Grumbles")))
+            game.with_turn(|game, lp| {
+                let kind = game
+                    .res
+                    .mob_types()
+                    .get("minecraft:zombie")
                     .unwrap()
-            );
-            assert!(mob.set_custom_name_visible(game, true));
-            let (meta, _) = meta_of(game);
-            let sent = sunrise_protocol::text::literal("Grumbles");
-            assert!(meta.contains(&(
-                2,
-                serializer::OPTIONAL_COMPONENT,
-                Value::OptText(Some(sent))
-            )));
-            assert!(meta.contains(&(3, serializer::BOOLEAN, Value::Bool(true))));
-            assert!(mob.set_custom_name(game, None).unwrap());
-            assert!(mob.set_custom_name_visible(game, false));
-            let (meta, defaults) = meta_of(game);
-            assert!(meta.iter().all(|e| e.0 != 2 && e.0 != 3), "{meta:?}");
-            assert!(defaults.contains(&(2, serializer::OPTIONAL_COMPONENT, Value::OptText(None))));
-            assert!(defaults.contains(&(3, serializer::BOOLEAN, Value::Bool(false))));
+                    .clone();
+                let at = sunrise_core::geometry::Vec3::new(0.5, 70.0, 0.5);
+                lp.common.lv.entities.mobs.push(Mob::new(12, kind, at, 0.0));
+                let mob = game.entity(lp, 12).unwrap();
+                let hub = meta_hub("CustomNameMetaTest");
+                let meta_of = |lp: &crate::game::server_side::ServerTurn| {
+                    let m = lp
+                        .common
+                        .lv
+                        .entities
+                        .mobs
+                        .iter()
+                        .find(|m| m.core.id == 12)
+                        .unwrap();
+                    let (mut meta, mut defaults) = (Vec::new(), Vec::new());
+                    mob_meta(m, &hub, None, 0, &mut meta, &mut defaults);
+                    (meta, defaults)
+                };
+                assert!(
+                    mob.set_custom_name(&mut game.at(lp), Some(mod_api::Text::literal("Grumbles")))
+                        .unwrap()
+                );
+                assert!(mob.set_custom_name_visible(&mut game.at(lp), true));
+                let (meta, _) = meta_of(lp);
+                let sent = sunrise_protocol::text::literal("Grumbles");
+                assert!(meta.contains(&(
+                    2,
+                    serializer::OPTIONAL_COMPONENT,
+                    Value::OptText(Some(sent))
+                )));
+                assert!(meta.contains(&(3, serializer::BOOLEAN, Value::Bool(true))));
+                assert!(mob.set_custom_name(&mut game.at(lp), None).unwrap());
+                assert!(mob.set_custom_name_visible(&mut game.at(lp), false));
+                let (meta, defaults) = meta_of(lp);
+                assert!(meta.iter().all(|e| e.0 != 2 && e.0 != 3), "{meta:?}");
+                assert!(defaults.contains(&(2, serializer::OPTIONAL_COMPONENT, Value::OptText(None))));
+                assert!(defaults.contains(&(3, serializer::BOOLEAN, Value::Bool(false))));
+            });
         });
     }
 
@@ -4851,118 +4857,120 @@ pub(in crate::game) mod tests {
         let mods: mod_api::Mods = vec![mod_api::ModEntry::new("replier", Box::new(Replier))].into();
         mod_platform::testing::with_mods(mods, || {
             with_game(|game| {
-                let settings = super::LanSettings {
-                    port: 0,
-                    guest_commands: false,
-                    force_game_mode: false,
-                };
-                let net = NetConfig {
-                    listen: false,
-                    announce: false,
-                    ..NetConfig::lan(0, String::new(), 3)
-                };
-                let config = HubConfig {
-                    default_game_mode: 0,
-                    guest_commands: false,
-                    force_game_mode: false,
-                    hardcore: false,
-                    view_distance: 2,
-                    simulation_distance: 2,
-                    dimension: game.lv.dim.id().to_owned(),
-                    allow_flight: true,
-                    seed: 0,
-                    max_players: 3,
-                    integrated: true,
-                    levels: game.server.level_shapes.clone(),
-                    level_seeds: game.server.levels.0.runtime.seeds(),
-                };
-                game.lan_host(settings, net, config).unwrap();
-                let mut join = |conn: u32| {
-                    let (tx, rx) = mpsc::channel();
-                    let mut guest = Guest::new(
-                        Joined {
-                            conn,
-                            uuid: conn as u128,
-                            name: format!("guest{conn}"),
-                            properties: Vec::new(),
-                            info: ClientInformation::new(8),
-                            brand: String::new(),
-                            sender: PlayerSender::new(tx, Arc::default()),
-                            latency: Arc::new(AtomicI32::new(0)),
-                            address: "127.0.0.1:1".parse().unwrap(),
-                            expected: false,
-                        },
-                        conn as i32,
-                        [0.5, 64.0, 0.5],
-                        2,
-                    );
-                    guest.placed = true;
-                    game.server.lan.as_mut().unwrap().hub.guests.push(guest);
-                    rx
-                };
-                let (sender, other) = (join(12), join(13));
-                // The chat packets each guest got, in order.
-                let received = |rx: &mpsc::Receiver<Out>| {
-                    let mut seen = Vec::new();
-                    while let Ok(out) = rx.try_recv() {
-                        let bodies = match out {
-                            Out::Packet(body) => vec![body],
-                            Out::Packets(bodies) => bodies,
-                            Out::Disconnect(_) => continue,
-                        };
-                        for body in bodies {
-                            let mut reader = sunrise_protocol::buf::Reader::new(&body);
-                            let id = reader.varint().unwrap();
-                            match play::Clientbound::decode(id, reader.rest()) {
-                                Ok(play::Clientbound::SystemChat(chat)) => seen.push(format!(
-                                    "system {}",
-                                    sunrise_game_data::component::name_text(&chat.content).plain()
-                                )),
-                                Ok(play::Clientbound::PlayerChat(_)) => {
-                                    seen.push("player".to_owned())
+                game.with_turn(|game, lp| {
+                    let settings = super::LanSettings {
+                        port: 0,
+                        guest_commands: false,
+                        force_game_mode: false,
+                    };
+                    let net = NetConfig {
+                        listen: false,
+                        announce: false,
+                        ..NetConfig::lan(0, String::new(), 3)
+                    };
+                    let config = HubConfig {
+                        default_game_mode: 0,
+                        guest_commands: false,
+                        force_game_mode: false,
+                        hardcore: false,
+                        view_distance: 2,
+                        simulation_distance: 2,
+                        dimension: lp.common.lv.dim.id().to_owned(),
+                        allow_flight: true,
+                        seed: 0,
+                        max_players: 3,
+                        integrated: true,
+                        levels: game.server.level_shapes.clone(),
+                        level_seeds: game.server.levels.0.runtime.seeds(),
+                    };
+                    game.lan_host(lp, settings, net, config).unwrap();
+                    let mut join = |conn: u32| {
+                        let (tx, rx) = mpsc::channel();
+                        let mut guest = Guest::new(
+                            Joined {
+                                conn,
+                                uuid: conn as u128,
+                                name: format!("guest{conn}"),
+                                properties: Vec::new(),
+                                info: ClientInformation::new(8),
+                                brand: String::new(),
+                                sender: PlayerSender::new(tx, Arc::default()),
+                                latency: Arc::new(AtomicI32::new(0)),
+                                address: "127.0.0.1:1".parse().unwrap(),
+                                expected: false,
+                            },
+                            conn as i32,
+                            [0.5, 64.0, 0.5],
+                            2,
+                        );
+                        guest.placed = true;
+                        game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+                        rx
+                    };
+                    let (sender, other) = (join(12), join(13));
+                    // The chat packets each guest got, in order.
+                    let received = |rx: &mpsc::Receiver<Out>| {
+                        let mut seen = Vec::new();
+                        while let Ok(out) = rx.try_recv() {
+                            let bodies = match out {
+                                Out::Packet(body) => vec![body],
+                                Out::Packets(bodies) => bodies,
+                                Out::Disconnect(_) => continue,
+                            };
+                            for body in bodies {
+                                let mut reader = sunrise_protocol::buf::Reader::new(&body);
+                                let id = reader.varint().unwrap();
+                                match play::Clientbound::decode(id, reader.rest()) {
+                                    Ok(play::Clientbound::SystemChat(chat)) => seen.push(format!(
+                                        "system {}",
+                                        sunrise_game_data::component::name_text(&chat.content).plain()
+                                    )),
+                                    Ok(play::Clientbound::PlayerChat(_)) => {
+                                        seen.push("player".to_owned())
+                                    }
+                                    _ => {}
                                 }
-                                _ => {}
                             }
                         }
-                    }
-                    seen
-                };
-                received(&sender);
-                received(&other);
-                let say = |game: &mut crate::game::ServerGame<'_>, content: &str| {
-                    let message = ChatMessage {
-                        sender: 12,
-                        index: 0,
-                        signature: None,
-                        content: content.to_owned(),
-                        timestamp: 0,
-                        salt: 0,
-                        last_seen: Vec::new(),
-                        unsigned_content: None,
+                        seen
                     };
-                    let bound = play::ChatTypeBound {
-                        chat_type: 0,
-                        name: sunrise_sim::lan::data::component_nbt(
-                            &Text::literal("guest12").component(),
-                        ),
-                        target: None,
+                    received(&sender);
+                    received(&other);
+                    let say = |game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, content: &str| {
+                        let message = ChatMessage {
+                            sender: 12,
+                            index: 0,
+                            signature: None,
+                            content: content.to_owned(),
+                            timestamp: 0,
+                            salt: 0,
+                            last_seen: Vec::new(),
+                            unsigned_content: None,
+                        };
+                        let bound = play::ChatTypeBound {
+                            chat_type: 0,
+                            name: sunrise_sim::lan::data::component_nbt(
+                                &Text::literal("guest12").component(),
+                            ),
+                            target: None,
+                        };
+                        let event = HostEvent::ChatSubmitted {
+                            message: Box::new(message),
+                            bound: Box::new(bound),
+                            name: "guest12".into(),
+                        };
+                        let host = game.server.lan.take().unwrap();
+                        game.server.lan = game.lan_process_events(lp, host, [event], &[], [0.5, 64.0, 0.5]);
                     };
-                    let event = HostEvent::ChatSubmitted {
-                        message: Box::new(message),
-                        bound: Box::new(bound),
-                        name: "guest12".into(),
-                    };
-                    let host = game.server.lan.take().unwrap();
-                    game.server.lan = game.lan_process_events(host, [event], &[], [0.5, 64.0, 0.5]);
-                };
 
-                say(game, "secret");
-                assert_eq!(received(&sender), ["system heard secret"]);
-                assert!(received(&other).is_empty());
+                    say(game, lp, "secret");
+                    assert_eq!(received(&sender), ["system heard secret"]);
+                    assert!(received(&other).is_empty());
 
-                say(game, "hello");
-                assert_eq!(received(&sender), ["system heard hello", "player"]);
-                assert_eq!(received(&other), ["player"]);
+                    say(game, lp, "hello");
+                    assert_eq!(received(&sender), ["system heard hello", "player"]);
+                    assert_eq!(received(&other), ["player"]);
+                });
             });
         });
     }
@@ -4979,27 +4987,29 @@ pub(in crate::game) mod tests {
             sunrise_gameplay_common::game::transactions::decision::Admission,
         };
         super::super::native_guest_turn_tests::with_guests(|game| {
-            let host = game.server.lan.as_mut().unwrap();
-            for conn in [12, 13] {
-                *host.menus.entry(conn).or_default().crafting.inventory =
-                    Some(Box::new(Menu::new(Kind::Inventory)));
-                host.play.entry(conn).or_default();
-            }
-            // The hub takes a guest out of its list before it reports the leave.
-            let guest = host.hub.guests.remove(0);
-            assert_eq!(guest.conn, 12);
-            let event = HostEvent::Left(Box::new(guest));
-            let host = game.server.lan.take().unwrap();
-            game.server.lan = game.lan_process_events(host, [event], &[], [0.5, 64.0, 0.5]);
-            let host = game.server.lan.as_ref().unwrap();
-            assert!(!host.menus.contains_key(&12));
-            assert!(!host.play.contains_key(&12));
-            assert!(host.menus.contains_key(&13));
-            assert!(matches!(
-                ServerDecisionTarget::admit(game, 12),
-                Err(Admission::MissingHolder)
-            ));
-            assert!(ServerDecisionTarget::admit(game, 13).is_ok());
+            game.with_turn(|game, lp| {
+                let host = game.server.lan.as_mut().unwrap();
+                for conn in [12, 13] {
+                    *host.menus.entry(conn).or_default().crafting.inventory =
+                        Some(Box::new(Menu::new(Kind::Inventory)));
+                    host.play.entry(conn).or_default();
+                }
+                // The hub takes a guest out of its list before it reports the leave.
+                let guest = host.hub.guests.remove(0);
+                assert_eq!(guest.conn, 12);
+                let event = HostEvent::Left(Box::new(guest));
+                let host = game.server.lan.take().unwrap();
+                game.server.lan = game.lan_process_events(lp, host, [event], &[], [0.5, 64.0, 0.5]);
+                let host = game.server.lan.as_ref().unwrap();
+                assert!(!host.menus.contains_key(&12));
+                assert!(!host.play.contains_key(&12));
+                assert!(host.menus.contains_key(&13));
+                assert!(matches!(
+                    ServerDecisionTarget::admit(game, 12),
+                    Err(Admission::MissingHolder)
+                ));
+                assert!(ServerDecisionTarget::admit(game, 13).is_ok());
+            });
         });
     }
 
@@ -5125,232 +5135,234 @@ pub(in crate::game) mod tests {
             }
         }
         super::super::native_entity_refs::tests::with_resident_game(|game| {
-            let settings = LanSettings {
-                port: 0,
-                guest_commands: false,
-                force_game_mode: false,
-            };
-            let net = NetConfig {
-                listen: false,
-                announce: false,
-                ..NetConfig::lan(0, String::new(), 2)
-            };
-            let config = HubConfig {
-                default_game_mode: 0,
-                guest_commands: false,
-                force_game_mode: false,
-                hardcore: false,
-                view_distance: 2,
-                simulation_distance: 2,
-                dimension: game.lv.dim.id().to_owned(),
-                allow_flight: true,
-                seed: 0,
-                max_players: 2,
-                integrated: true,
-                levels: game.server.level_shapes.clone(),
-                level_seeds: game.server.levels.0.runtime.seeds(),
-            };
-            game.lan_host(settings, net, config).unwrap();
-            let (tx, _rx) = std::sync::mpsc::channel();
-            let mut guest = Guest::new(
-                Joined {
-                    conn: 12,
-                    uuid: 12,
-                    name: "guest12".into(),
-                    properties: Vec::new(),
-                    info: ClientInformation::new(8),
-                    brand: String::new(),
-                    sender: PlayerSender::new(tx, Arc::new(AtomicUsize::new(0))),
-                    latency: Arc::new(AtomicI32::new(0)),
-                    address: "127.0.0.1:1".parse().unwrap(),
-                    expected: false,
-                },
-                PLAYER,
-                [3.0, 64.0, 5.0],
-                10,
-            );
-            guest.placed = true;
-            let mut faint_speed = EffectInstance::new("speed", 600, 0);
-            faint_speed.ambient = true;
-            guest.effects.list = vec![faint_speed.clone(), EffectInstance::new("slowness", 600, 0)];
-            game.server.lan.as_mut().unwrap().hub.guests.push(guest);
-            let kind = game
-                .res
-                .mob_types()
-                .get("minecraft:zombie")
-                .unwrap()
-                .clone();
-            let mut zombie = Mob::new(ZOMBIE as u32, kind, Vec3::ZERO, 0.0);
-            zombie.extra.effects.extend(
-                [
-                    ("speed", 1),
-                    ("strength", 0),
-                    ("trial_omen", 0),
-                    ("regeneration", 0),
-                ]
-                .map(|(id, amplifier)| sunrise_sim::mobs::StoredEffect::new(id, 600, amplifier)),
-            );
-            zombie.extra.hidden_effects.push("strength");
-            game.lv.entities.mobs.push(zombie);
-
-            let builtin = super::sync::sync_data(
-                &game.options.resources,
-                &game.res.core.item_data,
-                game.items(),
-                &game.pack_files(),
-            )
-            .unwrap()
-            .builtin
-            .clone();
-            let named = |p: &Particle| {
-                let types = builtin.get("minecraft:particle_type").unwrap();
-                (types.name(p.id).unwrap().to_owned(), p.data.clone())
-            };
-            let effect_entries = |meta: &[(u8, i32, Value)]| {
-                (meta.iter())
-                    .filter_map(|(index, _, value)| match value {
-                        Value::Particles(list) if *index == 10 => {
-                            Some((10, list.iter().map(|p| named(&p)).collect::<Vec<_>>()))
-                        }
-                        Value::Bool(ambient) if *index == 11 => {
-                            assert!(*ambient);
-                            Some((11, Vec::new()))
-                        }
-                        _ => None,
-                    })
-                    .collect::<Vec<_>>()
-            };
-            // One pass of the entities players are sent, then the guest's
-            // swirls as the hub sends them.
-            let sent = |game: &mut crate::game::ServerGame<'_>| {
-                let mut states = super::States::default();
-                game.lan_entities(&mut states, false, 0, None);
-                let zombie = states.as_slice().iter().find(|e| e.id == ZOMBIE).unwrap();
-                let hub = &game.server.lan.as_ref().unwrap().hub;
-                let listened =
-                    mod_api::__private::listened(mod_api::HookId::EffectParticleModification);
-                let player = hub.player_effect_meta(&hub.guests[0], listened);
-                (effect_entries(&zombie.meta), effect_entries(&player))
-            };
-            let asked = || std::mem::take(&mut *ASKED.lock().unwrap());
-            let particle = |name: &str, data| (format!("minecraft:{name}"), data);
-            let entity_effect = |alpha, rgb| particle("entity_effect", Some(swirl(alpha, rgb)));
-            let omen = particle("trial_omen", None);
-            assert_eq!(
-                sent(game),
-                (
-                    vec![(
-                        10,
-                        vec![
-                            entity_effect(255, SPEED),
-                            omen.clone(),
-                            entity_effect(255, REGENERATION),
-                        ],
-                    )],
-                    vec![(
-                        10,
-                        vec![entity_effect(38, SPEED), entity_effect(255, SLOWNESS)],
-                    )],
-                )
-            );
-
-            let mods: Mods = vec![
-                ModEntry::new("effect-swirls", Box::new(Mod)),
-                ModEntry::new("effect-reset", Box::new(Reset)),
-            ]
-            .into();
-            mod_platform::testing::with_mods(mods, || {
-                // The zombie's speed is replaced, its hidden strength shown,
-                // its omen back at the default and its regeneration hidden,
-                // and the strength it shows keeps the flag off. The guest's
-                // slowness is hidden, which leaves only ambient swirls.
-                let zombie_swirls = vec![(
+            game.with_turn(|game, lp| {
+                let settings = LanSettings {
+                    port: 0,
+                    guest_commands: false,
+                    force_game_mode: false,
+                };
+                let net = NetConfig {
+                    listen: false,
+                    announce: false,
+                    ..NetConfig::lan(0, String::new(), 2)
+                };
+                let config = HubConfig {
+                    default_game_mode: 0,
+                    guest_commands: false,
+                    force_game_mode: false,
+                    hardcore: false,
+                    view_distance: 2,
+                    simulation_distance: 2,
+                    dimension: lp.common.lv.dim.id().to_owned(),
+                    allow_flight: true,
+                    seed: 0,
+                    max_players: 2,
+                    integrated: true,
+                    levels: game.server.level_shapes.clone(),
+                    level_seeds: game.server.levels.0.runtime.seeds(),
+                };
+                game.lan_host(lp, settings, net, config).unwrap();
+                let (tx, _rx) = std::sync::mpsc::channel();
+                let mut guest = Guest::new(
+                    Joined {
+                        conn: 12,
+                        uuid: 12,
+                        name: "guest12".into(),
+                        properties: Vec::new(),
+                        info: ClientInformation::new(8),
+                        brand: String::new(),
+                        sender: PlayerSender::new(tx, Arc::new(AtomicUsize::new(0))),
+                        latency: Arc::new(AtomicI32::new(0)),
+                        address: "127.0.0.1:1".parse().unwrap(),
+                        expected: false,
+                    },
+                    PLAYER,
+                    [3.0, 64.0, 5.0],
                     10,
-                    vec![
-                        particle("flame", None),
-                        entity_effect(255, STRENGTH),
-                        omen.clone(),
-                    ],
-                )];
-                let guest_swirls = vec![(10, vec![entity_effect(38, SPEED)]), (11, Vec::new())];
-                assert_eq!(sent(game), (zombie_swirls.clone(), guest_swirls.clone()));
-                let omen_options = ParticleOptions::simple(ParticleType::TrialOmen);
-                let asked_for =
-                    |id: i32, name: &str, amplifier, original: &ParticleOptions, visible| {
-                        (
-                            id as u32,
-                            format!("minecraft:{name}"),
-                            amplifier,
-                            original.clone(),
-                            Some(original.clone()),
-                            visible,
-                        )
-                    };
-                let mut first = asked();
-                first.sort_by_key(|a| a.0);
-                assert_eq!(
-                    first,
+                );
+                guest.placed = true;
+                let mut faint_speed = EffectInstance::new("speed", 600, 0);
+                faint_speed.ambient = true;
+                guest.effects.list = vec![faint_speed.clone(), EffectInstance::new("slowness", 600, 0)];
+                game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+                let kind = game
+                    .res
+                    .mob_types()
+                    .get("minecraft:zombie")
+                    .unwrap()
+                    .clone();
+                let mut zombie = Mob::new(ZOMBIE as u32, kind, Vec3::ZERO, 0.0);
+                zombie.extra.effects.extend(
                     [
-                        asked_for(PLAYER, "speed", 0, &options(FAINT, SPEED), true),
-                        asked_for(PLAYER, "slowness", 0, &options(1.0, SLOWNESS), true),
-                        asked_for(ZOMBIE, "speed", 1, &options(1.0, SPEED), true),
-                        asked_for(ZOMBIE, "strength", 0, &options(1.0, STRENGTH), false),
-                        asked_for(ZOMBIE, "trial_omen", 0, &omen_options, true),
-                        asked_for(ZOMBIE, "regeneration", 0, &options(1.0, REGENERATION), true),
+                        ("speed", 1),
+                        ("strength", 0),
+                        ("trial_omen", 0),
+                        ("regeneration", 0),
                     ]
+                    .map(|(id, amplifier)| sunrise_sim::mobs::StoredEffect::new(id, 600, amplifier)),
                 );
+                zombie.extra.hidden_effects.push("strength");
+                lp.common.lv.entities.mobs.push(zombie);
 
-                // Nothing changed: not asked again, and the answers still go
-                // out. A duration counting down is no change either.
-                assert_eq!(sent(game), (zombie_swirls.clone(), guest_swirls.clone()));
-                assert!(asked().is_empty());
-                let zombie = game
-                    .lv
-                    .entities
-                    .mobs
-                    .iter_mut()
-                    .find(|m| m.core.id == ZOMBIE as u32)
-                    .unwrap();
-                zombie.extra.effects[0].duration -= 1;
-                assert_eq!(sent(game), (zombie_swirls.clone(), guest_swirls.clone()));
-                assert!(asked().is_empty());
-
-                // The guest's slowness goes and a hidden weakness comes: their
-                // answers still go out until the next pass, which asks about
-                // both effects. The weakness the mod shows is visible and not
-                // ambient, so the flag goes, where vanilla would have set it.
-                let hub = &mut game.server.lan.as_mut().unwrap().hub;
-                let mut weakness = EffectInstance::new("weakness", 600, 0);
-                weakness.visible = false;
-                hub.guests
-                    .update(0, |g| g.effects.list = vec![faint_speed, weakness]);
+                let builtin = super::sync::sync_data(
+                    &game.options.resources,
+                    &game.res.core.item_data,
+                    game.items(),
+                    &game.pack_files(),
+                )
+                .unwrap()
+                .builtin
+                .clone();
+                let named = |p: &Particle| {
+                    let types = builtin.get("minecraft:particle_type").unwrap();
+                    (types.name(p.id).unwrap().to_owned(), p.data.clone())
+                };
+                let effect_entries = |meta: &[(u8, i32, Value)]| {
+                    (meta.iter())
+                        .filter_map(|(index, _, value)| match value {
+                            Value::Particles(list) if *index == 10 => {
+                                Some((10, list.iter().map(|p| named(&p)).collect::<Vec<_>>()))
+                            }
+                            Value::Bool(ambient) if *index == 11 => {
+                                assert!(*ambient);
+                                Some((11, Vec::new()))
+                            }
+                            _ => None,
+                        })
+                        .collect::<Vec<_>>()
+                };
+                // One pass of the entities players are sent, then the guest's
+                // swirls as the hub sends them.
+                let sent = |game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn| {
+                    let mut states = super::States::default();
+                    game.lan_entities(lp, &mut states, false, 0, None);
+                    let zombie = states.as_slice().iter().find(|e| e.id == ZOMBIE).unwrap();
+                    let hub = &game.server.lan.as_ref().unwrap().hub;
+                    let listened =
+                        mod_api::__private::listened(mod_api::HookId::EffectParticleModification);
+                    let player = hub.player_effect_meta(&hub.guests[0], listened);
+                    (effect_entries(&zombie.meta), effect_entries(&player))
+                };
+                let asked = || std::mem::take(&mut *ASKED.lock().unwrap());
+                let particle = |name: &str, data| (format!("minecraft:{name}"), data);
+                let entity_effect = |alpha, rgb| particle("entity_effect", Some(swirl(alpha, rgb)));
+                let omen = particle("trial_omen", None);
                 assert_eq!(
-                    effect_entries(&hub.player_effect_meta(&hub.guests[0], true)),
-                    guest_swirls
-                );
-                assert_eq!(
-                    sent(game),
+                    sent(game, lp),
                     (
-                        zombie_swirls.clone(),
                         vec![(
                             10,
-                            vec![entity_effect(38, SPEED), entity_effect(255, WEAKNESS)],
+                            vec![
+                                entity_effect(255, SPEED),
+                                omen.clone(),
+                                entity_effect(255, REGENERATION),
+                            ],
+                        )],
+                        vec![(
+                            10,
+                            vec![entity_effect(38, SPEED), entity_effect(255, SLOWNESS)],
                         )],
                     )
                 );
-                assert_eq!(
-                    asked(),
-                    [
-                        asked_for(PLAYER, "speed", 0, &options(FAINT, SPEED), true),
-                        asked_for(PLAYER, "weakness", 0, &options(1.0, WEAKNESS), false),
-                    ]
-                );
 
-                // The guest's effects run out: nothing is kept or sent.
-                let hub = &mut game.server.lan.as_mut().unwrap().hub;
-                hub.guests.update(0, |g| g.effects.list.clear());
-                assert_eq!(sent(game), (zombie_swirls, Vec::new()));
-                assert!(asked().is_empty());
+                let mods: Mods = vec![
+                    ModEntry::new("effect-swirls", Box::new(Mod)),
+                    ModEntry::new("effect-reset", Box::new(Reset)),
+                ]
+                .into();
+                mod_platform::testing::with_mods(mods, || {
+                    // The zombie's speed is replaced, its hidden strength shown,
+                    // its omen back at the default and its regeneration hidden,
+                    // and the strength it shows keeps the flag off. The guest's
+                    // slowness is hidden, which leaves only ambient swirls.
+                    let zombie_swirls = vec![(
+                        10,
+                        vec![
+                            particle("flame", None),
+                            entity_effect(255, STRENGTH),
+                            omen.clone(),
+                        ],
+                    )];
+                    let guest_swirls = vec![(10, vec![entity_effect(38, SPEED)]), (11, Vec::new())];
+                    assert_eq!(sent(game, lp), (zombie_swirls.clone(), guest_swirls.clone()));
+                    let omen_options = ParticleOptions::simple(ParticleType::TrialOmen);
+                    let asked_for =
+                        |id: i32, name: &str, amplifier, original: &ParticleOptions, visible| {
+                            (
+                                id as u32,
+                                format!("minecraft:{name}"),
+                                amplifier,
+                                original.clone(),
+                                Some(original.clone()),
+                                visible,
+                            )
+                        };
+                    let mut first = asked();
+                    first.sort_by_key(|a| a.0);
+                    assert_eq!(
+                        first,
+                        [
+                            asked_for(PLAYER, "speed", 0, &options(FAINT, SPEED), true),
+                            asked_for(PLAYER, "slowness", 0, &options(1.0, SLOWNESS), true),
+                            asked_for(ZOMBIE, "speed", 1, &options(1.0, SPEED), true),
+                            asked_for(ZOMBIE, "strength", 0, &options(1.0, STRENGTH), false),
+                            asked_for(ZOMBIE, "trial_omen", 0, &omen_options, true),
+                            asked_for(ZOMBIE, "regeneration", 0, &options(1.0, REGENERATION), true),
+                        ]
+                    );
+
+                    // Nothing changed: not asked again, and the answers still go
+                    // out. A duration counting down is no change either.
+                    assert_eq!(sent(game, lp), (zombie_swirls.clone(), guest_swirls.clone()));
+                    assert!(asked().is_empty());
+                    let zombie = lp.common
+                        .lv
+                        .entities
+                        .mobs
+                        .iter_mut()
+                        .find(|m| m.core.id == ZOMBIE as u32)
+                        .unwrap();
+                    zombie.extra.effects[0].duration -= 1;
+                    assert_eq!(sent(game, lp), (zombie_swirls.clone(), guest_swirls.clone()));
+                    assert!(asked().is_empty());
+
+                    // The guest's slowness goes and a hidden weakness comes: their
+                    // answers still go out until the next pass, which asks about
+                    // both effects. The weakness the mod shows is visible and not
+                    // ambient, so the flag goes, where vanilla would have set it.
+                    let hub = &mut game.server.lan.as_mut().unwrap().hub;
+                    let mut weakness = EffectInstance::new("weakness", 600, 0);
+                    weakness.visible = false;
+                    hub.guests
+                        .update(0, |g| g.effects.list = vec![faint_speed, weakness]);
+                    assert_eq!(
+                        effect_entries(&hub.player_effect_meta(&hub.guests[0], true)),
+                        guest_swirls
+                    );
+                    assert_eq!(
+                        sent(game, lp),
+                        (
+                            zombie_swirls.clone(),
+                            vec![(
+                                10,
+                                vec![entity_effect(38, SPEED), entity_effect(255, WEAKNESS)],
+                            )],
+                        )
+                    );
+                    assert_eq!(
+                        asked(),
+                        [
+                            asked_for(PLAYER, "speed", 0, &options(FAINT, SPEED), true),
+                            asked_for(PLAYER, "weakness", 0, &options(1.0, WEAKNESS), false),
+                        ]
+                    );
+
+                    // The guest's effects run out: nothing is kept or sent.
+                    let hub = &mut game.server.lan.as_mut().unwrap().hub;
+                    hub.guests.update(0, |g| g.effects.list.clear());
+                    assert_eq!(sent(game, lp), (zombie_swirls, Vec::new()));
+                    assert!(asked().is_empty());
+                });
             });
         });
     }
@@ -5389,13 +5401,14 @@ pub mod world_spawn_sync_tests {
     use std::sync::{Arc, atomic::AtomicI32, mpsc};
     use sunrise_sim::lan::{Joined, Out, PlayerSender, guest::Guest};
 
-    pub fn host(game: &mut crate::game::ServerGame<'_>) -> mpsc::Receiver<Out> {
-        host_for(game)
+    pub fn host(game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn) -> mpsc::Receiver<Out> {
+        host_for(game, lp)
     }
 
     /// An integrated LAN host with one placed guest (uuid 1) in the Nether.
-    pub fn host_for(game: &mut crate::game::ServerGame<'_>) -> mpsc::Receiver<Out> {
+    pub fn host_for(game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn) -> mpsc::Receiver<Out> {
         game.lan_host(
+            lp,
             LanSettings {
                 port: 0,
                 guest_commands: true,
@@ -5475,126 +5488,128 @@ mod late_pairing_tests {
         use sunrise_sim::text_display_data::resident::{DisplayContents, DisplayState};
 
         crate::game::native_entity_refs::tests::with_game(|game| {
-            let settings = LanSettings {
-                port: 0,
-                guest_commands: false,
-                force_game_mode: false,
-            };
-            let net = NetConfig {
-                listen: false,
-                announce: false,
-                ..NetConfig::lan(0, String::new(), 2)
-            };
-            let config = HubConfig {
-                default_game_mode: 0,
-                guest_commands: false,
-                force_game_mode: false,
-                hardcore: false,
-                view_distance: 2,
-                simulation_distance: 2,
-                dimension: game.lv.dim.id().to_owned(),
-                allow_flight: true,
-                seed: 0,
-                max_players: 2,
-                integrated: true,
-                levels: game.server.level_shapes.clone(),
-                level_seeds: game.server.levels.0.runtime.seeds(),
-            };
-            game.lan_host(settings, net, config).unwrap();
-            let (tx, rx) = std::sync::mpsc::channel();
-            let mut guest = Guest::new(
-                Joined {
-                    conn: 12,
-                    uuid: 12,
-                    name: "guest12".into(),
-                    properties: Vec::new(),
-                    info: ClientInformation::new(8),
-                    brand: String::new(),
-                    sender: PlayerSender::new(tx, Arc::new(AtomicUsize::new(0))),
-                    latency: Arc::new(AtomicI32::new(0)),
-                    address: "127.0.0.1:1".parse().unwrap(),
-                    expected: false,
-                },
-                12,
-                [3.0, 64.0, 5.0],
-                10,
-            );
-            guest.placed = true;
-            guest.dimension = game.lv.dim.id().to_owned();
-            guest.sent_chunks.insert((0, 0));
-            let diamond_id = game
-                .server
-                .lan
-                .as_ref()
-                .unwrap()
-                .hub
-                .sync_data()
-                .builtin
-                .get("minecraft:item")
-                .unwrap()
-                .id("minecraft:diamond")
-                .unwrap();
-            {
-                let host = game.server.lan.as_mut().unwrap();
-                host.hub.guests.push(guest);
-                host.states_next_entity = Some(game.server.next_entity);
-            }
-            let world = &mut game.common.lv.world;
-            if !world.chunks.contains_key(&(0, 0)) {
-                let chunk = sunrise_level::chunk::Chunk::with_layout(0, 0, world.layout());
-                world.chunks.insert((0, 0), Arc::new(chunk));
-            }
-            let display_id = game.server.next_entity + 1;
-            game.server.next_entity = display_id;
-            game.server.lv.others.0.push(OtherEntity {
-                attachment_lifetime: Default::default(),
-                knot_check: None,
-                size_answer: None,
-                eye: None,
-                join: Default::default(),
-                display: Some(Arc::new(DisplayState::new(DisplayContents::Item {
-                    stack: Some(Arc::new(ItemStack::new("minecraft:diamond", 3))),
-                    context: ItemDisplayContext::Head,
-                }))),
-                interaction: None,
-                id: display_id,
-                kind: "minecraft:item_display".into(),
-                position: Vec3::new(3.0, 64.0, 5.0),
-                yaw: 0.0,
-                pitch: 0.0,
-            });
-            game.lan_note_joined();
-
-            let mut values = Vec::new();
-            for out in rx.try_iter() {
-                let bodies = match out {
-                    Out::Packet(body) => vec![body],
-                    Out::Packets(bodies) => bodies,
-                    Out::Disconnect(_) => Vec::new(),
+            game.with_turn(|game, lp| {
+                let settings = LanSettings {
+                    port: 0,
+                    guest_commands: false,
+                    force_game_mode: false,
                 };
-                for body in bodies {
-                    let mut reader = sunrise_protocol::buf::Reader::new(&body);
-                    let id = reader.varint().unwrap();
-                    if let Clientbound::SetEntityData(data) =
-                        Clientbound::decode(id, reader.rest()).unwrap()
-                        && data.id == display_id as i32
-                    {
-                        values.extend(data.values);
+                let net = NetConfig {
+                    listen: false,
+                    announce: false,
+                    ..NetConfig::lan(0, String::new(), 2)
+                };
+                let config = HubConfig {
+                    default_game_mode: 0,
+                    guest_commands: false,
+                    force_game_mode: false,
+                    hardcore: false,
+                    view_distance: 2,
+                    simulation_distance: 2,
+                    dimension: lp.common.lv.dim.id().to_owned(),
+                    allow_flight: true,
+                    seed: 0,
+                    max_players: 2,
+                    integrated: true,
+                    levels: game.server.level_shapes.clone(),
+                    level_seeds: game.server.levels.0.runtime.seeds(),
+                };
+                game.lan_host(lp, settings, net, config).unwrap();
+                let (tx, rx) = std::sync::mpsc::channel();
+                let mut guest = Guest::new(
+                    Joined {
+                        conn: 12,
+                        uuid: 12,
+                        name: "guest12".into(),
+                        properties: Vec::new(),
+                        info: ClientInformation::new(8),
+                        brand: String::new(),
+                        sender: PlayerSender::new(tx, Arc::new(AtomicUsize::new(0))),
+                        latency: Arc::new(AtomicI32::new(0)),
+                        address: "127.0.0.1:1".parse().unwrap(),
+                        expected: false,
+                    },
+                    12,
+                    [3.0, 64.0, 5.0],
+                    10,
+                );
+                guest.placed = true;
+                guest.dimension = lp.common.lv.dim.id().to_owned();
+                guest.sent_chunks.insert((0, 0));
+                let diamond_id = game
+                    .server
+                    .lan
+                    .as_ref()
+                    .unwrap()
+                    .hub
+                    .sync_data()
+                    .builtin
+                    .get("minecraft:item")
+                    .unwrap()
+                    .id("minecraft:diamond")
+                    .unwrap();
+                {
+                    let host = game.server.lan.as_mut().unwrap();
+                    host.hub.guests.push(guest);
+                    host.states_next_entity = Some(game.server.next_entity);
+                }
+                let world = &mut lp.common.lv.world;
+                if !world.chunks.contains_key(&(0, 0)) {
+                    let chunk = sunrise_level::chunk::Chunk::with_layout(0, 0, world.layout());
+                    world.chunks.insert((0, 0), Arc::new(chunk));
+                }
+                let display_id = game.server.next_entity + 1;
+                game.server.next_entity = display_id;
+                lp.lv.others.0.push(OtherEntity {
+                    attachment_lifetime: Default::default(),
+                    knot_check: None,
+                    size_answer: None,
+                    eye: None,
+                    join: Default::default(),
+                    display: Some(Arc::new(DisplayState::new(DisplayContents::Item {
+                        stack: Some(Arc::new(ItemStack::new("minecraft:diamond", 3))),
+                        context: ItemDisplayContext::Head,
+                    }))),
+                    interaction: None,
+                    id: display_id,
+                    kind: "minecraft:item_display".into(),
+                    position: Vec3::new(3.0, 64.0, 5.0),
+                    yaw: 0.0,
+                    pitch: 0.0,
+                });
+                game.lan_note_joined(lp);
+
+                let mut values = Vec::new();
+                for out in rx.try_iter() {
+                    let bodies = match out {
+                        Out::Packet(body) => vec![body],
+                        Out::Packets(bodies) => bodies,
+                        Out::Disconnect(_) => Vec::new(),
+                    };
+                    for body in bodies {
+                        let mut reader = sunrise_protocol::buf::Reader::new(&body);
+                        let id = reader.varint().unwrap();
+                        if let Clientbound::SetEntityData(data) =
+                            Clientbound::decode(id, reader.rest()).unwrap()
+                            && data.id == display_id as i32
+                        {
+                            values.extend(data.values);
+                        }
                     }
                 }
-            }
-            assert!(values.iter().any(|entry| matches!(
-                entry,
-                (23, kind, Value::Item(Some(stack)))
-                    if *kind == serializer::ITEM_STACK
-                        && stack.item == diamond_id
-                        && stack.count == 3
-            )));
-            assert!(values.contains(&(
-                24,
-                serializer::BYTE,
-                Value::Byte(ItemDisplayContext::Head as i8),
-            )));
+                assert!(values.iter().any(|entry| matches!(
+                    entry,
+                    (23, kind, Value::Item(Some(stack)))
+                        if *kind == serializer::ITEM_STACK
+                            && stack.item == diamond_id
+                            && stack.count == 3
+                )));
+                assert!(values.contains(&(
+                    24,
+                    serializer::BYTE,
+                    Value::Byte(ItemDisplayContext::Head as i8),
+                )));
+            });
         });
     }
 }
@@ -5686,666 +5701,668 @@ pub(in crate::game) mod merchant_packet_tests {
         use sunrise_sim::lan::{Joined, NetConfig, PlayerSender, guest::Guest};
 
         with_game(|game| {
-            game.build_registries();
-            game.set_allow_commands(true);
+            game.with_turn(|game, lp| {
+                game.build_registries();
+                game.set_allow_commands(true);
 
-            let mut sync = sunrise_sim::lan::data::SyncData::empty();
-            for (registry, names) in [
-                (
-                    "minecraft:menu",
-                    vec![
-                        "minecraft:merchant".to_owned(),
-                        "minecraft:generic_9x1".to_owned(),
-                    ],
-                ),
-                (
-                    "minecraft:entity_type",
-                    vec!["minecraft:villager".to_owned()],
-                ),
-                (
-                    "minecraft:damage_type",
-                    vec!["minecraft:player_attack".to_owned()],
-                ),
-                (
-                    "minecraft:item",
-                    vec![
-                        "minecraft:air".to_owned(),
-                        "minecraft:emerald".to_owned(),
-                        "minecraft:glass".to_owned(),
-                        "minecraft:rabbit_foot".to_owned(),
-                        "minecraft:glowstone".to_owned(),
-                    ],
-                ),
-            ] {
-                sync.builtin.registries.insert(
-                    registry.to_owned(),
-                    sunrise_protocol::registry::Ids::from_names(names),
+                let mut sync = sunrise_sim::lan::data::SyncData::empty();
+                for (registry, names) in [
+                    (
+                        "minecraft:menu",
+                        vec![
+                            "minecraft:merchant".to_owned(),
+                            "minecraft:generic_9x1".to_owned(),
+                        ],
+                    ),
+                    (
+                        "minecraft:entity_type",
+                        vec!["minecraft:villager".to_owned()],
+                    ),
+                    (
+                        "minecraft:damage_type",
+                        vec!["minecraft:player_attack".to_owned()],
+                    ),
+                    (
+                        "minecraft:item",
+                        vec![
+                            "minecraft:air".to_owned(),
+                            "minecraft:emerald".to_owned(),
+                            "minecraft:glass".to_owned(),
+                            "minecraft:rabbit_foot".to_owned(),
+                            "minecraft:glowstone".to_owned(),
+                        ],
+                    ),
+                ] {
+                    sync.builtin.registries.insert(
+                        registry.to_owned(),
+                        sunrise_protocol::registry::Ids::from_names(names),
+                    );
+                }
+                let sync = Arc::new(sync);
+                let net = NetConfig {
+                    listen: false,
+                    announce: false,
+                    ..NetConfig::loopback(0, String::new(), 2)
+                };
+                let lan = sunrise_sim::lan::Lan::start_with(sync.clone(), net).unwrap();
+                let encoder = sunrise_sim::lan::chunks::ChunkEncoder::new(
+                    [] as [(Arc<str>, bool); 0],
+                    &sunrise_protocol::registry::Builtin::default(),
+                    &[],
+                    &[],
+                    Default::default(),
                 );
-            }
-            let sync = Arc::new(sync);
-            let net = NetConfig {
-                listen: false,
-                announce: false,
-                ..NetConfig::loopback(0, String::new(), 2)
-            };
-            let lan = sunrise_sim::lan::Lan::start_with(sync.clone(), net).unwrap();
-            let encoder = sunrise_sim::lan::chunks::ChunkEncoder::new(
-                [] as [(Arc<str>, bool); 0],
-                &sunrise_protocol::registry::Builtin::default(),
-                &[],
-                &[],
-                Default::default(),
-            );
-            let config = sunrise_sim::lan::hub::HubConfig {
-                default_game_mode: 0,
-                guest_commands: false,
-                force_game_mode: false,
-                hardcore: false,
-                view_distance: 10,
-                simulation_distance: 10,
-                dimension: "minecraft:overworld".into(),
-                allow_flight: false,
-                seed: 0,
-                max_players: 20,
-                integrated: true,
-                levels: Default::default(),
-                level_seeds: Default::default(),
-            };
-            let mut hub = sunrise_sim::lan::hub::Hub::new(
-                lan,
-                sync,
-                encoder,
-                config,
-                game.loop_context.clone(),
-            );
-            let (tx, rx) = mpsc::channel();
-            let mut guest = Guest::new(
-                Joined {
-                    conn: 1,
-                    uuid: 2,
-                    name: "Test".into(),
-                    properties: Vec::new(),
-                    info: sunrise_protocol::packets::configuration::ClientInformation::new(8),
-                    brand: String::new(),
-                    sender: PlayerSender::new(tx, Arc::default()),
-                    latency: Arc::new(AtomicI32::new(0)),
-                    address: "127.0.0.1:1".parse().unwrap(),
-                    expected: false,
-                },
-                1,
-                [0.5, 4.0, 0.5],
-                8,
-            );
-            guest.placed = true;
-            guest.dimension = "minecraft:overworld".into();
-            guest.sent_chunks.insert((0, 0));
-            if !game.common.lv.world.chunks.contains_key(&(0, 0)) {
-                game.common
-                    .lv
-                    .world
-                    .chunks
-                    .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-            }
-            guest.inventory[0] = Some(sunrise_items::items::ItemStack::new("minecraft:emerald", 8));
-            hub.guests.push(guest);
-            game.server.lan = Some(super::LanHost {
-                hub,
-                spawn_joins: Vec::new(),
-                players_told_left: false,
-                settings: super::LanSettings {
-                    port: 0,
+                let config = sunrise_sim::lan::hub::HubConfig {
+                    default_game_mode: 0,
                     guest_commands: false,
                     force_game_mode: false,
-                },
-                play: Default::default(),
-                local_player: None,
-                menus: Default::default(),
-                broken: Default::default(),
-                mob_state: Default::default(),
-                poses: Default::default(),
-                mob_players: Default::default(),
-                owner: None,
-                waypoints: Default::default(),
-                waypoint_dead: Default::default(),
-                commands: Default::default(),
-                quiet: Default::default(),
-                native_commands_sent: None,
-                sleep_ignored: Default::default(),
-                states: Default::default(),
-                states_next_entity: None,
-                idle_states: Default::default(),
-            });
-
-            use sunrise_gameplay_common::game::trading_common::MerchantState;
-            use sunrise_items::items::ItemStack;
-            use sunrise_sim::merchant::{ItemCost, MerchantOffer, Session};
-            let offer = MerchantOffer {
-                base_cost_a: ItemCost {
-                    stack: ItemStack::new("minecraft:emerald", 4),
-                },
-                cost_b: None,
-                result: ItemStack::new("minecraft:glass", 3),
-                uses: 0,
-                max_uses: 100,
-                reward_exp: false,
-                special_price_diff: 0,
-                demand: 0,
-                price_multiplier: 0.0,
-                xp: 1,
-            };
-            let mut session = Session::new(vec![offer], true);
-            session.xp = 20;
-            session.level = 2;
-            let kind = game
-                .res
-                .mob_types()
-                .get("minecraft:villager")
-                .unwrap()
-                .clone();
-            let mut mob = sunrise_sim::mobs::Mob::new(
-                77,
-                kind,
-                sunrise_core::geometry::Vec3::new(0.5, 4.0, 2.5),
-                0.0,
-            );
-            mob.extra.trade = Some(Box::new(sunrise_sim::merchant::Trader {
-                xp: 20,
-                offers: session.offers.clone(),
-                ..Default::default()
-            }));
-            game.lv.entities.mobs.push(mob);
-            game.lan_open_merchant(
-                1,
-                MerchantState {
-                    session: Box::new(session),
-                    scroll: 0,
-                    dragging: false,
-                    focused: None,
-                    mob: Some(77),
-                    name: Some(sunrise_game_data::text::Text::literal("Packet timing")),
-                },
-            );
-            fn packets(
-                rx: &std::sync::mpsc::Receiver<sunrise_sim::lan::Out>,
-            ) -> (
-                Vec<sunrise_protocol::packets::play::MerchantOffers>,
-                Vec<sunrise_protocol::packets::play::ContainerSetContent>,
-            ) {
-                let mut offers = Vec::new();
-                let mut contents = Vec::new();
-                for out in rx.try_iter() {
-                    let sunrise_sim::lan::Out::Packet(body) = out else {
-                        continue;
-                    };
-                    let mut reader = sunrise_protocol::buf::Reader::new(&body);
-                    let id = reader.varint().unwrap();
-                    match Clientbound::decode(id, reader.rest()).unwrap() {
-                        sunrise_protocol::packets::play::Clientbound::MerchantOffers(packet) => {
-                            offers.push(packet)
-                        }
-                        sunrise_protocol::packets::play::Clientbound::ContainerSetContent(
-                            packet,
-                        ) => contents.push(packet),
-                        _ => {}
-                    }
+                    hardcore: false,
+                    view_distance: 10,
+                    simulation_distance: 10,
+                    dimension: "minecraft:overworld".into(),
+                    allow_flight: false,
+                    seed: 0,
+                    max_players: 20,
+                    integrated: true,
+                    levels: Default::default(),
+                    level_seeds: Default::default(),
+                };
+                let mut hub = sunrise_sim::lan::hub::Hub::new(
+                    lan,
+                    sync,
+                    encoder,
+                    config,
+                    game.loop_context.clone(),
+                );
+                let (tx, rx) = mpsc::channel();
+                let mut guest = Guest::new(
+                    Joined {
+                        conn: 1,
+                        uuid: 2,
+                        name: "Test".into(),
+                        properties: Vec::new(),
+                        info: sunrise_protocol::packets::configuration::ClientInformation::new(8),
+                        brand: String::new(),
+                        sender: PlayerSender::new(tx, Arc::default()),
+                        latency: Arc::new(AtomicI32::new(0)),
+                        address: "127.0.0.1:1".parse().unwrap(),
+                        expected: false,
+                    },
+                    1,
+                    [0.5, 4.0, 0.5],
+                    8,
+                );
+                guest.placed = true;
+                guest.dimension = "minecraft:overworld".into();
+                guest.sent_chunks.insert((0, 0));
+                if !lp.common.lv.world.chunks.contains_key(&(0, 0)) {
+                    lp.common
+                        .lv
+                        .world
+                        .chunks
+                        .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
                 }
-                (offers, contents)
-            }
-            let initial = packets(&rx).0;
-            assert_eq!(initial.len(), 1);
-            assert_eq!(initial[0].offers[0].uses, 0);
-            game.lan_select_trade(1, 0);
-            assert!(
-                packets(&rx).0.is_empty(),
-                "selecting does not resend offers"
-            );
-            let window = initial[0].container;
-            // Real ContainerClick on the merchant result slot, through the same
-            // native path as the parity harness. Vanilla notifyTrade increments
-            // uses/XP but sends no offers until the later reputation AI phase.
-            let click = sunrise_protocol::packets::play::ContainerClick {
-                container: window,
-                state: 0,
-                slot: 2,
-                button: 0,
-                input: 0,
-                changed: Vec::new(),
-                carried: None,
-            };
-            assert!(game.lan_merchant_click(1, &click));
-            let state = &game.server.lan.as_ref().unwrap().menus[&1]
-                .merchant
-                .as_ref()
-                .unwrap()
-                .merchant
-                .session;
-            assert_eq!(state.offers[0].uses, 1);
-            assert_eq!(state.xp, 21);
-            let (offers, contents) = packets(&rx);
-            assert!(
-                offers.is_empty(),
-                "a take leaves the last offer packet untouched"
-            );
-            let content = contents.last().expect("take sends real inventory contents");
-            assert_eq!(content.items[0].as_ref().unwrap().count, 4);
-            assert_eq!(content.items[2].as_ref().unwrap().count, 3);
-            assert_eq!(content.carried.as_ref().unwrap().count, 3);
-            let second = sunrise_protocol::packets::play::ContainerClick {
-                state: content.state,
-                ..click
-            };
-            assert!(game.lan_merchant_click(1, &second));
-            let (offers, contents) = packets(&rx);
-            assert!(offers.is_empty(), "the second take also keeps the snapshot");
-            let content = contents.last().expect("second take sends contents");
-            assert!(content.items[0].is_none());
-            assert!(content.items[2].is_none());
-            assert_eq!(content.carried.as_ref().unwrap().count, 6);
-            let state = &game.server.lan.as_ref().unwrap().menus[&1]
-                .merchant
-                .as_ref()
-                .unwrap()
-                .merchant
-                .session;
-            assert_eq!(state.offers[0].uses, 2);
-            assert_eq!(state.xp, 22);
-            // An actual price refresh sends the snapshot even if only uses/XP
-            // changed, and even a repeated refresh must reach the client.
-            game.lan_merchant_reputation(0, None, TradeFeedback::Current);
-            assert!(
-                packets(&rx).0.is_empty(),
-                "unrelated merchants do not refresh this menu"
-            );
-            game.lan_merchant_reputation(77, None, TradeFeedback::Current);
-            let refreshed = packets(&rx).0;
-            assert_eq!(refreshed.len(), 1);
-            assert_eq!(refreshed[0].offers[0].uses, 2);
-            assert_eq!(refreshed[0].xp, 22);
-            game.lan_merchant_reputation(77, None, TradeFeedback::Current);
-            assert_eq!(
-                packets(&rx).0.len(),
-                1,
-                "price refresh sends even an unchanged offer"
-            );
-            game.lan_guest_packet(
-                1,
-                play::Serverbound::ContainerClose(play::ContainerClose { container: window }),
-            );
-            assert!(
-                game.server.lan.as_ref().unwrap().menus[&1]
-                    .merchant
-                    .is_none()
-            );
-            assert!(packets(&rx).0.is_empty(), "closing does not resend offers");
+                guest.inventory[0] = Some(sunrise_items::items::ItemStack::new("minecraft:emerald", 8));
+                hub.guests.push(guest);
+                game.server.lan = Some(super::LanHost {
+                    hub,
+                    spawn_joins: Vec::new(),
+                    players_told_left: false,
+                    settings: super::LanSettings {
+                        port: 0,
+                        guest_commands: false,
+                        force_game_mode: false,
+                    },
+                    play: Default::default(),
+                    local_player: None,
+                    menus: Default::default(),
+                    broken: Default::default(),
+                    mob_state: Default::default(),
+                    poses: Default::default(),
+                    mob_players: Default::default(),
+                    owner: None,
+                    waypoints: Default::default(),
+                    waypoint_dead: Default::default(),
+                    commands: Default::default(),
+                    quiet: Default::default(),
+                    native_commands_sent: None,
+                    sleep_ignored: Default::default(),
+                    states: Default::default(),
+                    states_next_entity: None,
+                    idle_states: Default::default(),
+                });
 
-            // Crossing the real level-two boundary runs updateSpecialPrices while
-            // taking the result, so the new level's offers must reach the guest.
-            let mut session = Session::new(
-                game.lv.entities.mobs[0]
-                    .extra
-                    .trade
+                use sunrise_gameplay_common::game::trading_common::MerchantState;
+                use sunrise_items::items::ItemStack;
+                use sunrise_sim::merchant::{ItemCost, MerchantOffer, Session};
+                let offer = MerchantOffer {
+                    base_cost_a: ItemCost {
+                        stack: ItemStack::new("minecraft:emerald", 4),
+                    },
+                    cost_b: None,
+                    result: ItemStack::new("minecraft:glass", 3),
+                    uses: 0,
+                    max_uses: 100,
+                    reward_exp: false,
+                    special_price_diff: 0,
+                    demand: 0,
+                    price_multiplier: 0.0,
+                    xp: 1,
+                };
+                let mut session = Session::new(vec![offer], true);
+                session.xp = 20;
+                session.level = 2;
+                let kind = game
+                    .res
+                    .mob_types()
+                    .get("minecraft:villager")
+                    .unwrap()
+                    .clone();
+                let mut mob = sunrise_sim::mobs::Mob::new(
+                    77,
+                    kind,
+                    sunrise_core::geometry::Vec3::new(0.5, 4.0, 2.5),
+                    0.0,
+                );
+                mob.extra.trade = Some(Box::new(sunrise_sim::merchant::Trader {
+                    xp: 20,
+                    offers: session.offers.clone(),
+                    ..Default::default()
+                }));
+                lp.common.lv.entities.mobs.push(mob);
+                game.lan_open_merchant(lp,
+                    1,
+                    MerchantState {
+                        session: Box::new(session),
+                        scroll: 0,
+                        dragging: false,
+                        focused: None,
+                        mob: Some(77),
+                        name: Some(sunrise_game_data::text::Text::literal("Packet timing")),
+                    },
+                );
+                fn packets(
+                    rx: &std::sync::mpsc::Receiver<sunrise_sim::lan::Out>,
+                ) -> (
+                    Vec<sunrise_protocol::packets::play::MerchantOffers>,
+                    Vec<sunrise_protocol::packets::play::ContainerSetContent>,
+                ) {
+                    let mut offers = Vec::new();
+                    let mut contents = Vec::new();
+                    for out in rx.try_iter() {
+                        let sunrise_sim::lan::Out::Packet(body) = out else {
+                            continue;
+                        };
+                        let mut reader = sunrise_protocol::buf::Reader::new(&body);
+                        let id = reader.varint().unwrap();
+                        match Clientbound::decode(id, reader.rest()).unwrap() {
+                            sunrise_protocol::packets::play::Clientbound::MerchantOffers(packet) => {
+                                offers.push(packet)
+                            }
+                            sunrise_protocol::packets::play::Clientbound::ContainerSetContent(
+                                packet,
+                            ) => contents.push(packet),
+                            _ => {}
+                        }
+                    }
+                    (offers, contents)
+                }
+                let initial = packets(&rx).0;
+                assert_eq!(initial.len(), 1);
+                assert_eq!(initial[0].offers[0].uses, 0);
+                game.lan_select_trade(lp, 1, 0);
+                assert!(
+                    packets(&rx).0.is_empty(),
+                    "selecting does not resend offers"
+                );
+                let window = initial[0].container;
+                // Real ContainerClick on the merchant result slot, through the same
+                // native path as the parity harness. Vanilla notifyTrade increments
+                // uses/XP but sends no offers until the later reputation AI phase.
+                let click = sunrise_protocol::packets::play::ContainerClick {
+                    container: window,
+                    state: 0,
+                    slot: 2,
+                    button: 0,
+                    input: 0,
+                    changed: Vec::new(),
+                    carried: None,
+                };
+                assert!(game.lan_merchant_click(lp, 1, &click));
+                let state = &game.server.lan.as_ref().unwrap().menus[&1]
+                    .merchant
                     .as_ref()
                     .unwrap()
-                    .offers
-                    .clone(),
-                true,
-            );
-            session.offers[0].uses = 0;
-            session.xp = 69;
-            session.level = 2;
-            session.profession = "minecraft:cleric".into();
-            let sequences = Session::sequences_needed(
-                &game.stations().trades,
-                &session.profession,
-                session.level,
-            );
-            assert!(!sequences.is_empty(), "prepared cleric trade sets exist");
-            for id in sequences {
-                let random = sunrise_sim::merchant::sequence_random(0, &id);
-                session.sequences.insert(id, random);
-            }
-            game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                g.inventory[0] = Some(ItemStack::new("minecraft:emerald", 8));
-                g.carried = None;
-            });
-            game.lan_open_merchant(
-                1,
-                MerchantState {
-                    session: Box::new(session),
-                    scroll: 0,
-                    dragging: false,
-                    focused: None,
-                    mob: Some(77),
-                    name: Some(sunrise_game_data::text::Text::literal(
-                        "Level-up packet timing",
-                    )),
-                },
-            );
-            let opened = packets(&rx).0;
-            assert_eq!(opened.len(), 1);
-            game.lan_select_trade(1, 0);
-            assert!(packets(&rx).0.is_empty());
-            let click = sunrise_protocol::packets::play::ContainerClick {
-                container: opened[0].container,
-                state: 0,
-                ..second
-            };
-            assert!(game.lan_merchant_click(1, &click));
-            let (offers, contents) = packets(&rx);
-            assert_eq!(offers.len(), 1, "level-up price refresh sends new offers");
-            assert_eq!(offers[0].level, 3);
-            assert_eq!(offers[0].xp, 70);
-            assert_eq!(offers[0].offers[0].uses, 1);
-            assert!(offers[0].offers.len() > opened[0].offers.len());
-            let content = contents.last().expect("level-up take sends contents");
-            assert_eq!(content.items[0].as_ref().unwrap().count, 4);
-            assert_eq!(content.carried.as_ref().unwrap().count, 3);
+                    .merchant
+                    .session;
+                assert_eq!(state.offers[0].uses, 1);
+                assert_eq!(state.xp, 21);
+                let (offers, contents) = packets(&rx);
+                assert!(
+                    offers.is_empty(),
+                    "a take leaves the last offer packet untouched"
+                );
+                let content = contents.last().expect("take sends real inventory contents");
+                assert_eq!(content.items[0].as_ref().unwrap().count, 4);
+                assert_eq!(content.items[2].as_ref().unwrap().count, 3);
+                assert_eq!(content.carried.as_ref().unwrap().count, 3);
+                let second = sunrise_protocol::packets::play::ContainerClick {
+                    state: content.state,
+                    ..click
+                };
+                assert!(game.lan_merchant_click(lp, 1, &second));
+                let (offers, contents) = packets(&rx);
+                assert!(offers.is_empty(), "the second take also keeps the snapshot");
+                let content = contents.last().expect("second take sends contents");
+                assert!(content.items[0].is_none());
+                assert!(content.items[2].is_none());
+                assert_eq!(content.carried.as_ref().unwrap().count, 6);
+                let state = &game.server.lan.as_ref().unwrap().menus[&1]
+                    .merchant
+                    .as_ref()
+                    .unwrap()
+                    .merchant
+                    .session;
+                assert_eq!(state.offers[0].uses, 2);
+                assert_eq!(state.xp, 22);
+                // An actual price refresh sends the snapshot even if only uses/XP
+                // changed, and even a repeated refresh must reach the client.
+                game.lan_merchant_reputation(lp, 0, None, TradeFeedback::Current);
+                assert!(
+                    packets(&rx).0.is_empty(),
+                    "unrelated merchants do not refresh this menu"
+                );
+                game.lan_merchant_reputation(lp, 77, None, TradeFeedback::Current);
+                let refreshed = packets(&rx).0;
+                assert_eq!(refreshed.len(), 1);
+                assert_eq!(refreshed[0].offers[0].uses, 2);
+                assert_eq!(refreshed[0].xp, 22);
+                game.lan_merchant_reputation(lp, 77, None, TradeFeedback::Current);
+                assert_eq!(
+                    packets(&rx).0.len(),
+                    1,
+                    "price refresh sends even an unchanged offer"
+                );
+                game.lan_guest_packet(lp,
+                    1,
+                    play::Serverbound::ContainerClose(play::ContainerClose { container: window }),
+                );
+                assert!(
+                    game.server.lan.as_ref().unwrap().menus[&1]
+                        .merchant
+                        .is_none()
+                );
+                assert!(packets(&rx).0.is_empty(), "closing does not resend offers");
 
-            // `setLastHurtByMob` refreshes the matching buyer before event 13 and the
-            // damage packet. Another player gets anger but no offer; mobs and lethal
-            // blows show no anger. Keep the victim's same-tick cooldown throughout.
-            let gm = game
-                .server
-                .lan
-                .as_mut()
-                .unwrap()
-                .menus
-                .get_mut(&1)
-                .unwrap()
-                .merchant
-                .as_mut()
-                .unwrap();
-            assert!(
-                gm.slots[2].is_some(),
-                "the buyer could still afford the old price"
-            );
-            assert_eq!(gm.slots[0].as_ref().unwrap().count, 4);
-            gm.merchant.session.offers[0].price_multiplier = 0.2;
-            let merchant_window = gm.window;
-            let mut states = super::States::default();
-            game.lan_entities(&mut states, false, 0, None);
-            let hub = &mut game.server.lan.as_mut().unwrap().hub;
-            hub.note_joined(states.as_slice(), None);
-            assert!(hub.guests[0].tracker.is_tracking(77));
-            rx.try_iter().for_each(drop);
-
-            let at = [0.5, 4.0, 0.5];
-            game.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                game.motion,
-                Vec3::new(at[0], at[1], at[2]),
-            )));
-            bind_local_player(game, 300, 3);
-            game.lv.entities.mobs[0].ambient_timer = 0;
-            game.lv.entities.mobs[0].random = LegacyRandom::new(42);
-            let mut random = LegacyRandom::new(42);
-            let pitch = (random.next_float() - random.next_float()) * 0.2 + 1.0;
-            if buyer_first {
-                // The yes/no voice consumes the first pitch pair, then hurt consumes the second.
-                random.next_float();
-                random.next_float();
-            }
-            let record = || {
-                let mut actual = Vec::new();
-                for out in rx.try_iter() {
-                    let sunrise_sim::lan::Out::Packet(body) = out else {
-                        continue;
-                    };
-                    let mut reader = sunrise_protocol::buf::Reader::new(&body);
-                    let id = reader.varint().unwrap();
-                    match Clientbound::decode(id, reader.rest()).unwrap() {
-                        Clientbound::MerchantOffers(packet) => {
-                            let offer = &packet.offers[0];
-                            actual.push(format!(
-                                "offer:{}",
-                                offer.cost_a.count + offer.special_price
-                            ));
-                        }
-                        Clientbound::EntityEvent(packet)
-                            if packet.id == 77 && packet.event == 13 =>
-                        {
-                            actual.push("entity:13".to_owned());
-                        }
-                        Clientbound::DamageEvent(packet) if packet.id == 77 => {
-                            actual.push("damage".to_owned());
-                        }
-                        Clientbound::Sound(packet)
-                            if packet.sound.1.as_ref().is_some_and(|(name, _)| {
-                                name == "minecraft:entity.villager.no"
-                            }) =>
-                        {
-                            assert_eq!(packet.pitch.to_bits(), pitch.to_bits());
-                            actual.push("no".to_owned());
-                        }
-                        Clientbound::Sound(packet)
-                            if packet.sound.1.as_ref().is_some_and(|(name, _)| {
-                                name == "minecraft:entity.villager.hurt"
-                            }) =>
-                        {
-                            actual.push("sound".to_owned());
-                        }
-                        Clientbound::ContainerSetSlot(packet)
-                            if packet.container == merchant_window =>
-                        {
-                            assert_eq!(packet.slot, 2, "only the result slot changed");
-                            assert!(packet.item.is_none());
-                            actual.push("result:empty".to_owned());
-                        }
-                        Clientbound::ContainerSetContent(packet)
-                            if packet.container == merchant_window =>
-                        {
-                            panic!("a price refresh must not send another player's inventory");
-                        }
-                        _ => {}
-                    }
+                // Crossing the real level-two boundary runs updateSpecialPrices while
+                // taking the result, so the new level's offers must reach the guest.
+                let mut session = Session::new(
+                    lp.common.lv.entities.mobs[0]
+                        .extra
+                        .trade
+                        .as_ref()
+                        .unwrap()
+                        .offers
+                        .clone(),
+                    true,
+                );
+                session.offers[0].uses = 0;
+                session.xp = 69;
+                session.level = 2;
+                session.profession = "minecraft:cleric".into();
+                let sequences = Session::sequences_needed(
+                    &game.stations().trades,
+                    &session.profession,
+                    session.level,
+                );
+                assert!(!sequences.is_empty(), "prepared cleric trade sets exist");
+                for id in sequences {
+                    let random = sunrise_sim::merchant::sequence_random(0, &id);
+                    session.sequences.insert(id, random);
                 }
-                actual
-            };
-            let other_hit = |game: &mut crate::game::ServerGame<'_>, amount| {
-                assert_eq!(
-                    game.hurt_by_player(0, amount, Damage::player(at)),
-                    (true, false)
+                game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
+                    g.inventory[0] = Some(ItemStack::new("minecraft:emerald", 8));
+                    g.carried = None;
+                });
+                game.lan_open_merchant(lp,
+                    1,
+                    MerchantState {
+                        session: Box::new(session),
+                        scroll: 0,
+                        dragging: false,
+                        focused: None,
+                        mob: Some(77),
+                        name: Some(sunrise_game_data::text::Text::literal(
+                            "Level-up packet timing",
+                        )),
+                    },
                 );
-            };
-            let buyer_hit = |game: &mut crate::game::ServerGame<'_>, amount| {
-                assert_eq!(
-                    game.as_guest(1, |g, lp| g.hurt_by_player(0, amount, Damage::player(at))),
-                    Some((true, false))
+                let opened = packets(&rx).0;
+                assert_eq!(opened.len(), 1);
+                game.lan_select_trade(lp, 1, 0);
+                assert!(packets(&rx).0.is_empty());
+                let click = sunrise_protocol::packets::play::ContainerClick {
+                    container: opened[0].container,
+                    state: 0,
+                    ..second
+                };
+                assert!(game.lan_merchant_click(lp, 1, &click));
+                let (offers, contents) = packets(&rx);
+                assert_eq!(offers.len(), 1, "level-up price refresh sends new offers");
+                assert_eq!(offers[0].level, 3);
+                assert_eq!(offers[0].xp, 70);
+                assert_eq!(offers[0].offers[0].uses, 1);
+                assert!(offers[0].offers.len() > opened[0].offers.len());
+                let content = contents.last().expect("level-up take sends contents");
+                assert_eq!(content.items[0].as_ref().unwrap().count, 4);
+                assert_eq!(content.carried.as_ref().unwrap().count, 3);
+
+                // `setLastHurtByMob` refreshes the matching buyer before event 13 and the
+                // damage packet. Another player gets anger but no offer; mobs and lethal
+                // blows show no anger. Keep the victim's same-tick cooldown throughout.
+                let gm = game
+                    .server
+                    .lan
+                    .as_mut()
+                    .unwrap()
+                    .menus
+                    .get_mut(&1)
+                    .unwrap()
+                    .merchant
+                    .as_mut()
+                    .unwrap();
+                assert!(
+                    gm.slots[2].is_some(),
+                    "the buyer could still afford the old price"
                 );
-            };
-            if case.starts_with("sound-replaces-") {
-                let buyer = game.server_player(2).expect("buyer player handle");
-                let abort = case.ends_with("-abort");
-                let mods = vec![mod_api::ModEntry::new(
-                    "replace_on_trade_voice",
-                    Box::new(ReplaceOnTradeVoice { buyer, abort }),
-                )]
-                .into();
-                mod_platform::testing::with_mods(mods, || {
-                    if case.starts_with("sound-replaces-suspended-menu") {
-                        let mut inner = sunrise_gameplay_common::game::server_side::native_item_places::tests::guest(2);
-                        inner.dimension = "minecraft:overworld".into();
-                        game.server.lan.as_mut().unwrap().hub.guests.push(inner);
-                        game.as_guest(1, |game, lp| {
-                            game.as_guest(2, |game, lp| {
-                                // A player-owned event (such as a cloud) can refresh prices
-                                // even when that player isn't the current actor.
-                                sunrise_sim::mobs::villager::ext_mut(&mut game.lv.entities.mobs[0])
-                                    .gossips
-                                    .add(
-                                        [0, 0, 0, 2],
-                                        sunrise_sim::gossip::GossipType::MinorNegative,
-                                        sunrise_sim::gossip::REPUTATION_CHANGE_PER_EVENT,
+                assert_eq!(gm.slots[0].as_ref().unwrap().count, 4);
+                gm.merchant.session.offers[0].price_multiplier = 0.2;
+                let merchant_window = gm.window;
+                let mut states = super::States::default();
+                game.lan_entities(lp, &mut states, false, 0, None);
+                let hub = &mut game.server.lan.as_mut().unwrap().hub;
+                hub.note_joined(states.as_slice(), None);
+                assert!(hub.guests[0].tracker.is_tracking(77));
+                rx.try_iter().for_each(drop);
+
+                let at = [0.5, 4.0, 0.5];
+                lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+                    game.motion,
+                    Vec3::new(at[0], at[1], at[2]),
+                )));
+                bind_local_player(game, lp, 300, 3);
+                lp.common.lv.entities.mobs[0].ambient_timer = 0;
+                lp.common.lv.entities.mobs[0].random = LegacyRandom::new(42);
+                let mut random = LegacyRandom::new(42);
+                let pitch = (random.next_float() - random.next_float()) * 0.2 + 1.0;
+                if buyer_first {
+                    // The yes/no voice consumes the first pitch pair, then hurt consumes the second.
+                    random.next_float();
+                    random.next_float();
+                }
+                let record = || {
+                    let mut actual = Vec::new();
+                    for out in rx.try_iter() {
+                        let sunrise_sim::lan::Out::Packet(body) = out else {
+                            continue;
+                        };
+                        let mut reader = sunrise_protocol::buf::Reader::new(&body);
+                        let id = reader.varint().unwrap();
+                        match Clientbound::decode(id, reader.rest()).unwrap() {
+                            Clientbound::MerchantOffers(packet) => {
+                                let offer = &packet.offers[0];
+                                actual.push(format!(
+                                    "offer:{}",
+                                    offer.cost_a.count + offer.special_price
+                                ));
+                            }
+                            Clientbound::EntityEvent(packet)
+                                if packet.id == 77 && packet.event == 13 =>
+                            {
+                                actual.push("entity:13".to_owned());
+                            }
+                            Clientbound::DamageEvent(packet) if packet.id == 77 => {
+                                actual.push("damage".to_owned());
+                            }
+                            Clientbound::Sound(packet)
+                                if packet.sound.1.as_ref().is_some_and(|(name, _)| {
+                                    name == "minecraft:entity.villager.no"
+                                }) =>
+                            {
+                                assert_eq!(packet.pitch.to_bits(), pitch.to_bits());
+                                actual.push("no".to_owned());
+                            }
+                            Clientbound::Sound(packet)
+                                if packet.sound.1.as_ref().is_some_and(|(name, _)| {
+                                    name == "minecraft:entity.villager.hurt"
+                                }) =>
+                            {
+                                actual.push("sound".to_owned());
+                            }
+                            Clientbound::ContainerSetSlot(packet)
+                                if packet.container == merchant_window =>
+                            {
+                                assert_eq!(packet.slot, 2, "only the result slot changed");
+                                assert!(packet.item.is_none());
+                                actual.push("result:empty".to_owned());
+                            }
+                            Clientbound::ContainerSetContent(packet)
+                                if packet.container == merchant_window =>
+                            {
+                                panic!("a price refresh must not send another player's inventory");
+                            }
+                            _ => {}
+                        }
+                    }
+                    actual
+                };
+                let other_hit = |game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, amount| {
+                    assert_eq!(
+                        game.hurt_by_player(lp, 0, amount, Damage::player(at)),
+                        (true, false)
+                    );
+                };
+                let buyer_hit = |game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, amount| {
+                    assert_eq!(
+                        game.as_guest(lp, 1, |g, lp| g.hurt_by_player(lp, 0, amount, Damage::player(at))),
+                        Some((true, false))
+                    );
+                };
+                if case.starts_with("sound-replaces-") {
+                    let buyer = game.server_player(lp, 2).expect("buyer player handle");
+                    let abort = case.ends_with("-abort");
+                    let mods = vec![mod_api::ModEntry::new(
+                        "replace_on_trade_voice",
+                        Box::new(ReplaceOnTradeVoice { buyer, abort }),
+                    )]
+                    .into();
+                    mod_platform::testing::with_mods(mods, || {
+                        if case.starts_with("sound-replaces-suspended-menu") {
+                            let mut inner = sunrise_gameplay_common::game::server_side::native_item_places::tests::guest(2);
+                            inner.dimension = "minecraft:overworld".into();
+                            game.server.lan.as_mut().unwrap().hub.guests.push(inner);
+                            game.as_guest(lp, 1, |game, lp| {
+                                game.as_guest(lp, 2, |game, lp| {
+                                    // A player-owned event (such as a cloud) can refresh prices
+                                    // even when that player isn't the current actor.
+                                    sunrise_sim::mobs::villager::ext_mut(&mut lp.common.lv.entities.mobs[0])
+                                        .gossips
+                                        .add(
+                                            [0, 0, 0, 2],
+                                            sunrise_sim::gossip::GossipType::MinorNegative,
+                                            sunrise_sim::gossip::REPUTATION_CHANGE_PER_EVENT,
+                                        );
+                                    game.lan_merchant_reputation(lp,
+                                        77,
+                                        Some([0, 0, 0, 2]),
+                                        TradeFeedback::AtHurt(Some(1.0)),
                                     );
-                                game.lan_merchant_reputation(
-                                    77,
-                                    Some([0, 0, 0, 2]),
-                                    TradeFeedback::AtHurt(Some(1.0)),
-                                );
+                                })
+                                .unwrap();
                             })
                             .unwrap();
-                        })
-                        .unwrap();
-                    } else {
-                        buyer_hit(game, 1.0);
-                    }
-                });
-                let host = game.server.lan.as_ref().unwrap();
-                let buyer = host.hub.guest(1).unwrap();
-                let emeralds = buyer
-                    .inventory
-                    .iter()
-                    .flatten()
-                    .filter(|item| item.item.as_ref() == "minecraft:emerald")
-                    .map(|item| item.count)
-                    .sum::<u32>();
-                let (offers, contents) = packets(&rx);
-                if abort {
-                    assert!(
-                        buyer.menu.is_none(),
-                        "the aborted replacement did not remain open"
-                    );
-                    assert_eq!(
-                        emeralds, 0,
-                        "aborting did not duplicate the payment into inventory"
-                    );
-                    assert_eq!(
-                        buyer.carried.as_ref().unwrap().count,
-                        3,
-                        "the old cursor was restored"
-                    );
-                    let gm = host.menus[&1]
-                        .merchant
-                        .as_ref()
-                        .expect("merchant restored on abort");
-                    assert_eq!(gm.window, merchant_window);
-                    assert_eq!(gm.slots[0].as_ref().unwrap().count, 4);
-                    assert!(
-                        gm.slots[2].is_none(),
-                        "the hit's earlier reprice still applies"
-                    );
-                    assert!(
-                        contents.is_empty(),
-                        "no tentative replacement snapshot escaped"
-                    );
-                    assert_eq!(
-                        offers.len(),
-                        1,
-                        "the restored merchant window still receives its reprice"
-                    );
-                    assert_eq!(offers[0].container, merchant_window);
-                    return;
-                }
-                let replacement = buyer.menu.as_ref().expect("sound hook opened a new window");
-                assert_ne!(replacement.window, merchant_window);
-                assert!(
-                    host.menus[&1].merchant.is_none(),
-                    "the old merchant window was retired"
-                );
-                assert_eq!(emeralds, 4, "the payment went back to the buyer");
-                assert!(offers.is_empty(), "no offer packet for the retired window");
-                let content = contents
-                    .iter()
-                    .find(|packet| packet.container == replacement.window)
-                    .expect("replacement inventory snapshot");
-                let emerald = host
-                    .hub
-                    .registry_id("minecraft:item", "minecraft:emerald")
-                    .unwrap();
-                assert_eq!(
-                    content.items[9..]
+                        } else {
+                            buyer_hit(game, lp, 1.0);
+                        }
+                    });
+                    let host = game.server.lan.as_ref().unwrap();
+                    let buyer = host.hub.guest(1).unwrap();
+                    let emeralds = buyer
+                        .inventory
                         .iter()
                         .flatten()
-                        .filter(|item| item.item == emerald)
+                        .filter(|item| item.item.as_ref() == "minecraft:emerald")
                         .map(|item| item.count)
-                        .sum::<i32>(),
-                    4
-                );
-                return;
-            }
-            // Use two accepted hits in one turn with no flush or tick between them.
-            if buyer_first {
-                buyer_hit(game, 1.0);
-                other_hit(game, 3.0);
-            } else {
-                other_hit(game, 1.0);
-                buyer_hit(game, 3.0);
-            }
-            assert_eq!(game.lv.entities.mobs[0].ambient_timer, -80);
-            assert_eq!(
-                game.lv.entities.mobs[0].random.clone().next_long(),
-                random.next_long()
-            );
-            let mut actual = record();
-            assert!(!actual.iter().any(|event| event == "result:empty"));
-            game.lan_flush_effects();
-            assert!(
-                record().is_empty(),
-                "no hurt or slot packet waited for the effects flush"
-            );
-            game.lan_merchant_tick();
-            let sync = record();
-            assert_eq!(
-                sync,
-                ["result:empty"],
-                "the result must reach the client at menu broadcast"
-            );
-            actual.extend(sync);
-            game.lan_merchant_tick();
-            assert!(record().is_empty(), "an unchanged result is not resent");
-            let hub = &game.server.lan.as_ref().unwrap().hub;
-            assert_eq!(hub.guests[0].carried.as_ref().unwrap().count, 3);
-            let gm = game.server.lan.as_ref().unwrap().menus[&1]
-                .merchant
-                .as_ref()
-                .unwrap();
-            assert!(
-                gm.slots[2].is_none(),
-                "the buyer cannot afford the refreshed offer"
-            );
-            assert_eq!(
-                gm.slots[0].as_ref().unwrap().count,
-                4,
-                "payment stayed in the menu"
-            );
-            let kind = game.lv.entities.mobs[0].kind.clone();
-            game.lv
-                .entities
-                .mobs
-                .push(Mob::new(78, kind.clone(), Vec3::new(1.0, 4.0, 1.0), 0.0));
-            game.lv
-                .entities
-                .mobs
-                .push(Mob::new(79, kind, Vec3::new(1.5, 4.0, 1.0), 0.0));
-            game.admit_new_mobs(0);
-            assert!(game.mob_hits_mob(77, 5.0, Damage::mob(78, at)));
-            assert!(!game.mob_hits_mob(77, 2.0, Damage::mob(79, at)));
-            assert!(game.mob_hits_mob(77, 7.0, Damage::mob(78, at)));
-            bind_local_player(game, 300, 5);
-            assert_eq!(
-                game.hurt_by_player(0, 1000.0, Damage::player(at)),
-                (true, true)
-            );
-            game.lan_flush_effects();
-            actual.extend(record());
-            let expected = match std::env::var_os("SUNRISE_REPUTATION_ORACLE") {
-                Some(oracle) => std::fs::read_to_string(oracle)
-                    .unwrap()
-                    .lines()
-                    .find_map(|line| {
-                        line.strip_prefix(if buyer_first {
-                            "hurt_order_buyer "
-                        } else {
-                            "hurt_order "
-                        })
-                    })
-                    .unwrap()
-                    .to_owned(),
-                None if buyer_first => {
-                    "no,offer:9,entity:13,damage,sound,entity:13,result:empty".to_owned()
+                        .sum::<u32>();
+                    let (offers, contents) = packets(&rx);
+                    if abort {
+                        assert!(
+                            buyer.menu.is_none(),
+                            "the aborted replacement did not remain open"
+                        );
+                        assert_eq!(
+                            emeralds, 0,
+                            "aborting did not duplicate the payment into inventory"
+                        );
+                        assert_eq!(
+                            buyer.carried.as_ref().unwrap().count,
+                            3,
+                            "the old cursor was restored"
+                        );
+                        let gm = host.menus[&1]
+                            .merchant
+                            .as_ref()
+                            .expect("merchant restored on abort");
+                        assert_eq!(gm.window, merchant_window);
+                        assert_eq!(gm.slots[0].as_ref().unwrap().count, 4);
+                        assert!(
+                            gm.slots[2].is_none(),
+                            "the hit's earlier reprice still applies"
+                        );
+                        assert!(
+                            contents.is_empty(),
+                            "no tentative replacement snapshot escaped"
+                        );
+                        assert_eq!(
+                            offers.len(),
+                            1,
+                            "the restored merchant window still receives its reprice"
+                        );
+                        assert_eq!(offers[0].container, merchant_window);
+                        return;
+                    }
+                    let replacement = buyer.menu.as_ref().expect("sound hook opened a new window");
+                    assert_ne!(replacement.window, merchant_window);
+                    assert!(
+                        host.menus[&1].merchant.is_none(),
+                        "the old merchant window was retired"
+                    );
+                    assert_eq!(emeralds, 4, "the payment went back to the buyer");
+                    assert!(offers.is_empty(), "no offer packet for the retired window");
+                    let content = contents
+                        .iter()
+                        .find(|packet| packet.container == replacement.window)
+                        .expect("replacement inventory snapshot");
+                    let emerald = host
+                        .hub
+                        .registry_id("minecraft:item", "minecraft:emerald")
+                        .unwrap();
+                    assert_eq!(
+                        content.items[9..]
+                            .iter()
+                            .flatten()
+                            .filter(|item| item.item == emerald)
+                            .map(|item| item.count)
+                            .sum::<i32>(),
+                        4
+                    );
+                    return;
                 }
-                None => "entity:13,damage,sound,offer:9,entity:13,result:empty".to_owned(),
-            };
-            assert_eq!(actual.join(","), expected);
+                // Use two accepted hits in one turn with no flush or tick between them.
+                if buyer_first {
+                    buyer_hit(game, lp, 1.0);
+                    other_hit(game, lp, 3.0);
+                } else {
+                    other_hit(game, lp, 1.0);
+                    buyer_hit(game, lp, 3.0);
+                }
+                assert_eq!(lp.common.lv.entities.mobs[0].ambient_timer, -80);
+                assert_eq!(
+                    lp.common.lv.entities.mobs[0].random.clone().next_long(),
+                    random.next_long()
+                );
+                let mut actual = record();
+                assert!(!actual.iter().any(|event| event == "result:empty"));
+                game.lan_flush_effects(lp);
+                assert!(
+                    record().is_empty(),
+                    "no hurt or slot packet waited for the effects flush"
+                );
+                game.lan_merchant_tick();
+                let sync = record();
+                assert_eq!(
+                    sync,
+                    ["result:empty"],
+                    "the result must reach the client at menu broadcast"
+                );
+                actual.extend(sync);
+                game.lan_merchant_tick();
+                assert!(record().is_empty(), "an unchanged result is not resent");
+                let hub = &game.server.lan.as_ref().unwrap().hub;
+                assert_eq!(hub.guests[0].carried.as_ref().unwrap().count, 3);
+                let gm = game.server.lan.as_ref().unwrap().menus[&1]
+                    .merchant
+                    .as_ref()
+                    .unwrap();
+                assert!(
+                    gm.slots[2].is_none(),
+                    "the buyer cannot afford the refreshed offer"
+                );
+                assert_eq!(
+                    gm.slots[0].as_ref().unwrap().count,
+                    4,
+                    "payment stayed in the menu"
+                );
+                let kind = lp.common.lv.entities.mobs[0].kind.clone();
+                lp.common.lv
+                    .entities
+                    .mobs
+                    .push(Mob::new(78, kind.clone(), Vec3::new(1.0, 4.0, 1.0), 0.0));
+                lp.common.lv
+                    .entities
+                    .mobs
+                    .push(Mob::new(79, kind, Vec3::new(1.5, 4.0, 1.0), 0.0));
+                game.admit_new_mobs(lp, 0);
+                assert!(game.mob_hits_mob(lp, 77, 5.0, Damage::mob(78, at)));
+                assert!(!game.mob_hits_mob(lp, 77, 2.0, Damage::mob(79, at)));
+                assert!(game.mob_hits_mob(lp, 77, 7.0, Damage::mob(78, at)));
+                bind_local_player(game, lp, 300, 5);
+                assert_eq!(
+                    game.hurt_by_player(lp, 0, 1000.0, Damage::player(at)),
+                    (true, true)
+                );
+                game.lan_flush_effects(lp);
+                actual.extend(record());
+                let expected = match std::env::var_os("SUNRISE_REPUTATION_ORACLE") {
+                    Some(oracle) => std::fs::read_to_string(oracle)
+                        .unwrap()
+                        .lines()
+                        .find_map(|line| {
+                            line.strip_prefix(if buyer_first {
+                                "hurt_order_buyer "
+                            } else {
+                                "hurt_order "
+                            })
+                        })
+                        .unwrap()
+                        .to_owned(),
+                    None if buyer_first => {
+                        "no,offer:9,entity:13,damage,sound,entity:13,result:empty".to_owned()
+                    }
+                    None => "entity:13,damage,sound,offer:9,entity:13,result:empty".to_owned(),
+                };
+                assert_eq!(actual.join(","), expected);
+            });
         });
     }
 }

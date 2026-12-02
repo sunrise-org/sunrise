@@ -9,7 +9,11 @@ pub mod tests {
 
     /// A dead sheep: its table always drops at least one mutton, so the
     /// ordering against the drop list does not wait for a lucky roll.
-    pub fn sheep(game: &mut crate::game::ServerGame<'_>, damage: Damage) -> Mob {
+    pub fn sheep(
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+        damage: Damage,
+    ) -> Mob {
         game.server.next_entity += 1;
         let kind = game.res.mob_types().get("minecraft:sheep").unwrap().clone();
         let mut mob = Mob::new(
@@ -20,7 +24,7 @@ pub mod tests {
         );
         mob.health = 0.0;
         mob.last_damage = Some((damage, 0));
-        game.lv.entities.mobs.push(mob.clone());
+        lp.common.lv.entities.mobs.push(mob.clone());
         mob
     }
 }

@@ -24,94 +24,104 @@ pub(in crate::game) mod tests {
     #[ignore = "daily"]
     fn a_listener_sets_the_level_a_block_table_reads() {
         with_game(|game| {
-            game.options.dedicated = Some(Vec::new());
-            game.lv
-                .world
-                .chunks
-                .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-            let gravel = game
-                .pack
-                .assets
-                .registry
-                .default_state("minecraft:gravel")
-                .unwrap();
-            game.server.pl.lan_acting_entity = Some(42);
-            game.server.pl.lan_acting = Some(1);
-            let mut pick = ItemStack::new("minecraft:iron_pickaxe", 1);
-            pick.enchant("minecraft:fortune", 3);
-            let reads = Arc::new(Mutex::new(Vec::new()));
-            let mods = |answer| {
-                vec![ModEntry::new(
-                    "fortune",
-                    Box::new(Fortune {
-                        answer,
-                        reads: reads.clone(),
-                    }),
-                )]
-                .into()
-            };
+            game.with_turn(|game, lp| {
+                game.options.dedicated = Some(Vec::new());
+                lp.common
+                    .lv
+                    .world
+                    .chunks
+                    .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
+                let gravel = game
+                    .pack
+                    .assets
+                    .registry
+                    .default_state("minecraft:gravel")
+                    .unwrap();
+                lp.pl.lan_acting_entity = Some(42);
+                lp.pl.lan_acting = Some(1);
+                let mut pick = ItemStack::new("minecraft:iron_pickaxe", 1);
+                pick.enchant("minecraft:fortune", 3);
+                let reads = Arc::new(Mutex::new(Vec::new()));
+                let mods = |answer| {
+                    vec![ModEntry::new(
+                        "fortune",
+                        Box::new(Fortune {
+                            answer,
+                            reads: reads.clone(),
+                        }),
+                    )]
+                    .into()
+                };
 
-            let unheard = break_gravel(game, gravel, None);
-            assert!(unheard.0 < ROLLS / 2, "{unheard:?}");
-            with_mods(mods(None), || {
-                assert_eq!(break_gravel(game, gravel, None), unheard);
-            });
-            assert_eq!(reads.lock().unwrap().len(), ROLLS);
-            assert_eq!(
-                reads.lock().unwrap()[0],
-                Read {
-                    pos: POS,
-                    state: gravel.try_into_api().unwrap(),
-                    tool: None,
-                    enchantment: "minecraft:fortune".into(),
-                    level: 0,
-                    entity: Some(42),
-                }
-            );
-            reads.lock().unwrap().clear();
-
-            game.server.pl.lan_acting_entity = None;
-            game.server.pl.lan_acting = None;
-            let origin = sunrise_core::geometry::Vec3::ZERO;
-            let mut host = sunrise_sim::motion::PlayerMotion::new(game.motion, origin);
-            host.entity_id = 7;
-            game.pl.player = Some(Box::new(host));
-            with_mods(mods(None), || {
-                game.block_loot_at(POS, gravel, None);
-            });
-            game.pl.player = None;
-            assert_eq!(reads.lock().unwrap()[0].entity, Some(7));
-            reads.lock().unwrap().clear();
-
-            assert_eq!(break_gravel(game, gravel, Some(&pick)).0, ROLLS);
-            with_mods(mods(Some(0)), || {
-                assert!(break_gravel(game, gravel, Some(&pick)).0 < ROLLS / 2);
-            });
-            let first = reads.lock().unwrap().swap_remove(0);
-            assert_eq!(first.level, 3);
-            assert_eq!(first.tool.as_deref(), Some("minecraft:iron_pickaxe"));
-            reads.lock().unwrap().clear();
-
-            with_mods(mods(Some(3)), || {
-                assert_eq!(break_gravel(game, gravel, None).0, ROLLS);
+                let unheard = break_gravel(game, lp, gravel, None);
+                assert!(unheard.0 < ROLLS / 2, "{unheard:?}");
+                with_mods(mods(None), || {
+                    assert_eq!(break_gravel(game, lp, gravel, None), unheard);
+                });
+                assert_eq!(reads.lock().unwrap().len(), ROLLS);
+                assert_eq!(
+                    reads.lock().unwrap()[0],
+                    Read {
+                        pos: POS,
+                        state: gravel.try_into_api().unwrap(),
+                        tool: None,
+                        enchantment: "minecraft:fortune".into(),
+                        level: 0,
+                        entity: Some(42),
+                    }
+                );
                 reads.lock().unwrap().clear();
 
-                game.lv.entities.dropped.clear();
-                let at = BlockPos::new(POS[0], POS[1], POS[2]);
-                game.with_level(|_, level, _| level.drop_resources_now(at, gravel));
-                assert_eq!(&*game.lv.entities.dropped[0].stack.item, "minecraft:flint");
-                let level_side = reads.lock().unwrap().swap_remove(0);
-                assert_eq!(level_side.entity, None);
+                lp.pl.lan_acting_entity = None;
+                lp.pl.lan_acting = None;
+                let origin = sunrise_core::geometry::Vec3::ZERO;
+                let mut host = sunrise_sim::motion::PlayerMotion::new(game.motion, origin);
+                host.entity_id = 7;
+                lp.common.pl.player = Some(Box::new(host));
+                with_mods(mods(None), || {
+                    game.block_loot_at(lp, POS, gravel, None);
+                });
+                lp.common.pl.player = None;
+                assert_eq!(reads.lock().unwrap()[0].entity, Some(7));
                 reads.lock().unwrap().clear();
 
-                game.server.pl.combat.0.explosion_direct = Some((9, "minecraft:tnt"));
-                game.lv.world.set(POS[0], POS[1], POS[2], gravel).unwrap();
-                let center = POS.map(|c| f64::from(c) + 0.5);
-                let blast = crate::game::explosion::BlockInteraction::Destroy;
-                game.server_explode(center, 4.0, blast, false).unwrap();
-                game.server.pl.combat.0.explosion_direct = None;
-                let blast = reads.lock().unwrap().swap_remove(0);
-                assert_eq!((blast.tool, blast.entity), (None, Some(9)));
+                assert_eq!(break_gravel(game, lp, gravel, Some(&pick)).0, ROLLS);
+                with_mods(mods(Some(0)), || {
+                    assert!(break_gravel(game, lp, gravel, Some(&pick)).0 < ROLLS / 2);
+                });
+                let first = reads.lock().unwrap().swap_remove(0);
+                assert_eq!(first.level, 3);
+                assert_eq!(first.tool.as_deref(), Some("minecraft:iron_pickaxe"));
+                reads.lock().unwrap().clear();
+
+                with_mods(mods(Some(3)), || {
+                    assert_eq!(break_gravel(game, lp, gravel, None).0, ROLLS);
+                    reads.lock().unwrap().clear();
+
+                    lp.common.lv.entities.dropped.clear();
+                    let at = BlockPos::new(POS[0], POS[1], POS[2]);
+                    game.with_level(lp, |_, level, _| level.drop_resources_now(at, gravel));
+                    assert_eq!(
+                        &*lp.common.lv.entities.dropped[0].stack.item,
+                        "minecraft:flint"
+                    );
+                    let level_side = reads.lock().unwrap().swap_remove(0);
+                    assert_eq!(level_side.entity, None);
+                    reads.lock().unwrap().clear();
+
+                    lp.pl.combat.0.explosion_direct = Some((9, "minecraft:tnt"));
+                    lp.common
+                        .lv
+                        .world
+                        .set(POS[0], POS[1], POS[2], gravel)
+                        .unwrap();
+                    let center = POS.map(|c| f64::from(c) + 0.5);
+                    let blast = crate::game::explosion::BlockInteraction::Destroy;
+                    game.server_explode(lp, center, 4.0, blast, false).unwrap();
+                    lp.pl.combat.0.explosion_direct = None;
+                    let blast = reads.lock().unwrap().swap_remove(0);
+                    assert_eq!((blast.tool, blast.entity), (None, Some(9)));
+                });
             });
         });
     }
@@ -120,13 +130,14 @@ pub(in crate::game) mod tests {
     /// level random and the table's sequence stand after them.
     pub(crate) fn break_gravel(
         game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
         gravel: BlockStateId,
         tool: Option<&ItemStack>,
     ) -> (usize, i32, i32) {
-        *game.lv.world.random = LegacyRandom::new(7);
+        *lp.common.lv.world.random = LegacyRandom::new(7);
         game.server.rand_sequences = Default::default();
         let flint = (0..ROLLS)
-            .flat_map(|_| game.block_loot_at(POS, gravel, tool))
+            .flat_map(|_| game.block_loot_at(lp, POS, gravel, tool))
             .filter(|stack| &*stack.item == "minecraft:flint")
             .count();
         let seed = game.level.seed;
@@ -136,7 +147,7 @@ pub(in crate::game) mod tests {
             .get("minecraft:blocks/gravel", seed);
         (
             flint,
-            game.common.lv.world.random.next_int(),
+            lp.common.lv.world.random.next_int(),
             sequence.next_int(),
         )
     }

@@ -8,26 +8,42 @@ pub const WOLF: u32 = 73;
 pub const PLAYER_AGE: i32 = 39;
 pub const MOB_AGE: u32 = 117;
 
-pub fn living(game: &crate::game::ServerGame<'_>, id: u32) -> LivingRef {
-    game.living(game.entity(id).expect("admitted entity"))
+pub fn living(
+    game: &crate::game::ServerGame<'_>,
+    lp: &crate::game::server_side::ServerTurn,
+    id: u32,
+) -> LivingRef {
+    game.living(lp, game.entity(lp, id).expect("admitted entity"))
         .expect("living entity")
 }
 
-pub fn add_mob(game: &mut crate::game::ServerGame<'_>, id: u32, kind: &str, x: f64) {
+pub fn add_mob(
+    game: &mut crate::game::ServerGame<'_>,
+    lp: &mut crate::game::server_side::ServerTurn,
+    id: u32,
+    kind: &str,
+    x: f64,
+) {
     let kind = game.common.res.mob_types().get(kind).unwrap().clone();
     let mut mob = Mob::new(id, kind, Vec3::new(x, 80.0, 0.5), 0.0);
     mob.no_ai = true;
     mob.no_gravity = true;
     mob.ground.on_ground = true;
-    game.common.lv.entities.mobs.push(mob);
+    lp.common.lv.entities.mobs.push(mob);
 }
 
-pub fn shoot(game: &mut crate::game::ServerGame<'_>, owner: Who, kind: ProjectileKind) {
-    let at = game.common.lv.entities.mobs[0].core.position;
+pub fn shoot(
+    game: &mut crate::game::ServerGame<'_>,
+    lp: &mut crate::game::server_side::ServerTurn,
+    owner: Who,
+    kind: ProjectileKind,
+) {
+    let at = lp.common.lv.entities.mobs[0].core.position;
     let mut shot = Projectile::new(kind, at, Some(owner));
     shot.core.velocity = Vec3::new(0.0, 0.0, 2.0);
     shot.core.id = 77;
     game.apply_projectile_hit(
+        lp,
         &shot,
         Hit::Entity {
             who: Who::Mob(PIG),

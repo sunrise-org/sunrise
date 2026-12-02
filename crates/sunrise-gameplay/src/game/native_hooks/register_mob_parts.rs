@@ -287,41 +287,43 @@ mod tests {
         mod_platform::testing::with_mods(entries().into(), || {
             sunrise_gameplay_common::game::api_values::install_parts(&entries()).unwrap();
             with_game(|game| {
-                fixture_resident_column(&mut game.lv.world, (0, 0));
-                let kind = game
-                    .res
-                    .mob_types()
-                    .get("minecraft:zombie")
-                    .unwrap()
-                    .clone();
-                let mut mob = Mob::new(201, kind, Vec3::new(3.5, 65.0, 3.5), 0.0);
-                game.flush_unjoined_mob_parts(&mut mob);
+                game.with_turn(|game, lp| {
+                    fixture_resident_column(&mut lp.common.lv.world, (0, 0));
+                    let kind = game
+                        .res
+                        .mob_types()
+                        .get("minecraft:zombie")
+                        .unwrap()
+                        .clone();
+                    let mut mob = Mob::new(201, kind, Vec3::new(3.5, 65.0, 3.5), 0.0);
+                    game.flush_unjoined_mob_parts(lp, &mut mob);
 
-                let names: Vec<_> = mob.ai.goals.entries().map(|(_, n, _)| n).collect();
-                assert!(
-                    names.contains(&"HealthyGoal"),
-                    "healthy listener goal applied: {names:?}"
-                );
-                assert!(
-                    !names.contains(&"LeakedGoal"),
-                    "panicking listener goal rolled back: {names:?}"
-                );
-                let stone = game
-                    .pack
-                    .assets
-                    .registry
-                    .default_state("minecraft:stone")
-                    .unwrap();
-                assert_eq!(
-                    game.lv.world.block(2, 65, 2),
-                    stone,
-                    "healthy listener host write committed"
-                );
-                assert_eq!(
-                    game.lv.world.block(3, 65, 2),
-                    game.lv.world.air,
-                    "panicking listener host write rolled back"
-                );
+                    let names: Vec<_> = mob.ai.goals.entries().map(|(_, n, _)| n).collect();
+                    assert!(
+                        names.contains(&"HealthyGoal"),
+                        "healthy listener goal applied: {names:?}"
+                    );
+                    assert!(
+                        !names.contains(&"LeakedGoal"),
+                        "panicking listener goal rolled back: {names:?}"
+                    );
+                    let stone = game
+                        .pack
+                        .assets
+                        .registry
+                        .default_state("minecraft:stone")
+                        .unwrap();
+                    assert_eq!(
+                        lp.common.lv.world.block(2, 65, 2),
+                        stone,
+                        "healthy listener host write committed"
+                    );
+                    assert_eq!(
+                        lp.common.lv.world.block(3, 65, 2),
+                        lp.common.lv.world.air,
+                        "panicking listener host write rolled back"
+                    );
+                });
             });
         });
     }
@@ -365,24 +367,26 @@ mod tests {
         mod_platform::testing::with_mods(entries().into(), || {
             sunrise_gameplay_common::game::api_values::install_parts(&entries()).unwrap();
             with_game(|game| {
-                fixture_resident_column(&mut game.lv.world, (0, 0));
-                let kind = game
-                    .res
-                    .mob_types()
-                    .get("minecraft:zombie")
-                    .unwrap()
-                    .clone();
-                let mob = Mob::new(202, kind, Vec3::new(3.5, 65.0, 3.5), 0.0);
-                game.lv.entities.mobs.push(mob);
-                let join = game.lv.entities.mobs.last().unwrap().core.join;
-                game.flush_resident_mob_parts(202, join);
+                game.with_turn(|game, lp| {
+                    fixture_resident_column(&mut lp.common.lv.world, (0, 0));
+                    let kind = game
+                        .res
+                        .mob_types()
+                        .get("minecraft:zombie")
+                        .unwrap()
+                        .clone();
+                    let mob = Mob::new(202, kind, Vec3::new(3.5, 65.0, 3.5), 0.0);
+                    lp.common.lv.entities.mobs.push(mob);
+                    let join = lp.common.lv.entities.mobs.last().unwrap().core.join;
+                    game.flush_resident_mob_parts(lp, 202, join);
 
-                let mob = game.lv.entities.mobs.iter().find(|m| m.core.id == 202);
-                assert!(
-                    mob.is_none_or(|m| m.removed
-                        && !m.ai.goals.entries().any(|(_, n, _)| n == "ShouldNotApply")),
-                    "discarded mob stays removed and does not receive refused staged goals"
-                );
+                    let mob = lp.common.lv.entities.mobs.iter().find(|m| m.core.id == 202);
+                    assert!(
+                        mob.is_none_or(|m| m.removed
+                            && !m.ai.goals.entries().any(|(_, n, _)| n == "ShouldNotApply")),
+                        "discarded mob stays removed and does not receive refused staged goals"
+                    );
+                });
             });
         });
     }
@@ -498,96 +502,98 @@ mod tests {
         mod_platform::testing::with_mods(entries().into(), || {
             sunrise_gameplay_common::game::api_values::install_parts(&entries()).unwrap();
             with_game(|game| {
-                game.options.dedicated = Some(Vec::new());
-                for (cx, cz) in (-1..=1).flat_map(|x| (-1..=1).map(move |z| (x, z))) {
-                    fixture_resident_column(&mut game.lv.world, (cx, cz));
-                }
-                let stone = game
-                    .pack
-                    .assets
-                    .registry
-                    .default_state("minecraft:stone")
-                    .unwrap();
-                for x in 0..16 {
-                    for z in 0..16 {
-                        game.lv.world.set(x, 64, z, stone).unwrap();
+                game.with_turn(|game, lp| {
+                    game.options.dedicated = Some(Vec::new());
+                    for (cx, cz) in (-1..=1).flat_map(|x| (-1..=1).map(move |z| (x, z))) {
+                        fixture_resident_column(&mut lp.common.lv.world, (cx, cz));
                     }
-                }
-                let kind = game
-                    .res
-                    .mob_types()
-                    .get("minecraft:villager")
-                    .unwrap()
-                    .clone();
-                let mut villager = Mob::new(203, kind, Vec3::new(3.5, 65.0, 3.5), 0.0);
-                villager.ground.on_ground = true;
-                // Baby villager about to grow up on the second tick, triggering
-                // `age_boundary_reached` -> `villager_brain::refresh` -> second
-                // `register_behaviors` dispatch through production `tick_mobs`.
-                villager.extra.age = -2;
-                game.lv.entities.mobs.push(villager);
-                game.lv.world.game_time = 100;
-                game.lv.world.day_time = 3000;
+                    let stone = game
+                        .pack
+                        .assets
+                        .registry
+                        .default_state("minecraft:stone")
+                        .unwrap();
+                    for x in 0..16 {
+                        for z in 0..16 {
+                            lp.common.lv.world.set(x, 64, z, stone).unwrap();
+                        }
+                    }
+                    let kind = game
+                        .res
+                        .mob_types()
+                        .get("minecraft:villager")
+                        .unwrap()
+                        .clone();
+                    let mut villager = Mob::new(203, kind, Vec3::new(3.5, 65.0, 3.5), 0.0);
+                    villager.ground.on_ground = true;
+                    // Baby villager about to grow up on the second tick, triggering
+                    // `age_boundary_reached` -> `villager_brain::refresh` -> second
+                    // `register_behaviors` dispatch through production `tick_mobs`.
+                    villager.extra.age = -2;
+                    lp.common.lv.entities.mobs.push(villager);
+                    lp.common.lv.world.game_time = 100;
+                    lp.common.lv.world.day_time = 3000;
 
-                // Tick 1: lazy first-tick brain init pauses and dispatches `register_behaviors`.
-                game.tick_mobs().unwrap();
-                assert_eq!(calls.load(Ordering::Relaxed), 1, "first brain build fired");
-                assert_eq!(
-                    game.lv.world.block(4, 65, 4),
-                    stone,
-                    "first host write committed"
-                );
-                assert_eq!(
-                    game.lv.world.block(9, 65, 4),
-                    game.lv.world.air,
-                    "panicking host write rolled back"
-                );
-                let mob = game
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == 203)
-                    .unwrap();
-                let keys = sunrise_sim::mobs::villager_brain::entry_keys(mob).unwrap();
-                assert_eq!(
-                    keys.iter().filter(|k| k.2).count(),
-                    1,
-                    "only the healthy behavior joined (panicking one rolled back)"
-                );
+                    // Tick 1: lazy first-tick brain init pauses and dispatches `register_behaviors`.
+                    game.tick_mobs(lp).unwrap();
+                    assert_eq!(calls.load(Ordering::Relaxed), 1, "first brain build fired");
+                    assert_eq!(
+                        lp.common.lv.world.block(4, 65, 4),
+                        stone,
+                        "first host write committed"
+                    );
+                    assert_eq!(
+                        lp.common.lv.world.block(9, 65, 4),
+                        lp.common.lv.world.air,
+                        "panicking host write rolled back"
+                    );
+                    let mob = lp.common
+                        .lv
+                        .entities
+                        .mobs
+                        .iter()
+                        .find(|m| m.core.id == 203)
+                        .unwrap();
+                    let keys = sunrise_sim::mobs::villager_brain::entry_keys(mob).unwrap();
+                    assert_eq!(
+                        keys.iter().filter(|k| k.2).count(),
+                        1,
+                        "only the healthy behavior joined (panicking one rolled back)"
+                    );
 
-                // Tick 2: baby reaches adult boundary (`breeding_age` -1 -> 0) and rebuilds
-                // the brain, pausing and firing `register_behaviors` a second time.
-                game.lv.world.game_time = 101;
-                game.tick_mobs().unwrap();
-                assert_eq!(
-                    calls.load(Ordering::Relaxed),
-                    2,
-                    "brain rebuild on growth fired register_behaviors again"
-                );
-                assert_eq!(
-                    game.lv.world.block(5, 65, 4),
-                    stone,
-                    "second host write committed"
-                );
-                assert_eq!(
-                    game.lv.world.block(9, 65, 4),
-                    game.lv.world.air,
-                    "panicking host write still rolled back"
-                );
-                let mob = game
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == 203)
-                    .unwrap();
-                let keys = sunrise_sim::mobs::villager_brain::entry_keys(mob).unwrap();
-                assert_eq!(
-                    keys.iter().filter(|k| k.2).count(),
-                    1,
-                    "rebuilt brain holds exactly one healthy mod behavior"
-                );
+                    // Tick 2: baby reaches adult boundary (`breeding_age` -1 -> 0) and rebuilds
+                    // the brain, pausing and firing `register_behaviors` a second time.
+                    lp.common.lv.world.game_time = 101;
+                    game.tick_mobs(lp).unwrap();
+                    assert_eq!(
+                        calls.load(Ordering::Relaxed),
+                        2,
+                        "brain rebuild on growth fired register_behaviors again"
+                    );
+                    assert_eq!(
+                        lp.common.lv.world.block(5, 65, 4),
+                        stone,
+                        "second host write committed"
+                    );
+                    assert_eq!(
+                        lp.common.lv.world.block(9, 65, 4),
+                        lp.common.lv.world.air,
+                        "panicking host write still rolled back"
+                    );
+                    let mob = lp.common
+                        .lv
+                        .entities
+                        .mobs
+                        .iter()
+                        .find(|m| m.core.id == 203)
+                        .unwrap();
+                    let keys = sunrise_sim::mobs::villager_brain::entry_keys(mob).unwrap();
+                    assert_eq!(
+                        keys.iter().filter(|k| k.2).count(),
+                        1,
+                        "rebuilt brain holds exactly one healthy mod behavior"
+                    );
+                });
             });
         });
     }

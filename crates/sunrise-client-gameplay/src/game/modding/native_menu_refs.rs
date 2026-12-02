@@ -469,6 +469,7 @@ pub mod tests {
         Arc,
         atomic::{AtomicI32, AtomicUsize},
     };
+    use sunrise_gameplay_common::game::SideGame as _;
     use sunrise_gameplay_common::game::native_menu_refs_common::NativeMenuRefsCommonGameExt1 as _;
     use sunrise_gameplay_common::game::player_identity::PlayerIdentityGameExt1 as _;
     use sunrise_protocol::packets::configuration::ClientInformation;
@@ -532,12 +533,25 @@ pub mod tests {
     ) {
         with_panel_fixture(slots, |opening| {
             super::super::native_entity_refs::tests::with_client_game(|game| {
-                let _server =
-                    crate::game::client_side::native_client_session::tests::logged_client(game);
+                let _server = game.with_here(|game, lp| {
+                    crate::game::client_side::native_client_session::tests::logged_client(game, lp)
+                });
                 install_panel_registry(game);
                 test(game, opening);
             });
         });
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn with_panel_here(
+        slots: usize,
+        test: impl FnOnce(
+            &mut crate::game::ClientGame<'_>,
+            &mut crate::game::ClientTurn,
+            &Mutex<Option<(MenuRef, usize)>>,
+        ),
+    ) {
+        with_panel(slots, |game, opening| game.with_here(|game, lp| test(game, lp, opening)));
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -578,15 +592,15 @@ pub mod tests {
     }
 
     #[cfg(any(test, feature = "test-support"))]
-    pub(in crate::game::client_side) fn open_panel(game: &mut crate::game::ClientGame<'_>) {
+    pub(in crate::game::client_side) fn open_panel(game: &mut crate::game::ClientGame<'_>, lp: &mut crate::game::ClientTurn) {
         use sunrise_protocol::packets::play::{Clientbound, OpenScreen};
-        game.handle_packet(Clientbound::OpenScreen(OpenScreen {
+        game.handle_packet(lp, Clientbound::OpenScreen(OpenScreen {
             container: 1,
             menu: 0,
             title: sunrise_core::nbt::Tag::String("Panel".into()),
         }))
         .unwrap();
-        assert!(game.native_screen_shown());
+        assert!(game.native_screen_shown(lp));
     }
 
     /// A frame callback reads the open inventory's slot boxes while `Renderer::render` has the
@@ -594,20 +608,20 @@ pub mod tests {
     #[test]
     #[ignore = "daily"]
     fn slot_boxes_are_read_during_a_frame() {
-        with_panel(0, |game, _| {
+        with_panel_here(0, |game, lp, _| {
             // In the world, past the level load: the inventory is a screen hooks see.
             game.client.remote.as_mut().unwrap().level_load.finish();
             game.client.title.0 = None;
-            game.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+            lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
                 sunrise_core::geometry::Vec3::new(0.5, 64.0, 0.5),
             )));
             game.client.screen = super::super::Screen::Inventory;
             let menu = game
-                .player_container_menu(game.local_player().unwrap())
+                .player_container_menu(lp, game.local_player().unwrap())
                 .unwrap();
             assert!(game.client.renderer.0.is_none());
-            assert_eq!(game.menu_slot_boxes(menu), None, "no window, no boxes");
+            assert_eq!(game.menu_slot_boxes(lp, menu), None, "no window, no boxes");
             game.client
                 .render_snapshot
                 .set(Some(super::super::RenderSnapshot {
@@ -618,19 +632,19 @@ pub mod tests {
             let batch =
                 super::super::HudBatch::new([800, 600], game.client.settings.gui_scale_inputs());
             assert!(
-                game.screen_hooks_open(),
+                game.screen_hooks_open(lp),
                 "the open screen counts during a frame"
             );
             assert_eq!(game.native_client_menu_name(menu), Some("inventory"));
             assert!(
-                game.inventory_menu_slot_boxes(0, "inventory", &batch)
+                game.inventory_menu_slot_boxes(lp, 0, "inventory", &batch)
                     .is_some()
             );
-            let boxes = game.menu_slot_boxes(menu).unwrap();
+            let boxes = game.menu_slot_boxes(lp, menu).unwrap();
             assert_eq!(boxes.len(), 46);
             assert_eq!(
                 Some(boxes),
-                game.inventory_menu_slot_boxes(0, "inventory", &batch)
+                game.inventory_menu_slot_boxes(lp, 0, "inventory", &batch)
             );
         });
     }
@@ -640,27 +654,28 @@ pub mod tests {
         game: &mut crate::game::ClientGame<'_>,
         opening: &Mutex<Option<(MenuRef, usize)>>,
     ) {
-        use sunrise_gameplay_common::game::Side as _;
+        use sunrise_gameplay_common::game::SideAt;
 
+        game.with_here(|game, lp| {
         game.client.screen = super::super::Screen::Inventory;
         let batch =
             super::super::HudBatch::new([800, 600], game.client.settings.gui_scale_inputs());
         let boxes = game
-            .inventory_menu_slot_boxes(0, "inventory", &batch)
+            .inventory_menu_slot_boxes(lp, 0, "inventory", &batch)
             .unwrap();
         assert_eq!(boxes.len(), 46);
         for (index, expected_slot) in [(0, 200), (9, 9), (36, 0), (45, 504)] {
             let [x, y, w, h] = boxes[index].unwrap();
             assert_eq!(
-                game.slot_at(&batch, x + w / 2.0, y + h / 2.0),
+                game.slot_at(lp, &batch, x + w / 2.0, y + h / 2.0),
                 Some(expected_slot)
             );
         }
-        assert!(game.inventory_menu_slot_boxes(1, PANEL, &batch).is_none());
+        assert!(game.inventory_menu_slot_boxes(lp, 1, PANEL, &batch).is_none());
         game.client.screen = super::super::Screen::Playing;
-        open_panel(game);
+        open_panel(game, lp);
         let menu = game
-            .player_container_menu(game.local_player().unwrap())
+            .player_container_menu(lp, game.local_player().unwrap())
             .unwrap();
         assert_eq!(
             *opening.lock().unwrap(),
@@ -668,17 +683,19 @@ pub mod tests {
             "the same live handle and count are available during screen_opening"
         );
         assert!(
-            game.inventory_menu_slot_boxes(1, "unsupported", &batch)
+            game.inventory_menu_slot_boxes(lp, 1, "unsupported", &batch)
                 .is_none()
         );
         assert_eq!(
-            game.inventory_menu_slot_boxes(1, PANEL, &batch),
+            game.inventory_menu_slot_boxes(lp, 1, PANEL, &batch),
             Some(vec![])
         );
         assert!(
-            crate::game::ClientState::as_server_host_mut(game).is_none(),
+            SideAt::as_server_host_mut(&mut game.at(lp)).is_none(),
             "the client cannot write the live menu's data slots"
         );
+    
+        });
     }
 
     #[cfg(test)]
@@ -703,6 +720,7 @@ pub mod tests {
     /// returned holds the window.
     pub(in crate::game::client_side) fn offscreen_window(
         game: &mut crate::game::ClientGame<'_>,
+        lp: &mut crate::game::ClientTurn,
     ) -> winit::event_loop::EventLoop<()> {
         let (event_loop, window) = crate::game::native_entity_refs::tests::test_window([320, 240]);
         game.options.offscreen = true;
@@ -717,7 +735,7 @@ pub mod tests {
             sunrise_core::geometry::Vec3::ZERO,
         );
         body.entity_id = remote.entity_id;
-        game.pl.player = Some(Box::new(body));
+        lp.common.pl.player = Some(Box::new(body));
         event_loop
     }
 
@@ -742,11 +760,11 @@ pub mod tests {
         sunrise_gameplay_common::game::in_own_process(
             "game::client_side::native_menu_refs::tests::creative_boxes_follow_the_selected_tab",
             || {
-                with_panel(0, |game, _| {
-                    let _window = offscreen_window(game);
-                    game.pl.creative = true;
+                with_panel_here(0, |game, lp, _| {
+                    let _window = offscreen_window(game, lp);
+                    lp.common.pl.creative = true;
                     game.client.screen = super::super::Screen::Creative;
-                    game.refresh_creative_tabs();
+                    game.refresh_creative_tabs(lp);
                     let batch = window_batch(game);
                     let (ox, oy) = crate::game::ClientGame::creative_origin(&batch);
                     // Menu index, game slot, position on the inventory tab, shown on item tabs.
@@ -774,7 +792,8 @@ pub mod tests {
                             "items" => !t.inventory && !t.search && !t.items.is_empty(),
                             _ => t.search,
                         });
-                        let host: &dyn mod_api::ClientHost = &*game;
+                        let at = game.at_ref(lp);
+                        let host: &dyn mod_api::ClientHost = &at;
                         let menu = host.local_player().unwrap().container_menu(host).unwrap();
                         let boxes = menu.slot_boxes(host).unwrap();
                         assert_eq!(boxes.len(), 46, "{tab}");
@@ -788,7 +807,7 @@ pub mod tests {
                             );
                             if let Some((slot, (x, y), _)) = want {
                                 assert_eq!(
-                                    game.slot_at(&batch, ox + x + 8.0, oy + y + 8.0),
+                                    game.slot_at(lp, &batch, ox + x + 8.0, oy + y + 8.0),
                                     Some(slot),
                                     "{tab} slot {index}"
                                 );
@@ -853,14 +872,14 @@ pub mod tests {
                     assert_eq!(stack.count(), 17);
                     assert!(stack.components().is_none());
                 };
-                with_panel(0, |game, _| {
-                    let _window = offscreen_window(game);
+                with_panel_here(0, |game, lp, _| {
+                    let _window = offscreen_window(game, lp);
                     let batch = window_batch(game);
-                    let hover = |game: &mut crate::game::ClientGame<'_>, slot: usize| {
-                        let (ox, oy) = game.inventory_origin(&batch);
-                        let (x, y) = game.slot_position(slot);
+                    let hover = |game: &mut crate::game::ClientGame<'_>, lp: &mut crate::game::ClientTurn, slot: usize| {
+                        let (ox, oy) = game.inventory_origin(lp, &batch);
+                        let (x, y) = game.slot_position(lp, slot);
                         game.client.cursor = (ox + x + 8.0, oy + y + 8.0);
-                        ScreensClientHost::screen_hovered_stack(&*game)
+                        ScreensClientHost::screen_hovered_stack(&game.at_ref(lp))
                     };
                     let sword = game
                         .item_from_snbt(r#"{id:"minecraft:diamond_sword",count:1,components:{"minecraft:damage":5,"minecraft:enchantments":{"minecraft:sharpness":3},"minecraft:custom_name":"Blade"}}"#)
@@ -872,30 +891,30 @@ pub mod tests {
                         .unwrap()
                         .try_into_engine(game.items())
                         .unwrap();
-                    game.pl.inventory[0] = Some(sword.clone());
-                    game.pl.inventory[9] = Some(potion.clone());
-                    game.pl.inventory[10] = Some(ItemStack::new("minecraft:stone", 17));
-                    game.pl.inventory[11] = None;
-                    game.pl.armor[0] = Some(sword.clone());
+                    lp.common.pl.inventory[0] = Some(sword.clone());
+                    lp.common.pl.inventory[9] = Some(potion.clone());
+                    lp.common.pl.inventory[10] = Some(ItemStack::new("minecraft:stone", 17));
+                    lp.common.pl.inventory[11] = None;
+                    lp.common.pl.armor[0] = Some(sword.clone());
 
                     game.client.screen = super::super::Screen::Inventory;
-                    is_potion(hover(game, 9));
-                    is_stone(hover(game, 10));
-                    assert_eq!(hover(game, 11), None);
+                    is_potion(hover(game, lp, 9));
+                    is_stone(hover(game, lp, 10));
+                    assert_eq!(hover(game, lp, 11), None);
                     game.client.screen = super::super::Screen::Playing;
-                    assert_eq!(hover(game, 9), None);
+                    assert_eq!(hover(game, lp, 9), None);
 
-                    game.pl.creative = true;
+                    lp.common.pl.creative = true;
                     game.client.screen = super::super::Screen::Creative;
-                    game.refresh_creative_tabs();
+                    game.refresh_creative_tabs(lp);
                     creative_tab(game, |t| t.inventory);
-                    is_potion(hover(game, 9));
-                    is_sword(hover(game, 500));
-                    assert_eq!(hover(game, 11), None);
-                    let (ox, oy) = game.inventory_origin(&batch);
+                    is_potion(hover(game, lp, 9));
+                    is_sword(hover(game, lp, 500));
+                    assert_eq!(hover(game, lp, 11), None);
+                    let (ox, oy) = game.inventory_origin(lp, &batch);
                     let (tx, ty) = Creative::TRASH_POSITION;
                     game.client.cursor = (ox + tx + 8.0, oy + ty + 8.0);
-                    assert_eq!(ScreensClientHost::screen_hovered_stack(&*game), None);
+                    assert_eq!(ScreensClientHost::screen_hovered_stack(&game.at_ref(lp)), None);
 
                     // Seven rows: scrolled to the bottom, the first shown row is the third.
                     creative_tab(game, |t| !t.inventory && !t.search && !t.items.is_empty());
@@ -906,12 +925,12 @@ pub mod tests {
                     items[18] = potion;
                     game.client.creative_screen.0.tabs[tab].items = items;
                     game.client.creative_screen.0.forget_items();
-                    is_sword(hover(game, Creative::DISPLAY));
-                    assert_eq!(hover(game, Creative::DISPLAY + 1), None);
-                    is_stone(hover(game, Creative::DISPLAY + 2));
-                    is_sword(hover(game, 0));
+                    is_sword(hover(game, lp, Creative::DISPLAY));
+                    assert_eq!(hover(game, lp, Creative::DISPLAY + 1), None);
+                    is_stone(hover(game, lp, Creative::DISPLAY + 2));
+                    is_sword(hover(game, lp, 0));
                     game.client.creative_screen.0.scroll = 1.0;
-                    is_potion(hover(game, Creative::DISPLAY));
+                    is_potion(hover(game, lp, Creative::DISPLAY));
 
                     game.client.creative_screen.0 = Creative::from_json(&serde_json::json!({
                         "schema": 4, "item_features": {}, "potion_features": {}, "tabs": [{
@@ -923,8 +942,8 @@ pub mod tests {
                         }]
                     }))
                     .unwrap();
-                    is_stone(hover(game, Creative::DISPLAY));
-                    is_sword(hover(game, 0));
+                    is_stone(hover(game, lp, Creative::DISPLAY));
+                    is_sword(hover(game, lp, 0));
                 });
             },
         );
@@ -952,18 +971,19 @@ pub mod tests {
                         .and_then(|c| c.as_nbt().get(&JavaString::from("minecraft:custom_name")))
                         .cloned()
                 };
-                with_panel(0, |game, _| {
-                    game.pl.creative = true;
+                with_panel_here(0, |game, lp, _| {
+                    lp.common.pl.creative = true;
                     game.client.screen = super::super::Screen::Creative;
-                    game.refresh_creative_tabs();
+                    game.refresh_creative_tabs(lp);
                     creative_tab(game, |t| !t.inventory && !t.search && !t.items.is_empty());
                     let menu = game
-                        .player_container_menu(game.local_player().unwrap())
+                        .player_container_menu(lp, game.local_player().unwrap())
                         .unwrap();
-                    let host: &dyn mod_api::ClientHost = &*game;
+                    let at = game.at_ref(lp);
+                    let host: &dyn mod_api::ClientHost = &at;
                     assert_eq!(menu.creative_catalog(host), None, "no window");
 
-                    let _window = offscreen_window(game);
+                    let _window = offscreen_window(game, lp);
                     let batch = window_batch(game);
                     // A 320x240 window at GUI scale 1: leftPos (320 - 195) / 2, topPos (240 - 136) / 2.
                     assert_eq!((batch.width, batch.height), (320.0, 240.0));
@@ -992,8 +1012,9 @@ pub mod tests {
 
                     // (item, count, custom name) of each cell, from the fixture above.
                     type Want = Option<(&'static str, u32, Option<Tag>)>;
-                    let check = |game: &mut ClientGame<'_>, want: &dyn Fn(usize) -> Want| {
-                        let host: &dyn mod_api::ClientHost = &*game;
+                    let check = |game: &mut ClientGame<'_>, lp: &mut crate::game::ClientTurn, want: &dyn Fn(usize) -> Want| {
+                        let at = game.at_ref(lp);
+                        let host: &dyn mod_api::ClientHost = &at;
                         let menu = host.local_player().unwrap().container_menu(host).unwrap();
                         let cells = menu.creative_catalog(host).unwrap();
                         assert_eq!(cells.len(), 45);
@@ -1004,13 +1025,13 @@ pub mod tests {
                             assert_eq!(found, want, "cell {cell}");
                             game.client.cursor = (rect[0] + 8.0, rect[1] + 8.0);
                             assert_eq!(
-                                ScreensClientHost::screen_hovered_stack(&*game),
+                                ScreensClientHost::screen_hovered_stack(&game.at_ref(lp)),
                                 stack,
                                 "cell {cell}"
                             );
                         }
                     };
-                    check(game, &|cell| match cell {
+                    check(game, lp, &|cell| match cell {
                         0 => Some((
                             "minecraft:diamond_sword",
                             1,
@@ -1021,7 +1042,7 @@ pub mod tests {
                         _ => Some(("minecraft:stone", 17, None)),
                     });
                     game.client.creative_screen.0.scroll = 1.0;
-                    check(game, &|cell| match cell {
+                    check(game, lp, &|cell| match cell {
                         0 => Some(("minecraft:dirt", 3, None)),
                         42.. => None,
                         _ => Some(("minecraft:stone", 17, None)),
@@ -1030,11 +1051,13 @@ pub mod tests {
                     let generation = game.client.remote.as_ref().unwrap().menu.generation;
                     let stale =
                         mod_api::__private::game::menu_ref(menu.fields().player, 0, generation + 1);
-                    let host: &dyn mod_api::ClientHost = &*game;
+                    let at = game.at_ref(lp);
+                    let host: &dyn mod_api::ClientHost = &at;
                     assert_eq!(stale.creative_catalog(host), None, "stale handle");
 
                     creative_tab(game, |t| t.inventory);
-                    let host: &dyn mod_api::ClientHost = &*game;
+                    let at = game.at_ref(lp);
+                    let host: &dyn mod_api::ClientHost = &at;
                     assert_eq!(
                         menu.creative_catalog(host),
                         Some(Vec::new()),
@@ -1042,7 +1065,8 @@ pub mod tests {
                     );
 
                     game.client.screen = super::super::Screen::Inventory;
-                    let host: &dyn mod_api::ClientHost = &*game;
+                    let at = game.at_ref(lp);
+                    let host: &dyn mod_api::ClientHost = &at;
                     assert_eq!(menu.creative_catalog(host), None, "inventory screen");
 
                     game.client.screen = super::super::Screen::Creative;
@@ -1056,7 +1080,7 @@ pub mod tests {
                         }]
                     }))
                     .unwrap();
-                    check(game, &|cell| {
+                    check(game, lp, &|cell| {
                         (cell == 0).then_some(("minecraft:stone", 17, None))
                     });
                 });
@@ -1070,18 +1094,18 @@ pub mod tests {
     fn number_key_swaps_predict_with_the_undisplayed_hotbar() {
         use sunrise_gameplay_common::game::inventory_slots::MOD_MENU_SLOT_BASE;
 
-        with_panel(1, |game, _| {
-            open_panel(game);
+        with_panel_here(1, |game, lp, _| {
+            open_panel(game, lp);
             let slot = MOD_MENU_SLOT_BASE;
-            assert_eq!(game.slots(), [slot]);
+            assert_eq!(game.slots(lp), [slot]);
             let held = ItemStack::new("minecraft:stone", 5);
             let stored = ItemStack::new("minecraft:dirt", 2);
-            game.pl.inventory[2] = Some(held.clone());
-            *game.slot_mut(slot) = Some(stored.clone());
-            assert!(game.menu_ops(&[(Some(slot), 2, Input::Swap)]));
-            assert_eq!(game.pl.inventory[2], Some(stored));
-            assert_eq!(*game.slot_mut(slot), Some(held));
-            assert_eq!(game.slots(), [slot]);
+            lp.common.pl.inventory[2] = Some(held.clone());
+            *game.slot_mut(lp, slot) = Some(stored.clone());
+            assert!(game.menu_ops(lp, &[(Some(slot), 2, Input::Swap)]));
+            assert_eq!(lp.common.pl.inventory[2], Some(stored));
+            assert_eq!(*game.slot_mut(lp, slot), Some(held));
+            assert_eq!(game.slots(lp), [slot]);
         });
     }
 
@@ -1229,12 +1253,12 @@ pub mod tests {
         sunrise_gameplay_common::game::in_own_process(
             "game::client_side::native_menu_refs::tests::quick_craft_slot_count_and_cancel_cover_takeover_split_and_next_click",
             || {
-                with_panel(0, |game, _| {
-                    let _window = offscreen_window(game);
+                with_panel_here(0, |game, lp, _| {
+                    let _window = offscreen_window(game, lp);
                     let batch = window_batch(game);
                     game.client.screen = super::super::Screen::Inventory;
                     let player = game.local_player().unwrap();
-                    let menu = game.player_container_menu(player).unwrap();
+                    let menu = game.player_container_menu(lp, player).unwrap();
                     let stale = mod_api::__private::game::menu_ref(
                         player,
                         menu.fields().window,
@@ -1243,84 +1267,84 @@ pub mod tests {
 
                     // No active drag: count is None and cancel is a no-op.
                     assert_eq!(
-                        MenusClientBackend::menu_quick_craft_slot_count(&*game, menu),
+                        MenusClientBackend::menu_quick_craft_slot_count(&game.at_ref(lp), menu),
                         None
                     );
-                    assert!(!MenusClientBackendMut::menu_cancel_quick_craft(game, menu));
+                    assert!(!MenusClientBackendMut::menu_cancel_quick_craft(&mut game.at(lp), menu));
                     assert_eq!(
-                        MenusClientBackend::menu_quick_craft_slot_count(&*game, stale),
+                        MenusClientBackend::menu_quick_craft_slot_count(&game.at_ref(lp), stale),
                         None
                     );
-                    assert!(!MenusClientBackendMut::menu_cancel_quick_craft(game, stale));
+                    assert!(!MenusClientBackendMut::menu_cancel_quick_craft(&mut game.at(lp), stale));
 
-                    let move_to_slot = |game: &mut crate::game::ClientGame<'_>, slot: usize| {
-                        let (ox, oy) = game.inventory_origin(&batch);
-                        let (x, y) = game.slot_position(slot);
+                    let move_to_slot = |game: &mut crate::game::ClientGame<'_>, lp: &mut crate::game::ClientTurn, slot: usize| {
+                        let (ox, oy) = game.inventory_origin(lp, &batch);
+                        let (x, y) = game.slot_position(lp, slot);
                         game.client.cursor = (ox + x + 8.0, oy + y + 8.0);
                     };
 
                     // 1. Takeover before the second accepted slot:
                     // Press LMB with carried stack over slot 9 -> 1 accepted slot -> cancel -> release does not commit.
                     let stone = ItemStack::new("minecraft:stone", 10);
-                    game.common.pl.carried = Some(stone.clone());
-                    move_to_slot(game, 9);
-                    assert!(game.inventory_press(false));
+                    lp.common.pl.carried = Some(stone.clone());
+                    move_to_slot(game, lp, 9);
+                    assert!(game.inventory_press(lp, false));
                     assert_eq!(
-                        MenusClientBackend::menu_quick_craft_slot_count(&*game, menu),
+                        MenusClientBackend::menu_quick_craft_slot_count(&game.at_ref(lp), menu),
                         Some(1)
                     );
-                    assert!(!MenusClientBackendMut::menu_cancel_quick_craft(game, stale));
-                    assert!(MenusClientBackendMut::menu_cancel_quick_craft(game, menu));
+                    assert!(!MenusClientBackendMut::menu_cancel_quick_craft(&mut game.at(lp), stale));
+                    assert!(MenusClientBackendMut::menu_cancel_quick_craft(&mut game.at(lp), menu));
                     assert_eq!(
-                        MenusClientBackend::menu_quick_craft_slot_count(&*game, menu),
+                        MenusClientBackend::menu_quick_craft_slot_count(&game.at_ref(lp), menu),
                         None
                     );
-                    assert!(!MenusClientBackendMut::menu_cancel_quick_craft(game, menu));
+                    assert!(!MenusClientBackendMut::menu_cancel_quick_craft(&mut game.at(lp), menu));
                     // Physical release reaches normal cleanup and is swallowed without moving items.
-                    assert!(game.inventory_mouse_release(false));
-                    assert_eq!(game.common.pl.carried, Some(stone.clone()));
-                    assert_eq!(game.common.pl.inventory[9], None);
+                    assert!(game.inventory_mouse_release(lp, false));
+                    assert_eq!(lp.common.pl.carried, Some(stone.clone()));
+                    assert_eq!(lp.common.pl.inventory[9], None);
 
                     // 2. Next independent click after cancellation works cleanly:
                     // Press & release LMB over slot 10 places the carried stack there.
-                    move_to_slot(game, 10);
-                    assert!(game.inventory_press(false));
+                    move_to_slot(game, lp, 10);
+                    assert!(game.inventory_press(lp, false));
                     assert_eq!(
-                        MenusClientBackend::menu_quick_craft_slot_count(&*game, menu),
+                        MenusClientBackend::menu_quick_craft_slot_count(&game.at_ref(lp), menu),
                         Some(1)
                     );
-                    assert!(!game.inventory_mouse_release(false));
-                    assert_eq!(game.common.pl.carried, None);
-                    assert_eq!(game.common.pl.inventory[10], Some(stone.clone()));
+                    assert!(!game.inventory_mouse_release(lp, false));
+                    assert_eq!(lp.common.pl.carried, None);
+                    assert_eq!(lp.common.pl.inventory[10], Some(stone.clone()));
 
                     // 3. Ordinary splitting after the second accepted slot:
                     // Carry 10 stone, press on slot 11 (1 slot), drag to slot 12 (2 slots), release -> 5 each.
-                    game.common.pl.inventory[10] = None;
-                    game.common.pl.carried = Some(stone);
-                    move_to_slot(game, 11);
-                    assert!(game.inventory_press(false));
+                    lp.common.pl.inventory[10] = None;
+                    lp.common.pl.carried = Some(stone);
+                    move_to_slot(game, lp, 11);
+                    assert!(game.inventory_press(lp, false));
                     assert_eq!(
-                        MenusClientBackend::menu_quick_craft_slot_count(&*game, menu),
+                        MenusClientBackend::menu_quick_craft_slot_count(&game.at_ref(lp), menu),
                         Some(1)
                     );
-                    move_to_slot(game, 12);
-                    assert!(game.inventory_drag_move());
+                    move_to_slot(game, lp, 12);
+                    assert!(game.inventory_drag_move(lp));
                     assert_eq!(
-                        MenusClientBackend::menu_quick_craft_slot_count(&*game, menu),
+                        MenusClientBackend::menu_quick_craft_slot_count(&game.at_ref(lp), menu),
                         Some(2)
                     );
-                    assert!(!game.inventory_mouse_release(false));
+                    assert!(!game.inventory_mouse_release(lp, false));
                     assert_eq!(
-                        MenusClientBackend::menu_quick_craft_slot_count(&*game, menu),
+                        MenusClientBackend::menu_quick_craft_slot_count(&game.at_ref(lp), menu),
                         None
                     );
-                    assert_eq!(game.common.pl.carried, None);
+                    assert_eq!(lp.common.pl.carried, None);
                     assert_eq!(
-                        game.common.pl.inventory[11],
+                        lp.common.pl.inventory[11],
                         Some(ItemStack::new("minecraft:stone", 5))
                     );
                     assert_eq!(
-                        game.common.pl.inventory[12],
+                        lp.common.pl.inventory[12],
                         Some(ItemStack::new("minecraft:stone", 5))
                     );
                 });

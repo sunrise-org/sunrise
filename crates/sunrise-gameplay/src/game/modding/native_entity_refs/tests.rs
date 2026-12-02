@@ -50,10 +50,11 @@ pub fn collect_entities_in(
 
 pub fn collect_game_all_entities(
     game: &crate::game::ServerGame<'_>,
+    lp: &crate::game::server_side::ServerTurn,
     level: LevelRef,
 ) -> Result<Vec<EntityRef>, LevelReadError> {
     let mut entities = Vec::new();
-    let _ = game.level_visit_all_entities(level, &mut |entity| {
+    let _ = game.level_visit_all_entities(lp, level, &mut |entity| {
         entities.push(entity);
         ControlFlow::Continue(())
     })?;
@@ -62,12 +63,13 @@ pub fn collect_game_all_entities(
 
 pub fn collect_game_entities_in(
     game: &crate::game::ServerGame<'_>,
+    lp: &crate::game::server_side::ServerTurn,
     level: LevelRef,
     min: [f64; 3],
     max: [f64; 3],
 ) -> Result<Vec<EntityRef>, LevelReadError> {
     let mut entities = Vec::new();
-    let _ = game.level_visit_entities_in(level, min, max, &mut |entity| {
+    let _ = game.level_visit_entities_in(lp, level, min, max, &mut |entity| {
         entities.push(entity);
         ControlFlow::Continue(())
     })?;
@@ -75,20 +77,23 @@ pub fn collect_game_entities_in(
 }
 
 pub fn prepare_entity_ticking_neighborhood(
-    game: &mut crate::game::ServerGame<'_>,
+    _game: &mut crate::game::ServerGame<'_>,
+    lp: &mut crate::game::server_side::ServerTurn,
     center: sunrise_core::position::ChunkPos,
 ) {
     for z in center.z - 2..=center.z + 2 {
         for x in center.x - 2..=center.x + 2 {
-            if !game.lv.world.chunks.contains_key(&(x, z)) {
+            if !lp.common.lv.world.chunks.contains_key(&(x, z)) {
                 let mut chunk = sunrise_level::chunk::Chunk::empty(x, z);
                 // A ticking column is lit (`ChunkMap.prepareTickingChunk`); `forceload` waits for it.
                 chunk.lit = true;
-                game.lv
+                lp.common
+                    .lv
                     .world
                     .chunks
                     .insert((x, z), std::sync::Arc::new(chunk));
-                game.lv
+                lp.common
+                    .lv
                     .block_ticks
                     .add_empty_chunk(sunrise_core::position::ChunkPos::new(x, z))
                     .unwrap();
@@ -98,34 +103,45 @@ pub fn prepare_entity_ticking_neighborhood(
 }
 
 /// Bind the fixture body's canonical identity before configuring its acting context.
-pub fn bind_local_player(game: &mut crate::game::ServerGame<'_>, id: u32, uuid: u128) {
+pub fn bind_local_player(
+    game: &mut crate::game::ServerGame<'_>,
+    lp: &mut crate::game::server_side::ServerTurn,
+    id: u32,
+    uuid: u128,
+) {
     game.server.next_entity = game.server.next_entity.max(id);
-    game.pl
+    lp.common
+        .pl
         .player
         .as_mut()
         .expect("fixture player body")
         .entity_id = i32::try_from(id).expect("fixture entity ID fits the protocol");
     game.level.player_uuid = Some(sunrise_sim::lan::playerdata::uuid_ints(uuid));
-    game.bind_local_player_residency();
-    game.server.pl.lan_acting_entity = Some(id);
-    game.server.pl.lan_acting_uuid = Some(uuid);
+    game.bind_local_player_residency(lp);
+    lp.pl.lan_acting_entity = Some(id);
+    lp.pl.lan_acting_uuid = Some(uuid);
 }
 
 /// Install the server record backing a fixture's already configured acting body.
-pub fn bind_acting_guest(game: &mut crate::game::ServerGame<'_>) {
+pub fn bind_acting_guest(
+    game: &mut crate::game::ServerGame<'_>,
+    lp: &mut crate::game::server_side::ServerTurn,
+) {
     use std::sync::{
         Arc,
         atomic::{AtomicI32, AtomicUsize},
     };
     use sunrise_protocol::packets::configuration::ClientInformation;
     use sunrise_sim::lan::{Joined, NetConfig, PlayerSender, guest::Guest, hub::HubConfig};
-    let conn = game.server.pl.lan_acting.unwrap();
-    let id = game.server.pl.lan_acting_entity.unwrap();
-    let uuid = game.server.pl.lan_acting_uuid.unwrap();
-    let name = game.server.pl.lan_acting_name.clone().unwrap();
-    let at = game.pl.player.as_ref().unwrap().position;
+    let conn = lp.pl.lan_acting.unwrap();
+    let id = lp.pl.lan_acting_entity.unwrap();
+    let uuid = lp.pl.lan_acting_uuid.unwrap();
+    let name = lp.pl.lan_acting_name.clone().unwrap();
+    let at = lp.common.pl.player.as_ref().unwrap().position;
+    let dimension = lp.common.lv.dim.id().to_owned();
     game.server.next_entity = game.server.next_entity.max(id);
     game.lan_host(
+        lp,
         crate::game::server_side::lan::LanSettings {
             port: 0,
             guest_commands: false,
@@ -143,7 +159,7 @@ pub fn bind_acting_guest(game: &mut crate::game::ServerGame<'_>) {
             hardcore: false,
             view_distance: 2,
             simulation_distance: 2,
-            dimension: game.lv.dim.id().to_owned(),
+            dimension,
             allow_flight: true,
             seed: 0,
             max_players: 2,
@@ -173,7 +189,7 @@ pub fn bind_acting_guest(game: &mut crate::game::ServerGame<'_>) {
     );
     guest.placed = true;
     game.server.lan.as_mut().unwrap().hub.guests.push(guest);
-    game.reset_entity_residency();
+    game.reset_entity_residency(lp);
 }
 
 pub fn with_game(test: impl FnOnce(&mut crate::game::ServerGame<'_>)) {
@@ -183,7 +199,13 @@ pub fn with_game(test: impl FnOnce(&mut crate::game::ServerGame<'_>)) {
 /// Loads the origin column and its ticking neighbours so entity handles at the origin are accessible.
 pub fn with_resident_game(test: impl FnOnce(&mut crate::game::ServerGame<'_>)) {
     with_game(|game| {
-        prepare_entity_ticking_neighborhood(game, sunrise_core::position::ChunkPos::new(0, 0));
+        game.with_turn(|game, lp| {
+            prepare_entity_ticking_neighborhood(
+                game,
+                lp,
+                sunrise_core::position::ChunkPos::new(0, 0),
+            );
+        });
         test(game);
     });
 }
@@ -261,21 +283,23 @@ fn with_fixture_game(
     let mut game =
         crate::game::ServerGame::new(&resources, pack, options, settings, None, offline_profiles)
             .unwrap();
-    game.reset_entity_residency();
-    game.native_lifecycle.begin_open(role.native_authority());
+    game.with_turn(|game, lp| {
+        game.reset_entity_residency(lp);
+        game.native_lifecycle.begin_open(role.native_authority());
 
-    // A game that opened its world resolves its parts; the harness stops
-    // short of the open, so do it here for the by-state part table.
-    resolve_parts(&game).unwrap();
-    game.install_root_block_transformers();
-    // The title's save folder is under the working directory: give each test its own, so a
-    // test that saves leaves the checkout clean and parallel tests don't share files.
-    game.server.lv.save.0 = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(
-        saves.path().to_path_buf(),
-        sunrise_sim::save::LevelShape::OVERWORLD,
-        Some(Default::default()),
-    ));
-    game.refresh_attachment_codec_context();
+        // A game that opened its world resolves its parts; the harness stops
+        // short of the open, so do it here for the by-state part table.
+        resolve_parts(&*game, &*lp).unwrap();
+        game.install_root_block_transformers();
+        // The title's save folder is under the working directory: give each test its own, so a
+        // test that saves leaves the checkout clean and parallel tests don't share files.
+        lp.lv.save.0 = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(
+            saves.path().to_path_buf(),
+            sunrise_sim::save::LevelShape::OVERWORLD,
+            Some(Default::default()),
+        ));
+        game.refresh_attachment_codec_context(lp);
+    });
     test(&mut game);
 }
 
@@ -455,12 +479,17 @@ pub fn load_server_resources_uncached(
 }
 
 /// A world with block `support` at (5, 64, 5) and a powered lever on its east face.
-pub fn lever_on(game: &mut crate::game::ServerGame<'_>, support: &str) {
+pub fn lever_on(
+    game: &mut crate::game::ServerGame<'_>,
+    lp: &mut crate::game::server_side::ServerTurn,
+    support: &str,
+) {
     use std::sync::Arc;
     use sunrise_level::chunk::Chunk;
 
     game.options.dedicated = Some(Vec::new());
-    game.lv
+    lp.common
+        .lv
         .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
@@ -475,8 +504,8 @@ pub fn lever_on(game: &mut crate::game::ServerGame<'_>, support: &str) {
                 .collect(),
         })
         .unwrap();
-    game.lv.world.set(5, 64, 5, support).unwrap();
-    game.lv.world.set(6, 64, 5, lever).unwrap();
+    lp.common.lv.world.set(5, 64, 5, support).unwrap();
+    lp.common.lv.world.set(6, 64, 5, lever).unwrap();
 }
 
 /// A plain piston pushing east at (5, `y`, 5) with `block` at (6, `y`, 5) and `above` on top
@@ -485,6 +514,7 @@ pub fn lever_on(game: &mut crate::game::ServerGame<'_>, support: &str) {
 /// the moving blocks of another.
 pub fn piston_pulls_above(
     game: &mut crate::game::ServerGame<'_>,
+    lp: &mut crate::game::server_side::ServerTurn,
     y: i32,
     block: &str,
     above: &str,
@@ -493,7 +523,7 @@ pub fn piston_pulls_above(
     let registry = game.pack.assets.registry;
     let state = |name: &str| registry.default_state(name).unwrap();
     let air = state("minecraft:air");
-    game.with_level(|b, level, ticks| {
+    game.with_level(lp, |b, level, ticks| {
         let piston = |extended: &str| {
             registry
                 .resolve(&sunrise_world::chunk::BlockState {

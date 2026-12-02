@@ -2614,28 +2614,28 @@ impl crate::game::ClientGame<'_> {
 
 #[cfg(all(feature = "client", any(test, feature = "test-support")))]
 impl ClientGame<'_> {
-    pub fn test_set_pointer_grab(&self, grab: bool) -> bool {
-        self.set_pointer_grab(grab)
+    pub fn test_set_pointer_grab(&self, lp: &crate::game::ClientTurn, grab: bool) -> bool {
+        self.set_pointer_grab(lp, grab)
     }
 
     pub fn test_pointer_grabbed(&self) -> bool {
         self.pointer_grabbed()
     }
 
-    pub fn test_apply_pointer_grab_request(&mut self) {
-        self.apply_pointer_grab_request();
+    pub fn test_apply_pointer_grab_request(&mut self, lp: &mut crate::game::ClientTurn) {
+        self.apply_pointer_grab_request(lp);
     }
 
-    pub fn test_grabbed_pointer_motion(&mut self, delta: [f64; 2]) {
-        self.grabbed_pointer_motion(delta);
+    pub fn test_grabbed_pointer_motion(&mut self, lp: &mut crate::game::ClientTurn, delta: [f64; 2]) {
+        self.grabbed_pointer_motion(lp, delta);
     }
 
     pub fn test_mod_screen_grabs_pointer(&self) -> bool {
         self.mod_screen_grabs_pointer()
     }
 
-    pub fn test_screen_pointer_motion(&self, delta: [f64; 2]) {
-        self.screen_pointer_motion(delta);
+    pub fn test_screen_pointer_motion(&self, lp: &crate::game::ClientTurn, delta: [f64; 2]) {
+        self.screen_pointer_motion(lp, delta);
     }
 
     pub fn test_screen_grab(&self) -> bool {

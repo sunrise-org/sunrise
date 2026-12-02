@@ -722,8 +722,8 @@ impl crate::game::ServerGame<'_> {
         );
     }
     #[cfg(any(test, feature = "test-support"))]
-    pub fn interact_leash(&mut self, index: usize, item: &str) -> bool {
-        self.interact_leash_with_item_context(index, item).is_some()
+    pub fn interact_leash(&mut self, lp: &mut crate::game::server_side::ServerTurn, index: usize, item: &str) -> bool {
+        self.interact_leash_with_item_context(lp, index, item).is_some()
     }
     /// `LeadItem.useOn` on the fence the crosshair hits.
     pub(in crate::game::server_side) fn interact_knot(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> bool {

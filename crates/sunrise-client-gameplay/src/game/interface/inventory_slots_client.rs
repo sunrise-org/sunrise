@@ -829,32 +829,32 @@ mod plain_stack_decorations_tests {
         ) {
             return;
         }
-        with_game_role_client(fixture_root(), ExecutionRole::Client, |g| {
+        with_game_role_client(fixture_root(), ExecutionRole::Client, |g| g.with_here(|g, lp| {
             let plain = ItemStack::new("minecraft:stone", 1);
 
             // Plain stack with count 1 and no count_text (or empty count_text): 0 vertices.
             let mut batch = HudBatch::scratch([320, 240]);
-            g.draw_vanilla_item_decorations(&mut batch, &plain, 16.0, 24.0, None);
+            g.draw_vanilla_item_decorations(lp, &mut batch, &plain, 16.0, 24.0, None);
             assert!(batch.vertices.is_empty());
-            g.draw_vanilla_item_decorations(&mut batch, &plain, 16.0, 24.0, Some(""));
+            g.draw_vanilla_item_decorations(lp, &mut batch, &plain, 16.0, 24.0, Some(""));
             assert!(batch.vertices.is_empty());
 
             // Non-unit count still renders count glyphs.
             let stacked = ItemStack::new("minecraft:stone", 12);
-            g.draw_vanilla_item_decorations(&mut batch, &stacked, 16.0, 24.0, None);
+            g.draw_vanilla_item_decorations(lp, &mut batch, &stacked, 16.0, 24.0, None);
             assert!(!batch.vertices.is_empty(), "count > 1 must still draw");
 
             // Damaged tool still renders durability bar.
             batch.vertices.clear();
             let mut damaged = ItemStack::new("minecraft:diamond_pickaxe", 1);
             damaged.damage = 10;
-            g.draw_vanilla_item_decorations(&mut batch, &damaged, 16.0, 24.0, Some(""));
+            g.draw_vanilla_item_decorations(lp, &mut batch, &damaged, 16.0, 24.0, Some(""));
             assert!(!batch.vertices.is_empty(), "damage > 0 must still draw bar");
 
             // Active cooldown still renders cooldown overlay on an otherwise plain stack.
             batch.vertices.clear();
-            g.common.pl.cooldowns.add(Arc::from("minecraft:stone"), 40);
-            g.draw_vanilla_item_decorations(&mut batch, &plain, 16.0, 24.0, Some(""));
+            lp.common.pl.cooldowns.add(Arc::from("minecraft:stone"), 40);
+            g.draw_vanilla_item_decorations(lp, &mut batch, &plain, 16.0, 24.0, Some(""));
             assert!(
                 !batch.vertices.is_empty(),
                 "active cooldown must bypass plain-stack fast path"
@@ -888,6 +888,7 @@ mod plain_stack_decorations_tests {
                     surface: &mut b,
                     clip: None,
                     tooltip_font: None,
+                    lp: &*lp,
                 };
                 assert!(ctx.item_stack(s, [16.0, 24.0], 16.0));
                 drop(ctx);
@@ -928,7 +929,7 @@ mod plain_stack_decorations_tests {
                 v_blue, v_clear,
                 "clearing components must draw default potion"
             );
-        });
+        }));
     }
 
     #[test]
@@ -1094,7 +1095,7 @@ mod plain_stack_decorations_tests {
             s
         }
 
-        with_game_role_client(fixture_root(), ExecutionRole::Client, |g| {
+        with_game_role_client(fixture_root(), ExecutionRole::Client, |g| g.with_here(|g, lp| {
             let (rss0, _hwm0) = rss_kib();
             let plain_ids: Vec<Arc<str>> = g
                 .common
@@ -1219,8 +1220,9 @@ mod plain_stack_decorations_tests {
                         let y = 20.0 + (i / 10) as f32 * 18.0;
                         let eng = sunrise_gameplay_common::game::api_values::stack_value(api_stack)
                             .unwrap();
-                        let owner = g.player_owner(Some(&eng));
+                        let owner = g.player_owner(lp, Some(&eng));
                         let st = g.resolve_item(
+                            lp,
                             &eng,
                             sunrise_assets::item_model::DisplayContext::Gui,
                             Some(&owner),
@@ -1237,7 +1239,7 @@ mod plain_stack_decorations_tests {
                             y,
                             g.client.glint_frame,
                         );
-                        g.draw_item_decorations(&mut expected, &eng, x, y, Some(""));
+                        g.draw_item_decorations(lp, &mut expected, &eng, x, y, Some(""));
                     }
                     g.client.client_pack.item_renderer.end_gui_frame();
                     Some(bytemuck::cast_slice::<_, u8>(&expected.vertices).to_vec())
@@ -1252,6 +1254,7 @@ mod plain_stack_decorations_tests {
                         surface: &mut batch,
                         clip: None,
                         tooltip_font: None,
+                        lp: &*lp,
                     };
                     for (i, api_stack) in page.iter().enumerate() {
                         let x = 200.0 + (i % 10) as f32 * 18.0;
@@ -1283,6 +1286,7 @@ mod plain_stack_decorations_tests {
                             surface: &mut batch,
                             clip: None,
                             tooltip_font: None,
+                            lp: &*lp,
                         };
                         for (i, api_stack) in page.iter().enumerate() {
                             let x = 200.0 + (i % 10) as f32 * 18.0;
@@ -1305,9 +1309,9 @@ mod plain_stack_decorations_tests {
                                 .gui_encode_stack(api_stack, item, batch.scale.max(1.0))
                                 .unwrap();
                             let t1 = std::time::Instant::now();
-                            g.draw_item_model(&mut batch, &eng, x, y, 0);
+                            g.draw_item_model(lp, &mut batch, &eng, x, y, 0);
                             let t2 = std::time::Instant::now();
-                            g.draw_item_decorations(&mut batch, &eng, x, y, Some(""));
+                            g.draw_item_decorations(lp, &mut batch, &eng, x, y, Some(""));
                             let t3 = std::time::Instant::now();
                             ns_cross += (t1 - t0).as_nanos();
                             ns_model += (t2 - t1).as_nanos();
@@ -1364,6 +1368,7 @@ mod plain_stack_decorations_tests {
                     surface: &mut batch,
                     clip: None,
                     tooltip_font: None,
+                    lp: &*lp,
                 };
                 for (i, id) in page.iter().enumerate() {
                     let s = make_api_stack(id.as_ref(), None);
@@ -1386,6 +1391,6 @@ mod plain_stack_decorations_tests {
                 (rss1 as i64 - rss0 as i64) as f64 / 1024.0,
                 hwm1 as f64 / 1024.0,
             );
-        });
+        }));
     }
 }

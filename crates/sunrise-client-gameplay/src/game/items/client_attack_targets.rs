@@ -157,6 +157,7 @@ pub mod tests {
 
     pub fn finish_login(
         game: &mut crate::game::ClientGame<'_>,
+        lp: &mut crate::game::ClientTurn,
         server: &mut sunrise_protocol::connection::Connection,
     ) {
         use sunrise_protocol::packets::{Empty, configuration as cfg, login};
@@ -185,7 +186,7 @@ pub mod tests {
         server
             .send(&cfg::Clientbound::FinishConfiguration(Empty).encode())
             .unwrap();
-        game.acknowledge_test_configuration();
+        game.acknowledge_test_configuration(lp);
         let (id, payload) = server.recv().unwrap();
         assert!(matches!(
             cfg::Serverbound::decode(id, &payload).unwrap(),
@@ -196,10 +197,11 @@ pub mod tests {
     /// A FIFO swing packet fences the real connection's outgoing attack packets.
     pub fn sent_attacks(
         game: &crate::game::ClientGame<'_>,
+        lp: &crate::game::ClientTurn,
         server: &mut sunrise_protocol::connection::Connection,
     ) -> Vec<i32> {
         use sunrise_protocol::packets::{Empty, play::Serverbound as S};
-        game.send(S::Punch(Empty));
+        game.send(lp, S::Punch(Empty));
         receive_attacks(server)
     }
 }

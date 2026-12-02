@@ -1126,8 +1126,8 @@ impl crate::game::ClientGame<'_> {
 #[cfg(any(test, feature = "test-support"))]
 impl crate::game::ClientGame<'_> {
     #[cfg(any(test, feature = "test-support"))]
-    pub fn hud(&mut self, size: [u32; 2]) -> HudBatch {
-        self.hud_with_reload(size, None)
+    pub fn hud(&mut self, lp: &mut ClientTurn, size: [u32; 2]) -> HudBatch {
+        self.hud_with_reload(lp, size, None)
     }
 }
 #[cfg(feature = "client")]

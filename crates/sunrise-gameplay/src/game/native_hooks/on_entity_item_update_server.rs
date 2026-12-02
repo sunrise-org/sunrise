@@ -220,10 +220,12 @@ pub mod on_entity_item_update_tests {
     use super::*;
 
     /// One stack of `item` at rest on the floor, a pickup delay of 20 ticks.
-    pub fn rest(game: &mut crate::game::ServerGame<'_>, item: &str, x: f64, z: f64) -> u32 {
-        game.spawn_item(ItemStack::new(item, 1), [x, 64.0, z], [0.0; 3], 20);
+    pub fn rest(
+        game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, item: &str, x: f64, z: f64,
+    ) -> u32 {
+        game.spawn_item(lp, ItemStack::new(item, 1), [x, 64.0, z], [0.0; 3], 20);
         game.server.ticked_entities_through = game.server.next_entity;
-        game.lv.entities.dropped.last().unwrap().core.id
+        lp.common.lv.entities.dropped.last().unwrap().core.id
     }
 }
 

@@ -80,26 +80,28 @@ mod departure_order_tests {
     #[ignore = "daily"]
     fn dragon_discard_forgets_part_sidecars_while_the_dragon_is_present() {
         with_resident_game(|game| {
-            let mut dragon = Dragon::new(Vec3::ZERO, 0.0, 0);
-            dragon.id = 100;
-            game.replace_resident_dragon(dragon);
-            let ids = (0..8).map(|part| dragon_part_id(100, part)).chain([100]);
-            for id in ids.clone() {
-                game.common.lv.persist.no_physics.insert(id, true);
-                game.common
-                    .lv
-                    .persist
-                    .uuids
-                    .insert(id, [0, 0, 0, id as i32]);
-            }
+            game.with_turn(|game, lp| {
+                let mut dragon = Dragon::new(Vec3::ZERO, 0.0, 0);
+                dragon.id = 100;
+                game.replace_resident_dragon(lp, dragon);
+                let ids = (0..8).map(|part| dragon_part_id(100, part)).chain([100]);
+                for id in ids.clone() {
+                    lp.common.lv.persist.no_physics.insert(id, true);
+                    lp.common
+                        .lv
+                        .persist
+                        .uuids
+                        .insert(id, [0, 0, 0, id as i32]);
+                }
 
-            game.discard_resident_dragon();
+                game.discard_resident_dragon(lp);
 
-            assert!(game.common.lv.entities.dragon.as_ref().is_none());
-            for id in ids {
-                assert!(!game.common.lv.persist.no_physics.contains_key(&id));
-                assert!(!game.common.lv.persist.uuids.contains_key(&id));
-            }
+                assert!(lp.common.lv.entities.dragon.as_ref().is_none());
+                for id in ids {
+                    assert!(!lp.common.lv.persist.no_physics.contains_key(&id));
+                    assert!(!lp.common.lv.persist.uuids.contains_key(&id));
+                }
+            });
         });
     }
 }

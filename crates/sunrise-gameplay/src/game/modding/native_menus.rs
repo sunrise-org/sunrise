@@ -774,12 +774,14 @@ pub mod tests {
 
     pub fn open(
         game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
         rows: u8,
         title: &str,
         replace: MenuReplace,
     ) -> MenuRef {
-        let player = game.player(123).unwrap();
-        let host: &mut dyn ServerHost = game;
+        let player = game.player(lp, 123).unwrap();
+        let mut at = sunrise_gameplay_common::game::SideGame::at(game, lp);
+        let host: &mut dyn ServerHost = &mut at;
         player
             .open_chest_menu(
                 host,

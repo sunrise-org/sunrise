@@ -2202,30 +2202,30 @@ pub(in crate::game) mod tests {
         }
         let defaults = vec![ModEntry::new("default", Box::new(DefaultMod))].into();
         mod_platform::testing::with_mods(defaults, || {
-            super::super::native_entity_refs::tests::with_client_game(|game| {
+            super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
                 let mut station = super::Station::new(super::Kind::Anvil, [0; 3]);
                 station.inputs[0] = Some(super::ItemStack::new("minecraft:iron_sword", 1));
                 station.anvil.cost = 5;
                 assert!(!mod_api::__private::listened(HookId::AnvilUpdate));
-                game.update_anvil_answer(&mut station, "first");
+                game.update_anvil_answer(lp, &mut station, "first");
                 assert_eq!(station.anvil.cost, 5);
-                game.update_anvil_answer(&mut station, "second");
+                game.update_anvil_answer(lp, &mut station, "second");
                 assert_eq!(station.anvil.cost, 5);
-            });
+            }));
         });
         let calls = Arc::new(AtomicUsize::new(0));
         let mods = vec![ModEntry::new("listener", Box::new(Listener(calls.clone())))].into();
         mod_platform::testing::with_mods(mods, || {
-            super::super::native_entity_refs::tests::with_client_game(|game| {
+            super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
                 let mut station = super::Station::new(super::Kind::Anvil, [0; 3]);
                 station.inputs[0] = Some(super::ItemStack::new("minecraft:iron_sword", 1));
                 station.anvil.cost = 5;
-                game.update_anvil_answer(&mut station, "first");
+                game.update_anvil_answer(lp, &mut station, "first");
                 assert_eq!(station.anvil.cost, 0, "negative xp_cost clamps to zero");
                 station.anvil.cost = 1;
-                game.update_anvil_answer(&mut station, "first");
+                game.update_anvil_answer(lp, &mut station, "first");
                 assert_eq!(station.anvil.cost, 0);
-                game.update_anvil_answer(&mut station, "second");
+                game.update_anvil_answer(lp, &mut station, "second");
                 assert_eq!(station.anvil.cost, 0);
                 assert_eq!(calls.load(Ordering::Relaxed), 3);
                 assert!(mod_api::__private::listened(HookId::AnvilUpdate));
@@ -2233,21 +2233,21 @@ pub(in crate::game) mod tests {
                 // Editing the rename box without changing the effective anvil_item_name
                 // does not fire anvil_update (matching vanilla AnvilMenu.setItemName).
                 let (client, _server) = sunrise_protocol::connection::Pipe::pair();
-                game.connect_local(client, "AnvilTest").unwrap();
+                game.connect_local(lp, client, "AnvilTest").unwrap();
                 let display = game.pack.names.display_item("minecraft:iron_sword");
-                game.open_station_client(station);
-                let (s, ui) = game.station_and_ui_mut().unwrap();
+                game.open_station_client(lp, station);
+                let (s, ui) = game.station_and_ui_mut(lp).unwrap();
                 super::anvil::input_changed(s, ui, display);
                 let before = calls.load(Ordering::Relaxed);
-                game.station_text(None, false);
+                game.station_text(lp, None, false);
                 assert_eq!(calls.load(Ordering::Relaxed), before);
-                assert!(game.station_key(winit::keyboard::KeyCode::ArrowLeft));
+                assert!(game.station_key(lp, winit::keyboard::KeyCode::ArrowLeft));
                 assert_eq!(calls.load(Ordering::Relaxed), before);
-                game.station_text(Some("x"), false);
+                game.station_text(lp, Some("x"), false);
                 assert_eq!(calls.load(Ordering::Relaxed), before + 1);
-                game.station_text(None, true);
+                game.station_text(lp, None, true);
                 assert_eq!(calls.load(Ordering::Relaxed), before + 2);
-            });
+            }));
         });
     }
     #[test]
@@ -2284,19 +2284,19 @@ pub(in crate::game) mod tests {
         )]
         .into();
         mod_platform::testing::with_mods(mods, || {
-            super::super::native_entity_refs::tests::with_client_game(|game| {
+            super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
                 let (client, _server) = sunrise_protocol::connection::Pipe::pair();
-                game.connect_local(client, "AnvilDrag").unwrap();
+                game.connect_local(lp, client, "AnvilDrag").unwrap();
                 game.client
                     .remote
                     .as_mut()
                     .unwrap()
                     .menu
                     .set(Some((1, "minecraft:anvil".to_owned())));
-                game.open_station_client(Station::new(Kind::Anvil, [0; 3]));
-                game.pl.carried = Some(ItemStack::new("minecraft:iron_ingot", 2));
+                game.open_station_client(lp, Station::new(Kind::Anvil, [0; 3]));
+                lp.common.pl.carried = Some(ItemStack::new("minecraft:iron_ingot", 2));
 
-                assert!(game.remote_menu_ops(&[
+                assert!(game.remote_menu_ops(lp, &[
                     (None, 0, Input::QuickCraft),
                     (Some(super::INPUT), 1, Input::QuickCraft),
                     (Some(super::INPUT + 1), 1, Input::QuickCraft),
@@ -2307,11 +2307,11 @@ pub(in crate::game) mod tests {
                     *observed.lock().unwrap(),
                     vec![(1, None), (1, None), (1, None), (1, Some(1)), (1, Some(1))]
                 );
-                let station = game.pl.station.as_ref().unwrap();
+                let station = lp.common.pl.station.as_ref().unwrap();
                 assert_eq!(station.result, Some(ItemStack::new("minecraft:dirt", 1)));
                 assert_eq!(station.anvil.cost, 3);
-                assert_eq!(game.pl.carried, None);
-            });
+                assert_eq!(lp.common.pl.carried, None);
+            }));
         });
     }
     #[test]
@@ -2340,9 +2340,9 @@ pub(in crate::game) mod tests {
         )]
         .into();
         mod_platform::testing::with_mods(mods, || {
-            super::super::native_entity_refs::tests::with_client_game(|game| {
+            super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
                 let (client, _server) = sunrise_protocol::connection::Pipe::pair();
-                game.connect_local(client, "AnvilTake").unwrap();
+                game.connect_local(lp, client, "AnvilTake").unwrap();
                 game.client
                     .remote
                     .as_mut()
@@ -2358,20 +2358,20 @@ pub(in crate::game) mod tests {
                 station.result = Some(repaired.clone());
                 station.anvil.cost = 2;
                 station.anvil.repair_item_count_cost = 2;
-                game.open_station_client(station);
-                game.pl.experience.level = 10;
+                game.open_station_client(lp, station);
+                lp.common.pl.experience.level = 10;
 
-                assert!(game.remote_menu_ops(&[(Some(super::RESULT), 0, Input::Pickup)]));
+                assert!(game.remote_menu_ops(lp, &[(Some(super::RESULT), 0, Input::Pickup)]));
                 assert_eq!(
                     *calls.lock().unwrap(),
                     [None],
                     "only the intermediate update still has the left input"
                 );
-                let station = game.pl.station.as_ref().unwrap();
+                let station = lp.common.pl.station.as_ref().unwrap();
                 assert!(station.inputs[..2].iter().all(Option::is_none));
                 assert_eq!(station.result, None);
-                assert_eq!(game.pl.carried, Some(repaired));
-            });
+                assert_eq!(lp.common.pl.carried, Some(repaired));
+            }));
         });
     }
 
@@ -2415,7 +2415,7 @@ pub(in crate::game) mod tests {
 
         let mods = vec![ModEntry::new("listener", Box::new(Listener))].into();
         mod_platform::testing::with_mods(mods, || {
-            super::super::native_entity_refs::tests::with_client_game(|game| {
+            super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
                 let mut station = Station::new(Kind::Anvil, [0; 3]);
                 let sword = |count| ItemStack::new("minecraft:iron_sword", count);
                 station.inputs[0] = Some(sword(2));
@@ -2432,7 +2432,7 @@ pub(in crate::game) mod tests {
                     ("clear", None, false),
                 ] {
                     station.anvil = vanilla.clone();
-                    game.update_anvil_answer(&mut station, name);
+                    game.update_anvil_answer(lp, &mut station, name);
                     assert_eq!(
                         station.anvil,
                         AnvilResult {
@@ -2445,7 +2445,7 @@ pub(in crate::game) mod tests {
                     );
                 }
                 station.anvil = vanilla.clone();
-                game.update_anvil_answer(&mut station, "invalid");
+                game.update_anvil_answer(lp, &mut station, "invalid");
                 assert_eq!(
                     station.anvil,
                     AnvilResult {
@@ -2457,9 +2457,9 @@ pub(in crate::game) mod tests {
                     "invalid",
                 );
                 station.anvil = vanilla.clone();
-                game.update_anvil_answer(&mut station, "cancel");
+                game.update_anvil_answer(lp, &mut station, "cancel");
                 assert_eq!(station.anvil, AnvilResult::default(), "cancel");
-            });
+            }));
         });
     }
 
@@ -2499,15 +2499,15 @@ pub(in crate::game) mod tests {
         .into();
         sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
         mod_platform::testing::with_mods(mods, || {
-            super::super::native_entity_refs::tests::with_client_game(|game| {
+            super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
                 use sunrise_protocol::{
                     connection::Pipe,
                     packets::play::{self, Clientbound as C},
                 };
 
                 let stack = super::ItemStack::new("minecraft:stick", 1);
-                let assert_context = |game: &mut crate::game::ClientGame<'_>, advanced, rate| {
-                    let lines = game.tooltip_lines(&stack, false, false, advanced);
+                let assert_context = |game: &mut crate::game::ClientGame<'_>, lp: &mut crate::game::ClientTurn, advanced, rate| {
+                    let lines = game.tooltip_lines(lp, &stack, false, false, advanced);
                     assert!(lines.iter().any(|(text, _)| text.plain() == "context"));
                     let context = heard.lock().unwrap().pop().expect("item tooltip Part ran");
                     assert_eq!(context.advanced, advanced);
@@ -2516,14 +2516,14 @@ pub(in crate::game) mod tests {
                 };
                 game.clock.set_rate(40.0);
                 assert!(game.native_client_level().is_none());
-                assert_context(game, false, 20.0);
+                assert_context(game, lp, false, 20.0);
 
                 let (client, _server) = Pipe::pair();
-                game.connect_local(client, "TooltipContextTest").unwrap();
+                game.connect_local(lp, client, "TooltipContextTest").unwrap();
                 let ticking = |rate, frozen| C::TickingState(play::TickingState { rate, frozen });
                 let step = || C::TickingStep(play::TickingStep { steps: 4 });
-                game.handle_packet(ticking(37.5, true)).unwrap();
-                game.handle_packet(step()).unwrap();
+                game.handle_packet(lp, ticking(37.5, true)).unwrap();
+                game.handle_packet(lp, step()).unwrap();
                 assert_eq!(game.clock.rate(), 20.0, "no level has received a rate");
                 assert_eq!(game.clock.frozen(), game.clock.still());
                 assert!(!game.clock.stepping());
@@ -2540,7 +2540,7 @@ pub(in crate::game) mod tests {
                     portal_cooldown: 0,
                     sea_level: 63,
                 };
-                game.handle_packet(C::Login(play::Login {
+                game.handle_packet(lp, C::Login(play::Login {
                     player_id: 7,
                     hardcore: false,
                     levels: vec![spawn.dimension.clone(), "test:other_level".into()],
@@ -2556,35 +2556,35 @@ pub(in crate::game) mod tests {
                 }))
                 .unwrap();
                 let first_level = game.native_client_level().expect("Login starts a level");
-                assert_context(game, true, 20.0);
+                assert_context(game, lp, true, 20.0);
 
-                game.handle_packet(ticking(37.5, true)).unwrap();
-                game.handle_packet(step()).unwrap();
-                assert_context(game, false, 37.5);
+                game.handle_packet(lp, ticking(37.5, true)).unwrap();
+                game.handle_packet(lp, step()).unwrap();
+                assert_context(game, lp, false, 37.5);
 
-                game.handle_packet(C::Respawn(play::Respawn {
+                game.handle_packet(lp, C::Respawn(play::Respawn {
                     spawn: spawn.clone(),
                     keep: 0,
                 }))
                 .unwrap();
                 assert_eq!(game.native_client_level(), Some(first_level));
-                assert_context(game, true, 37.5);
+                assert_context(game, lp, true, 37.5);
                 assert!(game.clock.frozen() && game.clock.stepping());
 
                 // A different key with the same dimension type still creates a fresh ClientLevel.
                 spawn.dimension = "test:other_level".into();
-                game.handle_packet(C::Respawn(play::Respawn { spawn, keep: 0 }))
+                game.handle_packet(lp, C::Respawn(play::Respawn { spawn, keep: 0 }))
                     .unwrap();
                 let next_level = game.native_client_level().expect("Respawn starts a level");
                 assert_ne!(first_level, next_level);
-                assert_context(game, false, 20.0);
+                assert_context(game, lp, false, 20.0);
                 assert_eq!(game.clock.frozen(), game.clock.still());
                 assert!(!game.clock.stepping());
 
-                game.handle_packet(ticking(12.5, false)).unwrap();
-                assert_context(game, true, 12.5);
+                game.handle_packet(lp, ticking(12.5, false)).unwrap();
+                assert_context(game, lp, true, 12.5);
                 assert!(heard.lock().unwrap().is_empty());
-            });
+            }));
         });
     }
 
@@ -2635,16 +2635,16 @@ pub(in crate::game) mod tests {
         }
         let mods: Mods = vec![ModEntry::new("runes", Box::new(Mod))].into();
         mod_platform::testing::with_mods(mods, || {
-            super::super::native_entity_refs::tests::with_client_game(|game| {
+            super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
                 let helmet = super::ItemStack::new("minecraft:diamond_helmet", 1);
-                let plain = |game: &crate::game::ClientGame<'_>| -> Vec<String> {
-                    game.stack_tooltip_lines(&helmet, false, false)
+                let plain = |game: &crate::game::ClientGame<'_>, lp: &mut crate::game::ClientTurn| -> Vec<String> {
+                    game.stack_tooltip_lines(lp, &helmet, false, false)
                         .iter()
                         .map(|(text, _)| text.plain())
                         .collect()
                 };
                 HIDE.store(false, Ordering::Relaxed);
-                let shown = plain(game);
+                let shown = plain(game, lp);
                 let heading = shown
                     .iter()
                     .position(|l| l.contains("on Head"))
@@ -2652,11 +2652,11 @@ pub(in crate::game) mod tests {
                 let rune = shown.iter().position(|l| l == "Rune: warding").unwrap();
                 assert!(rune > heading, "after the attribute lines: {shown:?}");
                 HIDE.store(true, Ordering::Relaxed);
-                let hidden = plain(game);
+                let hidden = plain(game, lp);
                 assert!(!hidden.iter().any(|l| l.contains("on Head")), "{hidden:?}");
                 assert!(!hidden.iter().any(|l| l.contains("Armor")), "{hidden:?}");
                 assert!(hidden.iter().any(|l| l == "Rune: warding"), "{hidden:?}");
-            });
+            }));
         });
     }
     /// `render_tooltip_gather_components` gets the lines and the part's component as one list
@@ -2760,19 +2760,19 @@ pub(in crate::game) mod tests {
                 );
             }
             with_test_factories(factories, || {
-                super::super::native_entity_refs::tests::with_client_game(|game| {
+                super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
                     let stick = super::ItemStack::new("minecraft:stick", 1);
                     let long = Text::literal("one two three four five six seven eight");
                     let lines = vec![(long.clone(), u32::MAX)];
-                    let gather = |game: &crate::game::ClientGame<'_>| {
-                        game.gather_tooltip_components(&stick, lines.clone(), 10, (320.0, 240.0))
+                    let gather = |game: &crate::game::ClientGame<'_>, lp: &mut crate::game::ClientTurn| {
+                        game.gather_tooltip_components(lp, &stick, lines.clone(), 10, (320.0, 240.0))
                     };
                     MODE.store(0, Ordering::Relaxed);
-                    let plain = gather(game).unwrap_ready();
+                    let plain = gather(game, lp).unwrap_ready();
                     assert_eq!(plain.len(), 1);
                     assert!(plain[0].as_text().is_some());
                     MODE.store(1, Ordering::Relaxed);
-                    let elements = gather(game).unwrap_ready();
+                    let elements = gather(game, lp).unwrap_ready();
                     let wrapped: Vec<_> = elements
                         .iter()
                         .filter_map(|e| e.as_text().map(|(text, color)| (text.clone(), color)))
@@ -2801,7 +2801,7 @@ pub(in crate::game) mod tests {
                     // Unregistered custom component aborts preparation with MissingFactory.
                     MODE.store(4, Ordering::Relaxed);
                     assert!(matches!(
-                        gather(game),
+                        gather(game, lp),
                         super::tooltip::GatheredTooltip::PrepareError(
                             sunrise_client::tooltip_components::TooltipComponentPrepareError::MissingFactory {
                                 owner: Some("gather"),
@@ -2810,7 +2810,7 @@ pub(in crate::game) mod tests {
                         )
                     ));
                     MODE.store(3, Ordering::Relaxed);
-                    let mixed = gather(game).unwrap_ready();
+                    let mixed = gather(game, lp).unwrap_ready();
                     assert_eq!(mixed.len(), 4);
                     assert!(
                         matches!(mixed[0].as_text(), Some((text, _)) if text.plain() == "Name")
@@ -2820,10 +2820,10 @@ pub(in crate::game) mod tests {
                     assert!(mixed[3].as_text().is_some());
                     MODE.store(2, Ordering::Relaxed);
                     assert!(matches!(
-                        gather(game),
+                        gather(game, lp),
                         super::tooltip::GatheredTooltip::Cancelled
                     ));
-                });
+                }));
             });
         });
     }
@@ -3054,11 +3054,12 @@ pub(in crate::game) mod cycling_tests {
         }];
         let mods: Mods = vec![ModEntry::new("pre", Box::new(Mod))].into();
         mod_platform::testing::with_mods(mods, || {
-            super::super::native_entity_refs::tests::with_client_game(|game| {
+            super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
                 let mut batch = HudBatch::scratch([320, 240]);
                 let anchor = super::tooltip::quantize_tooltip_anchor((10.6, 20.4));
-                let mut pre = |game: &crate::game::ClientGame<'_>| {
+                let mut pre = |game: &crate::game::ClientGame<'_>, lp: &mut crate::game::ClientTurn| {
                     game.tooltip_pre_components(
+                        lp,
                         &mut batch,
                         None,
                         &mut components,
@@ -3068,18 +3069,18 @@ pub(in crate::game) mod cycling_tests {
                     .map(|(anchor, font)| (anchor, font.into_owned()))
                 };
                 MODE.store(0, Ordering::Relaxed);
-                assert_eq!(pre(game), Some(([10, 20], default_font.clone())));
+                assert_eq!(pre(game, lp), Some(([10, 20], default_font.clone())));
                 MODE.store(1, Ordering::Relaxed);
-                assert_eq!(pre(game), Some(([50, 60], default_font.clone())));
+                assert_eq!(pre(game, lp), Some(([50, 60], default_font.clone())));
                 MODE.store(3, Ordering::Relaxed);
-                assert_eq!(pre(game), Some(([10, 20], alt_font.clone())));
+                assert_eq!(pre(game, lp), Some(([10, 20], alt_font.clone())));
                 MODE.store(2, Ordering::Relaxed);
-                assert_eq!(pre(game), None);
+                assert_eq!(pre(game, lp), None);
                 assert!(
                     !batch.vertices.is_empty(),
                     "custom drawing survives tooltip cancellation"
                 );
-            });
+            }));
         });
     }
 

@@ -87,7 +87,9 @@ impl Hooks for Marker {
 
 /// Dispatch the real registration hooks with only this test's listener, and keep the validated
 /// startup declarations on the test game instead of publishing them to the client registry.
-fn with_debug_renderers(test: impl FnOnce(&mut crate::game::ClientGame<'_>, &Mutex<Fixture>)) {
+fn with_debug_renderers(
+    test: impl FnOnce(&mut crate::game::ClientGame<'_>, &mut crate::game::ClientTurn, &Mutex<Fixture>),
+) {
     let fixture = Arc::new(Mutex::new(Fixture::default()));
     let mods = vec![ModEntry::new(
         OWNER,
@@ -95,7 +97,7 @@ fn with_debug_renderers(test: impl FnOnce(&mut crate::game::ClientGame<'_>, &Mut
     )]
     .into();
     mod_platform::testing::with_mods(mods, || {
-        with_client_game(|game| {
+        with_client_game(|game| game.with_here(|game, lp| {
             let mut entries = Vec::new();
             {
                 sunrise_gameplay_common::game::native_hooks::native_register_debug_entries(
@@ -106,8 +108,8 @@ fn with_debug_renderers(test: impl FnOnce(&mut crate::game::ClientGame<'_>, &Mut
             game.client.registered_debug_entries.0 = debug_entries::collect_registrations(entries);
             // Status changes stay out of debug-profile.json.
             game.client.debug_entries.0 = DebugEntries::default();
-            test(game, &fixture);
-        });
+            test(game, lp, &fixture);
+        }));
     });
 }
 
@@ -175,7 +177,7 @@ fn push(fixture: &Mutex<Fixture>, ids: &[&'static str]) {
 #[test]
 #[ignore = "daily"]
 fn the_renderer_list_refreshes_with_the_selection_and_leaves_nothing_behind() {
-    with_debug_renderers(|game, fixture| {
+    with_debug_renderers(|game, lp, fixture| {
         push(fixture, &[SHOWN, OTHER, UNDECLARED]);
         let toggles: Vec<_> = rows(&game.client.registered_debug_entries.0, "marker:")
             .into_iter()
@@ -220,10 +222,10 @@ fn the_renderer_list_refreshes_with_the_selection_and_leaves_nothing_behind() {
             .set_status(SHOWN, Status::InOverlay);
         assert_eq!(frame(game, fixture, false, &mut draw), none);
         assert_eq!(refreshes(fixture), 1);
-        toggle_overlay(game);
+        toggle_overlay(game, lp);
         assert_eq!(frame(game, fixture, false, &mut draw), shown(4.0));
         assert_eq!(refreshes(fixture), 1);
-        toggle_overlay(game);
+        toggle_overlay(game, lp);
         assert_eq!(frame(game, fixture, false, &mut draw), none);
         assert_eq!(refreshes(fixture), 1);
 
@@ -241,6 +243,7 @@ fn the_renderer_list_refreshes_with_the_selection_and_leaves_nothing_behind() {
             .0
             .set_status(REDUCED_ALLOWED, Status::AlwaysOn);
         game.options_control(
+            lp,
             &["options-set", "reducedDebugInfo", "true"],
             "options-set reducedDebugInfo true",
         )
@@ -259,6 +262,7 @@ fn the_renderer_list_refreshes_with_the_selection_and_leaves_nothing_behind() {
             .set_status(REDUCED_ALLOWED, Status::Never);
         push(fixture, &[SHOWN, OTHER, UNDECLARED]);
         game.options_control(
+            lp,
             &["options-set", "reducedDebugInfo", "false"],
             "options-set reducedDebugInfo false",
         )
@@ -322,15 +326,15 @@ fn the_renderer_list_refreshes_with_the_selection_and_leaves_nothing_behind() {
             .set_status(SHOWN, Status::AlwaysOn);
         assert_eq!(frame(game, fixture, false, &mut draw), shown(13.0));
         assert_eq!(refreshes(fixture), 1);
-        game.leave_server(None).unwrap();
+        game.leave_server(lp, None).unwrap();
         game.client.debug_entries.0.set_status(SHOWN, Status::Never);
         assert_eq!(frame(game, fixture, true, &mut draw), none);
         assert_eq!(refreshes(fixture), 0);
 
         // `handleLogin` refreshes the list, with no change of selection.
         let (pipe, _server) = sunrise_protocol::connection::Pipe::pair();
-        game.connect_local(pipe, "Steve").unwrap();
-        game.handle_packet(login()).unwrap();
+        game.connect_local(lp, pipe, "Steve").unwrap();
+        game.handle_packet(lp, login()).unwrap();
         assert_eq!(refreshes(fixture), 1);
         let frame_camera = test_camera(CAMERA);
         game.fill_world_geometry(
@@ -380,24 +384,24 @@ fn login() -> C {
     })
 }
 
-fn toggle_overlay(game: &mut crate::game::ClientGame<'_>) {
+fn toggle_overlay(game: &mut crate::game::ClientGame<'_>, lp: &mut crate::game::ClientTurn) {
     use sunrise_client::debug_keys::KeyAction;
     use winit::keyboard::KeyCode;
-    game.debug_key(KeyCode::F3, KeyAction::Press);
-    game.debug_key(KeyCode::F3, KeyAction::Release);
+    game.debug_key(lp, KeyCode::F3, KeyAction::Press);
+    game.debug_key(lp, KeyCode::F3, KeyAction::Release);
 }
 
 /// Prime a real world's view, change only the mod's renderer state, then invalidate through
 /// the real input/packet path. The next view must collect the new list exactly once.
 fn invalidation_refreshes(
     expected: &[&'static str],
-    change: impl FnOnce(&mut crate::game::ClientGame<'_>, &Mutex<Fixture>),
+    change: impl FnOnce(&mut crate::game::ClientGame<'_>, &mut crate::game::ClientTurn, &Mutex<Fixture>),
 ) {
-    with_debug_renderers(|game, fixture| {
+    with_debug_renderers(|game, lp, fixture| {
         game.client.title.0 = None;
         let (pipe, _server) = sunrise_protocol::connection::Pipe::pair();
-        game.connect_local(pipe, "Steve").unwrap();
-        game.handle_packet(login()).unwrap();
+        game.connect_local(lp, pipe, "Steve").unwrap();
+        game.handle_packet(lp, login()).unwrap();
         game.client
             .debug_entries
             .0
@@ -411,7 +415,7 @@ fn invalidation_refreshes(
         assert_eq!(frame(game, fixture, false, &mut draw).1, [SHOWN]);
         refreshes(fixture);
         push(fixture, &[OTHER]);
-        change(game, fixture);
+        change(game, lp, fixture);
         assert_eq!(
             frame(game, fixture, false, &mut draw).1.as_slice(),
             expected,
@@ -429,11 +433,11 @@ fn invalidation_refreshes(
 #[test]
 #[ignore = "daily"]
 fn debug_renderer_respawn_invalidates_unchanged_selection() {
-    invalidation_refreshes(&[OTHER], |game, _| {
+    invalidation_refreshes(&[OTHER], |game, lp, _| {
         let C::Login(login) = login() else {
             unreachable!()
         };
-        game.handle_packet(C::Respawn(play::Respawn {
+        game.handle_packet(lp, C::Respawn(play::Respawn {
             spawn: login.spawn,
             keep: 3,
         }))
@@ -442,15 +446,15 @@ fn debug_renderer_respawn_invalidates_unchanged_selection() {
 }
 
 fn same_value_event(event: i8, expected: &[&'static str]) {
-    invalidation_refreshes(expected, |game, fixture| {
+    invalidation_refreshes(expected, |game, lp, fixture| {
         push(fixture, &[SHOWN]);
-        game.handle_packet(C::EntityEvent(play::EntityEvent { id: 7, event }))
+        game.handle_packet(lp, C::EntityEvent(play::EntityEvent { id: 7, event }))
             .unwrap();
         let mut draw = WorldGeometry::default();
         frame(game, fixture, false, &mut draw);
         assert_eq!(refreshes(fixture), 1);
         push(fixture, &[OTHER]);
-        game.handle_packet(C::EntityEvent(play::EntityEvent { id: 7, event }))
+        game.handle_packet(lp, C::EntityEvent(play::EntityEvent { id: 7, event }))
             .unwrap();
     });
 }
@@ -470,11 +474,11 @@ fn debug_renderer_same_value_reduced_info_off_invalidates() {
 #[test]
 #[ignore = "daily"]
 fn debug_renderer_overlay_round_trip_invalidates() {
-    invalidation_refreshes(&[OTHER], |game, _| {
+    invalidation_refreshes(&[OTHER], |game, lp, _| {
         let before = game.client.debug;
-        toggle_overlay(game);
+        toggle_overlay(game, lp);
         assert_ne!(game.client.debug, before);
-        toggle_overlay(game);
+        toggle_overlay(game, lp);
         assert_eq!(game.client.debug, before);
     });
 }
@@ -482,9 +486,9 @@ fn debug_renderer_overlay_round_trip_invalidates() {
 #[test]
 #[ignore = "daily"]
 fn debug_renderer_second_login_invalidates_first_world_view() {
-    invalidation_refreshes(&[OTHER], |game, fixture| {
+    invalidation_refreshes(&[OTHER], |game, lp, fixture| {
         push(fixture, &[SHOWN]);
-        game.handle_packet(login()).unwrap();
+        game.handle_packet(lp, login()).unwrap();
         assert_eq!(refreshes(fixture), 1, "immediate handleLogin refresh");
         // A logging-in listener can update its state after the immediate refresh.
         push(fixture, &[OTHER]);

@@ -59,8 +59,12 @@ impl mod_api::Hooks for Players {
 
 /// Both guests (12 and 13) with a chest open 20 blocks away, past reach, and the listener's
 /// cancel aimed at guest 12; returns their entity ids.
-fn far_chests(game: &mut crate::game::ServerGame<'_>, cancel: &Mutex<Option<u32>>) -> [u32; 2] {
-    game.common
+fn far_chests(
+    game: &mut crate::game::ServerGame<'_>,
+    lp: &mut crate::game::server_side::ServerTurn,
+    cancel: &Mutex<Option<u32>>,
+) -> [u32; 2] {
+    lp.common
         .lv
         .world
         .chunks
@@ -71,14 +75,14 @@ fn far_chests(game: &mut crate::game::ServerGame<'_>, cancel: &Mutex<Option<u32>
     for (gi, conn) in [(0, 12), (1, 13)] {
         let eye = eyes[gi];
         let far = (eye[0] as i32, eye[1] as i32, eye[2] as i32 + 20 + gi as i32);
-        game.common
+        lp.common
             .lv
             .world
             .block_entities
             .insert(far, BlockEntity::Chest(vec![None; 27]));
         let host = game.server.lan.as_mut().unwrap();
         host.hub.open_container(
-            &game.common.lv.world,
+            &lp.common.lv.world,
             conn,
             "minecraft:generic_9x3",
             sunrise_core::nbt::Tag::String("test".into()),
@@ -118,35 +122,37 @@ fn a_canceled_player_skips_its_server_player_tick_while_the_others_run_it() {
     .into();
     mod_platform::testing::with_mods(mods, || {
         crate::game::native_guest_turn_tests::with_guests(|game| {
-            let [first, second] = far_chests(game, &cancel);
-            game.server.lan.as_mut().unwrap().owner = Some(crate::game::lan::Owner {
-                uuid: 12,
-                saved: None,
-            });
-            game.test_sculk_mut().tracker.ticks_since_last_warning = 5;
-            game.tick_guests();
-            game.tick_sculk_entities();
-            assert!(
-                open(game, 0),
-                "the canceled player's container check did not run"
-            );
-            assert!(
-                !open(game, 1),
-                "the other player's container check closed its chest"
-            );
-            assert_eq!(
-                game.test_sculk_mut().tracker.ticks_since_last_warning,
-                5,
-                "the canceled owner's warden spawn tracker did not count"
-            );
-            assert_eq!(
-                *heard.lock().unwrap(),
-                [
-                    ("pre", vec![first]),
-                    ("pre", vec![second]),
-                    ("post", vec![second]),
-                ]
-            );
+            game.with_turn(|game, lp| {
+                let [first, second] = far_chests(game, lp, &cancel);
+                game.server.lan.as_mut().unwrap().owner = Some(crate::game::lan::Owner {
+                    uuid: 12,
+                    saved: None,
+                });
+                game.test_sculk_mut().tracker.ticks_since_last_warning = 5;
+                game.tick_guests(lp);
+                game.tick_sculk_entities(lp);
+                assert!(
+                    open(game, 0),
+                    "the canceled player's container check did not run"
+                );
+                assert!(
+                    !open(game, 1),
+                    "the other player's container check closed its chest"
+                );
+                assert_eq!(
+                    game.test_sculk_mut().tracker.ticks_since_last_warning,
+                    5,
+                    "the canceled owner's warden spawn tracker did not count"
+                );
+                assert_eq!(
+                    *heard.lock().unwrap(),
+                    [
+                        ("pre", vec![first]),
+                        ("pre", vec![second]),
+                        ("post", vec![second]),
+                    ]
+                );
+            })
         });
     });
 }
@@ -171,69 +177,77 @@ fn a_player_riding_a_pig_is_told_its_own_tick_as_the_pig_is() {
     .into();
     mod_platform::testing::with_mods(mods, || {
         crate::game::native_guest_turn_tests::with_guests(|game| {
-            let [rider, other] = far_chests(game, &cancel);
-            let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-            let at = game.server.lan.as_ref().unwrap().hub.guests[0].position;
-            let mut pig = Mob::new(90, kind, Vec3::new(at[0] + 1.0, at[1], at[2]), 0.0);
-            pig.no_ai = true;
-            pig.no_gravity = true;
-            pig.ground.on_ground = true;
-            game.lv.entities.mobs.push(pig);
-            game.server
-                .lan
-                .as_mut()
-                .unwrap()
-                .hub
-                .update_guest(12, |guest| guest.vehicle = Some(90));
-            game.as_guest(12, |game, lp| {
-                game.pl.player.as_mut().unwrap().health.invulnerable_time = 8
-            })
-            .unwrap();
-            game.tick_creature_entities().unwrap();
-            game.tick_guests();
-            assert!(
-                open(game, 0),
-                "the rider's canceled tick left its chest open"
-            );
-            assert!(!open(game, 1));
-            assert_eq!(
-                *heard.lock().unwrap(),
-                [
-                    ("pre", vec![90]),
-                    ("post", vec![90]),
-                    ("pre", vec![rider]),
-                    ("pre", vec![other]),
-                    ("post", vec![other]),
-                ]
-            );
-            let seated = game.server.lan.as_ref().unwrap().hub.guests[0].position;
-            assert_eq!(
-                seated[0],
-                at[0] + 1.0,
-                "a canceled rider follows its moving seat"
-            );
+            game.with_turn(|game, lp| {
+                let [rider, other] = far_chests(game, lp, &cancel);
+                let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
+                let at = game.server.lan.as_ref().unwrap().hub.guests[0].position;
+                let mut pig = Mob::new(90, kind, Vec3::new(at[0] + 1.0, at[1], at[2]), 0.0);
+                pig.no_ai = true;
+                pig.no_gravity = true;
+                pig.ground.on_ground = true;
+                lp.common.lv.entities.mobs.push(pig);
+                game.server
+                    .lan
+                    .as_mut()
+                    .unwrap()
+                    .hub
+                    .update_guest(12, |guest| guest.vehicle = Some(90));
+                game.as_guest(lp, 12, |_, lp| {
+                    lp.common
+                        .pl
+                        .player
+                        .as_mut()
+                        .unwrap()
+                        .health
+                        .invulnerable_time = 8
+                })
+                .unwrap();
+                game.tick_creature_entities(lp).unwrap();
+                game.tick_guests(lp);
+                assert!(
+                    open(game, 0),
+                    "the rider's canceled tick left its chest open"
+                );
+                assert!(!open(game, 1));
+                assert_eq!(
+                    *heard.lock().unwrap(),
+                    [
+                        ("pre", vec![90]),
+                        ("post", vec![90]),
+                        ("pre", vec![rider]),
+                        ("pre", vec![other]),
+                        ("post", vec![other]),
+                    ]
+                );
+                let seated = game.server.lan.as_ref().unwrap().hub.guests[0].position;
+                assert_eq!(
+                    seated[0],
+                    at[0] + 1.0,
+                    "a canceled rider follows its moving seat"
+                );
 
-            *cancel.lock().unwrap() = None;
-            heard.lock().unwrap().clear();
-            game.lv.entities.mobs[0].core.position.x += 1.0;
-            game.tick_guests();
-            assert_eq!(
-                *heard.lock().unwrap(),
-                [
-                    ("pre", vec![rider]),
-                    ("post", vec![rider]),
-                    ("pre", vec![other]),
-                    ("post", vec![other]),
-                ]
-            );
-            assert!(
-                post_positions.lock().unwrap().contains(&(rider, seated)),
-                "the rider's Post still sees the old seat position"
-            );
-            assert_eq!(
-                game.server.lan.as_ref().unwrap().hub.guests[0].position[0],
-                at[0] + 2.0
-            );
+                *cancel.lock().unwrap() = None;
+                heard.lock().unwrap().clear();
+                lp.common.lv.entities.mobs[0].core.position.x += 1.0;
+                game.tick_guests(lp);
+                assert_eq!(
+                    *heard.lock().unwrap(),
+                    [
+                        ("pre", vec![rider]),
+                        ("post", vec![rider]),
+                        ("pre", vec![other]),
+                        ("post", vec![other]),
+                    ]
+                );
+                assert!(
+                    post_positions.lock().unwrap().contains(&(rider, seated)),
+                    "the rider's Post still sees the old seat position"
+                );
+                assert_eq!(
+                    game.server.lan.as_ref().unwrap().hub.guests[0].position[0],
+                    at[0] + 2.0
+                );
+            })
         });
     });
 }

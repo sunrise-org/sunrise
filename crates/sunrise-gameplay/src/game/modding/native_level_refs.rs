@@ -399,7 +399,11 @@ impl<'g> ServerGame<'g> {
                 .as_ref()
                 .or(self.server.ticket_activation)
             {
-                Some(activation) => activation.validate(self, level, loaded),
+                Some(activation) => activation.validate(
+                    &mut crate::game::server_side::ServerAt { g: &mut *self, lp: &mut *lp },
+                    level,
+                    loaded,
+                ),
                 None => loaded,
             }
         };
@@ -515,13 +519,14 @@ impl<'g> ServerGame<'g> {
     #[cfg(any(test, feature = "test-support"))]
     pub fn collect_level_block_shape(
         &self,
+        lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         state: BlockStateId,
         pos: [i32; 3],
         kind: BlockShapeKind,
     ) -> Option<Vec<[f64; 6]>> {
         let mut boxes = Vec::new();
-        let _ = self.level_visit_block_shape(level, state, pos, kind, &mut |bounds| {
+        let _ = self.level_visit_block_shape(lp, level, state, pos, kind, &mut |bounds| {
             boxes.push(bounds);
             ControlFlow::Continue(())
         })?;

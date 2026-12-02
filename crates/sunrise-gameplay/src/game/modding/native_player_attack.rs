@@ -180,11 +180,12 @@ use sunrise_gameplay_common::game::tables::GameItems as _;
 pub(in crate::game) mod tests {
     use super::ServerGame;
     use mod_api::EntityRef;
+    use sunrise_gameplay_common::game::SideGame as _;
     use sunrise_gameplay_common::game::native_server::NativeServerGameExt1 as _;
     use sunrise_items::items::ItemStack;
 
     /// A zombie `id` standing at `at`, and its handle.
-    pub(in crate::game) fn zombie(game: &mut ServerGame<'_>, id: u32, at: [f64; 3]) -> EntityRef {
+    pub(in crate::game) fn zombie(game: &mut ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, id: u32, at: [f64; 3]) -> EntityRef {
         let kind = game
             .common
             .res
@@ -193,7 +194,7 @@ pub(in crate::game) mod tests {
             .unwrap()
             .clone();
         let [x, y, z] = at;
-        game.common
+        lp.common
             .lv
             .entities
             .mobs
@@ -206,8 +207,8 @@ pub(in crate::game) mod tests {
         EntityRef::new(game.common.native_lifecycle.epoch().unwrap(), id)
     }
 
-    fn mob<'a>(game: &'a ServerGame<'_>, id: u32) -> &'a sunrise_sim::mobs::Mob {
-        game.common
+    fn mob<'a>(lp: &'a crate::game::server_side::ServerTurn, id: u32) -> &'a sunrise_sim::mobs::Mob {
+        lp.common
             .lv
             .entities
             .mobs
@@ -235,37 +236,39 @@ pub(in crate::game) mod tests {
             return;
         }
         with_game(|game| {
-            let (_, _, conn) = fake(game, None, 0);
-            let player = game.player(1).unwrap();
-            let mut sword = ItemStack::new("minecraft:diamond_sword", 1);
-            sword.enchant("minecraft:knockback", 2);
-            sword.enchant("minecraft:fire_aspect", 1);
-            let host = game.server.lan.as_mut().unwrap();
-            host.hub.update_guest(conn, |g| {
-                g.inventory[g.selected] = Some(sword);
-                g.on_ground = false;
+            game.with_turn(|game, lp| {
+                let (_, _, conn) = fake(game, lp, None, 0);
+                let player = game.player(lp, 1).unwrap();
+                let mut sword = ItemStack::new("minecraft:diamond_sword", 1);
+                sword.enchant("minecraft:knockback", 2);
+                sword.enchant("minecraft:fire_aspect", 1);
+                let host = game.server.lan.as_mut().unwrap();
+                host.hub.update_guest(conn, |g| {
+                    g.inventory[g.selected] = Some(sword);
+                    g.on_ground = false;
+                });
+                game.as_guest(lp, conn, |g, lp| {
+                    g.put_equipment_modifiers(lp);
+                    lp.common.pl.player.as_mut().unwrap().fall_distance = 1.0;
+                })
+                .unwrap();
+                let target = zombie(game, lp, 5000, [0.5, 64.0, 2.0]);
+                assert!(player.set_attack_strength_ticker(&mut game.at(lp), 100));
+                assert_eq!(player.attack(&mut game.at(lp), target), Ok(true));
+                let damage = 7.0_f32 * 1.5;
+                let armor = (2.0_f32 - damage / 2.0).max(2.0 * 0.2);
+                let zombie = mob(lp, 5000);
+                assert_eq!(zombie.health, 20.0 - damage * (1.0 - armor / 25.0));
+                assert_eq!(zombie.fire_ticks, 80);
+                assert!(zombie.core.velocity.z > 0.0 && zombie.core.velocity.x == 0.0);
+                let guest = game.server.lan.as_ref().unwrap().hub.guest(conn).unwrap();
+                assert_eq!(guest.inventory[guest.selected].as_ref().unwrap().damage, 1);
+                assert_eq!(player.attack_strength_ticker(&game.at_ref(lp)), Some(0));
+                assert_eq!(
+                    game.as_guest(lp, conn, |_, lp| lp.common.pl.swing.current.is_none()),
+                    Some(true)
+                );
             });
-            game.as_guest(conn, |g, lp| {
-                g.put_equipment_modifiers();
-                g.common.pl.player.as_mut().unwrap().fall_distance = 1.0;
-            })
-            .unwrap();
-            let target = zombie(game, 5000, [0.5, 64.0, 2.0]);
-            assert!(player.set_attack_strength_ticker(game, 100));
-            assert_eq!(player.attack(game, target), Ok(true));
-            let damage = 7.0_f32 * 1.5;
-            let armor = (2.0_f32 - damage / 2.0).max(2.0 * 0.2);
-            let zombie = mob(game, 5000);
-            assert_eq!(zombie.health, 20.0 - damage * (1.0 - armor / 25.0));
-            assert_eq!(zombie.fire_ticks, 80);
-            assert!(zombie.core.velocity.z > 0.0 && zombie.core.velocity.x == 0.0);
-            let guest = game.server.lan.as_ref().unwrap().hub.guest(conn).unwrap();
-            assert_eq!(guest.inventory[guest.selected].as_ref().unwrap().damage, 1);
-            assert_eq!(player.attack_strength_ticker(game), Some(0));
-            assert_eq!(
-                game.as_guest(conn, |g, lp| g.common.pl.swing.current.is_none()),
-                Some(true)
-            );
         });
     }
 
@@ -287,31 +290,33 @@ pub(in crate::game) mod tests {
             return;
         }
         with_game(|game| {
-            let (_, _, conn) = fake(game, Some("minecraft:diamond_sword"), 0);
-            let player = game.player(1).unwrap();
-            game.as_guest(conn, |g, lp| g.put_equipment_modifiers())
-                .unwrap();
-            assert!(player.set_attack_strength_ticker(game, -7));
-            assert_eq!(player.attack_strength_ticker(game), Some(-7));
-            assert!(player.set_attack_strength_ticker(game, 5));
-            let swing = player.attack_strength_ticker(game).unwrap();
-            assert_eq!(swing, 5);
-            let first = zombie(game, 5000, [2.0, 64.0, 0.5]);
-            let second = zombie(game, 5001, [-1.5, 64.0, 0.5]);
-            assert_eq!(player.attack(game, first), Ok(true));
-            assert_eq!(player.attack_strength_ticker(game), Some(0));
-            assert!(player.set_attack_strength_ticker(game, swing));
-            assert_eq!(player.attack(game, second), Ok(true));
-            // Diamond sword: 4 + (-2.4f32) attack speed; Player.attack samples the ticker at 0.5.
-            let delay = (1.0 / (4.0 + f64::from(-2.4f32)) * 20.0) as f32;
-            let charge = (5.0 + 0.5) / delay;
-            let damage = 7.0 * (0.2 + charge * charge * 0.8);
-            let armor = (2.0_f32 - damage / 2.0).max(2.0 * 0.2);
-            let hurt = 20.0 - damage * (1.0 - armor / 25.0);
-            assert_eq!(
-                (mob(game, 5000).health, mob(game, 5001).health),
-                (hurt, hurt)
-            );
+            game.with_turn(|game, lp| {
+                let (_, _, conn) = fake(game, lp, Some("minecraft:diamond_sword"), 0);
+                let player = game.player(lp, 1).unwrap();
+                game.as_guest(lp, conn, |g, lp| g.put_equipment_modifiers(lp))
+                    .unwrap();
+                assert!(player.set_attack_strength_ticker(&mut game.at(lp), -7));
+                assert_eq!(player.attack_strength_ticker(&game.at_ref(lp)), Some(-7));
+                assert!(player.set_attack_strength_ticker(&mut game.at(lp), 5));
+                let swing = player.attack_strength_ticker(&game.at_ref(lp)).unwrap();
+                assert_eq!(swing, 5);
+                let first = zombie(game, lp, 5000, [2.0, 64.0, 0.5]);
+                let second = zombie(game, lp, 5001, [-1.5, 64.0, 0.5]);
+                assert_eq!(player.attack(&mut game.at(lp), first), Ok(true));
+                assert_eq!(player.attack_strength_ticker(&game.at_ref(lp)), Some(0));
+                assert!(player.set_attack_strength_ticker(&mut game.at(lp), swing));
+                assert_eq!(player.attack(&mut game.at(lp), second), Ok(true));
+                // Diamond sword: 4 + (-2.4f32) attack speed; Player.attack samples the ticker at 0.5.
+                let delay = (1.0 / (4.0 + f64::from(-2.4f32)) * 20.0) as f32;
+                let charge = (5.0 + 0.5) / delay;
+                let damage = 7.0 * (0.2 + charge * charge * 0.8);
+                let armor = (2.0_f32 - damage / 2.0).max(2.0 * 0.2);
+                let hurt = 20.0 - damage * (1.0 - armor / 25.0);
+                assert_eq!(
+                    (mob(lp, 5000).health, mob(lp, 5001).health),
+                    (hurt, hurt)
+                );
+            });
         });
     }
 }

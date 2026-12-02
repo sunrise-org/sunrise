@@ -2197,6 +2197,7 @@ pub(in crate::game) mod fake_action_tests {
     use crate::game::native_server::fake_action_tests::zombie;
     use sunrise_gameplay_common::game::native_server::fake_action_tests::AttackWatcher;
     use sunrise_gameplay_common::game::native_server::fake_action_tests::ChargeWatcher;
+    use sunrise_gameplay_common::game::SideGame as _;
     use sunrise_items::items::ItemStack;
 
     /// `attack_entity` runs at `Player.attack`'s start, before the blow and the
@@ -2228,8 +2229,8 @@ pub(in crate::game) mod fake_action_tests {
         .into();
         mod_platform::testing::with_mods(mods, || {
             // Half a fist's cooldown (delay 5 ticks): the charge is (2 + 0.5) / 5 = 0.5.
-            with_game(|game| {
-                let (player, fake_conn, _) = fake(game, None, 0);
+            with_game(|game| game.with_turn(|game, lp| {
+                let (player, fake_conn, _) = fake(game, lp, None, 0);
                 // A placed fake participates in actions, not online-player tracking.
                 // The packet attack gate must still reach the hook and damage below.
                 let host = game.server.lan.as_ref().unwrap();
@@ -2245,12 +2246,12 @@ pub(in crate::game) mod fake_action_tests {
                     .hub
                     .guests
                     .update_all(|g| g.yaw = -90.0);
-                let near = zombie(game, 5000, [2.0, 64.0, 0.5]);
-                let full = health(game, 5000);
-                game.as_guest(fake_conn, |g, lp| g.server.pl.attack_ticks = 2)
+                let near = zombie(game, lp, 5000, [2.0, 64.0, 0.5]);
+                let full = health(game, lp, 5000);
+                game.as_guest(lp, fake_conn, |_, lp| lp.pl.attack_ticks = 2)
                     .unwrap();
                 assert_eq!(
-                    game.player_perform_action(player, PlayerAction::Attack { target: near }),
+                    game.player_perform_action(lp, player, PlayerAction::Attack { target: near }),
                     Ok(ActionOutcome::Consumed)
                 );
                 assert_eq!(
@@ -2262,20 +2263,20 @@ pub(in crate::game) mod fake_action_tests {
                 // 1 to 0.4, and a zombie's 2 armour takes `getDamageAfterAbsorb`'s share.
                 let dealt = 0.4f32 * (1.0 - (2.0 - 0.4 / 2.0) / 25.0);
                 assert!(
-                    (full - health(game, 5000) - dealt).abs() < 1e-4,
+                    (full - health(game, lp, 5000) - dealt).abs() < 1e-4,
                     "the blow uses the pre-reset charge"
                 );
                 assert_eq!(
-                    game.as_guest(fake_conn, |g, lp| g.server.pl.attack_ticks)
+                    game.as_guest(lp, fake_conn, |_, lp| lp.pl.attack_ticks)
                         .unwrap(),
                     0,
                     "the swing resets the charge after the hit"
                 );
-            });
+            }));
             // A veto at the hook leaves the target unhurt and the charge where it was: neither
             // the hit nor the reset has run yet.
-            with_game(|game| {
-                let (player, fake_conn, _) = fake(game, None, 0);
+            with_game(|game| game.with_turn(|game, lp| {
+                let (player, fake_conn, _) = fake(game, lp, None, 0);
                 game.server
                     .lan
                     .as_mut()
@@ -2283,25 +2284,25 @@ pub(in crate::game) mod fake_action_tests {
                     .hub
                     .guests
                     .update_all(|g| g.yaw = -90.0);
-                let near = zombie(game, 5001, [2.0, 64.0, 0.5]);
-                let full = health(game, 5001);
+                let near = zombie(game, lp, 5001, [2.0, 64.0, 0.5]);
+                let full = health(game, lp, 5001);
                 seen.lock().unwrap().clear();
                 cancel.store(true, Ordering::Relaxed);
-                game.as_guest(fake_conn, |g, lp| g.server.pl.attack_ticks = 2)
+                game.as_guest(lp, fake_conn, |_, lp| lp.pl.attack_ticks = 2)
                     .unwrap();
                 assert_eq!(
-                    game.player_perform_action(player, PlayerAction::Attack { target: near }),
+                    game.player_perform_action(lp, player, PlayerAction::Attack { target: near }),
                     Ok(ActionOutcome::Passed)
                 );
                 assert_eq!(*seen.lock().unwrap(), vec![full]);
-                assert_eq!(health(game, 5001), full, "a veto stops the blow");
+                assert_eq!(health(game, lp, 5001), full, "a veto stops the blow");
                 assert_eq!(
-                    game.as_guest(fake_conn, |g, lp| g.server.pl.attack_ticks)
+                    game.as_guest(lp, fake_conn, |_, lp| lp.pl.attack_ticks)
                         .unwrap(),
                     2,
                     "and the swing that would reset the charge never starts"
                 );
-            });
+            }));
         });
     }
 
@@ -2309,37 +2310,37 @@ pub(in crate::game) mod fake_action_tests {
     #[ignore = "daily"]
     fn attack_strength_rejects_non_finite_partial_without_restricting_finite_ticks() {
         use crate::game::native_entity_refs::tests::with_game;
-        with_game(|game| {
-            let (player, conn, _) = fake(game, None, 0);
-            game.as_guest(conn, |g, lp| g.server.pl.attack_ticks = 2)
+        with_game(|game| game.with_turn(|game, lp| {
+            let (player, conn, _) = fake(game, lp, None, 0);
+            game.as_guest(lp, conn, |_, lp| lp.pl.attack_ticks = 2)
                 .unwrap();
             assert_eq!(
-                game.player_current_item_attack_strength_delay(player),
+                game.player_current_item_attack_strength_delay(lp, player),
                 Some(5.0)
             );
             for partial in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
-                assert_eq!(game.player_attack_strength_scale(player, partial), None);
-                game.as_guest(conn, |g, lp| {
-                    assert_eq!(g.attack_strength_scale_at(partial), None);
-                    assert_eq!(g.player_attack_strength_scale(player, partial), None);
+                assert_eq!(game.player_attack_strength_scale(lp, player, partial), None);
+                game.as_guest(lp, conn, |g, lp| {
+                    assert_eq!(g.attack_strength_scale_at(lp, partial), None);
+                    assert_eq!(g.player_attack_strength_scale(lp, player, partial), None);
                 })
                 .unwrap();
             }
             for (partial, expected) in [(-1.0, 0.2), (0.5, 0.5), (2.0, 0.8)] {
                 assert_eq!(
-                    game.player_attack_strength_scale(player, partial),
+                    game.player_attack_strength_scale(lp, player, partial),
                     Some(expected)
                 );
-                game.as_guest(conn, |g, lp| {
-                    assert_eq!(g.attack_strength_scale_at(partial), Some(expected));
+                game.as_guest(lp, conn, |g, lp| {
+                    assert_eq!(g.attack_strength_scale_at(lp, partial), Some(expected));
                     assert_eq!(
-                        g.player_attack_strength_scale(player, partial),
+                        g.player_attack_strength_scale(lp, player, partial),
                         Some(expected)
                     );
                 })
                 .unwrap();
             }
-        });
+        }));
     }
 
     /// `PlayerRef::attack_strength_scale` inside `attack_entity` reads the
@@ -2360,8 +2361,8 @@ pub(in crate::game) mod fake_action_tests {
         )]
         .into();
         mod_platform::testing::with_mods(mods, || {
-            with_game(|game| {
-                let (player, fake_conn, _) = fake(game, None, 0);
+            with_game(|game| game.with_turn(|game, lp| {
+                let (player, fake_conn, _) = fake(game, lp, None, 0);
                 game.server
                     .lan
                     .as_mut()
@@ -2369,39 +2370,39 @@ pub(in crate::game) mod fake_action_tests {
                     .hub
                     .guests
                     .update_all(|g| g.yaw = -90.0);
-                let near = zombie(game, 5000, [2.0, 64.0, 0.5]);
-                let full = health(game, 5000);
+                let near = zombie(game, lp, 5000, [2.0, 64.0, 0.5]);
+                let full = health(game, lp, 5000);
                 // A fist's cooldown is 5 ticks: a full ticker reads 1.0, and half of one
                 // ((2 + 0.5) / 5) reads 0.5.
-                game.as_guest(fake_conn, |g, lp| g.server.pl.attack_ticks = 5)
+                game.as_guest(lp, fake_conn, |_, lp| lp.pl.attack_ticks = 5)
                     .unwrap();
                 assert_eq!(
-                    player.attack_strength_scale(game, 0.5),
+                    player.attack_strength_scale(&game.at_ref(lp), 0.5),
                     Some(1.0),
                     "a full ticker is a fully charged blow"
                 );
-                game.as_guest(fake_conn, |g, lp| g.server.pl.attack_ticks = 2)
+                game.as_guest(lp, fake_conn, |_, lp| lp.pl.attack_ticks = 2)
                     .unwrap();
                 assert_eq!(
-                    player.attack_strength_scale(game, 0.5),
+                    player.attack_strength_scale(&game.at_ref(lp), 0.5),
                     Some(0.5),
                     "a resting fake reads its saved ticker and body"
                 );
                 assert_eq!(
-                    game.player_perform_action(player, PlayerAction::Attack { target: near }),
+                    game.player_perform_action(lp, player, PlayerAction::Attack { target: near }),
                     Ok(ActionOutcome::Consumed)
                 );
                 assert_eq!(*seen.lock().unwrap(), vec![Some(0.5)]);
                 // The blow uses the charge the hook read: 0.5 scales a fist's 1 to 0.4, and a
                 // zombie's 2 armour takes `getDamageAfterAbsorb`'s share.
                 let dealt = 0.4f32 * (1.0 - (2.0 - 0.4 / 2.0) / 25.0);
-                assert!((full - health(game, 5000) - dealt).abs() < 1e-4);
+                assert!((full - health(game, lp, 5000) - dealt).abs() < 1e-4);
                 assert_eq!(
-                    player.attack_strength_scale(game, 0.5),
+                    player.attack_strength_scale(&game.at_ref(lp), 0.5),
                     Some(0.1),
                     "the swing reset the ticker to 0 after the blow: (0 + 0.5) / 5"
                 );
-            });
+            }));
         });
     }
 
@@ -2419,13 +2420,13 @@ pub(in crate::game) mod fake_action_tests {
         ) {
             return;
         }
-        with_game(|game| {
-            let (player, conn, _) = fake(game, None, 0);
-            game.as_guest(conn, |g, lp| g.server.pl.attack_ticks = 3)
+        with_game(|game| game.with_turn(|game, lp| {
+            let (player, conn, _) = fake(game, lp, None, 0);
+            game.as_guest(lp, conn, |_, lp| lp.pl.attack_ticks = 3)
                 .unwrap();
-            let charged = zombie(game, 5000, [2.0, 64.0, 0.5]);
+            let charged = zombie(game, lp, 5000, [2.0, 64.0, 0.5]);
             // Out of a sweep's reach of the first.
-            let uncharged = zombie(game, 5001, [-1.5, 64.0, 0.5]);
+            let uncharged = zombie(game, lp, 5001, [-1.5, 64.0, 0.5]);
             let mut attack = |target, full_attack_charge| {
                 let mut setup = PlayerActionSetup::new(
                     Some(sunrise_gameplay_common::game::api_values::test_snapshot(
@@ -2438,11 +2439,11 @@ pub(in crate::game) mod fake_action_tests {
                 );
                 setup.full_attack_charge = full_attack_charge;
                 let result = player
-                    .perform_action_scoped(game, PlayerAction::Attack { target }, setup)
+                    .perform_action_scoped(&mut game.at(lp), PlayerAction::Attack { target }, setup)
                     .unwrap();
                 assert_eq!(result.outcome, ActionOutcome::Consumed);
                 assert_eq!(
-                    game.as_guest(conn, |g, lp| g.server.pl.attack_ticks).unwrap(),
+                    game.as_guest(lp, conn, |_, lp| lp.pl.attack_ticks).unwrap(),
                     3,
                     "the fake's own ticker comes back"
                 );
@@ -2457,12 +2458,12 @@ pub(in crate::game) mod fake_action_tests {
                 let armor = (2.0 - damage / 2.0).max(2.0 * 0.2);
                 20.0 - damage * (1.0 - armor / 25.0)
             };
-            assert_eq!(health(game, 5000), after_hit(7.0));
+            assert_eq!(health(game, lp, 5000), after_hit(7.0));
             assert_eq!(
-                health(game, 5001),
+                health(game, lp, 5001),
                 after_hit(7.0 * (0.2 + charge * charge * 0.8))
             );
-        });
+        }));
     }
 }
 

@@ -722,46 +722,48 @@ mod tests {
     fn the_local_player_on_a_screen_wears_and_holds_its_equipment() {
         use sunrise_items::items::ItemStack;
         crate::game::native_entity_refs::tests::with_client_game(|game| {
-            game.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                game.common.motion,
-                Position::ZERO,
-            )));
-            game.ensure_player_model();
-            let drawn = |game: &crate::game::ClientGame<'_>, mob: &Mob| {
-                let mut out = Vec::new();
-                game.gui_entity_geometry(mob, &mut out);
-                out.len()
-            };
-            let bare = game.existing_gui_mob(Target::Player).unwrap();
-            let bare_vertices = drawn(game, &bare);
-            assert!(bare.equipment_stacks()[4].is_none());
+            game.with_here(|game, lp| {
+                lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+                    game.common.motion,
+                    Position::ZERO,
+                )));
+                game.ensure_player_model(lp);
+                let drawn = |game: &crate::game::ClientGame<'_>, lp: &crate::game::ClientTurn, mob: &Mob| {
+                    let mut out = Vec::new();
+                    game.gui_entity_geometry(lp, mob, &mut out);
+                    out.len()
+                };
+                let bare = game.existing_gui_mob(lp, Target::Player).unwrap();
+                let bare_vertices = drawn(game, lp, &bare);
+                assert!(bare.equipment_stacks()[4].is_none());
 
-            game.common.pl.armor[0] = Some(ItemStack::new("minecraft:iron_helmet", 1));
-            game.common.pl.armor[1] = Some(ItemStack::new("minecraft:iron_chestplate", 1));
-            *game.common.held_mut() = Some(ItemStack::new("minecraft:iron_sword", 1));
-            let dressed = game.existing_gui_mob(Target::Player).unwrap();
-            let worn = dressed.equipment_stacks();
-            let item = |slot: usize| worn[slot].as_ref().map(|s| s.item.to_string());
-            assert_eq!(
-                item(0).as_deref(),
-                Some("minecraft:iron_sword"),
-                "main hand"
-            );
-            assert_eq!(
-                item(4).as_deref(),
-                Some("minecraft:iron_chestplate"),
-                "chest"
-            );
-            assert_eq!(item(5).as_deref(), Some("minecraft:iron_helmet"), "head");
-            assert!(
-                drawn(game, &dressed) > bare_vertices,
-                "the armour and the held sword are drawn"
-            );
-            let model = game.client.player_model.as_ref().unwrap();
-            assert!(
-                model.equipment_stacks()[4].is_none(),
-                "the model is left alone"
-            );
+                lp.common.pl.armor[0] = Some(ItemStack::new("minecraft:iron_helmet", 1));
+                lp.common.pl.armor[1] = Some(ItemStack::new("minecraft:iron_chestplate", 1));
+                *game.common.held_mut(&mut lp.common) = Some(ItemStack::new("minecraft:iron_sword", 1));
+                let dressed = game.existing_gui_mob(lp, Target::Player).unwrap();
+                let worn = dressed.equipment_stacks();
+                let item = |slot: usize| worn[slot].as_ref().map(|s| s.item.to_string());
+                assert_eq!(
+                    item(0).as_deref(),
+                    Some("minecraft:iron_sword"),
+                    "main hand"
+                );
+                assert_eq!(
+                    item(4).as_deref(),
+                    Some("minecraft:iron_chestplate"),
+                    "chest"
+                );
+                assert_eq!(item(5).as_deref(), Some("minecraft:iron_helmet"), "head");
+                assert!(
+                    drawn(game, lp, &dressed) > bare_vertices,
+                    "the armour and the held sword are drawn"
+                );
+                let model = game.client.player_model.as_ref().unwrap();
+                assert!(
+                    model.equipment_stacks()[4].is_none(),
+                    "the model is left alone"
+                );
+            });
         });
     }
 
@@ -772,207 +774,209 @@ mod tests {
         use sunrise_client::hud::Blend;
         use sunrise_level::random_source::{record_seeds, replay_seeds};
         crate::game::native_entity_refs::tests::with_client_game(|game| {
-            let look = GuiEntityLook::At([50.0, 40.0]);
-            let view = GuiEntityView::new([26.0, 8.0, 75.0, 78.0], 4.0, 0.0, look);
-            let mut batch = HudBatch::scratch([320, 240]);
-            let dragon = GuiEntity::kind(DRAGON);
-            assert_eq!(game.native_draw_entity(&mut batch, &dragon, view), Ok(()));
-            // Body draws in the depth pass; eyes follow in the depth-tested additive run unshaded.
-            let runs = batch.runs();
-            assert_eq!(
-                runs.len(),
-                2,
-                "expected body depth + additive eyes runs: {runs:?}"
-            );
-            let (body_range, Blend::Depth(body_clip)) = runs[0].clone() else {
-                panic!("expected Depth body run, got {:?}", runs[0]);
-            };
-            let (eyes_range, Blend::DepthGlint(eyes_clip)) = runs[1].clone() else {
-                panic!("expected DepthGlint additive eyes run, got {:?}", runs[1]);
-            };
-            assert_eq!(body_clip, eyes_clip);
-            assert!(!body_range.is_empty());
-            assert!(!eyes_range.is_empty());
-            assert_eq!(body_range.end, eyes_range.start);
-            let body_verts = &batch.vertices[body_range.start as usize..body_range.end as usize];
-            let eye_verts = &batch.vertices[eyes_range.start as usize..eyes_range.end as usize];
-            assert!(
-                eye_verts
-                    .iter()
-                    .all(|v| v.color == 0xFFFF_FFFF && v.uv[0] < 2.0),
-                "eyes keep unshaded full-bright color and normal atlas UVs"
-            );
-            assert!(
-                body_verts.iter().any(|v| v.color != 0xFFFF_FFFF),
-                "body keeps ENTITY_IN_UI directional shading"
-            );
+            game.with_here(|game, lp| {
+                let look = GuiEntityLook::At([50.0, 40.0]);
+                let view = GuiEntityView::new([26.0, 8.0, 75.0, 78.0], 4.0, 0.0, look);
+                let mut batch = HudBatch::scratch([320, 240]);
+                let dragon = GuiEntity::kind(DRAGON);
+                assert_eq!(game.native_draw_entity(lp, &mut batch, &dragon, view), Ok(()));
+                // Body draws in the depth pass; eyes follow in the depth-tested additive run unshaded.
+                let runs = batch.runs();
+                assert_eq!(
+                    runs.len(),
+                    2,
+                    "expected body depth + additive eyes runs: {runs:?}"
+                );
+                let (body_range, Blend::Depth(body_clip)) = runs[0].clone() else {
+                    panic!("expected Depth body run, got {:?}", runs[0]);
+                };
+                let (eyes_range, Blend::DepthGlint(eyes_clip)) = runs[1].clone() else {
+                    panic!("expected DepthGlint additive eyes run, got {:?}", runs[1]);
+                };
+                assert_eq!(body_clip, eyes_clip);
+                assert!(!body_range.is_empty());
+                assert!(!eyes_range.is_empty());
+                assert_eq!(body_range.end, eyes_range.start);
+                let body_verts = &batch.vertices[body_range.start as usize..body_range.end as usize];
+                let eye_verts = &batch.vertices[eyes_range.start as usize..eyes_range.end as usize];
+                assert!(
+                    eye_verts
+                        .iter()
+                        .all(|v| v.color == 0xFFFF_FFFF && v.uv[0] < 2.0),
+                    "eyes keep unshaded full-bright color and normal atlas UVs"
+                );
+                assert!(
+                    body_verts.iter().any(|v| v.color != 0xFFFF_FFFF),
+                    "body keeps ENTITY_IN_UI directional shading"
+                );
 
-            // Repeated by-type draws consume no process-wide entity seeds.
-            let ((), seeds) = record_seeds(|| {
-                for _ in 0..3 {
-                    assert_eq!(game.native_draw_entity(&mut batch, &dragon, view), Ok(()));
-                }
+                // Repeated by-type draws consume no process-wide entity seeds.
+                let ((), seeds) = record_seeds(|| {
+                    for _ in 0..3 {
+                        assert_eq!(game.native_draw_entity(lp, &mut batch, &dragon, view), Ok(()));
+                    }
+                });
+                replay_seeds(seeds.clone(), || {});
+                assert!(
+                    seeds.complete(),
+                    "by-type dragon draws must not allocate entity seeds"
+                );
+
+                let mut other = Compound::new();
+                other.insert("id".into(), Tag::String("minecraft:zombie".into()));
+                let mut refused = HudBatch::scratch([320, 240]);
+                assert_eq!(
+                    game.native_draw_entity(lp, &mut refused, &GuiEntity::with_data(DRAGON, other), view),
+                    Err(GuiEntityError::BadData)
+                );
+                assert!(refused.vertices.is_empty());
+
+                // Vanilla's default Hover phase sits, and the preview discards the saved position.
+                let model = game.client.dragon_model.as_ref().expect("dragon model");
+                let head_range = part_vertex_range(model, "head");
+                let neck_range = part_vertex_range(model, "neck2");
+                let body_part_range = part_vertex_range(model, "body");
+                let mut flying_nbt = Compound::new();
+                flying_nbt.insert("DragonPhase".into(), Tag::Int(0));
+                let mut sitting_nbt = Compound::new();
+                sitting_nbt.insert("DragonPhase".into(), Tag::Int(5));
+                let mut sitting_pos_nbt = sitting_nbt.clone();
+                sitting_pos_nbt.insert(
+                    "Pos".into(),
+                    Tag::List(vec![
+                        Tag::Double(100.0_f64.to_bits()),
+                        Tag::Double(200.0_f64.to_bits()),
+                        Tag::Double(300.0_f64.to_bits()),
+                    ]),
+                );
+                let straight = GuiDragonLook::default();
+                let (mut fly_verts, mut fly_eyes) = (Vec::new(), Vec::new());
+                let (mut sit_verts, mut sit_eyes) = (Vec::new(), Vec::new());
+                game.gui_dragon_geometry(lp,
+                    DragonPreview::from_nbt(&flying_nbt),
+                    straight,
+                    &mut fly_verts,
+                    &mut fly_eyes,
+                );
+                game.gui_dragon_geometry(lp,
+                    DragonPreview::from_nbt(&sitting_nbt),
+                    straight,
+                    &mut sit_verts,
+                    &mut sit_eyes,
+                );
+                let pos_slice = |v: &[Vertex], r: &std::ops::Range<usize>| -> Vec<[u32; 3]> {
+                    v[r.clone()]
+                        .iter()
+                        .map(|v| v.pos.map(f32::to_bits))
+                        .collect()
+                };
+                assert_ne!(
+                    pos_slice(&fly_verts, &neck_range),
+                    pos_slice(&sit_verts, &neck_range),
+                    "sitting DragonPhase:5 changes neck geometry relative to flying DragonPhase:0"
+                );
+                assert_eq!(
+                    pos_slice(&fly_verts, &body_part_range),
+                    pos_slice(&sit_verts, &body_part_range),
+                    "sitting phase leaves body vertices unchanged"
+                );
+                let flat_view = GuiEntityView::new(
+                    view.rect,
+                    4.0,
+                    0.0,
+                    GuiEntityLook::Turned {
+                        yaw: 0.0,
+                        pitch: 0.0,
+                    },
+                );
+                let batch_positions = |entity: &GuiEntity, v: GuiEntityView| -> Vec<[u32; 2]> {
+                    let mut b = HudBatch::scratch([320, 240]);
+                    assert_eq!(game.native_draw_entity(lp, &mut b, entity, v), Ok(()));
+                    b.vertices
+                        .iter()
+                        .map(|vt| vt.pos.map(f32::to_bits))
+                        .collect()
+                };
+                let fly_batch = batch_positions(&GuiEntity::with_data(DRAGON, flying_nbt), flat_view);
+                let sit_batch = batch_positions(&GuiEntity::with_data(DRAGON, sitting_nbt), flat_view);
+                let sit_pos_batch =
+                    batch_positions(&GuiEntity::with_data(DRAGON, sitting_pos_nbt), flat_view);
+                let hover_batch = batch_positions(&dragon, flat_view);
+                assert_ne!(fly_batch, sit_batch);
+                assert_eq!(sit_batch, sit_pos_batch, "saved Pos is discarded");
+                assert_eq!(
+                    hover_batch, sit_batch,
+                    "default Hover phase is sitting in vanilla DragonHoverPhase"
+                );
+
+                // Changing only Turned.pitch moves the head vertices and leaves body vertices in place.
+                let pitched_view = GuiEntityView::new(
+                    view.rect,
+                    4.0,
+                    0.0,
+                    GuiEntityLook::Turned {
+                        yaw: 0.0,
+                        pitch: 30.0,
+                    },
+                );
+                let (mut pitched_verts, mut pitched_eyes) = (Vec::new(), Vec::new());
+                game.gui_dragon_geometry(lp,
+                    DragonPreview::from_nbt(&Compound::new()),
+                    GuiDragonLook {
+                        body_yaw: 0.0,
+                        head_yaw: 0.0,
+                        head_pitch: 30.0,
+                    },
+                    &mut pitched_verts,
+                    &mut pitched_eyes,
+                );
+                assert_ne!(
+                    pos_slice(&sit_verts, &head_range),
+                    pos_slice(&pitched_verts, &head_range),
+                    "head pitch moves head vertices"
+                );
+                assert_eq!(
+                    pos_slice(&sit_verts, &body_part_range),
+                    pos_slice(&pitched_verts, &body_part_range),
+                    "head pitch leaves body vertices in place"
+                );
+                let pitched_batch = batch_positions(&dragon, pitched_view);
+                assert_ne!(hover_batch, pitched_batch);
+
+                // Logged-in client fixture: parent dragon draws, part returns NoEntity, removed parent returns NoEntity.
+                let (client, _server) = sunrise_protocol::connection::Pipe::pair();
+                game.connect_local(lp, client, "GuiDragonTest").unwrap();
+                let remote = game.client.remote.as_mut().unwrap();
+                remote.logged_in = true;
+                remote.entity_id = 7;
+                remote.profile = 42;
+                lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+                    game.common.motion,
+                    Position::ZERO,
+                )));
+                game.spawn_entity(lp, 15, DRAGON, [0.0; 3], [0.0; 3]);
+                let tracked = game.entity(lp, 15).expect("tracked dragon handle");
+                let part = game.entity(lp, 16).expect("dragon part handle");
+                let mut existing_batch = HudBatch::scratch([320, 240]);
+                assert_eq!(
+                    game.native_draw_entity(lp, &mut existing_batch, &GuiEntity::existing(tracked), view),
+                    Ok(())
+                );
+                assert!(!existing_batch.vertices.is_empty());
+                let mut refused_part = HudBatch::scratch([320, 240]);
+                assert_eq!(
+                    game.native_draw_entity(lp, &mut refused_part, &GuiEntity::existing(part), view),
+                    Err(GuiEntityError::NoEntity)
+                );
+                assert!(refused_part.vertices.is_empty());
+                game.remove_entity(lp, 15);
+                let mut refused_gone = HudBatch::scratch([320, 240]);
+                assert_eq!(
+                    game.native_draw_entity(lp, &mut refused_gone, &GuiEntity::existing(tracked), view),
+                    Err(GuiEntityError::NoEntity)
+                );
+                assert!(refused_gone.vertices.is_empty());
             });
-            replay_seeds(seeds.clone(), || {});
-            assert!(
-                seeds.complete(),
-                "by-type dragon draws must not allocate entity seeds"
-            );
-
-            let mut other = Compound::new();
-            other.insert("id".into(), Tag::String("minecraft:zombie".into()));
-            let mut refused = HudBatch::scratch([320, 240]);
-            assert_eq!(
-                game.native_draw_entity(&mut refused, &GuiEntity::with_data(DRAGON, other), view),
-                Err(GuiEntityError::BadData)
-            );
-            assert!(refused.vertices.is_empty());
-
-            // Vanilla's default Hover phase sits, and the preview discards the saved position.
-            let model = game.client.dragon_model.as_ref().expect("dragon model");
-            let head_range = part_vertex_range(model, "head");
-            let neck_range = part_vertex_range(model, "neck2");
-            let body_part_range = part_vertex_range(model, "body");
-            let mut flying_nbt = Compound::new();
-            flying_nbt.insert("DragonPhase".into(), Tag::Int(0));
-            let mut sitting_nbt = Compound::new();
-            sitting_nbt.insert("DragonPhase".into(), Tag::Int(5));
-            let mut sitting_pos_nbt = sitting_nbt.clone();
-            sitting_pos_nbt.insert(
-                "Pos".into(),
-                Tag::List(vec![
-                    Tag::Double(100.0_f64.to_bits()),
-                    Tag::Double(200.0_f64.to_bits()),
-                    Tag::Double(300.0_f64.to_bits()),
-                ]),
-            );
-            let straight = GuiDragonLook::default();
-            let (mut fly_verts, mut fly_eyes) = (Vec::new(), Vec::new());
-            let (mut sit_verts, mut sit_eyes) = (Vec::new(), Vec::new());
-            game.gui_dragon_geometry(
-                DragonPreview::from_nbt(&flying_nbt),
-                straight,
-                &mut fly_verts,
-                &mut fly_eyes,
-            );
-            game.gui_dragon_geometry(
-                DragonPreview::from_nbt(&sitting_nbt),
-                straight,
-                &mut sit_verts,
-                &mut sit_eyes,
-            );
-            let pos_slice = |v: &[Vertex], r: &std::ops::Range<usize>| -> Vec<[u32; 3]> {
-                v[r.clone()]
-                    .iter()
-                    .map(|v| v.pos.map(f32::to_bits))
-                    .collect()
-            };
-            assert_ne!(
-                pos_slice(&fly_verts, &neck_range),
-                pos_slice(&sit_verts, &neck_range),
-                "sitting DragonPhase:5 changes neck geometry relative to flying DragonPhase:0"
-            );
-            assert_eq!(
-                pos_slice(&fly_verts, &body_part_range),
-                pos_slice(&sit_verts, &body_part_range),
-                "sitting phase leaves body vertices unchanged"
-            );
-            let flat_view = GuiEntityView::new(
-                view.rect,
-                4.0,
-                0.0,
-                GuiEntityLook::Turned {
-                    yaw: 0.0,
-                    pitch: 0.0,
-                },
-            );
-            let batch_positions = |entity: &GuiEntity, v: GuiEntityView| -> Vec<[u32; 2]> {
-                let mut b = HudBatch::scratch([320, 240]);
-                assert_eq!(game.native_draw_entity(&mut b, entity, v), Ok(()));
-                b.vertices
-                    .iter()
-                    .map(|vt| vt.pos.map(f32::to_bits))
-                    .collect()
-            };
-            let fly_batch = batch_positions(&GuiEntity::with_data(DRAGON, flying_nbt), flat_view);
-            let sit_batch = batch_positions(&GuiEntity::with_data(DRAGON, sitting_nbt), flat_view);
-            let sit_pos_batch =
-                batch_positions(&GuiEntity::with_data(DRAGON, sitting_pos_nbt), flat_view);
-            let hover_batch = batch_positions(&dragon, flat_view);
-            assert_ne!(fly_batch, sit_batch);
-            assert_eq!(sit_batch, sit_pos_batch, "saved Pos is discarded");
-            assert_eq!(
-                hover_batch, sit_batch,
-                "default Hover phase is sitting in vanilla DragonHoverPhase"
-            );
-
-            // Changing only Turned.pitch moves the head vertices and leaves body vertices in place.
-            let pitched_view = GuiEntityView::new(
-                view.rect,
-                4.0,
-                0.0,
-                GuiEntityLook::Turned {
-                    yaw: 0.0,
-                    pitch: 30.0,
-                },
-            );
-            let (mut pitched_verts, mut pitched_eyes) = (Vec::new(), Vec::new());
-            game.gui_dragon_geometry(
-                DragonPreview::from_nbt(&Compound::new()),
-                GuiDragonLook {
-                    body_yaw: 0.0,
-                    head_yaw: 0.0,
-                    head_pitch: 30.0,
-                },
-                &mut pitched_verts,
-                &mut pitched_eyes,
-            );
-            assert_ne!(
-                pos_slice(&sit_verts, &head_range),
-                pos_slice(&pitched_verts, &head_range),
-                "head pitch moves head vertices"
-            );
-            assert_eq!(
-                pos_slice(&sit_verts, &body_part_range),
-                pos_slice(&pitched_verts, &body_part_range),
-                "head pitch leaves body vertices in place"
-            );
-            let pitched_batch = batch_positions(&dragon, pitched_view);
-            assert_ne!(hover_batch, pitched_batch);
-
-            // Logged-in client fixture: parent dragon draws, part returns NoEntity, removed parent returns NoEntity.
-            let (client, _server) = sunrise_protocol::connection::Pipe::pair();
-            game.connect_local(client, "GuiDragonTest").unwrap();
-            let remote = game.client.remote.as_mut().unwrap();
-            remote.logged_in = true;
-            remote.entity_id = 7;
-            remote.profile = 42;
-            game.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                game.common.motion,
-                Position::ZERO,
-            )));
-            game.spawn_entity(15, DRAGON, [0.0; 3], [0.0; 3]);
-            let tracked = game.entity(15).expect("tracked dragon handle");
-            let part = game.entity(16).expect("dragon part handle");
-            let mut existing_batch = HudBatch::scratch([320, 240]);
-            assert_eq!(
-                game.native_draw_entity(&mut existing_batch, &GuiEntity::existing(tracked), view),
-                Ok(())
-            );
-            assert!(!existing_batch.vertices.is_empty());
-            let mut refused_part = HudBatch::scratch([320, 240]);
-            assert_eq!(
-                game.native_draw_entity(&mut refused_part, &GuiEntity::existing(part), view),
-                Err(GuiEntityError::NoEntity)
-            );
-            assert!(refused_part.vertices.is_empty());
-            game.remove_entity(15);
-            let mut refused_gone = HudBatch::scratch([320, 240]);
-            assert_eq!(
-                game.native_draw_entity(&mut refused_gone, &GuiEntity::existing(tracked), view),
-                Err(GuiEntityError::NoEntity)
-            );
-            assert!(refused_gone.vertices.is_empty());
         });
     }
 }

@@ -1390,12 +1390,14 @@ impl crate::game::ClientGame<'_> {
     #[cfg(any(test, feature = "test-support"))]
     pub fn handle_window_event_inner(
         &mut self,
+        lp: &mut crate::game::ClientTurn,
         event_loop: &dyn EventLoopCtl,
         event: WindowEvent,
         cursor_sample: Option<sunrise_client::window::PointerSample>,
         mouse_press_millis: Option<u64>,
     ) -> bool {
         self.handle_window_event_inner_as(
+            lp,
             event_loop,
             event,
             cursor_sample,

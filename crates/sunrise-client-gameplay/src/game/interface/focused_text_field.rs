@@ -217,8 +217,8 @@ mod tests {
         let mods: mod_api::Mods =
             vec![ModEntry::new("editor", Box::new(Editor(seen.clone())))].into();
         mod_platform::testing::with_mods(mods, || {
-            with_client_game(|game| {
-                let _event_loop = frame_scene(game);
+            with_client_game(|game| game.with_here(|game, lp| {
+                let _event_loop = frame_scene(game, lp);
                 let social = |game: &crate::game::ClientGame<'_>| {
                     let search = &game.client.social.search;
                     (search.value.clone(), search.cursor, search.highlight)
@@ -229,24 +229,24 @@ mod tests {
                 game.client.social.search.set_value("a\u{1f600}b");
                 game.client.social.search.set_cursor(2, false);
                 game.client.social.search.set_cursor(1, true);
-                game.ime_commit("x?!");
+                game.ime_commit(lp, "x?!");
                 assert_eq!(taken(), ["x:a\u{1f600}b:1:2", "?:axb:2:2", "!:axb:2:2",]);
                 assert_eq!(social(game), ("a\u{1f600}b".to_owned(), 2, 2));
                 assert_eq!(game.client.social.search.max_length, 16);
 
                 // A key's characters: the box's own filter and limit cut a replacement.
-                game.screen_chars_typed(Some("#"));
+                game.screen_chars_typed(lp, Some("#"));
                 assert_eq!(game.client.social.search.value, "abcdefghijklmnop");
                 taken();
 
                 // An edit that lets the character through: it lands at the edited caret.
                 game.client.social.search.set_value("");
-                game.screen_chars_typed(Some("^"));
+                game.screen_chars_typed(lp, Some("^"));
                 assert_eq!(taken(), ["^::0:0"]);
                 assert_eq!(game.client.social.search.value, "^z");
 
                 // Clearing `field` is no edit of the box.
-                game.screen_chars_typed(Some("~"));
+                game.screen_chars_typed(lp, Some("~"));
                 assert_eq!(game.client.social.search.value, "^z");
                 taken();
 
@@ -266,10 +266,10 @@ mod tests {
                     360,
                     ChatAbilities::new(ChatVisibility::Full),
                 ));
-                game.screen_chars_typed(Some("@"));
+                game.screen_chars_typed(lp, Some("@"));
                 assert_eq!(taken(), ["@::0:0"]);
-                game.chat_key_code(KeyCode::Tab, None);
-                game.chat_key_code(KeyCode::Tab, None);
+                game.chat_key_code(lp, KeyCode::Tab, None);
+                game.chat_key_code(lp, KeyCode::Tab, None);
                 assert_eq!(
                     game.client.chat_ui.chat_screen.as_ref().unwrap().value(),
                     "\u{1f600} hi Steve"
@@ -278,13 +278,13 @@ mod tests {
                 // No box to offer: the mod's `Some` goes nowhere.
                 game.client.screen = Screen::Inventory;
                 game.client.chat_ui.chat_screen = None;
-                game.screen_chars_typed(Some("q"));
+                game.screen_chars_typed(lp, Some("q"));
                 assert_eq!(taken(), ["q"]);
 
                 // A prompt over the screen keeps the underlying screen's box away.
                 game.client.screen = Screen::Social;
                 game.client.link_prompt = Some("https://example.com".into());
-                game.ime_commit("w");
+                game.ime_commit(lp, "w");
                 assert_eq!(taken(), ["w"]);
                 assert_eq!(social(game), ("^z".to_owned(), 1, 1));
                 game.client.link_prompt = None;
@@ -300,7 +300,7 @@ mod tests {
                     address: "\u{1f600}".into(),
                 });
                 game.client.title.0 = Some(menu);
-                game.screen_chars_typed(Some("y?"));
+                game.screen_chars_typed(lp, Some("y?"));
                 assert_eq!(taken(), ["y:\u{1f600}:1:1", "?:\u{1f600}y:2:2"]);
                 let (_, value, _) = game
                     .client
@@ -311,7 +311,7 @@ mod tests {
                     .focused_field()
                     .unwrap();
                 assert_eq!(value, "\u{1f600}y");
-            });
+            }));
         });
     }
 

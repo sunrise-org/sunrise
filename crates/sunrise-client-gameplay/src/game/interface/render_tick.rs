@@ -303,7 +303,7 @@ impl crate::game::ClientGame<'_> {
             sunrise_client::fog::clear_distance_fog(&mut fog, &input);
         }
         if self.client.title.0.is_none() {
-            fog.color = self.native_fog_color_now(lp, 
+            fog.color = self.native_fog_color_now(lp,
                 self.common.clock.fraction() as f32,
                 at,
                 fog_type,
@@ -604,7 +604,7 @@ impl crate::game::ClientGame<'_> {
                     block = Some(state);
                     if modded
                         && let Ok(state) = state.try_into_api()
-                        && !self.screen_effect_kept(lp, 
+                        && !self.screen_effect_kept(lp,
                             BlockScreenEffect::Block,
                             state,
                             pos,
@@ -632,7 +632,7 @@ impl crate::game::ClientGame<'_> {
             self.native_camera_submersion(lp, eye, &mut submersion);
             submersion == FogType::Water
                 && (!modded
-                    || self.screen_effect_kept(lp, 
+                    || self.screen_effect_kept(lp,
                         BlockScreenEffect::Water,
                         self.client.client_pack.water_overlay_state,
                         eye.map(|c| c.floor() as i32),
@@ -655,7 +655,7 @@ impl crate::game::ClientGame<'_> {
                 .and_then(|fire| fire.try_into_api().ok())
                 .is_some_and(|fire| {
                     let feet = [p.position.x, p.position.y, p.position.z].map(|c| c.floor() as i32);
-                    !self.screen_effect_kept(lp, 
+                    !self.screen_effect_kept(lp,
                         BlockScreenEffect::Fire,
                         fire,
                         feet,
@@ -684,7 +684,7 @@ impl crate::game::ClientGame<'_> {
     ) -> bool {
         let pos = BlockPos::new(pos[0], pos[1], pos[2]);
         let (mut canceled, mut renderer) = (false, None);
-        self.native_extract_block_screen_effect(lp, 
+        self.native_extract_block_screen_effect(lp,
             effect,
             state,
             pos,
@@ -982,7 +982,7 @@ impl crate::game::ClientGame<'_> {
                             if let Some(level) = self.native_client_level() {
                                 let [x, y, z] = table;
                                 let [ox, oy, oz] = offset;
-                                self.native_is_valid_book_shelf(lp, 
+                                self.native_is_valid_book_shelf(lp,
                                     level,
                                     BlockPos::new(x, y, z),
                                     BlockPos::new(ox, oy, oz),
@@ -1198,7 +1198,7 @@ pub(in crate::game::client_side) fn tick_client_weather_effects(lp: &mut crate::
     // A mod's `tick_weather_effects` may take this tick's weather effects over.
     let weather_canceled = mod_api::__private::listened(mod_api::HookId::TickWeatherEffects) && {
         let mut canceled = false;
-        game.native_tick_weather_effects(lp, 
+        game.native_tick_weather_effects(lp,
             lp.common.lv.dim.id(),
             lp.common.lv.world.game_time,
             cam_pos,
@@ -1464,7 +1464,7 @@ mod tests {
                 }
             }
         }
-        super::super::native_entity_refs::tests::with_client_game(|game| {
+        super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
             let registry = &game.pack.assets.registry;
             let state = |name: &str| registry.default_state(name).unwrap();
             let (air, stone, dirt, fire) = (
@@ -1473,30 +1473,30 @@ mod tests {
                 state("minecraft:dirt"),
                 state("minecraft:fire"),
             );
-            game.common.lv.world.chunks.insert(
+            lp.common.lv.world.chunks.insert(
                 (0, 0),
-                Arc::new(Chunk::with_layout(0, 0, game.common.lv.world.layout())),
+                Arc::new(Chunk::with_layout(0, 0, lp.common.lv.world.layout())),
             );
             // The eye is at y 65.62, so all eight test points are in block (0, 65, 0).
             let mut player = sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::ZERO);
             player.position = Vec3::new(0.5, 64.0, 0.5);
             player.fire_ticks = 100;
-            game.pl.player = Some(Box::new(player));
-            let effects = |game: &mut crate::game::ClientGame<'_>, block| {
-                game.lv.world.set(0, 65, 0, block).unwrap();
-                let p = game.pl.player.as_ref().unwrap();
+            lp.common.pl.player = Some(Box::new(player));
+            let effects = |game: &mut crate::game::ClientGame<'_>, lp: &mut crate::game::ClientTurn, block| {
+                lp.common.lv.world.set(0, 65, 0, block).unwrap();
+                let p = lp.common.pl.player.as_ref().unwrap();
                 let eye = [0.5, 64.0 + f64::from(p.dimensions.eye_height), 0.5];
-                let effects = game.block_screen_effects(p, eye, 0.0, [854, 480], 1.0);
+                let effects = game.block_screen_effects(lp, p, eye, 0.0, [854, 480], 1.0);
                 assert!(effects.custom.iter().all(Option::is_none));
                 (effects.block, effects.water, effects.on_fire)
             };
-            let open = effects(game, air);
-            let in_dirt = effects(game, dirt);
-            assert_eq!(effects(game, stone), (Some(stone), false, true));
+            let open = effects(game, lp, air);
+            let in_dirt = effects(game, lp, dirt);
+            assert_eq!(effects(game, lp, stone), (Some(stone), false, true));
             let mods: Mods = vec![ModEntry::new("screen-effect", Box::new(Mod(stone)))].into();
             mod_platform::testing::with_mods(mods, || {
-                assert_eq!(effects(game, stone), open);
-                assert_eq!(effects(game, dirt), in_dirt);
+                assert_eq!(effects(game, lp, stone), open);
+                assert_eq!(effects(game, lp, dirt), in_dirt);
             });
             assert_eq!(in_dirt, (Some(dirt), false, true));
             assert_eq!(open, (None, false, true));
@@ -1511,7 +1511,7 @@ mod tests {
                     (BlockScreenEffect::Fire, fire, feet),
                 ]
             );
-        });
+        }));
     }
 }
 

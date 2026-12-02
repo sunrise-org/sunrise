@@ -2508,21 +2508,24 @@ impl crate::game::ServerGame<'_> {
 
 #[cfg(any(test, feature = "test-support"))]
 impl crate::game::ServerGame<'_> {
-    pub fn test_ender_items(&self) -> &[Option<sunrise_items::items::ItemStack>] {
-        &self.server.pl.ender_items
+    pub fn test_ender_items<'a>(
+        &self, lp: &'a crate::game::server_side::ServerTurn,
+    ) -> &'a [Option<sunrise_items::items::ItemStack>] {
+        &lp.pl.ender_items
     }
     pub fn test_lan_guest_swaps(&self) -> &[u32] {
         &self.server.lan_guest_swaps
     }
-    pub fn test_clear_hopper(&mut self, pos: (i32, i32, i32)) {
-        self.server.lv.hoppers.remove(&pos);
+    pub fn test_clear_hopper(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: (i32, i32, i32)) {
+        lp.lv.hoppers.remove(&pos);
     }
-    pub fn test_attachment_slot(
-        &mut self,
+    pub fn test_attachment_slot<'a>(
+        &'a mut self,
+        lp: &'a mut crate::game::server_side::ServerTurn,
         holder: mod_api::Holder,
         access: mod_api::AttachmentAccess,
-    ) -> std::result::Result<&mut mod_api::Attachments, mod_api::AttachmentError> {
-        self.attachment_slot(holder, access)
+    ) -> std::result::Result<&'a mut mod_api::Attachments, mod_api::AttachmentError> {
+        self.attachment_slot(lp, holder, access)
     }
 }
 

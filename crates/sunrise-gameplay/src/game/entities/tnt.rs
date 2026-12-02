@@ -703,10 +703,9 @@ pub mod tests {
         assert!(!tnt.ground.on_ground);
     }
 
-    pub fn particle_count(game: &crate::game::ServerGame<'_>) -> usize {
+    pub fn particle_count(game: &crate::game::ServerGame<'_>, lp: &crate::game::server_side::ServerTurn) -> usize {
         game.server.pending_explosions.len()
-            + game
-                .server
+            + lp
                 .lv
                 .lan_events
                 .iter()
@@ -714,7 +713,7 @@ pub mod tests {
                 .count()
     }
 
-    pub fn sound_count(game: &crate::game::ServerGame<'_>, event: &str) -> u32 {
+    pub fn sound_count(game: &crate::game::ServerGame<'_>, lp: &crate::game::server_side::ServerTurn, event: &str) -> u32 {
         let sounds = game
             .server
             .pending_sounds
@@ -722,8 +721,7 @@ pub mod tests {
             .filter(|s| s.event == event)
             .count() as u32;
         let level_events = if event == "minecraft:entity.splash_potion.break" {
-            game.server
-                .lv
+            lp.lv
                 .lan_events
                 .iter()
                 .filter(|e| matches!(e.kind, 1053 | 1054))
@@ -734,8 +732,9 @@ pub mod tests {
         sounds + level_events
     }
 
-    pub fn set_silent(game: &mut crate::game::ServerGame<'_>, id: u32, silent: bool) {
+    pub fn set_silent(game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, id: u32, silent: bool) {
         game.remember_tags(
+            lp,
             id,
             &sunrise_core::nbt::Tag::Compound(
                 [(

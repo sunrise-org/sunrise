@@ -97,6 +97,13 @@ impl ClientGame<'_> {
 mod tests {
     use mod_api::prelude::ClientRenderClientHost;
 
+    fn host<'a, 'g>(
+        game: &'a mut crate::game::ClientGame<'g>,
+        lp: &'a mut crate::game::ClientTurn,
+    ) -> crate::game::client_side::ClientAt<'a, 'g> {
+        crate::game::client_side::ClientAt { g: game, lp }
+    }
+
     /// Only loaded sections inside the level's height are queued, one section or a box of them,
     /// with or without the neighbours. Runs in its own process: loading a game registers the
     /// game's block keys and particle providers process-wide.
@@ -107,84 +114,77 @@ mod tests {
         sunrise_gameplay_common::game::in_own_process(
             "game::client_side::native_section_dirty::tests::host_marks_only_loaded_sections_dirty",
             || {
-                with_client_game(|game| {
-                    game.common.lv.world.chunks.clear();
-                    game.common.lv.world.chunks.insert(
+                with_client_game(|game| game.with_here(|game, lp| {
+                    lp.common.lv.world.chunks.clear();
+                    lp.common.lv.world.chunks.insert(
                         (0, 0),
                         std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
                     );
-                    let min_section = game.common.lv.world.bottom_y() >> 4;
-                    let sections = game.common.lv.world.layout().sections() as i32;
+                    let min_section = lp.common.lv.world.bottom_y() >> 4;
+                    let sections = lp.common.lv.world.layout().sections() as i32;
                     // The sections of column (0, 0) queued, as vanilla section Ys.
-                    let marked = |game: &mut crate::game::ClientGame<'_>| {
-                        assert!(!game.common.lv.world.dirty_sections.contains(&(1, 0, 0)));
+                    let marked = |lp: &mut crate::game::ClientTurn| {
+                        assert!(!lp.common.lv.world.dirty_sections.contains(&(1, 0, 0)));
                         let marked: Vec<i32> = (0..sections)
-                            .filter(|&sy| game.common.lv.world.dirty_sections.contains(&(0, sy, 0)))
+                            .filter(|&sy| lp.common.lv.world.dirty_sections.contains(&(0, sy, 0)))
                             .map(|sy| sy + min_section)
                             .collect();
-                        game.common.lv.world.dirty_sections.clear();
+                        lp.common.lv.world.dirty_sections.clear();
                         marked
                     };
-                    game.common.lv.world.dirty_sections.clear();
+                    lp.common.lv.world.dirty_sections.clear();
 
-                    assert!(!ClientRenderClientHost::set_section_dirty(
-                        game,
+                    assert!(!ClientRenderClientHost::set_section_dirty(&mut host(game, lp),
                         [1, 4, 0],
                         false
                     ));
-                    assert!(game.common.lv.world.dirty_sections.is_empty());
+                    assert!(lp.common.lv.world.dirty_sections.is_empty());
                     // An unloaded centre: its loaded neighbours are still marked, as vanilla marks all 27.
-                    assert!(!ClientRenderClientHost::set_section_dirty(
-                        game,
+                    assert!(!ClientRenderClientHost::set_section_dirty(&mut host(game, lp),
                         [1, 4, 0],
                         true
                     ));
-                    assert_eq!(marked(game), vec![3, 4, 5]);
+                    assert_eq!(marked(lp), vec![3, 4, 5]);
                     // A centre below the level: only its neighbour above, the bottom section, is in it.
-                    assert!(!ClientRenderClientHost::set_section_dirty(
-                        game,
+                    assert!(!ClientRenderClientHost::set_section_dirty(&mut host(game, lp),
                         [0, min_section - 1, 0],
                         true
                     ));
-                    assert_eq!(marked(game), vec![min_section]);
+                    assert_eq!(marked(lp), vec![min_section]);
 
-                    assert!(ClientRenderClientHost::set_section_dirty(
-                        game,
+                    assert!(ClientRenderClientHost::set_section_dirty(&mut host(game, lp),
                         [0, 4, 0],
                         false
                     ));
-                    assert_eq!(marked(game), vec![4]);
+                    assert_eq!(marked(lp), vec![4]);
 
-                    assert!(ClientRenderClientHost::set_section_dirty(
-                        game,
+                    assert!(ClientRenderClientHost::set_section_dirty(&mut host(game, lp),
                         [0, 4, 0],
                         true
                     ));
-                    assert_eq!(marked(game), vec![3, 4, 5]);
+                    assert_eq!(marked(lp), vec![3, 4, 5]);
 
-                    ClientRenderClientHost::set_blocks_dirty(game, [15, 80, 9], [-20, 60, 3]);
-                    assert_eq!(marked(game), vec![3, 4, 5]);
+                    ClientRenderClientHost::set_blocks_dirty(&mut host(game, lp), [15, 80, 9], [-20, 60, 3]);
+                    assert_eq!(marked(lp), vec![3, 4, 5]);
                     // A box on section edges: min X 16 is in column 1, but the block before it is in
                     // column 0; max Y 31 is in section 1, but the block above it is in section 2.
-                    ClientRenderClientHost::set_blocks_dirty(game, [16, 20, 0], [20, 31, 0]);
-                    assert_eq!(marked(game), vec![1, 2]);
+                    ClientRenderClientHost::set_blocks_dirty(&mut host(game, lp), [16, 20, 0], [20, 31, 0]);
+                    assert_eq!(marked(lp), vec![1, 2]);
                     // Away from the edges of one section: that section alone.
-                    ClientRenderClientHost::set_blocks_dirty(game, [1, 65, 1], [14, 78, 14]);
-                    assert_eq!(marked(game), vec![4]);
-                    ClientRenderClientHost::set_blocks_dirty(
-                        game,
+                    ClientRenderClientHost::set_blocks_dirty(&mut host(game, lp), [1, 65, 1], [14, 78, 14]);
+                    assert_eq!(marked(lp), vec![4]);
+                    ClientRenderClientHost::set_blocks_dirty(&mut host(game, lp),
                         [i32::MIN, i32::MIN, i32::MIN],
                         [i32::MAX, i32::MAX, i32::MAX],
                     );
-                    assert_eq!(marked(game).len(), sections as usize);
+                    assert_eq!(marked(lp).len(), sections as usize);
 
-                    ClientRenderClientHost::set_blocks_dirty(
-                        game,
+                    ClientRenderClientHost::set_blocks_dirty(&mut host(game, lp),
                         [-1_000_000, i32::MIN / 2, -1_000_000],
                         [1_000_000, i32::MAX / 2, 1_000_000],
                     );
-                    assert_eq!(marked(game).len(), sections as usize);
-                });
+                    assert_eq!(marked(lp).len(), sections as usize);
+                }));
             },
         );
     }

@@ -126,9 +126,9 @@ fn stage(game: &ServerGame<'_>, event: impl Fn(&NetEvent) -> bool) {
     lan(game).stage_test_event(event).unwrap();
 }
 
-fn turn(game: &mut ServerGame<'_>) {
+fn turn(game: &mut ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn) {
     game.server.level_pass = Default::default();
-    game.tick_lan_packets();
+    game.tick_lan_packets(lp);
     let guests = &game.server.lan.as_ref().unwrap().hub.guests;
     sunrise_sim::lan::flush_all(guests.iter().map(|guest| &guest.sender));
 }
@@ -215,10 +215,14 @@ fn no_login_finished(client: &mut Connection) {
     client.reader.set_read_timeout(Some(WAIT)).unwrap();
 }
 
-fn place(game: &mut ServerGame<'_>, transport: Transport) -> (Connection, u32) {
+fn place(
+    game: &mut ServerGame<'_>,
+    lp: &mut crate::game::server_side::ServerTurn,
+    transport: Transport,
+) -> (Connection, u32) {
     let mut client = transport.configure(game);
     finish(game, &mut client);
-    turn(game);
+    turn(game, lp);
     play_login(&mut client, 0);
     let hub = &mut game.server.lan.as_mut().unwrap().hub;
     let conn = hub.guests.iter().find(|g| g.placed).unwrap().conn;
@@ -230,6 +234,7 @@ fn place(game: &mut ServerGame<'_>, transport: Transport) -> (Connection, u32) {
 #[ignore = "daily"]
 fn duplicate_login_waits_for_gameplay_leave_on_tcp_and_pipe() {
     with_game(|game| {
+        game.with_turn(|game, lp| {
         for transport in [Transport::Tcp, Transport::Pipe] {
             for (physical_close, fail_save, cancel_waiter, paused) in [
                 (false, false, false, false),
@@ -240,7 +245,7 @@ fn duplicate_login_waits_for_gameplay_leave_on_tcp_and_pipe() {
                 game.server.world_root = world.path().into();
                 let file = playerdata::path(world.path(), offline_uuid(NAME));
                 transport.setup(game, Arc::new(AtomicBool::new(true)));
-                let (old, old_conn) = place(game, transport);
+                let (old, old_conn) = place(game, lp, transport);
                 if fail_save {
                     std::fs::create_dir_all(file.with_extension("dat_new")).unwrap();
                 }
@@ -269,9 +274,9 @@ fn duplicate_login_waits_for_gameplay_leave_on_tcp_and_pipe() {
                 no_login_finished(&mut replacement);
                 if paused {
                     game.server.level_pass = Default::default();
-                    game.tick_lan(true);
+                    game.tick_lan(lp, true);
                 } else {
-                    turn(game);
+                    turn(game, lp);
                 }
                 assert_eq!(lan(game).shared.online(), 0);
                 assert_eq!(file.is_file(), !fail_save);
@@ -280,11 +285,12 @@ fn duplicate_login_waits_for_gameplay_leave_on_tcp_and_pipe() {
                 }
                 configure(&mut replacement);
                 finish(game, &mut replacement);
-                turn(game);
+                turn(game, lp);
                 play_login(&mut replacement, if fail_save { 0 } else { 5 });
                 assert_eq!(lan(game).shared.online(), 1);
             }
         }
+        });
     });
 }
 
@@ -292,67 +298,69 @@ fn duplicate_login_waits_for_gameplay_leave_on_tcp_and_pipe() {
 #[ignore = "daily"]
 fn configuration_finish_rechecks_admission_on_tcp_and_pipe() {
     with_game(|game| {
-        for transport in [Transport::Tcp, Transport::Pipe] {
-            let world = tempfile::tempdir().unwrap();
-            game.server.world_root = world.path().into();
-            for reverse in [false, true] {
-                transport.setup(game, Arc::new(AtomicBool::new(true)));
-                let mut first = transport.configure(game);
-                let mut second = transport.configure(game);
+        game.with_turn(|game, lp| {
+            for transport in [Transport::Tcp, Transport::Pipe] {
+                let world = tempfile::tempdir().unwrap();
+                game.server.world_root = world.path().into();
+                for reverse in [false, true] {
+                    transport.setup(game, Arc::new(AtomicBool::new(true)));
+                    let mut first = transport.configure(game);
+                    let mut second = transport.configure(game);
+                    assert_eq!(lan(game).shared.online(), 0);
+                    let (winner, loser) = if reverse {
+                        (&mut second, &mut first)
+                    } else {
+                        (&mut first, &mut second)
+                    };
+                    finish(game, winner);
+                    finish(game, loser);
+                    turn(game, lp);
+                    play_login(winner, 0);
+                    play_disconnect(loser, DUPLICATE);
+                    assert_eq!(lan(game).shared.online(), 1);
+                }
+
+                let allow = Arc::new(AtomicBool::new(true));
+                transport.setup(game, allow.clone());
+                let mut refused = transport.configure(game);
+                allow.store(false, Ordering::Relaxed);
+                finish(game, &mut refused);
+                turn(game, lp);
+                play_disconnect(&mut refused, NOT_WHITELISTED);
                 assert_eq!(lan(game).shared.online(), 0);
-                let (winner, loser) = if reverse {
-                    (&mut second, &mut first)
-                } else {
-                    (&mut first, &mut second)
+
+                for acknowledge_before_stop in [false, true] {
+                    transport.setup(game, Arc::new(AtomicBool::new(true)));
+                    let mut stopping = transport.configure(game);
+                    if acknowledge_before_stop {
+                        finish(game, &mut stopping);
+                    }
+                    game.stop_network_transport();
+                    if !acknowledge_before_stop {
+                        stopping
+                            .send(&cfg::Serverbound::FinishConfiguration(Empty).encode())
+                            .unwrap();
+                    }
+                    play_disconnect(&mut stopping, SHUTDOWN);
+                    assert_eq!(lan(game).shared.online(), 0);
+                }
+
+                transport.setup(game, Arc::new(AtomicBool::new(true)));
+                let (_old, conn) = place(game, lp, transport);
+                let mut waiter = transport.hello(game);
+                transport.compression(&mut waiter);
+                stage(
+                    game,
+                    |event| matches!(event, NetEvent::Duplicate(conns) if conns == &[conn]),
+                );
+                no_login_finished(&mut waiter);
+                game.stop_network_transport();
+                let login::Clientbound::Disconnect(reason) = login_packet(&mut waiter) else {
+                    panic!("stopping server finished a waiting login");
                 };
-                finish(game, winner);
-                finish(game, loser);
-                turn(game);
-                play_login(winner, 0);
-                play_disconnect(loser, DUPLICATE);
+                assert!(reason.reason_json.contains(SHUTDOWN));
                 assert_eq!(lan(game).shared.online(), 1);
             }
-
-            let allow = Arc::new(AtomicBool::new(true));
-            transport.setup(game, allow.clone());
-            let mut refused = transport.configure(game);
-            allow.store(false, Ordering::Relaxed);
-            finish(game, &mut refused);
-            turn(game);
-            play_disconnect(&mut refused, NOT_WHITELISTED);
-            assert_eq!(lan(game).shared.online(), 0);
-
-            for acknowledge_before_stop in [false, true] {
-                transport.setup(game, Arc::new(AtomicBool::new(true)));
-                let mut stopping = transport.configure(game);
-                if acknowledge_before_stop {
-                    finish(game, &mut stopping);
-                }
-                game.stop_network_transport();
-                if !acknowledge_before_stop {
-                    stopping
-                        .send(&cfg::Serverbound::FinishConfiguration(Empty).encode())
-                        .unwrap();
-                }
-                play_disconnect(&mut stopping, SHUTDOWN);
-                assert_eq!(lan(game).shared.online(), 0);
-            }
-
-            transport.setup(game, Arc::new(AtomicBool::new(true)));
-            let (_old, conn) = place(game, transport);
-            let mut waiter = transport.hello(game);
-            transport.compression(&mut waiter);
-            stage(
-                game,
-                |event| matches!(event, NetEvent::Duplicate(conns) if conns == &[conn]),
-            );
-            no_login_finished(&mut waiter);
-            game.stop_network_transport();
-            let login::Clientbound::Disconnect(reason) = login_packet(&mut waiter) else {
-                panic!("stopping server finished a waiting login");
-            };
-            assert!(reason.reason_json.contains(SHUTDOWN));
-            assert_eq!(lan(game).shared.online(), 1);
-        }
+        });
     });
 }

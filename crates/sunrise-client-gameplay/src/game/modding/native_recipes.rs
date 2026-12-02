@@ -291,7 +291,7 @@ mod tests {
             .unwrap();
             let sources = server.recipe_content(&types);
             for part in sunrise_sim::lan::recipes::encode_content(&types, &sources, false) {
-                game.remote_recipe_content(&part);
+                game.with_here(|game, lp| game.remote_recipe_content(lp, &part));
             }
             assert!(game.synced_recipes().is_some());
             assert_eq!(ids.map(|id| book_ids(game, id)), own);
@@ -367,7 +367,7 @@ mod tests {
                 let types = ["minecraft:crafting", "minecraft:smelting"].map(str::to_owned);
                 let sources = game.recipes().recipe_content(&types);
                 for part in sunrise_sim::lan::recipes::encode_content(&types, &sources, false) {
-                    game.remote_recipe_content(&part);
+                    game.with_here(|game, lp| game.remote_recipe_content(lp, &part));
                 }
                 assert!(game.synced_recipes().is_some());
                 assert_eq!(ids.map(|id| book_ids(game, id)), server);

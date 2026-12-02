@@ -486,52 +486,56 @@ mod mode_switch_tests {
     fn mode_switch_preserves_command_entity_output_and_state() {
         crate::game::native_entity_refs::tests::with_game(|game| {
             game.options.dedicated = Some(Vec::new());
-            let pos = (1, 64, 1);
-            game.lv.world.chunks.insert(
-                (0, 0),
-                std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
-            );
-            let old = game
-                .pack
-                .assets
-                .registry
-                .default_state("minecraft:command_block")
-                .unwrap();
-            game.lv.world.set(pos.0, pos.1, pos.2, old).unwrap();
-            let mut command = CommandBlock::default();
-            command.set_command("say preserved");
-            command.powered = true;
-            command.last_output = Some(Text::literal("previous output"));
-            game.lv
-                .world
-                .block_entities
-                .insert(pos, BlockEntity::CommandBlock(Box::new(command)));
-            for (mode, conditional) in [
-                (Mode::Sequence, false),
-                (Mode::Auto, false),
-                (Mode::Redstone, false),
-                (Mode::Redstone, true),
-            ] {
-                game.apply_command_block(&CommandBlockEdit {
-                    pos,
-                    command: "say updated".into(),
-                    track_output: true,
-                    mode,
-                    conditional,
-                    auto: false,
-                });
-                let entity = game
-                    .command_block(pos)
-                    .expect("state change kept the instance");
-                assert_eq!(entity.command, "say updated");
-                assert_eq!(entity.last_output_string(), "previous output");
-                assert!(entity.powered);
-                assert_eq!(game.block_state_at(pos).unwrap().name, mode.block());
-                assert_eq!(
-                    game.block_state_at(pos).unwrap().properties["conditional"],
-                    conditional.to_string()
+            game.with_turn(|game, lp| {
+                let pos = (1, 64, 1);
+                lp.common.lv.world.chunks.insert(
+                    (0, 0),
+                    std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
                 );
-            }
+                let old = game
+                    .pack
+                    .assets
+                    .registry
+                    .default_state("minecraft:command_block")
+                    .unwrap();
+                lp.common.lv.world.set(pos.0, pos.1, pos.2, old).unwrap();
+                let mut command = CommandBlock::default();
+                command.set_command("say preserved");
+                command.powered = true;
+                command.last_output = Some(Text::literal("previous output"));
+                lp.common
+                    .lv
+                    .world
+                    .block_entities
+                    .insert(pos, BlockEntity::CommandBlock(Box::new(command)));
+                for (mode, conditional) in [
+                    (Mode::Sequence, false),
+                    (Mode::Auto, false),
+                    (Mode::Redstone, false),
+                    (Mode::Redstone, true),
+                ] {
+                    game.apply_command_block(lp, &CommandBlockEdit {
+                        pos,
+                        command: "say updated".into(),
+                        track_output: true,
+                        mode,
+                        conditional,
+                        auto: false,
+                    });
+                    let entity = game
+                        .common
+                        .command_block(&lp.common, pos)
+                        .expect("state change kept the instance");
+                    assert_eq!(entity.command, "say updated");
+                    assert_eq!(entity.last_output_string(), "previous output");
+                    assert!(entity.powered);
+                    assert_eq!(game.common.block_state_at(&lp.common, pos).unwrap().name, mode.block());
+                    assert_eq!(
+                        game.common.block_state_at(&lp.common, pos).unwrap().properties["conditional"],
+                        conditional.to_string()
+                    );
+                }
+            });
         });
     }
 }

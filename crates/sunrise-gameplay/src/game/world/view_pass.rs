@@ -156,8 +156,9 @@ pub mod tests {
     /// 3, views 2 levels; its packets.
     pub fn host_a_viewer(
         game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
     ) -> std::sync::mpsc::Receiver<sunrise_sim::lan::Out> {
-        host_with_viewer(game, || {
+        host_with_viewer(game, lp, || {
             let (tx, rx) = std::sync::mpsc::channel();
             (
                 sunrise_sim::lan::PlayerSender::new(tx, std::sync::Arc::default()),
@@ -168,6 +169,7 @@ pub mod tests {
 
     pub fn host_with_viewer<T>(
         game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
         make_sender: impl FnOnce() -> (sunrise_sim::lan::PlayerSender, T),
     ) -> T {
         use sunrise_sim::lan::{Joined, NetConfig, guest::Guest, hub::HubConfig};
@@ -195,7 +197,7 @@ pub mod tests {
             levels: Default::default(),
             level_seeds: Default::default(),
         };
-        game.lan_host(settings, net, hub).unwrap();
+        game.lan_host(lp, settings, net, hub).unwrap();
         let (mut sender, receive) = make_sender();
         // Revision 3, still served, names a viewed level by its Login index: the Overworld 0, the
         // Nether 2.
@@ -229,11 +231,16 @@ pub mod tests {
     }
 
     /// Summons `entity` in the Nether, at chunk (40, 40) above its bedrock roof, and gives its id.
-    pub fn summon_in_the_nether(game: &mut crate::game::ServerGame<'_>, entity: &str) -> i32 {
-        game.enter_level(Dim::Nether).unwrap();
+    pub fn summon_in_the_nether(
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+        entity: &str,
+    ) -> i32 {
+        game.enter_level(lp, Dim::Nether).unwrap();
         game.set_allow_commands(true);
-        assert!(game.run_command(&format!("summon {entity} 648.5 130 648.5")));
-        let summoned = game
+        assert!(game.run_command(lp, &format!("summon {entity} 648.5 130 648.5")));
+        let summoned = lp
+            .common
             .lv
             .entities
             .mobs
@@ -251,7 +258,12 @@ pub mod tests {
 
     /// Sends the viewer (connection 2) into level `dim` at `at`, as `/tp` into another level
     /// does (`ServerPlayer.teleport(TeleportTransition)`).
-    pub fn travel(game: &mut crate::game::ServerGame<'_>, dim: Dim, at: [f64; 3]) {
+    pub fn travel(
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+        dim: Dim,
+        at: [f64; 3],
+    ) {
         game.server
             .level_teleports
             .push(crate::game::server_travel::LevelTeleport {
@@ -262,19 +274,20 @@ pub mod tests {
                 motion: crate::teleport_transition::TeleportMotion::Stop,
                 vehicle: None,
             });
-        game.run_level_teleports();
+        game.run_level_teleports(lp);
     }
 
     /// Runs `command` in the Overworld, where the player is, then a tick: what the viewer's Nether
     /// was told of its clocks meanwhile, each update's clocks as their totals and rates.
     pub fn clocks_after(
         game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
         rx: &std::sync::mpsc::Receiver<sunrise_sim::lan::Out>,
         command: &str,
     ) -> Vec<Vec<(i64, f32)>> {
-        game.enter_level(Dim::Overworld).unwrap();
-        assert!(game.run_command(command), "{command}");
-        game.tick_server(false).unwrap();
+        game.enter_level(lp, Dim::Overworld).unwrap();
+        assert!(game.run_command(lp, command), "{command}");
+        game.tick_server(lp, false).unwrap();
         (sent(rx).others.into_iter())
             .filter_map(|p| match p {
                 C::SetTime(t) => Some(t.clocks.iter().map(|c| (c.total_ticks, c.rate)).collect()),

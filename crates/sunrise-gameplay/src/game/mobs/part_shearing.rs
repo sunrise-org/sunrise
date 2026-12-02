@@ -267,58 +267,62 @@ mod tests {
         )])
         .unwrap();
         with_game(|game| {
-            game.resolve_parts().unwrap();
-            // The mobs below take ids 1 and 2 by hand: reserve them in the game's allocator, or the
-            // first drop is given id 1 too.
-            game.server.next_entity = game.server.next_entity.max(2);
-            crate::game::native_entity_refs::tests::fixture_resident_column(
-                &mut game.lv.world,
-                (0, 0),
-            );
-            let mut add = |id: u32, kind: &str, x: i32| {
-                let kind = game.res.mob_types().get(kind).unwrap().clone();
-                let at = Vec3::new(f64::from(x) + 0.5, 64.0, 0.5);
-                game.lv.entities.mobs.push(Mob::new(id, kind, at, 0.0));
-            };
-            add(1, "minecraft:cow", 0);
-            add(2, "minecraft:sheep", 4);
+            game.with_turn(|game, lp| {
+                game.resolve_parts(lp).unwrap();
+                // The mobs below take ids 1 and 2 by hand: reserve them in the game's allocator, or the
+                // first drop is given id 1 too.
+                game.server.next_entity = game.server.next_entity.max(2);
+                crate::game::native_entity_refs::tests::fixture_resident_column(
+                    &mut lp.common.lv.world,
+                    (0, 0),
+                );
+                let add =
+                    |lp: &mut crate::game::server_side::ServerTurn, id: u32, kind: &str, x: i32| {
+                        let kind = game.res.mob_types().get(kind).unwrap().clone();
+                        let at = Vec3::new(f64::from(x) + 0.5, 64.0, 0.5);
+                        lp.common.lv.entities.mobs.push(Mob::new(id, kind, at, 0.0));
+                    };
+                add(lp, 1, "minecraft:cow", 0);
+                add(lp, 2, "minecraft:sheep", 4);
 
-            let mut shears = ItemStack::new("minecraft:shears", 1);
-            shears.damage = 7;
-            assert!(
-                game.shear_entity((0, 64, 0), &shears).unwrap(),
-                "the cow is sheared"
-            );
-            let leather: Vec<_> = game
-                .lv
-                .entities
-                .dropped
-                .iter()
-                .filter(|d| &*d.stack.item == "minecraft:leather")
-                .map(|d| d.stack.count)
-                .collect();
-            assert_eq!(leather, [1]);
-
-            assert!(
-                !game.shear_entity((4, 64, 0), &shears).unwrap(),
-                "the sheep refuses"
-            );
-            assert!(
-                !game
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .any(|m| m.core.id == 2 && m.extra.sheared)
-            );
-            assert!(
-                !game
+                let mut shears = ItemStack::new("minecraft:shears", 1);
+                shears.damage = 7;
+                assert!(
+                    game.shear_entity(lp, (0, 64, 0), &shears).unwrap(),
+                    "the cow is sheared"
+                );
+                let leather: Vec<_> = lp
+                    .common
                     .lv
                     .entities
                     .dropped
                     .iter()
-                    .any(|d| d.stack.item.ends_with("_wool"))
-            );
+                    .filter(|d| &*d.stack.item == "minecraft:leather")
+                    .map(|d| d.stack.count)
+                    .collect();
+                assert_eq!(leather, [1]);
+
+                assert!(
+                    !game.shear_entity(lp, (4, 64, 0), &shears).unwrap(),
+                    "the sheep refuses"
+                );
+                assert!(
+                    !lp.common
+                        .lv
+                        .entities
+                        .mobs
+                        .iter()
+                        .any(|m| m.core.id == 2 && m.extra.sheared)
+                );
+                assert!(
+                    !lp.common
+                        .lv
+                        .entities
+                        .dropped
+                        .iter()
+                        .any(|d| d.stack.item.ends_with("_wool"))
+                );
+            });
         });
     }
 }

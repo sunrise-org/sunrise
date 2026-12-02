@@ -8,9 +8,10 @@ use mod_api::{BlockLanding, ClientHost, HostBlockStates, PathType, StateCollisio
 #[ignore = "daily"]
 fn client_block_state_collision_classifies_fixed_contextual_and_positional() {
     mod_platform::testing::with_mods(Default::default(), || {
-        with_client_game(|game| {
-            let _server = logged_client(game);
-            let host = &*game as &dyn ClientHost;
+        with_client_game(|game| game.with_here(|game, lp| {
+            let _server = logged_client(game, lp);
+            let host: &dyn ClientHost =
+                &crate::game::client_side::ClientAtRef { g: &*game, lp: &*lp };
             let states = host.block_states();
             let state = |name: &str| host.block_state_id(name).unwrap();
 
@@ -52,7 +53,7 @@ fn client_block_state_collision_classifies_fixed_contextual_and_positional() {
                 states.collision(state("minecraft:water")),
                 Some(StateCollision::Contextual(vec![]))
             );
-        });
+        }));
     });
 }
 
@@ -60,9 +61,10 @@ fn client_block_state_collision_classifies_fixed_contextual_and_positional() {
 #[ignore = "daily"]
 fn client_block_state_speed_jump_and_landing_match_vanilla() {
     mod_platform::testing::with_mods(Default::default(), || {
-        with_client_game(|game| {
-            let _server = logged_client(game);
-            let host = &*game as &dyn ClientHost;
+        with_client_game(|game| game.with_here(|game, lp| {
+            let _server = logged_client(game, lp);
+            let host: &dyn ClientHost =
+                &crate::game::client_side::ClientAtRef { g: &*game, lp: &*lp };
             let states = host.block_states();
             let state = |name: &str| host.block_state_id(name).unwrap();
 
@@ -112,7 +114,7 @@ fn client_block_state_speed_jump_and_landing_match_vanilla() {
                     fall_distance_reduction: 0.0,
                 })
             );
-        });
+        }));
     });
 }
 
@@ -120,9 +122,10 @@ fn client_block_state_speed_jump_and_landing_match_vanilla() {
 #[ignore = "daily"]
 fn client_block_state_path_type_matches_vanilla() {
     mod_platform::testing::with_mods(Default::default(), || {
-        with_client_game(|game| {
-            let _server = logged_client(game);
-            let host = &*game as &dyn ClientHost;
+        with_client_game(|game| game.with_here(|game, lp| {
+            let _server = logged_client(game, lp);
+            let host: &dyn ClientHost =
+                &crate::game::client_side::ClientAtRef { g: &*game, lp: &*lp };
             let states = host.block_states();
             let state = |name: &str| host.block_state_id(name).unwrap();
 
@@ -158,6 +161,6 @@ fn client_block_state_path_type_matches_vanilla() {
                 states.path_type(state("minecraft:oak_fence")),
                 Some(PathType::Fence)
             );
-        });
+        }));
     });
 }

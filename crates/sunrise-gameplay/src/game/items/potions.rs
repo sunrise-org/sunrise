@@ -100,7 +100,7 @@ pub(crate) mod tests {
         }
 
         let root = crate::prepared_test_root::prepared_root(&[WORLDGEN_INPUTS, SERVER_INPUTS]);
-        with_game_at(root, |game| {
+        with_game_at(root, |game| game.with_turn(|game, lp| {
             let particle = Tag::compound([("type", Tag::String("minecraft:flame".into()))]);
             for (uuid, x, input, contents, scale) in [
                 (
@@ -145,15 +145,15 @@ pub(crate) mod tests {
                     r#"{{UUID:[I;{a},{b},{c},{d}],custom_particle:{{type:"minecraft:flame"}},{input}}}"#
                 );
                 let target = game
-                    .summon_with_nbt("minecraft:area_effect_cloud", [x, 200.0, 4.5], &nbt)
+                    .summon_with_nbt(lp, "minecraft:area_effect_cloud", [x, 200.0, 4.5], &nbt)
                     .unwrap()
                     .expect("the cloud is live");
                 assert!(matches!(target, Target::Cloud(_)));
-                let read = game.data_of(&DataRef::Entity(target)).unwrap();
+                let read = game.data_of(lp, &DataRef::Entity(target)).unwrap();
 
                 let chunk = (x as i32 / 16, 0);
                 let (chunks, failed) =
-                    game.snapshot_entity_chunks(&HashSet::from([chunk]), EntitySnapshot::Save);
+                    game.snapshot_entity_chunks(lp, &HashSet::from([chunk]), EntitySnapshot::Save);
                 assert!(failed.is_empty());
                 let saved = chunks
                     .iter()
@@ -180,11 +180,11 @@ pub(crate) mod tests {
             }
 
             let at = Vec3::new(4.5, 200.0, 4.5);
-            game.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, at)));
+            lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, at)));
             let player = game.take_entity_id();
-            bind_local_player(game, player, 42);
+            bind_local_player(game, lp, player, 42);
             let Some(Target::Mob(cow)) = game
-                .summon_with_nbt("minecraft:cow", at.components(), "{}")
+                .summon_with_nbt(lp, "minecraft:cow", at.components(), "{}")
                 .unwrap()
             else {
                 panic!("the cow is live");
@@ -194,7 +194,7 @@ pub(crate) mod tests {
                 "cloud-doses",
                 Box::new(ObserveDoses(doses.clone())),
             )];
-            mod_platform::testing::with_mods(Arc::from(mods), || game.tick_potion_clouds());
+            mod_platform::testing::with_mods(Arc::from(mods), || game.tick_potion_clouds(lp));
             let expected: Vec<Dose> = [player, cow]
                 .into_iter()
                 .flat_map(|id| {
@@ -206,11 +206,11 @@ pub(crate) mod tests {
                 .collect();
             assert_eq!(*doses.lock().unwrap(), expected);
 
-            let active = game.common.pl.potion_effects.get("poison").unwrap();
+            let active = lp.common.pl.potion_effects.get("poison").unwrap();
             let previous = active.hidden.as_ref().unwrap();
             assert_eq!((active.duration, active.visible), (30, false));
             assert_eq!((previous.duration, previous.visible), (225, true));
-        });
+        }));
     }
 
     #[test]

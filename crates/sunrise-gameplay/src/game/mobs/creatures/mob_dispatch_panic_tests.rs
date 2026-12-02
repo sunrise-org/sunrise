@@ -55,7 +55,7 @@ impl mod_api::Hooks for PanicOnDespawn {
 
 /// Resolve the real carrier through the journal consumer, not a parallel test index.
 pub fn assert_resident_mobs(
-    game: &crate::game::ServerGame<'_>,
+    lp: &crate::game::server_side::ServerTurn,
     table: &mut EntityTable,
     owner: &Owner,
     expected: &[(u32, JoinSeq)],
@@ -63,7 +63,7 @@ pub fn assert_resident_mobs(
     for &identity in expected {
         let found = table.entity_lookup(&owner.dimension, identity.0, |at| {
             let mob =
-                &game.common.lv.entities.mobs[game.common.lv.entities.mobs.locate(at.join)?];
+                &lp.common.lv.entities.mobs[lp.common.lv.entities.mobs.locate(at.join)?];
             Some(SourceEntity {
                 id: mob.core.id,
                 value: (mob.core.id, mob.core.join),

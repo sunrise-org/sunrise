@@ -677,8 +677,9 @@ mod material_tests {
                 ])),
             );
             horse.extra.set_body_stack(Some(armor));
-            let layers =
-                game.mob_equipment_layers(&horse, EquipmentPass::Draw, StockLayerMask::EMPTY);
+            let layers = game.with_here(|game, lp| {
+                game.mob_equipment_layers(lp, &horse, EquipmentPass::Draw, StockLayerMask::EMPTY)
+            });
             assert_eq!(layers.len(), 1);
             assert_eq!(&*layers[0].model, "horse_armor#main");
             assert_eq!(&*layers[0].texture, texture);

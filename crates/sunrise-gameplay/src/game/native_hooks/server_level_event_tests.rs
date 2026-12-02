@@ -41,7 +41,7 @@ fn a_mod_cancels_a_level_event_before_it_goes_out() {
     let quiet = Quiet::default();
     let mods = vec![ModEntry::new("quiet", Box::new(quiet.clone()))];
     mod_platform::testing::with_mods(mods.into(), || {
-        with_game(|game| {
+        with_game(|game| game.with_turn(|game, lp| {
             let stone = game
                 .pack
                 .assets
@@ -50,19 +50,23 @@ fn a_mod_cancels_a_level_event_before_it_goes_out() {
                 .unwrap();
             let data = stone.0 as i32;
             // The level events that went out, as the event fixture records them.
-            let sent = |game: &mut crate::game::ServerGame<'_>| {
+            let sent = |game: &mut crate::game::ServerGame<'_>,
+                        lp: &mut crate::game::server_side::ServerTurn| {
                 crate::game::dispense_fixture::start_recording();
-                game.level_event_at(2001, [0, 64, 0], data);
+                game.level_event_at(lp, 2001, [0, 64, 0], data);
                 crate::game::dispense_fixture::stop_recording()
             };
             assert_eq!(
-                sent(game),
+                sent(game, lp),
                 [format!("L 2001 0,64,0 {data}")],
                 "the break goes out"
             );
             quiet.cancel.lock().unwrap().push(2001);
-            assert!(sent(game).is_empty(), "a canceled break event goes nowhere");
-            let level = game.lv.dim.id().to_owned();
+            assert!(
+                sent(game, lp).is_empty(),
+                "a canceled break event goes nowhere"
+            );
+            let level = lp.common.lv.dim.id().to_owned();
             assert_eq!(
                 quiet.heard.lock().unwrap()[..2],
                 [
@@ -73,7 +77,7 @@ fn a_mod_cancels_a_level_event_before_it_goes_out() {
 
             quiet.cancel.lock().unwrap().push(1023);
             let queued = game.server.lan_global_events.len();
-            game.global_level_event(1023, [5, 70, 5], 0);
+            game.global_level_event(lp, 1023, [5, 70, 5], 0);
             assert_eq!(
                 game.server.lan_global_events.len(),
                 queued,
@@ -83,6 +87,6 @@ fn a_mod_cancels_a_level_event_before_it_goes_out() {
                 quiet.heard.lock().unwrap().last(),
                 Some(&(level, 1023, [5, 70, 5], 0, true))
             );
-        });
+        }));
     });
 }

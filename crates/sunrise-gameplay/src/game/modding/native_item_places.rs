@@ -134,7 +134,7 @@ impl ServerGame<'_> {
         if lp.common.lv.entities.carts.iter().any(container) {
             return self.edit_cart_slots(lp, id, |slots| edit(slots, position));
         }
-        self.unpack_loot(lp, 
+        self.unpack_loot(lp,
             sunrise_gameplay_common::game::container_loot_level::LootTarget::Boat(id),
             None,
         );
@@ -308,7 +308,7 @@ impl ServerGame<'_> {
                     .iter()
                     .any(|c| c.core.id == *entity && c.kind.slots() > 0)
                 {
-                    self.unpack_loot(lp, 
+                    self.unpack_loot(lp,
                         sunrise_gameplay_common::game::container_loot_level::LootTarget::Cart(
                             *entity,
                         ),
@@ -320,7 +320,7 @@ impl ServerGame<'_> {
                     .iter()
                     .any(|b| b.core.id == *entity && b.chest)
                 {
-                    self.unpack_loot(lp, 
+                    self.unpack_loot(lp,
                         sunrise_gameplay_common::game::container_loot_level::LootTarget::Boat(
                             *entity,
                         ),
@@ -419,7 +419,7 @@ impl ServerGame<'_> {
         tx: &TransactionContext,
         edit: &mut dyn for<'a> FnMut(&mut ItemComponentEditor<'a>),
     ) -> Result<(), ItemPlaceEditError> {
-        self.edit_resolved_stack(lp, 
+        self.edit_resolved_stack(lp,
             place,
             tx,
             |read, items| prepare_component_edit(read, items, edit),
@@ -1087,13 +1087,14 @@ pub mod tests {
     use mod_api::{ENTITY_ITEMS, ItemPlace};
     use mod_api::{ItemResource, MenuRef, TransactionError};
     use std::sync::Arc;
+    use sunrise_gameplay_common::game::SideGame as _;
     use sunrise_gameplay_common::game::native_server::NativeServerGameExt1 as _;
     use sunrise_gameplay_common::game::tables::GameItems as _;
     use sunrise_items::items::ItemStack;
     use sunrise_sim::lan::{NetConfig, hub::HubConfig};
 
     /// A world open to LAN on a dedicated server, as a guest's actions run.
-    pub fn open_to_lan(game: &mut crate::game::ServerGame<'_>) {
+    pub fn open_to_lan(game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn) {
         game.options.dedicated = Some(Vec::new());
         let settings = super::super::lan::LanSettings {
             port: 0,
@@ -1119,18 +1120,18 @@ pub mod tests {
             levels: Default::default(),
             level_seeds: Default::default(),
         };
-        game.lan_host(settings, net, config).unwrap();
+        game.lan_host(lp, settings, net, config).unwrap();
     }
 
     /// A zombie mob, standing at the origin.
-    pub fn zombie(game: &mut crate::game::ServerGame<'_>) -> u32 {
+    pub fn zombie(game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn) -> u32 {
         let kind = game
             .res
             .mob_types()
             .get("minecraft:zombie")
             .unwrap()
             .clone();
-        game.lv.entities.mobs.push(sunrise_sim::mobs::Mob::new(
+        lp.common.lv.entities.mobs.push(sunrise_sim::mobs::Mob::new(
             30,
             kind,
             sunrise_core::geometry::Vec3::new(0.5, 64.0, 0.5),
@@ -1141,11 +1142,13 @@ pub mod tests {
 
     pub fn saved_mob_attribute(
         game: &crate::game::ServerGame<'_>,
+        lp: &crate::game::server_side::ServerTurn,
         entity: u32,
         attribute: &str,
     ) -> mod_api::Tag {
         use mod_api::Tag;
-        let mob = game
+        let mob = lp
+            .common
             .lv
             .entities
             .mobs
@@ -1172,22 +1175,24 @@ pub mod tests {
     }
 
     /// The open menu of guest 1 (UUID 123).
-    pub fn menu_of(game: &crate::game::ServerGame<'_>) -> MenuRef {
-        let player = game.player(123).unwrap();
-        game.player_container_menu(player).unwrap()
+    pub fn menu_of(game: &crate::game::ServerGame<'_>, lp: &crate::game::server_side::ServerTurn) -> MenuRef {
+        let player = game.player(lp, 123).unwrap();
+        game.player_container_menu(lp, player).unwrap()
     }
 
     /// One write at `place` in a transaction of its own: how many went in (`amount > 0`) or
     /// came out (`amount < 0`), committed or aborted.
     pub fn write(
         game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
         place: &ItemPlace,
         item: &str,
         amount: i32,
         commit: bool,
     ) -> u32 {
         let resource = ItemResource::of(&ItemStack::new(item, 1).try_into_api().unwrap());
-        let host: &mut dyn ServerHost = game;
+        let mut at = game.at(lp);
+        let host: &mut dyn ServerHost = &mut at;
         let mut moved = 0;
         let _ = host.transaction(|host, tx| {
             moved = match amount > 0 {
@@ -1218,10 +1223,12 @@ pub mod tests {
     /// hold exactly what was offered, and goes whole to the other player, or nothing moves.
     pub fn trade(
         game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
         a: &[Offer],
         b: &[Offer],
     ) -> Result<(), TradeRefused> {
-        let host: &mut dyn ServerHost = game;
+        let mut at = game.at(lp);
+        let host: &mut dyn ServerHost = &mut at;
         let items = |host: &mut dyn ServerHost, id| {
             let entity = host.entity(id).unwrap();
             entity.capability(host, &ENTITY_ITEMS, ()).unwrap()
@@ -1252,8 +1259,10 @@ pub mod tests {
 
     /// A seller with 3 diamonds in slot 0 and a buyer with 5 emeralds in slot 0, beside
     /// `buyer_rest` in every other slot and the off hand.
-    pub fn traders(game: &mut crate::game::ServerGame<'_>, buyer_rest: Option<ItemStack>) {
-        open_to_lan(game);
+    pub fn traders(
+        game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, buyer_rest: Option<ItemStack>,
+    ) {
+        open_to_lan(game, lp);
         let mut seller = guest(1);
         seller.inventory[0] = Some(ItemStack::new("minecraft:diamond", 3));
         let mut buyer = guest(2);
@@ -1274,12 +1283,14 @@ pub mod tests {
     /// A hopper at (0, 64, 0) facing `facing` holding `stack`, in an otherwise empty world.
     pub fn hopper_with(
         game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
         facing: &str,
         stack: Option<ItemStack>,
     ) {
         use sunrise_level::chunk::Chunk;
         game.options.dedicated = Some(Vec::new());
-        game.lv
+        lp.common
+            .lv
             .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
@@ -1290,18 +1301,19 @@ pub mod tests {
             .default_state("minecraft:hopper")
             .unwrap();
         let state = game.with_props(base, &[("facing", facing)]).unwrap();
-        game.lv.world.set(0, 64, 0, state).unwrap();
+        lp.common.lv.world.set(0, 64, 0, state).unwrap();
         let mut slots = vec![None; 5];
         slots[0] = stack;
-        game.lv
+        lp.common
+            .lv
             .world
             .block_entities
             .insert((0, 64, 0), BlockEntity::Chest(slots));
     }
 
-    pub fn pig(game: &mut crate::game::ServerGame<'_>, id: u32, y: f64) {
+    pub fn pig(game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, id: u32, y: f64) {
         let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-        game.lv.entities.mobs.push(sunrise_sim::mobs::Mob::new(
+        lp.common.lv.entities.mobs.push(sunrise_sim::mobs::Mob::new(
             id,
             kind,
             sunrise_core::geometry::Vec3::new(0.5, y, 0.5),
@@ -1309,23 +1321,26 @@ pub mod tests {
         ));
     }
 
-    pub fn hopper_slot(game: &crate::game::ServerGame<'_>) -> Option<ItemStack> {
-        match game.lv.world.block_entities.get(&(0, 64, 0)) {
+    pub fn hopper_slot(_game: &crate::game::ServerGame<'_>, lp: &crate::game::server_side::ServerTurn) -> Option<ItemStack> {
+        match lp.common.lv.world.block_entities.get(&(0, 64, 0)) {
             Some(BlockEntity::Chest(slots)) => slots[0].clone(),
             _ => panic!("the hopper is gone"),
         }
     }
 
     /// A chunk at the origin, open to LAN, with a full water cauldron at (2, 64, 0).
-    pub fn with_cauldron(game: &mut crate::game::ServerGame<'_>) -> mod_api::LevelRef {
+    pub fn with_cauldron(
+        game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn,
+    ) -> mod_api::LevelRef {
         use mod_api::BlockUpdateFlags;
         use sunrise_level::chunk::Chunk;
-        open_to_lan(game);
-        game.lv
+        open_to_lan(game, lp);
+        lp.common
+            .lv
             .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        let level = game.level("minecraft:overworld").unwrap();
+        let level = game.level(lp, "minecraft:overworld").unwrap();
         let state = sunrise_world::chunk::BlockState {
             name: "minecraft:water_cauldron".to_owned(),
             properties: [("level".to_owned(), "3".to_owned())].into_iter().collect(),
@@ -1333,7 +1348,7 @@ pub mod tests {
         let full = game.pack.assets.registry.resolve(&state).unwrap();
         let flags = BlockUpdateFlags::NEIGHBORS;
         assert_eq!(
-            game.level_set_block(level, [2, 64, 0], full, flags),
+            game.level_set_block(lp, level, [2, 64, 0], full, flags),
             Ok(true)
         );
         level

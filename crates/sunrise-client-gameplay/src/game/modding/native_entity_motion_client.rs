@@ -767,7 +767,7 @@ impl crate::game::ClientGame<'_> {
                     .crystals
                     .iter()
                     .find(|c| c.id == id)?;
-                return Some(corners(self.client_copy_box(lp, 
+                return Some(corners(self.client_copy_box(lp,
                     id,
                     c.projected_position(),
                     c.projected_bounds()?,
@@ -818,10 +818,10 @@ mod tests {
         use crate::game::client_side::native_entity_refs::tests::with_client_game;
         use crate::game::client_side::remote_client::Tracked;
 
-        with_client_game(|game| {
-            let _server = logged_client(game);
+        with_client_game(|game| game.with_here(|game, lp| {
+            let _server = logged_client(game, lp);
             let id = 901;
-            game.common.lv.entities.paintings.push(Painting {
+            lp.common.lv.entities.paintings.push(Painting {
                 attachment_lifetime: Default::default(),
                 join: Default::default(),
                 id,
@@ -835,6 +835,7 @@ mod tests {
                 ticks: 0,
             });
             game.remote_object_data(
+                lp,
                 id as i32,
                 &[(
                     9,
@@ -860,7 +861,7 @@ mod tests {
                     )
                 },
             );
-            let (lo, hi) = game
+            let (lo, hi) = lp
                 .common
                 .lv
                 .entities
@@ -872,9 +873,9 @@ mod tests {
             assert!(lo[0] > hi[0]);
             let epoch = game.common.native_lifecycle.epoch().unwrap();
             assert_eq!(
-                game.client_entity_bounding_box(EntityRef::new(epoch, id)),
+                game.client_entity_bounding_box(lp, EntityRef::new(epoch, id)),
                 Some([lo, hi])
             );
-        });
+        }));
     }
 }

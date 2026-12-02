@@ -44,7 +44,11 @@ fn pack() -> ResourceSource {
 
 /// Joins a server whose Overworld's synchronized dimension type is the prepared resources' with
 /// its `minecraft:visual/cloud_height` set to `height`, through the `Login` packet a server sends.
-fn join_overworld(game: &mut crate::game::ClientGame<'_>, height: f64) {
+fn join_overworld(
+    game: &mut crate::game::ClientGame<'_>,
+    lp: &mut crate::game::ClientTurn,
+    height: f64,
+) {
     use sunrise_protocol::packets::play::{self, Clientbound as C};
     let resources = std::path::PathBuf::from(std::env::var_os("SUNRISE_TEST_RESOURCES").unwrap());
     let path = "data/minecraft/dimension_type/overworld.json";
@@ -52,7 +56,7 @@ fn join_overworld(game: &mut crate::game::ClientGame<'_>, height: f64) {
         serde_json::from_slice(&std::fs::read(resources.join(path)).unwrap()).unwrap();
     json["attributes"]["minecraft:visual/cloud_height"] = serde_json::json!(height);
     let (client, _server) = sunrise_protocol::connection::Pipe::pair();
-    game.connect_local(client, "CloudHeightFrameTest").unwrap();
+    game.connect_local(lp, client, "CloudHeightFrameTest").unwrap();
     let mut registries = (*game.client.remote.as_ref().unwrap().registries).clone();
     registries.registries.insert(
         "minecraft:dimension_type".into(),
@@ -61,9 +65,9 @@ fn join_overworld(game: &mut crate::game::ClientGame<'_>, height: f64) {
             Some(sunrise_game_data::scoreboard::json_to_tag(&json)),
         )],
     );
-    game.set_registries(std::sync::Arc::new(registries))
+    game.set_registries(lp, std::sync::Arc::new(registries))
         .unwrap();
-    game.handle_packet(C::Login(play::Login {
+    game.handle_packet(lp, C::Login(play::Login {
         player_id: 7,
         hardcore: false,
         levels: vec!["minecraft:overworld".into()],
@@ -94,14 +98,17 @@ fn join_overworld(game: &mut crate::game::ClientGame<'_>, height: f64) {
 }
 
 /// A pixel left of the hotbar and the crosshair.
-fn drawn_pixel(game: &mut crate::game::ClientGame<'_>) -> [u8; 4] {
+fn drawn_pixel(
+    game: &mut crate::game::ClientGame<'_>,
+    lp: &mut crate::game::ClientTurn,
+) -> [u8; 4] {
     game.client.renderer.0.as_mut().unwrap().screenshot = Some(ScreenshotRequest {
         path: "unused.png".into(),
         size: None,
         scaled: false,
         background: false,
     });
-    game.render_with(|renderer, frame| renderer.render(frame, None))
+    game.render_with(lp, |renderer, frame| renderer.render(frame, None))
         .unwrap();
     let result = game
         .client
@@ -127,14 +134,16 @@ fn the_cloud_layer_follows_the_dimensions_height() {
     }
     let raised = std::env::var(CASE).unwrap() == "raised";
     with_client_game(|game| {
-        game.client.gui =
-            crate::game::UiResources::load(&pack(), std::path::Path::new("")).unwrap();
-        assert!(game.client.gui.atlas.clouds_shader.is_some());
-        join_overworld(game, if raised { 250.0 } else { 192.33 });
-        let _event_loop = frame_scene(game);
-        game.client.screen = super::Screen::Playing;
-        game.client.screen_fx.vignette_brightness = 0.0;
-        let expected = if raised { 255 } else { 0 };
-        assert_eq!(drawn_pixel(game), [expected, expected, expected, 255]);
+        game.with_here(|game, lp| {
+            game.client.gui =
+                crate::game::UiResources::load(&pack(), std::path::Path::new("")).unwrap();
+            assert!(game.client.gui.atlas.clouds_shader.is_some());
+            join_overworld(game, lp, if raised { 250.0 } else { 192.33 });
+            let _event_loop = frame_scene(game, lp);
+            game.client.screen = super::Screen::Playing;
+            game.client.screen_fx.vignette_brightness = 0.0;
+            let expected = if raised { 255 } else { 0 };
+            assert_eq!(drawn_pixel(game, lp), [expected, expected, expected, 255]);
+        });
     });
 }

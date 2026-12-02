@@ -173,8 +173,8 @@ fn a_hand_egg_checks_and_spawns_the_type_named_by_its_component() {
         sunrise_gameplay_common::game::execution_role::ExecutionRole,
         sunrise_gameplay_common::game::server_side::commands::peaceful_tests,
     };
-    peaceful_fixture::with_types(ExecutionRole::IntegratedServer, |game| {
-        game.set_mode_id(0);
+    peaceful_fixture::with_types(ExecutionRole::IntegratedServer, |game| game.with_turn(|game, lp| {
+        game.set_mode_id(lp, 0);
         game.server.forced_hit = Some(sunrise_gameplay_common::game::Hit {
             pos: [4, 64, 4],
             face: [0, 1, 0],
@@ -182,19 +182,19 @@ fn a_hand_egg_checks_and_spawns_the_type_named_by_its_component() {
             inside: false,
         });
         let egg = peaceful_tests::trader_egg();
-        game.common.pl.inventory[game.common.pl.selected] = Some(egg.clone());
-        assert!(game.use_spawn_egg(&egg).unwrap());
+        lp.common.pl.inventory[lp.common.pl.selected] = Some(egg.clone());
+        assert!(game.use_spawn_egg(lp, &egg).unwrap());
         assert!(game.server.use_failed);
-        assert!(game.lv.entities.mobs.is_empty());
-        assert_eq!(game.held().unwrap().count, 1);
+        assert!(lp.common.lv.entities.mobs.is_empty());
+        assert_eq!(game.held(&lp.common).unwrap().count, 1);
 
         game.server.use_failed = false;
-        game.set_difficulty_forced(2);
-        assert!(game.use_spawn_egg(&egg).unwrap());
+        game.set_difficulty_forced(lp, 2);
+        assert!(game.use_spawn_egg(lp, &egg).unwrap());
         assert!(!game.server.use_failed);
-        assert!(game.held().is_none());
-        assert_eq!(game.lv.entities.mobs.len(), 1);
-        assert_eq!(game.lv.entities.mobs[0].kind.id, peaceful_tests::TRADER);
+        assert!(game.held(&lp.common).is_none());
+        assert_eq!(lp.common.lv.entities.mobs.len(), 1);
+        assert_eq!(lp.common.lv.entities.mobs[0].kind.id, peaceful_tests::TRADER);
 
         let mut egg = egg;
         egg.data_mut().set_other(
@@ -206,22 +206,22 @@ fn a_hand_egg_checks_and_spawns_the_type_named_by_its_component() {
         );
         let key = (4, 64, 4);
         for op in [false, true] {
-            game.server.pl.lan_acting_permission = Some(if op { 2 } else { 0 });
-            game.lv
+            lp.pl.lan_acting_permission = Some(if op { 2 } else { 0 });
+            lp.common.lv
                 .world
                 .block_entities
                 .insert(key, BlockEntity::Spawner(Box::default()));
-            game.common.pl.inventory[game.common.pl.selected] = Some(egg.clone());
-            assert!(game.use_spawn_egg(&egg).unwrap());
-            assert!(game.held().is_none());
-            let BlockEntity::Spawner(spawner) = &game.lv.world.block_entities[&key] else {
+            lp.common.pl.inventory[lp.common.pl.selected] = Some(egg.clone());
+            assert!(game.use_spawn_egg(lp, &egg).unwrap());
+            assert!(game.held(&lp.common).is_none());
+            let BlockEntity::Spawner(spawner) = &lp.common.lv.world.block_entities[&key] else {
                 unreachable!()
             };
             let data = spawner.next_data().unwrap();
             assert_eq!(data.id().as_deref(), Some(peaceful_tests::TRADER));
             assert_eq!(data.entity.get(&"NoAI".into()), op.then_some(&Tag::Byte(1)));
         }
-    });
+    }));
 }
 
 impl crate::game::ServerGame<'_> {
@@ -4818,8 +4818,8 @@ impl crate::game::ServerGame<'_> {
         }
     }
     #[cfg(any(test, feature = "test-support"))]
-    pub fn complete_mob_removal_for_test(&mut self, join: JoinSeq, split: bool) {
-        self.complete_mob_removal(join, split);
+    pub fn complete_mob_removal_for_test(&mut self, lp: &mut crate::game::server_side::ServerTurn, join: JoinSeq, split: bool) {
+        self.complete_mob_removal(lp, join, split);
     }
 
     /// Settle `Mob.doHurtTarget` after the borrowed tick, or `LivingEntity.stabAttack` at the
@@ -6225,19 +6225,17 @@ impl crate::game::ServerGame<'_> {
     /// hit's credit loan (a tame wolf's hit is its owner's; an ownerless tame wolf clears it):
     /// what an accepted hit's site commits, for tests that set up the credit without a hit.
     #[cfg(any(test, feature = "test-support"))]
-    pub fn resolve_player_responsible(&mut self, victim: u32, source: Damage) {
+    pub fn resolve_player_responsible(&mut self, lp: &mut crate::game::server_side::ServerTurn, victim: u32, source: Damage) {
         if !matches!(source.attacker, Some(Who::Mob(_))) {
             return;
         }
-        let plan = self.prepare_knockback_credit(
+        let plan = self.prepare_knockback_credit(lp,
             victim as i32,
             source.attacker,
-            self.server.pl.combat.0.attack(),
+            lp.pl.combat.0.attack(),
         );
         let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
-        if let Some(mob) = self
-            .common
-            .lv
+        if let Some(mob) = lp.common.lv
             .entities
             .mobs
             .iter_mut()
@@ -8182,13 +8180,13 @@ impl crate::game::ServerGame<'_> {
 
     /// `AbstractCubeMob.remove`: split only as the dead body is removed.
     #[cfg(any(test, feature = "test-support"))]
-    pub fn split_dead_cube(&mut self, mut dying: Mob) {
+    pub fn split_dead_cube(&mut self, lp: &mut crate::game::server_side::ServerTurn, mut dying: Mob) {
         if matches!(
             dying.species(),
             Species::Slime | Species::MagmaCube | Species::SulfurCube
         ) && dying.extra.size > 1
         {
-            self.split_cube_children(&mut dying);
+            self.split_cube_children(lp, &mut dying);
         }
     }
     /// The killer's side of a mob's death: `ServerPlayer.awardKillScore`'s

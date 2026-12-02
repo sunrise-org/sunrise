@@ -3,6 +3,16 @@ use super::native_entity_refs::tests::with_client_game;
 use mod_api::{ClientHost, DisconnectError, Text};
 use sunrise_client::title::Mode;
 
+fn disconnect(
+    game: &mut crate::game::ClientGame<'_>,
+    lp: &mut crate::game::ClientTurn,
+    reason: Option<Text>,
+) -> Result<(), DisconnectError> {
+    let mut at = crate::game::client_side::ClientAt { g: game, lp };
+    let host: &mut dyn ClientHost = &mut at;
+    host.disconnect(reason)
+}
+
 fn kicked() -> Text {
     Text::translate("mymod.kicked", vec![])
 }
@@ -12,23 +22,21 @@ fn kicked() -> Text {
 #[test]
 #[ignore = "daily"]
 fn a_client_mod_leaves_at_the_end_of_the_frame_with_its_reason() {
-    with_client_game(|game| {
+    with_client_game(|game| game.with_here(|game, lp| {
         game.client.title.0 = None;
-        let host: &mut dyn ClientHost = game;
         assert_eq!(
-            host.disconnect(Some(kicked())),
+            disconnect(game, lp, Some(kicked())),
             Err(DisconnectError::Unavailable)
         );
-        game.native_leave_if_asked().unwrap();
+        game.native_leave_if_asked(lp).unwrap();
         let (pipe, _server) = sunrise_protocol::connection::Pipe::pair();
-        game.connect_local(pipe, "Steve").unwrap();
-        let host: &mut dyn ClientHost = game;
-        assert_eq!(host.disconnect(Some(kicked())), Ok(()));
+        game.connect_local(lp, pipe, "Steve").unwrap();
+        assert_eq!(disconnect(game, lp, Some(kicked())), Ok(()));
         assert!(
             game.client.remote.is_some(),
             "still connected until the frame ends"
         );
-        game.native_leave_if_asked().unwrap();
+        game.native_leave_if_asked(lp).unwrap();
         assert!(game.client.remote.is_none());
         let mode = &game.client.title.0.as_ref().expect("the title screen").mode;
         assert!(
@@ -39,7 +47,7 @@ fn a_client_mod_leaves_at_the_end_of_the_frame_with_its_reason() {
             ),
             "the disconnect screen with the reason"
         );
-    });
+    }));
 }
 
 /// A request made in one world never leaves the next: the world switches before the frame
@@ -47,20 +55,19 @@ fn a_client_mod_leaves_at_the_end_of_the_frame_with_its_reason() {
 #[test]
 #[ignore = "daily"]
 fn a_leave_request_does_not_follow_a_world_switch() {
-    with_client_game(|game| {
+    with_client_game(|game| game.with_here(|game, lp| {
         game.client.title.0 = None;
         let (pipe, _server) = sunrise_protocol::connection::Pipe::pair();
-        game.connect_local(pipe, "Steve").unwrap();
-        let host: &mut dyn ClientHost = game;
-        assert_eq!(host.disconnect(Some(kicked())), Ok(()));
+        game.connect_local(lp, pipe, "Steve").unwrap();
+        assert_eq!(disconnect(game, lp, Some(kicked())), Ok(()));
         game.native_lifecycle.begin_open(None);
-        game.native_leave_if_asked().unwrap();
+        game.native_leave_if_asked(lp).unwrap();
         assert!(game.client.remote.is_some(), "the new world is not left");
         assert!(game.client.title.0.is_none());
         // Nothing is left over for a later frame either.
-        game.native_leave_if_asked().unwrap();
+        game.native_leave_if_asked(lp).unwrap();
         assert!(game.client.remote.is_some());
-    });
+    }));
 }
 
 /// The disconnect screen renders the reason in the player's language: a translatable reason
@@ -84,13 +91,12 @@ fn a_translatable_reason_reads_in_the_players_language() {
             let mut seen = None;
             // A fresh game per case: the first leave saves the integrated world, and a
             // request made while that save is pending is refused as unavailable.
-            with_client_game(|game| {
+            with_client_game(|game| game.with_here(|game, lp| {
                 game.client.title.0 = None;
                 let (pipe, _server) = sunrise_protocol::connection::Pipe::pair();
-                game.connect_local(pipe, "Steve").unwrap();
-                let host: &mut dyn ClientHost = game;
-                assert_eq!(host.disconnect(Some(sent)), Ok(()));
-                game.native_leave_if_asked().unwrap();
+                game.connect_local(lp, pipe, "Steve").unwrap();
+                assert_eq!(disconnect(game, lp, Some(sent)), Ok(()));
+                game.native_leave_if_asked(lp).unwrap();
                 seen = game
                     .client
                     .title
@@ -103,7 +109,7 @@ fn a_translatable_reason_reads_in_the_players_language() {
                         }) => Some(reason.plain()),
                         _ => None,
                     });
-            });
+            }));
             assert_eq!(
                 seen.as_deref(),
                 Some(expected),
@@ -117,21 +123,20 @@ fn a_translatable_reason_reads_in_the_players_language() {
 #[test]
 #[ignore = "daily"]
 fn a_deep_local_disconnect_reason_reaches_the_screen() {
-    with_client_game(|game| {
+    with_client_game(|game| game.with_here(|game, lp| {
         game.client.title.0 = None;
         let (pipe, _server) = sunrise_protocol::connection::Pipe::pair();
-        game.connect_local(pipe, "Steve").unwrap();
+        game.connect_local(lp, pipe, "Steve").unwrap();
         let mut deep = Text::literal("leaf");
         for _ in 0..mod_api::text::MAX_TEXT_DEPTH {
             deep = Text::literal("").append(deep);
         }
-        let host: &mut dyn ClientHost = game;
-        host.disconnect(Some(deep)).unwrap();
+        disconnect(game, lp, Some(deep)).unwrap();
         assert!(
             game.client.remote.is_some(),
             "the call queues the leave until frame end"
         );
-        game.native_leave_if_asked().unwrap();
+        game.native_leave_if_asked(lp).unwrap();
         assert!(game.client.remote.is_none());
         let Mode::Multiplayer(sunrise_client::multiplayer::Screen::Disconnected { reason, .. }) =
             &game.client.title.0.as_ref().unwrap().mode
@@ -139,5 +144,5 @@ fn a_deep_local_disconnect_reason_reaches_the_screen() {
             panic!("disconnect screen")
         };
         assert_eq!(reason.plain(), "leaf");
-    });
+    }));
 }

@@ -438,7 +438,7 @@ impl crate::game::ClientGame<'_> {
         }
         self.with_lifted_rockets(lp, |game, lp, rockets| {
             #[cfg(test)]
-            nested_spawn_tests::after_lift(game, nested_spawn_tests::Point::OwnRocket);
+            nested_spawn_tests::after_lift(game, lp, nested_spawn_tests::Point::OwnRocket);
             for r in rockets.iter_mut().filter(|r| r.attached_to == Some(me)) {
                 game.follow_own_player(lp, r);
                 game.pick_section_move(r.core.id, r.core.position.components());
@@ -507,7 +507,7 @@ impl crate::game::ClientGame<'_> {
         // Clients simulate motion and drag; only the server places/removes the landing block.
         self.with_lifted_falling(lp, |game, lp, falling| {
             #[cfg(test)]
-            nested_spawn_tests::after_lift(game, nested_spawn_tests::Point::Falling);
+            nested_spawn_tests::after_lift(game, lp, nested_spawn_tests::Point::Falling);
             falling.for_each_mut(|f| {
                 let _ = game.client_fall_step(lp, f);
                 game.pick_section_move(f.core.id, f.core.position.components());
@@ -525,7 +525,7 @@ impl crate::game::ClientGame<'_> {
         self.with_lifted_remote_projectiles(lp, 
             |_game, _lp, projectiles| {
                 #[cfg(test)]
-                nested_spawn_tests::after_lift(_game, nested_spawn_tests::Point::Projectile);
+                nested_spawn_tests::after_lift(_game, _lp, nested_spawn_tests::Point::Projectile);
                 bubbles = projectiles
                     .iter()
                     .filter_map(Projectile::water_bubbles)
@@ -533,7 +533,7 @@ impl crate::game::ClientGame<'_> {
             },
             |game, lp, mut projectiles, mut tridents| {
                 #[cfg(test)]
-                nested_spawn_tests::after_lift(game, nested_spawn_tests::Point::Trident);
+                nested_spawn_tests::after_lift(game, lp, nested_spawn_tests::Point::Trident);
                 if told {
                     (projectiles, tridents) = game.tick_remote_projectiles_told(lp, 
                         projectiles,
@@ -597,7 +597,7 @@ impl crate::game::ClientGame<'_> {
         let me = self.remote_player_id();
         self.with_lifted_rockets(lp, |game, lp, rockets| {
             #[cfg(test)]
-            nested_spawn_tests::after_lift(game, nested_spawn_tests::Point::RemoteRocket);
+            nested_spawn_tests::after_lift(game, lp, nested_spawn_tests::Point::RemoteRocket);
             for r in rockets.iter_mut() {
                 let side_server = game.game_side_client(lp);
                 r.remote_step(
@@ -1453,14 +1453,14 @@ pub(in crate::game) mod nested_spawn_tests {
         RemoteRocket,
         OwnRocket,
     }
-    type Spawn = fn(&mut crate::game::ClientGame<'_>, u32);
+    type Spawn = fn(&mut crate::game::ClientGame<'_>, &mut crate::game::ClientTurn, u32);
     thread_local! { static PENDING: Cell<Option<(Point, Spawn)>> = const { Cell::new(None) }; }
-    pub(super) fn after_lift(game: &mut crate::game::ClientGame<'_>, point: Point) {
+    pub(super) fn after_lift(game: &mut crate::game::ClientGame<'_>, lp: &mut crate::game::ClientTurn, point: Point) {
         if let Some((expected, spawn)) = PENDING.get()
             && point == expected
         {
             PENDING.set(None);
-            spawn(game, ID);
+            spawn(game, lp, ID);
         }
     }
     fn with_spawn(point: Point, spawn: Spawn, action: impl FnOnce()) {
@@ -1468,8 +1468,9 @@ pub(in crate::game) mod nested_spawn_tests {
         action();
         assert!(PENDING.take().is_none(), "requested lift was not exercised");
     }
-    fn spawn(game: &mut crate::game::ClientGame<'_>, kind: &str, data: i32, id: u32) {
+    fn spawn(game: &mut crate::game::ClientGame<'_>, lp: &mut crate::game::ClientTurn, kind: &str, data: i32, id: u32) {
         assert!(game.spawn_remote_projectile(
+            lp,
             kind,
             &sunrise_protocol::packets::play::AddEntity {
                 id: id as i32,
@@ -1485,19 +1486,19 @@ pub(in crate::game) mod nested_spawn_tests {
             (0.0, 0.0),
         ));
     }
-    fn falling(game: &mut crate::game::ClientGame<'_>, id: u32) {
+    fn falling(game: &mut crate::game::ClientGame<'_>, lp: &mut crate::game::ClientTurn, id: u32) {
         let sand = game
             .pack
             .assets
             .registry
             .default_state("minecraft:sand")
             .unwrap();
-        spawn(game, "minecraft:falling_block", sand.0 as i32, id);
+        spawn(game, lp, "minecraft:falling_block", sand.0 as i32, id);
     }
     #[test]
     #[ignore = "daily"]
     fn client_falling_block_keeps_collision_bounce_through_drag() {
-        crate::game::native_entity_refs::tests::with_client_game(|game| {
+        crate::game::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
             use std::sync::Arc;
             let slime = game
                 .pack
@@ -1505,47 +1506,47 @@ pub(in crate::game) mod nested_spawn_tests {
                 .registry
                 .default_state("minecraft:slime_block")
                 .unwrap();
-            game.common
+            lp.common
                 .lv
                 .world
                 .chunks
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-            game.lv.world.set(4, 63, 4, slime).unwrap();
-            falling(game, 48);
-            game.lv.entities.falling.update(0, |f| {
+            lp.common.lv.world.set(4, 63, 4, slime).unwrap();
+            falling(game, lp, 48);
+            lp.common.lv.entities.falling.update(0, |f| {
                 f.core.position = Vec3::new(4.5, 64.25, 4.5);
                 f.core.velocity = Vec3::new(0.0, -0.96, 0.0);
             });
-            game.tick_remote_projectiles(|_, p| p);
-            let f = &game.lv.entities.falling[0];
+            game.tick_remote_projectiles(lp, |_, p| p);
+            let f = &lp.common.lv.entities.falling[0];
             assert_eq!(f.core.position.y.to_bits(), 64.0_f64.to_bits());
             assert_eq!(
                 f.core.velocity.y.to_bits(),
                 0.7878808308504466_f64.to_bits()
             );
             assert!(f.ground.on_ground);
-        });
+        }));
     }
-    fn projectile(game: &mut crate::game::ClientGame<'_>, id: u32) {
-        spawn(game, "minecraft:shulker_bullet", 0, id);
+    fn projectile(game: &mut crate::game::ClientGame<'_>, lp: &mut crate::game::ClientTurn, id: u32) {
+        spawn(game, lp, "minecraft:shulker_bullet", 0, id);
     }
-    fn trident(game: &mut crate::game::ClientGame<'_>, id: u32) {
-        spawn(game, "minecraft:trident", 0, id);
+    fn trident(game: &mut crate::game::ClientGame<'_>, lp: &mut crate::game::ClientTurn, id: u32) {
+        spawn(game, lp, "minecraft:trident", 0, id);
     }
-    fn rocket(game: &mut crate::game::ClientGame<'_>, id: u32) {
-        spawn(game, "minecraft:firework_rocket", 0, id);
+    fn rocket(game: &mut crate::game::ClientGame<'_>, lp: &mut crate::game::ClientTurn, id: u32) {
+        spawn(game, lp, "minecraft:firework_rocket", 0, id);
     }
-    fn own_rocket(game: &mut crate::game::ClientGame<'_>, id: u32) {
-        rocket(game, id);
+    fn own_rocket(game: &mut crate::game::ClientGame<'_>, lp: &mut crate::game::ClientTurn, id: u32) {
+        rocket(game, lp, id);
         let me = game.client.remote.as_ref().unwrap().entity_id as u32;
-        game.lv.entities.rockets.for_each_mut(|r| {
+        lp.common.lv.entities.rockets.for_each_mut(|r| {
             if r.core.id == id {
                 r.attached_to = Some(me);
             }
         });
     }
     fn identities(
-        game: &mut crate::game::ClientGame<'_>,
+        lp: &mut crate::game::ClientTurn,
         point: Point,
         remove: bool,
     ) -> Vec<(u32, sunrise_sim::join_seq::JoinSeq)> {
@@ -1558,26 +1559,26 @@ pub(in crate::game) mod nested_spawn_tests {
             }};
         }
         match point {
-            Point::Falling => rows!(game.lv.entities.falling),
-            Point::Projectile => rows!(game.lv.entities.projectiles),
-            Point::Trident => rows!(game.lv.entities.tridents),
-            Point::RemoteRocket | Point::OwnRocket => rows!(game.lv.entities.rockets),
+            Point::Falling => rows!(lp.common.lv.entities.falling),
+            Point::Projectile => rows!(lp.common.lv.entities.projectiles),
+            Point::Trident => rows!(lp.common.lv.entities.tridents),
+            Point::RemoteRocket | Point::OwnRocket => rows!(lp.common.lv.entities.rockets),
         }
     }
     struct Case {
         point: Point,
         spawn: Spawn,
-        position: fn(&crate::game::ClientGame<'_>) -> Vec3,
+        position: fn(&crate::game::ClientTurn) -> Vec3,
     }
     #[test]
     #[ignore = "daily"]
     fn remote_lift_restores_each_nested_spawn_without_ticking_it_early() {
-        crate::game::native_entity_refs::tests::with_client_game(|game| {
-            game.common.lv.world.chunks.insert(
+        crate::game::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
+            lp.common.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
-            game.lv
+            lp.common.lv
                 .block_ticks
                 .add_empty_chunk(sunrise_core::position::ChunkPos::new(0, 0))
                 .unwrap();
@@ -1586,7 +1587,7 @@ pub(in crate::game) mod nested_spawn_tests {
                     point: Point::Falling,
                     spawn: falling,
                     position: |g| {
-                        g.lv.entities
+                        g.common.lv.entities
                             .falling
                             .iter()
                             .find(|e| e.core.id == ID)
@@ -1599,7 +1600,7 @@ pub(in crate::game) mod nested_spawn_tests {
                     point: Point::Projectile,
                     spawn: projectile,
                     position: |g| {
-                        g.lv.entities
+                        g.common.lv.entities
                             .projectiles
                             .iter()
                             .find(|e| e.core.id == ID)
@@ -1612,7 +1613,7 @@ pub(in crate::game) mod nested_spawn_tests {
                     point: Point::Trident,
                     spawn: trident,
                     position: |g| {
-                        g.lv.entities
+                        g.common.lv.entities
                             .tridents
                             .iter()
                             .find(|e| e.core.id == ID)
@@ -1625,7 +1626,7 @@ pub(in crate::game) mod nested_spawn_tests {
                     point: Point::RemoteRocket,
                     spawn: rocket,
                     position: |g| {
-                        g.lv.entities
+                        g.common.lv.entities
                             .rockets
                             .iter()
                             .find(|e| e.core.id == ID)
@@ -1635,62 +1636,62 @@ pub(in crate::game) mod nested_spawn_tests {
                     },
                 },
             ] {
-                game.clear_remote_projectiles();
+                game.clear_remote_projectiles(lp);
                 for id in [71, 72, 73] {
-                    (case.spawn)(game, id);
+                    (case.spawn)(game, lp, id);
                 }
-                let mut expected = identities(game, case.point, true);
+                let mut expected = identities(lp, case.point, true);
                 with_spawn(case.point, case.spawn, || {
-                    game.tick_remote_projectiles(|_, at| at)
+                    game.tick_remote_projectiles(lp, |_, at| at)
                 });
                 assert_eq!(
-                    (case.position)(game),
+                    (case.position)(&*lp),
                     AT,
                     "{:?} ticked during its spawn pass",
                     case.point
                 );
-                let actual = identities(game, case.point, false);
+                let actual = identities(lp, case.point, false);
                 expected.push(*actual.iter().find(|e| e.0 == ID).unwrap());
                 assert_eq!(
                     actual, expected,
                     "{:?} whole-list identity/order",
                     case.point
                 );
-                game.tick_remote_projectiles(|_, at| at);
+                game.tick_remote_projectiles(lp, |_, at| at);
                 assert!(
-                    (case.position)(game).x > AT.x,
+                    (case.position)(&*lp).x > AT.x,
                     "{:?} missed the next pass",
                     case.point
                 );
             }
-        });
+        }));
     }
     #[test]
     #[ignore = "daily"]
     fn own_rocket_lift_keeps_a_new_attachment_until_the_next_pass() {
-        crate::game::native_entity_refs::tests::with_client_game(|game| {
+        crate::game::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
             let (client, _server) = sunrise_protocol::connection::Pipe::pair();
-            game.connect_local(client, "NestedRocket").unwrap();
+            game.connect_local(lp, client, "NestedRocket").unwrap();
             game.client.remote.as_mut().unwrap().entity_id = 99;
-            game.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+            lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
                 Vec3::new(20.0, 80.0, 20.0),
             )));
-            game.common.lv.world.chunks.insert(
+            lp.common.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
-            game.lv
+            lp.common.lv
                 .block_ticks
                 .add_empty_chunk(sunrise_core::position::ChunkPos::new(0, 0))
                 .unwrap();
             for id in [7, 8, 9] {
-                own_rocket(game, id);
+                own_rocket(game, lp, id);
             }
-            let mut expected = identities(game, Point::OwnRocket, true);
-            with_spawn(Point::OwnRocket, own_rocket, || game.tick_own_rockets());
+            let mut expected = identities(lp, Point::OwnRocket, true);
+            with_spawn(Point::OwnRocket, own_rocket, || game.tick_own_rockets(lp));
             assert_eq!(
-                game.lv
+                lp.common.lv
                     .entities
                     .rockets
                     .iter()
@@ -1700,12 +1701,12 @@ pub(in crate::game) mod nested_spawn_tests {
                     .position,
                 AT
             );
-            let actual = identities(game, Point::OwnRocket, false);
+            let actual = identities(lp, Point::OwnRocket, false);
             expected.push(*actual.iter().find(|e| e.0 == ID).unwrap());
             assert_eq!(actual, expected);
-            game.tick_own_rockets();
+            game.tick_own_rockets(lp);
             assert_ne!(
-                game.lv
+                lp.common.lv
                     .entities
                     .rockets
                     .iter()
@@ -1715,17 +1716,17 @@ pub(in crate::game) mod nested_spawn_tests {
                     .position,
                 AT
             );
-        });
+        }));
     }
     #[test]
     #[ignore = "daily"]
     fn remote_projectiles_told_restores_fifo_and_tracks_write_stamps() {
         use sunrise_sim::join_seq::residency::{Change, Kind};
-        crate::game::native_entity_refs::tests::with_client_game(|game| {
-            game.clear_remote_projectiles();
-            game.client_reset_entity_residency();
-            projectile(game, 71);
-            trident(game, 72);
+        crate::game::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
+            game.clear_remote_projectiles(lp);
+            game.client_reset_entity_residency(lp);
+            projectile(game, lp, 71);
+            trident(game, lp, 72);
             let journal = game.common.resident_entities.table.borrow().producer();
             let mut events = Vec::new();
             journal.drain_into(&mut events);
@@ -1733,19 +1734,20 @@ pub(in crate::game) mod nested_spawn_tests {
             let mut read_only = None;
             let mut trident_write = None;
             game.with_lifted_remote_projectiles(
-                |_, _| {},
-                |game, projectiles, tridents| {
+                lp,
+                |_, _, _| {},
+                |game, lp, projectiles, tridents| {
                     let (projectiles, tridents, first) =
-                        game.remote_projectiles_told(projectiles, tridents, |g| {
+                        game.remote_projectiles_told(lp, projectiles, tridents, |_, lp| {
                             let _ = (
-                                g.common.lv.entities.projectiles.len(),
-                                g.common.lv.entities.tridents.len(),
+                                lp.common.lv.entities.projectiles.len(),
+                                lp.common.lv.entities.tridents.len(),
                             );
                         });
                     read_only = Some(first);
                     let (projectiles, tridents, second) =
-                        game.remote_projectiles_told(projectiles, tridents, |g| {
-                            g.common.lv.entities.tridents.for_each_mut(|_| {});
+                        game.remote_projectiles_told(lp, projectiles, tridents, |_, lp| {
+                            lp.common.lv.entities.tridents.for_each_mut(|_| {});
                         });
                     trident_write = Some(second);
                     (projectiles, tridents)
@@ -1775,7 +1777,7 @@ pub(in crate::game) mod nested_spawn_tests {
                     (Kind::Trident, Change::Restored),
                 ]
             );
-        });
+        }));
     }
 }
 
@@ -1788,15 +1790,16 @@ mod firework_attach_high_bit_tests {
     const ME: u32 = 0x8000_0002;
     const ROCKET: u32 = 7;
 
-    fn set_attachment(game: &mut crate::game::ClientGame<'_>, value: i32) {
+    fn set_attachment(game: &mut crate::game::ClientGame<'_>, lp: &mut crate::game::ClientTurn, value: i32) {
         game.remote_projectile_data(
+            lp,
             ROCKET as i32,
             &[(9, serializer::OPTIONAL_UNSIGNED_INT, Value::Id(value))],
         );
     }
 
-    fn attached(game: &crate::game::ClientGame<'_>) -> Option<u32> {
-        game.common
+    fn attached(lp: &crate::game::ClientTurn) -> Option<u32> {
+        lp.common
             .lv
             .entities
             .rockets
@@ -1815,11 +1818,11 @@ mod firework_attach_high_bit_tests {
         // The platform's init array only installs under `deps/`; a test binary elsewhere in
         // the target tree (and `--exact` runs) needs it explicitly, as `install` is idempotent.
         mod_platform::__private::test_platform::install();
-        crate::game::native_entity_refs::tests::with_client_game(|game| {
+        crate::game::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
             let (client, _server) = sunrise_protocol::connection::Pipe::pair();
-            game.connect_local(client, "HighBitRocket").unwrap();
+            game.connect_local(lp, client, "HighBitRocket").unwrap();
             game.client.remote.as_mut().unwrap().entity_id = ME as i32;
-            game.common.lv.entities.rockets.push(
+            lp.common.lv.entities.rockets.push(
                 sunrise_gameplay_common::game::fireworks::Rocket::remote(
                     ROCKET,
                     Vec3::ZERO,
@@ -1827,20 +1830,20 @@ mod firework_attach_high_bit_tests {
                 ),
             );
 
-            set_attachment(game, 0);
-            assert_eq!(attached(game), None, "0 clears the attachment");
+            set_attachment(game, lp, 0);
+            assert_eq!(attached(lp), None, "0 clears the attachment");
 
-            set_attachment(game, i32::MIN);
-            assert_eq!(attached(game), Some(0x7fff_ffff));
+            set_attachment(game, lp, i32::MIN);
+            assert_eq!(attached(lp), Some(0x7fff_ffff));
 
-            set_attachment(game, ME.wrapping_add(1) as i32);
-            assert_eq!(attached(game), Some(ME));
+            set_attachment(game, lp, ME.wrapping_add(1) as i32);
+            assert_eq!(attached(lp), Some(ME));
             assert_eq!(
-                attached(game),
+                attached(lp),
                 Some(game.client.remote.as_ref().unwrap().entity_id as u32),
                 "the rocket attached to 0x8000_0002 is the local player's"
             );
-        });
+        }));
     }
 }
 
@@ -1925,7 +1928,7 @@ mod tnt_block_state_sync_tests {
         crate::game::native_entity_refs::tests::with_game_role_client(
             root,
             sunrise_gameplay_common::game::execution_role::ExecutionRole::Client,
-            |game| {
+            |game| game.with_here(|game, lp| {
                 use std::time::{Duration, Instant};
                 use sunrise_client_lib::{multiplayer::Screen, title::Mode};
                 use sunrise_protocol::{
@@ -1933,9 +1936,9 @@ mod tnt_block_state_sync_tests {
                     packets::{Empty, configuration as cfg, play::Serverbound as S},
                 };
 
-                let connect = |game: &mut ClientGame<'_>| {
+                let connect = |game: &mut ClientGame<'_>, lp: &mut crate::game::ClientTurn| {
                     let mut server = Connection::local(
-                        crate::game::client_side::native_client_session::tests::logged_client(game),
+                        crate::game::client_side::native_client_session::tests::logged_client(game, lp),
                     );
                     server
                         .reader
@@ -1943,6 +1946,7 @@ mod tnt_block_state_sync_tests {
                         .unwrap();
                     crate::game::client_side::native_client_session::tests::finish_login(
                         game,
+                        lp,
                         &mut server,
                     );
                     server
@@ -1951,13 +1955,13 @@ mod tnt_block_state_sync_tests {
                         .unwrap();
                     server
                 };
-                let sync_ping = |game: &mut ClientGame<'_>, server: &mut Connection, ping: i32| {
+                let sync_ping = |game: &mut ClientGame<'_>, lp: &mut crate::game::ClientTurn, server: &mut Connection, ping: i32| {
                     server
                         .send(&C::Ping(cfg::Ping { id: ping }).encode())
                         .unwrap();
                     let deadline = Instant::now() + Duration::from_secs(5);
                     while Instant::now() < deadline {
-                        game.poll_remote().unwrap();
+                        game.poll_remote(lp).unwrap();
                         while let Ok((id, body)) = server.recv() {
                             if matches!(S::decode(id, &body), Ok(S::Pong(p)) if p.id == ping) {
                                 return;
@@ -1969,12 +1973,13 @@ mod tnt_block_state_sync_tests {
                 };
                 let assert_decoder_disconnect =
                     |game: &mut ClientGame<'_>,
+                     lp: &mut crate::game::ClientTurn,
                      server: &mut Connection,
                      forbidden_pong: Option<i32>| {
                         let mut saw_forbidden_pong = false;
                         let deadline = Instant::now() + Duration::from_secs(5);
                         while game.client.remote.is_some() && Instant::now() < deadline {
-                            game.poll_remote().unwrap();
+                            game.poll_remote(lp).unwrap();
                             while let Ok((id, body)) = server.recv() {
                                 if let Some(ping) = forbidden_pong
                                     && matches!(S::decode(id, &body), Ok(S::Pong(p)) if p.id == ping)
@@ -2011,7 +2016,7 @@ mod tnt_block_state_sync_tests {
                         );
                     };
 
-                let mut server = connect(game);
+                let mut server = connect(game, lp);
                 let tnt_kind = game
                     .client
                     .remote
@@ -2039,7 +2044,7 @@ mod tnt_block_state_sync_tests {
                         .encode(),
                     )
                     .unwrap();
-                sync_ping(game, &mut server, 1);
+                sync_ping(game, lp, &mut server, 1);
 
                 let registry = game.common.pack.assets.registry;
                 let default_tnt = registry.default_state("minecraft:tnt").unwrap();
@@ -2055,10 +2060,10 @@ mod tnt_block_state_sync_tests {
                 assert_ne!(unstable_tnt, default_tnt);
 
                 fn tnt<'a>(
-                    game: &'a ClientGame<'_>,
+                    lp: &'a crate::game::ClientTurn,
                     id: i32,
                 ) -> &'a sunrise_gameplay_common::game::tnt_common::PrimedTnt {
-                    game.common
+                    lp.common
                         .lv
                         .entities
                         .tnts
@@ -2066,9 +2071,9 @@ mod tnt_block_state_sync_tests {
                         .find(|t| t.core.id == id as u32)
                         .expect("client replica primed TNT")
                 }
-                assert_eq!(tnt(game, id).block_state, None);
+                assert_eq!(tnt(lp, id).block_state, None);
                 assert_eq!(
-                    tnt(game, id).block_state_nbt(registry),
+                    tnt(lp, id).block_state_nbt(registry),
                     Tag::String("minecraft:tnt".into())
                 );
 
@@ -2084,11 +2089,11 @@ mod tnt_block_state_sync_tests {
                         .encode(),
                     )
                     .unwrap();
-                sync_ping(game, &mut server, 2);
-                assert_eq!(tnt(game, id).fuse, 35);
-                assert_eq!(tnt(game, id).block_state, Some(stone));
+                sync_ping(game, lp, &mut server, 2);
+                assert_eq!(tnt(lp, id).fuse, 35);
+                assert_eq!(tnt(lp, id).block_state, Some(stone));
                 assert_eq!(
-                    tnt(game, id).block_state_nbt(registry),
+                    tnt(lp, id).block_state_nbt(registry),
                     Tag::String("minecraft:stone".into())
                 );
 
@@ -2106,8 +2111,8 @@ mod tnt_block_state_sync_tests {
                         .encode(),
                     )
                     .unwrap();
-                sync_ping(game, &mut server, 3);
-                assert_eq!(tnt(game, id).block_state, Some(unstable_tnt));
+                sync_ping(game, lp, &mut server, 3);
+                assert_eq!(tnt(lp, id).block_state, Some(unstable_tnt));
 
                 // Air (`0`) is an explicit non-default block state, distinct from `minecraft:tnt`.
                 server
@@ -2119,10 +2124,10 @@ mod tnt_block_state_sync_tests {
                         .encode(),
                     )
                     .unwrap();
-                sync_ping(game, &mut server, 4);
-                assert_eq!(tnt(game, id).block_state, Some(air));
+                sync_ping(game, lp, &mut server, 4);
+                assert_eq!(tnt(lp, id).block_state, Some(air));
                 assert_eq!(
-                    tnt(game, id).block_state_nbt(registry),
+                    tnt(lp, id).block_state_nbt(registry),
                     Tag::String("minecraft:air".into())
                 );
 
@@ -2140,10 +2145,10 @@ mod tnt_block_state_sync_tests {
                         .encode(),
                     )
                     .unwrap();
-                sync_ping(game, &mut server, 5);
-                assert_eq!(tnt(game, id).block_state, None);
+                sync_ping(game, lp, &mut server, 5);
+                assert_eq!(tnt(lp, id).block_state, None);
                 assert_eq!(
-                    tnt(game, id).block_state_nbt(registry),
+                    tnt(lp, id).block_state_nbt(registry),
                     Tag::String("minecraft:tnt".into())
                 );
 
@@ -2180,7 +2185,7 @@ mod tnt_block_state_sync_tests {
                         sea_level: 63,
                     },
                 ));
-                game.route_viewed_levels(&open_viewed).unwrap();
+                game.route_viewed_levels(lp, &open_viewed).unwrap();
                 let mut valid_viewed_run = sunrise_protocol::viewed_levels::Run::new(
                     viewed_level,
                     &C::AddEntity(play::AddEntity {
@@ -2206,7 +2211,7 @@ mod tnt_block_state_sync_tests {
                         .encode(),
                     )
                     .unwrap();
-                game.route_viewed_levels(&viewed_payload(&valid_viewed_run.finish()))
+                game.route_viewed_levels(lp, &viewed_payload(&valid_viewed_run.finish()))
                     .unwrap();
                 assert_eq!(
                     game.client
@@ -2233,7 +2238,7 @@ mod tnt_block_state_sync_tests {
                 )
                 .unwrap();
                 assert_eq!(
-                    game.route_viewed_levels(&viewed_payload(&bad_viewed_run.finish())),
+                    game.route_viewed_levels(lp, &viewed_payload(&bad_viewed_run.finish())),
                     Err(
                         crate::game::client_side::viewed_worlds::routing::RouteError::Codec(
                             sunrise_protocol::viewed_levels::ViewedLevelsError::MalformedPacket(
@@ -2279,12 +2284,12 @@ mod tnt_block_state_sync_tests {
                     server.writer.frame_into(&contents, &mut wire);
                 }
                 server.writer.write_raw(&wire).unwrap();
-                assert_decoder_disconnect(game, &mut server, Some(99));
+                assert_decoder_disconnect(game, lp, &mut server, Some(99));
 
                 // Invalid BLOCK_STATE ids addressed to an absent entity also fail wire decoding
                 // before entity lookup.
                 for invalid in [-5_i32, out_of_range] {
-                    let mut server = connect(game);
+                    let mut server = connect(game, lp);
                     server
                         .send(
                             &C::SetEntityData(play::SetEntityData {
@@ -2294,9 +2299,9 @@ mod tnt_block_state_sync_tests {
                             .encode(),
                         )
                         .unwrap();
-                    assert_decoder_disconnect(game, &mut server, None);
+                    assert_decoder_disconnect(game, lp, &mut server, None);
                 }
-            },
+            }),
         );
     }
 }

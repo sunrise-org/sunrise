@@ -236,7 +236,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     #[cfg(any(test, feature = "test-support"))]
-    pub fn lan_containers_tick(&mut self) {
+    pub fn lan_containers_tick(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };
@@ -248,7 +248,7 @@ impl crate::game::ServerGame<'_> {
             .map(|g| g.conn)
             .collect();
         for conn in conns {
-            self.lan_container_tick_one(conn);
+            self.lan_container_tick_one(lp, conn);
         }
     }
 }

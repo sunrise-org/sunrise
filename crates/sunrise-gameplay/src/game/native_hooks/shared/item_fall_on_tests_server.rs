@@ -19,7 +19,7 @@ fn a_dropped_item_lands_on_a_fall_on_part() {
     sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
     let _ = sunrise_sim::block_contact::HOOKS.set(BLOCK_CONTACT_HOOKS);
     with_mods(mods, || {
-        super::super::native_entity_refs::tests::with_game(|game| {
+        super::super::native_entity_refs::tests::with_game(|game| game.with_turn(|game, lp| {
             game.options.dedicated = Some(Vec::new());
             let state = |name| game.pack.assets.registry.default_state(name).unwrap();
             let (stone, air) = (state("minecraft:stone"), state("minecraft:air"));
@@ -27,19 +27,20 @@ fn a_dropped_item_lands_on_a_fall_on_part() {
                 for z in -1..=1 {
                     let mut chunk = sunrise_level::chunk::Chunk::empty(x, z);
                     chunk.lit = true;
-                    game.lv
+                    lp.common.lv
                         .world
                         .chunks
                         .insert((x, z), std::sync::Arc::new(chunk));
                 }
             }
-            game.lv.world.set(1, 64, 1, stone).unwrap();
-            let level = game.level(game.lv.dim.id()).unwrap();
+            lp.common.lv.world.set(1, 64, 1, stone).unwrap();
+            let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
             let stack = ItemStack::new("minecraft:apple", 1);
             let item = game
-                .level_spawn_item(level, 1.5, 70.0, 1.5, stack, 10)
+                .level_spawn_item(lp, level, 1.5, 70.0, 1.5, stack, 10)
                 .unwrap();
-            if let Some(i) = game
+            if let Some(i) = lp
+                .common
                 .lv
                 .entities
                 .dropped
@@ -55,14 +56,14 @@ fn a_dropped_item_lands_on_a_fall_on_part() {
                 game.server.ticked_entities_through = u32::MAX;
                 sunrise_sim::block_contact::in_level(
                     sunrise_sim::parallel::TickThread::mint(),
-                    Some(game.lv.dim.id()),
+                    Some(lp.common.lv.dim.id()),
                     || {
-                        game.tick_items();
+                        game.tick_items(lp);
                     },
                 );
-                if game.lv.world.block(1, 64, 1) == air {
+                if lp.common.lv.world.block(1, 64, 1) == air {
                     destructions += 1;
-                    game.lv.world.set(1, 64, 1, stone).unwrap();
+                    lp.common.lv.world.set(1, 64, 1, stone).unwrap();
                     let heard = heard.0.lock().unwrap();
                     assert_eq!(heard.len(), 1, "the write landed after the batch");
                 }
@@ -77,7 +78,7 @@ fn a_dropped_item_lands_on_a_fall_on_part() {
             // From rest at y 70 onto the stone's top at 65.
             assert!((distance - 5.0).abs() < 1e-3, "fell {distance}");
             assert_eq!(*damage, 0.0);
-        });
+        }));
     });
 }
 
@@ -102,9 +103,9 @@ fn item_fall_on_returns_progressed_level_loan_after_part_panic() {
         let scratch =
             std::env::temp_dir().join(format!("item-loan-{}-{dimension:?}", std::process::id()));
         with_mods(mods.clone(), || {
-            super::super::native_entity_refs::tests::with_game(|game| {
+            super::super::native_entity_refs::tests::with_game(|game| game.with_turn(|game, lp| {
                 game.server.world_root = scratch.clone();
-                game.enter_level(dimension).unwrap();
+                game.enter_level(lp, dimension).unwrap();
                 loaded += 1;
                 let stone = game
                     .pack
@@ -112,28 +113,28 @@ fn item_fall_on_returns_progressed_level_loan_after_part_panic() {
                     .registry
                     .default_state("minecraft:stone")
                     .unwrap();
-                game.lv
+                lp.common.lv
                     .world
                     .chunks
                     .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
                 let pos = BlockPos::new(1, 64, 1);
-                game.lv.world.set(pos.x, pos.y, pos.z, stone).unwrap();
-                *game.lv.world.random = sunrise_core::random::LegacyRandom::new(12345);
+                lp.common.lv.world.set(pos.x, pos.y, pos.z, stone).unwrap();
+                *lp.common.lv.world.random = sunrise_core::random::LegacyRandom::new(12345);
                 LOAN_VALUE
-                    .set(&mut game.lv.world.attachments, mod_api::Holder::Level, 11)
+                    .set(&mut lp.common.lv.world.attachments, mod_api::Holder::Level, 11)
                     .unwrap();
-                game.lv
+                lp.common.lv
                     .world
                     .attachment_syncs
                     .insert(mod_api::Holder::Level);
-                let land = |game: &mut crate::game::ServerGame<'_>| {
+                let land = |game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn| {
                     sunrise_sim::block_contact::in_level(
                         sunrise_sim::parallel::TickThread::mint(),
-                        Some(game.lv.dim.id()),
-                        || game.item_fall_on(42, pos, 5.0),
+                        Some(lp.common.lv.dim.id()),
+                        || game.item_fall_on(lp, 42, pos, 5.0),
                     );
                 };
-                land(game);
+                land(game, lp);
                 assert_eq!(
                     mod_api::__private::take_hook_panics(),
                     [mod_api::__private::HookPanicReport {
@@ -141,32 +142,32 @@ fn item_fall_on_returns_progressed_level_loan_after_part_panic() {
                         hook: "fall_on",
                     }],
                 );
-                land(game);
+                land(game, lp);
                 assert!(mod_api::__private::take_hook_panics().is_empty());
                 assert_eq!(
-                    game.lv.world.random.next_int(),
+                    lp.common.lv.world.random.next_int(),
                     -2090749135,
                     "the progressed stream is returned and the disabled Part draws no more"
                 );
                 assert_eq!(
                     LOAN_VALUE
-                        .get(&mut game.lv.world.attachments, mod_api::Holder::Level)
+                        .get(&mut lp.common.lv.world.attachments, mod_api::Holder::Level)
                         .unwrap(),
                     73
                 );
                 assert!(
-                    game.lv
+                    lp.common.lv
                         .world
                         .attachment_syncs
                         .contains(&mod_api::Holder::Level)
                 );
-                game.drain_entity_inside();
+                game.drain_entity_inside(lp);
                 assert_eq!(
-                    game.lv.world.block(pos.x, pos.y, pos.z),
+                    lp.common.lv.world.block(pos.x, pos.y, pos.z),
                     stone,
                     "aborted landing writes were not queued"
                 );
-            });
+            }));
         });
         let _ = std::fs::remove_dir_all(scratch);
     }

@@ -268,13 +268,18 @@ pub(in crate::game) mod system_helpers;
 pub(in crate::game) mod world_helpers;
 
 #[cfg(any(test, feature = "test-support"))]
-pub fn seed_native_menu(game: &mut crate::game::ClientGame<'_>, window: i32, name: &str) -> u64 {
+pub fn seed_native_menu(
+    game: &mut crate::game::ClientGame<'_>,
+    lp: &mut crate::game::ClientTurn,
+    window: i32,
+    name: &str,
+) -> u64 {
     if game.client.remote.is_none() {
         let (pipe, _server) = sunrise_protocol::connection::Pipe::pair();
-        game.connect_local(pipe, "Native screen fixture").unwrap();
+        game.connect_local(lp, pipe, "Native screen fixture").unwrap();
     }
     if game.client.remote.as_ref().unwrap().menu.as_ref().is_some() {
-        game.remote_close_local();
+        game.remote_close_local(lp);
     }
     let menu = &mut game.client.remote.as_mut().unwrap().menu;
     menu.set(Some((window, name.to_owned())));
@@ -1340,13 +1345,13 @@ impl crate::game::ClientGame<'_> {
     }
 
     #[cfg(any(test, feature = "test-support"))]
-    pub fn test_refresh_screen_widgets(&mut self) {
-        self.refresh_screen_widgets();
+    pub fn test_refresh_screen_widgets(&mut self, lp: &mut crate::game::ClientTurn) {
+        self.refresh_screen_widgets(lp);
     }
 
     #[cfg(any(test, feature = "test-support"))]
-    pub fn test_context_menu_open(&mut self) -> bool {
-        self.live_context_menu()
+    pub fn test_context_menu_open(&mut self, lp: &mut crate::game::ClientTurn) -> bool {
+        self.live_context_menu(lp)
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -2072,8 +2077,8 @@ impl crate::game::ClientGame<'_> {
         })
     }
     #[cfg(any(test, feature = "test-support"))]
-    pub fn test_observed_title(&self) -> Option<std::sync::Arc<mod_api::Text>> {
-        self.observe_view(self.screen_change_view(self.client.screen))
+    pub fn test_observed_title(&self, lp: &crate::game::ClientTurn) -> Option<std::sync::Arc<mod_api::Text>> {
+        self.observe_view(self.screen_change_view(lp, self.client.screen))
             .title
     }
     /// The hooks of the title appearing (`to` is its screen) or going
@@ -2668,13 +2673,13 @@ pub(in crate::game) fn ui_setting_value(
 #[cfg(any(test, feature = "test-support"))]
 impl crate::game::ClientGame<'_> {
     #[inline(always)]
-    pub fn test_frame_camera(&mut self, partial: f32) -> Option<(glam::DVec3, f32, f32, f32)> {
-        self.frame_camera(partial)
+    pub fn test_frame_camera(&mut self, lp: &mut crate::game::ClientTurn, partial: f32) -> Option<(glam::DVec3, f32, f32, f32)> {
+        self.frame_camera(lp, partial)
     }
 
     #[inline(always)]
-    pub fn test_commit_screen_transition(&mut self) {
-        self.commit_screen_transition();
+    pub fn test_commit_screen_transition(&mut self, lp: &mut crate::game::ClientTurn) {
+        self.commit_screen_transition(lp);
     }
 
     pub fn test_title(&self) -> Option<&sunrise_client::title::Title> {

@@ -16,15 +16,18 @@ fn the_world_draw_paints_a_cat_with_its_variant_coat() {
             cat.extra.cat_variant.is_some(),
             "vanilla has the ragdoll coat"
         );
-        let data = HiddenLayersData {
-            game,
-            hidden_layers: StockLayerMask::EMPTY,
-        };
-        assert_eq!(
-            render::drawn_textures(&cat, &data)
-                .first()
-                .map(String::as_str),
-            Some("entity/cat/cat_ragdoll")
-        );
+        game.with_here(|game, lp| {
+            let data = HiddenLayersData {
+                game,
+                hidden_layers: StockLayerMask::EMPTY,
+                lp,
+            };
+            assert_eq!(
+                render::drawn_textures(&cat, &data)
+                    .first()
+                    .map(String::as_str),
+                Some("entity/cat/cat_ragdoll")
+            );
+        });
     });
 }

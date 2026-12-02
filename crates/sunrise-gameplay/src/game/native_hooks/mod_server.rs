@@ -828,8 +828,11 @@ impl crate::game::ServerGame<'_> {
 
 #[cfg(any(test, feature = "test-support"))]
 impl crate::game::ServerGame<'_> {
-    pub fn test_save(&self) -> &std::sync::Arc<sunrise_sim::save::SaveDir> {
-        &self.server.lv.save.0
+    pub fn test_save<'a>(
+        &self,
+        lp: &'a crate::game::server_side::ServerTurn,
+    ) -> &'a std::sync::Arc<sunrise_sim::save::SaveDir> {
+        &lp.lv.save.0
     }
 }
 

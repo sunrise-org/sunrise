@@ -146,14 +146,22 @@ struct PassiveSnapshot {
 }
 
 #[inline(always)]
-fn with_resident_game(test: impl FnOnce(&mut ServerGame<'_>)) {
+fn with_resident_game(
+    test: impl FnOnce(&mut ServerGame<'_>, &mut crate::game::server_side::ServerTurn),
+) {
     let root = crate::prepared_test_root::prepared_root(&[
         sunrise_core::prepared_test_support::SERVER_INPUTS,
         sunrise_core::prepared_test_support::WORLDGEN_INPUTS,
     ]);
     with_game_at(root, |game| {
-        prepare_entity_ticking_neighborhood(game, sunrise_core::position::ChunkPos::new(0, 0));
-        test(game);
+        game.with_turn(|game, lp| {
+            prepare_entity_ticking_neighborhood(
+                game,
+                lp,
+                sunrise_core::position::ChunkPos::new(0, 0),
+            );
+            test(game, lp);
+        });
     });
 }
 
@@ -162,7 +170,11 @@ std::thread_local! {
 }
 
 #[inline(always)]
-pub(super) fn probe_batch_admission(game: &ServerGame<'_>, id: u32) {
+pub(super) fn probe_batch_admission(
+    game: &ServerGame<'_>,
+    lp: &crate::game::server_side::ServerTurn,
+    id: u32,
+) {
     let Some((expected_id, committing)) = BATCH_JOIN_PROBE.get() else {
         return;
     };
@@ -175,7 +187,8 @@ pub(super) fn probe_batch_admission(game: &ServerGame<'_>, id: u32) {
     let mut scratch = MembershipScratch::default();
     let entries = project_membership_sources(
         game,
-        game.common.lv.dim,
+        lp,
+        lp.common.lv.dim,
         ProjectionMode::Walk,
         &mut scratch,
         &mut |_, _| {},
@@ -185,20 +198,24 @@ pub(super) fn probe_batch_admission(game: &ServerGame<'_>, id: u32) {
         .iter()
         .find(|row| row.member.id == NonZeroU32::new(id))
         .unwrap();
-    assert_eq!(row.member.location.join, game.common.lv.persist.joined_seq);
+    assert_eq!(row.member.location.join, lp.common.lv.persist.joined_seq);
     assert!(row.member.qualifiers.provisional_admission);
     assert!(!row.member.policy.ordered);
 }
 
 #[inline(always)]
-fn sources_for<'g>(game: &'g ServerGame<'_>, dim: Dim) -> Option<MembershipSources<'g>> {
-    if dim == game.common.lv.dim {
+fn sources_for<'g>(
+    game: &'g ServerGame<'_>,
+    lp: &'g crate::game::server_side::ServerTurn,
+    dim: Dim,
+) -> Option<MembershipSources<'g>> {
+    if dim == lp.common.lv.dim {
         Some(MembershipSources {
-            entities: &game.common.lv.entities,
-            others: &game.server.lv.others.0,
-            persist: &game.common.lv.persist,
-            world: &game.common.lv.world,
-            tickets: &game.server.lv.chunk_ticking.tickets,
+            entities: &lp.common.lv.entities,
+            others: &lp.lv.others.0,
+            persist: &lp.common.lv.persist,
+            world: &lp.common.lv.world,
+            tickets: &lp.lv.chunk_ticking.tickets,
             transactions: &game.common.transactions,
             native_lifecycle: &game.common.native_lifecycle,
         })
@@ -236,15 +253,19 @@ fn list_stamps(sources: &MembershipSources<'_>) -> [ListStamp; 22] {
 }
 
 #[inline(always)]
-fn capture_passive(game: &ServerGame<'_>, dim: Dim) -> PassiveSnapshot {
-    let sources = sources_for(game, dim).expect("passive snapshot requires a loaded level");
+fn capture_passive(
+    game: &ServerGame<'_>,
+    lp: &crate::game::server_side::ServerTurn,
+    dim: Dim,
+) -> PassiveSnapshot {
+    let sources = sources_for(game, lp, dim).expect("passive snapshot requires a loaded level");
     let producer = game.common.resident_entities.table.borrow().producer();
     let mut journal_ops = Vec::new();
     producer.copy_membership_ops_into(&mut journal_ops);
     let observer = producer.observe_structural_events();
     observer.drain_into(&mut Vec::new());
     PassiveSnapshot {
-        dim: game.common.lv.dim,
+        dim: lp.common.lv.dim,
         next_entity: game.server.next_entity,
         uuids_len: sources.persist.uuids.len(),
         joined_seq: sources.persist.joined_seq,
@@ -263,9 +284,14 @@ fn capture_passive(game: &ServerGame<'_>, dim: Dim) -> PassiveSnapshot {
 }
 
 #[inline(always)]
-fn assert_passive_unchanged(game: &ServerGame<'_>, dim: Dim, before: PassiveSnapshot) {
-    let sources = sources_for(game, dim).expect("loaded level disappeared during walk");
-    assert_eq!(game.common.lv.dim, before.dim, "walk swapped active level");
+fn assert_passive_unchanged(
+    game: &ServerGame<'_>,
+    lp: &crate::game::server_side::ServerTurn,
+    dim: Dim,
+    before: PassiveSnapshot,
+) {
+    let sources = sources_for(game, lp, dim).expect("loaded level disappeared during walk");
+    assert_eq!(lp.common.lv.dim, before.dim, "walk swapped active level");
     assert_eq!(
         game.server.next_entity, before.next_entity,
         "walk advanced entity ID counter"
@@ -566,10 +592,11 @@ fn expected_lent(dim: Dim, kind: Kind, id: u32, join: JoinSeq) -> ExpectedRow {
 #[inline(always)]
 fn raw_storage_census(
     game: &ServerGame<'_>,
+    lp: &crate::game::server_side::ServerTurn,
     dim: Dim,
     extra_lent: &[ExpectedRow],
 ) -> Vec<ExpectedRow> {
-    let sources = sources_for(game, dim).expect("oracle requires loaded level");
+    let sources = sources_for(game, lp, dim).expect("oracle requires loaded level");
     let key = dim.key();
     let mut rows = Vec::new();
     let entities = sources.entities;
@@ -901,8 +928,8 @@ fn raw_storage_census(
         && let Some(identity) = game.common.resident_entities.local_player.identity()
     {
         let id = identity.id.get();
-        let (availability, body) = if game.server.pl.lan_acting.is_none() {
-            match game.common.pl.player.as_ref() {
+        let (availability, body) = if lp.pl.lan_acting.is_none() {
+            match lp.common.pl.player.as_ref() {
                 Some(player) if player.entity_id as u32 == id => (
                     MembershipAvailability::Present,
                     Some((BodyTag::InPlacePlayer, id, JoinSeq::UNJOINED)),
@@ -971,8 +998,8 @@ fn raw_storage_census(
                 continue;
             };
             let id = identity.id.get();
-            let (availability, body) = if game.server.pl.lan_acting == Some(guest.conn) {
-                match game.common.pl.player.as_ref() {
+            let (availability, body) = if lp.pl.lan_acting == Some(guest.conn) {
+                match lp.common.pl.player.as_ref() {
                     Some(player) if player.entity_id as u32 == id => (
                         MembershipAvailability::Present,
                         Some((BodyTag::InPlacePlayer, id, JoinSeq::UNJOINED)),
@@ -1047,8 +1074,8 @@ fn raw_storage_census(
     }
 
     // Active fishing hook in `common.hook`.
-    if let Some(hook) = game.common.pl.hook.as_ref()
-        && let Some(loc) = game.common.pl.hook.resident_location()
+    if let Some(hook) = lp.common.pl.hook.as_ref()
+        && let Some(loc) = lp.common.pl.hook.resident_location()
         && loc.owner.dimension == key
     {
         let non_zero = NonZeroU32::new(hook.id());
@@ -1081,9 +1108,7 @@ fn raw_storage_census(
     // Guest fishing hooks in `lan.play[conn].hook`.
     if let Some(host) = game.server.lan.as_ref() {
         for (&conn, play) in &host.play {
-            if game.server.pl.lan_acting == Some(conn)
-                || game.server.lan_guest_swaps.contains(&conn)
-            {
+            if lp.pl.lan_acting == Some(conn) || game.server.lan_guest_swaps.contains(&conn) {
                 continue;
             }
             if let Some(hook) = play.common.hook.as_ref()
@@ -1290,10 +1315,16 @@ fn assert_entry_matches(expected: &ExpectedRow, entry: &WalkEntry, context: &str
 }
 
 #[inline(always)]
-fn assert_oracle_matches(game: &ServerGame<'_>, dim: Dim, expected: &[ExpectedRow], context: &str) {
+fn assert_oracle_matches(
+    game: &ServerGame<'_>,
+    lp: &crate::game::server_side::ServerTurn,
+    dim: Dim,
+    expected: &[ExpectedRow],
+    context: &str,
+) {
     let mut scratch = MembershipScratch::default();
 
-    let passive_proj = capture_passive(game, dim);
+    let passive_proj = capture_passive(game, lp, dim);
     let mut visited: HashMap<MembershipAddress, (WalkEntry, (BodyTag, u32, JoinSeq))> =
         HashMap::new();
     let projected = {
@@ -1322,11 +1353,18 @@ fn assert_oracle_matches(game: &ServerGame<'_>, dim: Dim, expected: &[ExpectedRo
                 "{context}: visitor received duplicate body for {addr:?}"
             );
         };
-        project_membership_sources(game, dim, ProjectionMode::Walk, &mut scratch, &mut visit)
-            .unwrap_or_else(|err| panic!("{context}: project_membership_sources failed: {err:?}"))
-            .to_vec()
+        project_membership_sources(
+            game,
+            lp,
+            dim,
+            ProjectionMode::Walk,
+            &mut scratch,
+            &mut visit,
+        )
+        .unwrap_or_else(|err| panic!("{context}: project_membership_sources failed: {err:?}"))
+        .to_vec()
     };
-    assert_passive_unchanged(game, dim, passive_proj);
+    assert_passive_unchanged(game, lp, dim, passive_proj);
 
     let mut by_addr: HashMap<MembershipAddress, WalkEntry> = HashMap::new();
     for entry in &projected {
@@ -1411,11 +1449,11 @@ fn assert_oracle_matches(game: &ServerGame<'_>, dim: Dim, expected: &[ExpectedRo
         "{context}: physical_rows mismatch"
     );
 
-    let passive_walk = capture_passive(game, dim);
-    let ordered_copy = walk_all(game, dim, &mut scratch)
+    let passive_walk = capture_passive(game, lp, dim);
+    let ordered_copy = walk_all(game, lp, dim, &mut scratch)
         .unwrap_or_else(|err| panic!("{context}: walk_all failed: {err:?}"))
         .to_vec();
-    assert_passive_unchanged(game, dim, passive_walk);
+    assert_passive_unchanged(game, lp, dim, passive_walk);
 
     // Hold ordered_rows() and view() simultaneously to verify disjoint scratch borrows.
     let ordered_slice = scratch.ordered_rows();
@@ -1544,13 +1582,18 @@ fn make_tnt(id: u32, pos: Vec3, fuse: i32) -> PrimedTnt {
 }
 
 #[inline(always)]
-fn make_falling(game: &ServerGame<'_>, id: u32, pos: Vec3) -> FallingBlock {
+fn make_falling(
+    _game: &ServerGame<'_>,
+    lp: &crate::game::server_side::ServerTurn,
+    id: u32,
+    pos: Vec3,
+) -> FallingBlock {
     FallingBlock {
         size_answer: None,
         attachment_lifetime: Default::default(),
         rotation: [0.0; 2],
         core: sunrise_sim::entity_core::EntityCore::new(id, pos, Vec3::ZERO),
-        state: game.common.lv.world.air,
+        state: lp.common.lv.world.air,
         blocks_building: false,
         start_pos: Default::default(),
         previous: pos,
@@ -1663,8 +1706,10 @@ fn parse_tag(snbt: &str) -> Tag {
 }
 
 #[inline(always)]
-fn start_test_lan_host(game: &mut ServerGame<'_>) {
+fn start_test_lan_host(game: &mut ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn) {
+    let dimension = lp.common.lv.dim.id().to_owned();
     game.lan_host(
+        lp,
         LanSettings {
             port: 0,
             guest_commands: false,
@@ -1682,7 +1727,7 @@ fn start_test_lan_host(game: &mut ServerGame<'_>) {
             hardcore: false,
             view_distance: 2,
             simulation_distance: 2,
-            dimension: game.lv.dim.id().to_owned(),
+            dimension,
             allow_flight: true,
             seed: 0,
             max_players: 8,
@@ -1752,7 +1797,7 @@ impl Hooks for DeclareGeneralTypes {
 #[inline(always)]
 fn with_declared_general_types(
     extra_mod: Option<ModEntry>,
-    test: impl FnOnce(&mut ServerGame<'_>),
+    test: impl FnOnce(&mut ServerGame<'_>, &mut crate::game::server_side::ServerTurn),
 ) {
     mod_platform::__private::initialize().expect("mod API runtime required");
     let _phase = mod_platform::__private::RegistrationGuard::open();
@@ -1764,12 +1809,18 @@ fn with_declared_general_types(
 }
 
 #[inline(always)]
-fn push_general_row(game: &mut ServerGame<'_>, type_key: &str, uuid: [i32; 4]) -> u32 {
+fn push_general_row(
+    game: &mut ServerGame<'_>,
+    lp: &mut crate::game::server_side::ServerTurn,
+    type_key: &str,
+    uuid: [i32; 4],
+) -> u32 {
     let slot = general_type_catalog()
         .slot(type_key)
         .expect("declared general type slot");
     let tag = Tag::compound([("id", Tag::String(type_key.into()))]);
     game.insert_general_row(
+        lp,
         slot,
         GeneralEntityRecord {
             position: [0.5, 64.0, 0.5],
@@ -1799,132 +1850,130 @@ fn push_general_row(game: &mut ServerGame<'_>, type_key: &str, uuid: [i32; 4]) -
 #[ignore = "daily"]
 #[inline(always)]
 fn all_bound_families_and_actors_match_raw_storage_oracle() {
-    with_declared_general_types(None, |game| {
+    with_declared_general_types(None, |game, lp| {
         let mut scratch = MembershipScratch::default();
         assert_eq!(
-            walk_all(game, Dim::Nether, &mut scratch),
+            walk_all(game, lp, Dim::Nether, &mut scratch),
             Err(WalkError::AbsentDimension(Dim::Nether))
         );
         assert!(
-            walk_all(game, Dim::Overworld, &mut scratch)
+            walk_all(game, lp, Dim::Overworld, &mut scratch)
                 .unwrap()
                 .is_empty()
         );
 
         let pos = Vec3::new(1.5, 64.0, 1.5);
-        game.common.pl.player = Some(Box::new(PlayerMotion::new(game.common.motion, pos)));
+        lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.common.motion, pos)));
         bind_local_player(game, 1, 0x101);
 
         let local_hook_id = game.take_entity_id();
-        game.install_fishing_hook(Hook::remote(local_hook_id, pos, [10, 11, 12, 13]));
+        game.install_fishing_hook(lp, Hook::remote(local_hook_id, pos, [10, 11, 12, 13]));
 
         let item_id = game.take_entity_id();
-        game.common
-            .lv
-            .entities
-            .dropped
-            .push(make_item(item_id, pos));
+        lp.common.lv.entities.dropped.push(make_item(item_id, pos));
         let mob_id = game.take_entity_id();
-        game.common
-            .lv
-            .entities
-            .mobs
-            .push(make_pig(game, mob_id, pos));
+        lp.common.lv.entities.mobs.push(make_pig(game, mob_id, pos));
         let mut proj = Projectile::new(ProjectileKind::Snowball, pos, None);
         proj.core.id = game.take_entity_id();
-        game.common.lv.entities.projectiles.push(proj);
+        lp.common.lv.entities.projectiles.push(proj);
         let orb_id = game.take_entity_id();
-        game.common
+        lp.common
             .lv
             .entities
             .orbs
             .push(ExperienceOrb::new(orb_id, pos, Vec3::ZERO, 3));
         let fall_id = game.take_entity_id();
-        game.common
+        lp.common
             .lv
             .entities
             .falling
-            .push(make_falling(game, fall_id, pos));
+            .push(make_falling(game, lp, fall_id, pos));
         let paint_id = game.take_entity_id();
-        game.common
+        lp.common
             .lv
             .entities
             .paintings
             .push(make_painting(paint_id, [1, 64, 1]));
         let frame_id = game.take_entity_id();
-        game.common
+        lp.common
             .lv
             .entities
             .item_frames
             .push(make_frame(frame_id, [2, 64, 1]));
         let stand_id = game.take_entity_id();
-        game.common
+        lp.common
             .lv
             .entities
             .armor_stands
             .push(ArmorStand::new(stand_id, pos, 0.0));
         let cushion_id = game.take_entity_id();
-        game.common
+        lp.common
             .lv
             .entities
             .cushions
             .push(make_cushion(cushion_id, pos));
         let boat_id = game.take_entity_id();
-        game.common
+        lp.common
             .lv
             .entities
             .boats
             .push(Boat::new(boat_id, Arc::from("oak"), pos, 0.0));
         let cart_id = game.take_entity_id();
-        game.common
+        lp.common
             .lv
             .entities
             .carts
             .push(Minecart::new(cart_id, CartKind::Chest, pos));
-        game.spawn_bolt([1.5, 64.0, 1.5], true);
+        game.spawn_bolt(lp, [1.5, 64.0, 1.5], true);
         let dragon_id = game.take_entity_id();
         game.server.next_entity += 8;
         let mut dragon = Dragon::new(pos, 0.0, 1);
         dragon.id = dragon_id;
-        game.replace_resident_dragon(dragon);
+        game.replace_resident_dragon(lp, dragon);
         let crystal_id = game.take_entity_id();
-        game.common
+        lp.common
             .lv
             .entities
             .crystals
             .push(Crystal::new(crystal_id, pos, false, 0));
         let cloud_id = game.take_entity_id();
-        game.common
+        lp.common
             .lv
             .entities
             .breath_clouds
             .push(make_dragon_breath(cloud_id, [1.5, 64.0, 1.5]));
         let trident_id = game.take_entity_id();
-        game.common
+        lp.common
             .lv
             .entities
             .tridents
             .push(ThrownTrident::remote(trident_id, pos, 0.0, 0.0));
         let rocket_id = game.take_entity_id();
-        game.common
+        lp.common
             .lv
             .entities
             .rockets
             .push(Rocket::remote(rocket_id, pos, Vec3::ZERO));
-        game.add_ominous_item_spawner(ItemStack::new("minecraft:stone", 1), [1.5, 64.0, 1.5], 60);
+        game.add_ominous_item_spawner(
+            lp,
+            ItemStack::new("minecraft:stone", 1),
+            [1.5, 64.0, 1.5],
+            60,
+        );
         let tnt_id = game.take_entity_id();
-        game.common.lv.entities.tnts.push(make_tnt(tnt_id, pos, 80));
-        let _knot_id = game.tie_knot([3, 64, 3]);
-        let _general_id = push_general_row(game, "walkoracle:saved", [20, 21, 22, 23]);
-        game.add_fangs([1.5, 64.0, 1.5], 0.0, 5, mob_id);
+        lp.common.lv.entities.tnts.push(make_tnt(tnt_id, pos, 80));
+        let _knot_id = game.tie_knot(lp, [3, 64, 3]);
+        let _general_id = push_general_row(game, lp, "walkoracle:saved", [20, 21, 22, 23]);
+        game.add_fangs(lp, [1.5, 64.0, 1.5], 0.0, 5, mob_id);
         game.load_other(
+            lp,
             parse_tag("{Pos:[1.5d,64.0d,1.5d]}"),
             "minecraft:text_display",
         )
         .unwrap();
 
         // Add network guest, guest hook, and placed fake guest.
-        start_test_lan_host(game);
+        start_test_lan_host(game, lp);
         let net_guest_id = game.take_entity_id();
         let fake_guest_id = game.take_entity_id();
         let guest_hook_id = game.take_entity_id();
@@ -1952,7 +2001,7 @@ fn all_bound_families_and_actors_match_raw_storage_oracle() {
             play.common.hook.replace(hook);
             host.play.insert(7, play);
         }
-        game.reset_entity_residency();
+        game.reset_entity_residency(lp);
         {
             let host = game.server.lan.as_mut().unwrap();
             let guest_join = host.hub.guests[host.hub.guests.connection_index(7).unwrap()]
@@ -1989,13 +2038,13 @@ fn all_bound_families_and_actors_match_raw_storage_oracle() {
             .add_remote_eye(0, [1.5, 64.0, 1.5], [0.0; 3]);
         assert_eq!(JoinSeq::thread_allocations(), join_before_vectors);
 
-        let expected = raw_storage_census(game, Dim::Overworld, &[]);
+        let expected = raw_storage_census(game, lp, Dim::Overworld, &[]);
         // 23 level families + 8 dragon parts + local player + local hook + 2 guests + guest hook = 36 rows.
         assert_eq!(expected.len(), 36);
-        assert_oracle_matches(game, Dim::Overworld, &expected, "all_bound_families");
+        assert_oracle_matches(game, lp, Dim::Overworld, &expected, "all_bound_families");
 
         let next_id_before_assignment = game.server.next_entity;
-        game.lan_assign_ids();
+        game.lan_assign_ids(lp);
         assert_eq!(JoinSeq::thread_allocations(), join_before_vectors);
         assert_eq!(game.server.next_entity - next_id_before_assignment, 2);
         assert_ne!(game.common.potions.thrown[0].id, 0);
@@ -2004,35 +2053,34 @@ fn all_bound_families_and_actors_match_raw_storage_oracle() {
         // Contended table borrow must report TableBusy without panicking.
         let _busy = game.common.resident_entities.table.borrow_mut();
         assert_eq!(
-            walk_all(game, Dim::Overworld, &mut scratch),
+            walk_all(game, lp, Dim::Overworld, &mut scratch),
             Err(WalkError::TableBusy)
         );
     });
 }
 
 #[inline(always)]
-fn legacy_kind(game: &ServerGame<'_>, handle: EntityHandle) -> (Kind, u32) {
+fn legacy_kind(
+    _game: &ServerGame<'_>,
+    lp: &crate::game::server_side::ServerTurn,
+    handle: EntityHandle,
+) -> (Kind, u32) {
     match handle {
-        EntityHandle::Mob(i) => (Kind::Mob, game.common.lv.entities.mobs[i].core.id),
-        EntityHandle::Item(i) => (Kind::Item, game.common.lv.entities.dropped[i].core.id),
-        EntityHandle::Boat(i) => (Kind::Boat, game.common.lv.entities.boats[i].core.id),
-        EntityHandle::Cart(i) => (Kind::Cart, game.common.lv.entities.carts[i].core.id),
-        EntityHandle::ArmorStand(i) => {
-            (Kind::Stand, game.common.lv.entities.armor_stands[i].core.id)
-        }
-        EntityHandle::Tnt(i) => (Kind::Tnt, game.common.lv.entities.tnts[i].core.id),
-        EntityHandle::Falling(i) => (Kind::Falling, game.common.lv.entities.falling[i].core.id),
-        EntityHandle::Orb(i) => (Kind::Orb, game.common.lv.entities.orbs[i].core.id),
+        EntityHandle::Mob(i) => (Kind::Mob, lp.common.lv.entities.mobs[i].core.id),
+        EntityHandle::Item(i) => (Kind::Item, lp.common.lv.entities.dropped[i].core.id),
+        EntityHandle::Boat(i) => (Kind::Boat, lp.common.lv.entities.boats[i].core.id),
+        EntityHandle::Cart(i) => (Kind::Cart, lp.common.lv.entities.carts[i].core.id),
+        EntityHandle::ArmorStand(i) => (Kind::Stand, lp.common.lv.entities.armor_stands[i].core.id),
+        EntityHandle::Tnt(i) => (Kind::Tnt, lp.common.lv.entities.tnts[i].core.id),
+        EntityHandle::Falling(i) => (Kind::Falling, lp.common.lv.entities.falling[i].core.id),
+        EntityHandle::Orb(i) => (Kind::Orb, lp.common.lv.entities.orbs[i].core.id),
         EntityHandle::Projectile(i) => (
             Kind::Projectile,
-            game.common.lv.entities.projectiles[i].core.id,
+            lp.common.lv.entities.projectiles[i].core.id,
         ),
-        EntityHandle::Rocket(i) => (Kind::Rocket, game.common.lv.entities.rockets[i].core.id),
-        EntityHandle::Trident(i) => (Kind::Trident, game.common.lv.entities.tridents[i].core.id),
-        EntityHandle::General(i) => (
-            Kind::General,
-            game.common.lv.entities.general.rows[i].core.id,
-        ),
+        EntityHandle::Rocket(i) => (Kind::Rocket, lp.common.lv.entities.rockets[i].core.id),
+        EntityHandle::Trident(i) => (Kind::Trident, lp.common.lv.entities.tridents[i].core.id),
+        EntityHandle::General(i) => (Kind::General, lp.common.lv.entities.general.rows[i].core.id),
     }
 }
 
@@ -2056,10 +2104,14 @@ fn is_twelve(kind: Kind) -> bool {
 }
 
 #[inline(always)]
-fn assert_recorded_legacy_order(game: &ServerGame<'_>, expected: &[ExpectedRow]) {
+fn assert_recorded_legacy_order(
+    game: &ServerGame<'_>,
+    lp: &crate::game::server_side::ServerTurn,
+    expected: &[ExpectedRow],
+) {
     let mut legacy = Vec::new();
     let status = entity_lists_of!(&game.common).walk_in_join_order(|handle, join| {
-        let (kind, id) = legacy_kind(game, handle);
+        let (kind, id) = legacy_kind(game, lp, handle);
         let id = NonZeroU32::new(id);
         if expected.iter().any(|row| {
             row.ordered
@@ -2071,7 +2123,7 @@ fn assert_recorded_legacy_order(game: &ServerGame<'_>, expected: &[ExpectedRow])
         }
     });
     let mut scratch = MembershipScratch::default();
-    let ordered: Vec<_> = walk_all(game, game.common.lv.dim, &mut scratch)
+    let ordered: Vec<_> = walk_all(game, lp, lp.common.lv.dim, &mut scratch)
         .unwrap()
         .iter()
         .filter(|row| is_twelve(row.member.location.owner.kind))
@@ -2102,74 +2154,70 @@ fn assert_recorded_legacy_order(game: &ServerGame<'_>, expected: &[ExpectedRow])
 #[ignore = "daily"]
 #[inline(always)]
 fn twelve_family_restriction_matches_legacy_join_order_walk_and_survives_spawns_first_restore() {
-    with_declared_general_types(None, |game| {
+    with_declared_general_types(None, |game, lp| {
         let pos = Vec3::new(0.5, 64.0, 0.5);
         let id = |game: &mut ServerGame<'_>| game.take_entity_id();
 
         let i_id = id(game);
-        game.common.lv.entities.dropped.push(make_item(i_id, pos));
+        lp.common.lv.entities.dropped.push(make_item(i_id, pos));
         let m1_id = id(game);
-        game.common
-            .lv
-            .entities
-            .mobs
-            .push(make_pig(game, m1_id, pos));
+        lp.common.lv.entities.mobs.push(make_pig(game, m1_id, pos));
         let p_off = id(game);
-        game.common
+        lp.common
             .lv
             .entities
             .paintings
             .push(make_painting(p_off, [0, 64, 0]));
         let b_id = id(game);
-        game.common
+        lp.common
             .lv
             .entities
             .boats
             .push(Boat::new(b_id, Arc::from("oak"), pos, 0.0));
         let c_id = id(game);
-        game.common
+        lp.common
             .lv
             .entities
             .carts
             .push(Minecart::new(c_id, CartKind::Rideable, pos));
         let s_id = id(game);
-        game.common
+        lp.common
             .lv
             .entities
             .armor_stands
             .push(ArmorStand::new(s_id, pos, 0.0));
         let t_id = id(game);
-        game.common.lv.entities.tnts.push(make_tnt(t_id, pos, 80));
+        lp.common.lv.entities.tnts.push(make_tnt(t_id, pos, 80));
         let f_id = id(game);
-        game.common
+        lp.common
             .lv
             .entities
             .falling
-            .push(make_falling(game, f_id, pos));
+            .push(make_falling(game, lp, f_id, pos));
         let o_id = id(game);
-        game.common
+        lp.common
             .lv
             .entities
             .orbs
             .push(ExperienceOrb::new(o_id, pos, Vec3::ZERO, 5));
         let mut proj = Projectile::new(ProjectileKind::Snowball, pos, None);
         proj.core.id = id(game);
-        game.common.lv.entities.projectiles.push(proj);
+        lp.common.lv.entities.projectiles.push(proj);
         let r_id = id(game);
-        game.common
+        lp.common
             .lv
             .entities
             .rockets
             .push(Rocket::remote(r_id, pos, Vec3::ZERO));
         let tr_id = id(game);
-        game.common
+        lp.common
             .lv
             .entities
             .tridents
             .push(ThrownTrident::remote(tr_id, pos, 0.0, 0.0));
-        let _g_id = push_general_row(game, "walkoracle:saved", [40, 41, 42, 43]);
+        let _g_id = push_general_row(game, lp, "walkoracle:saved", [40, 41, 42, 43]);
         let crystal_id = id(game);
-        game.common
+        lp.common
             .lv
             .entities
             .crystals
@@ -2178,14 +2226,14 @@ fn twelve_family_restriction_matches_legacy_join_order_walk_and_survives_spawns_
         let mut legacy = Vec::new();
         entity_lists_of!(&game.common)
             .walk_in_join_order(|handle, join| {
-                let (kind, eid) = legacy_kind(game, handle);
+                let (kind, eid) = legacy_kind(game, lp, handle);
                 legacy.push((kind, NonZeroU32::new(eid), join));
             })
             .expect("initial twelve families are strictly join-ordered");
         assert_eq!(legacy.len(), 12);
 
         let mut scratch = MembershipScratch::default();
-        let restricted: Vec<_> = walk_all(game, Dim::Overworld, &mut scratch)
+        let restricted: Vec<_> = walk_all(game, lp, Dim::Overworld, &mut scratch)
             .unwrap()
             .iter()
             .filter(|entry| is_twelve(entry.member.location.owner.kind))
@@ -2200,25 +2248,23 @@ fn twelve_family_restriction_matches_legacy_join_order_walk_and_survives_spawns_
         assert_eq!(restricted, legacy);
 
         // Reorder `mobs` physically via SpawnsFirst restore: newer mob sits at index 0.
-        let taken = game.common.lv.entities.mobs.lift();
+        let taken = lp.common.lv.entities.mobs.lift();
         let m2_id = id(game);
-        game.common
+        lp.common
             .lv
             .entities
             .mobs
             .push(make_sheep(game, m2_id, pos));
-        game.common
+        lp.common
             .lv
             .entities
             .mobs
             .restore(taken, RestoreOrder::SpawnsFirst);
-        assert!(
-            game.common.lv.entities.mobs[0].core.join > game.common.lv.entities.mobs[1].core.join
-        );
+        assert!(lp.common.lv.entities.mobs[0].core.join > lp.common.lv.entities.mobs[1].core.join);
 
         let mut prefix = Vec::new();
         let err = entity_lists_of!(&game.common).walk_in_join_order(|handle, join| {
-            let (kind, eid) = legacy_kind(game, handle);
+            let (kind, eid) = legacy_kind(game, lp, handle);
             prefix.push((kind, NonZeroU32::new(eid), join));
         });
         assert!(
@@ -2232,18 +2278,19 @@ fn twelve_family_restriction_matches_legacy_join_order_walk_and_survives_spawns_
         expected_prefix.push((
             Kind::Mob,
             NonZeroU32::new(m2_id),
-            game.common.lv.entities.mobs[0].join_seq(),
+            lp.common.lv.entities.mobs[0].join_seq(),
         ));
         assert_eq!(prefix, expected_prefix);
 
-        let expected = raw_storage_census(game, Dim::Overworld, &[]);
+        let expected = raw_storage_census(game, lp, Dim::Overworld, &[]);
         assert_oracle_matches(
             game,
+            lp,
             Dim::Overworld,
             &expected,
             "after_spawns_first_restore",
         );
-        let mob_ids_in_walk: Vec<u32> = walk_all(game, Dim::Overworld, &mut scratch)
+        let mob_ids_in_walk: Vec<u32> = walk_all(game, lp, Dim::Overworld, &mut scratch)
             .unwrap()
             .iter()
             .filter(|e| e.member.location.owner.kind == Kind::Mob)
@@ -2261,69 +2308,79 @@ fn twelve_family_restriction_matches_legacy_join_order_walk_and_survives_spawns_
 #[ignore = "daily"]
 #[inline(always)]
 fn pending_zero_id_row_stays_ordered_and_promotes_without_duplication() {
-    with_resident_game(|game| {
+    with_resident_game(|game, lp| {
         let pos = Vec3::new(0.5, 64.0, 0.5);
         let anchor_before = game.take_entity_id();
-        game.common
+        lp.common
             .lv
             .entities
             .mobs
             .push(make_pig(game, anchor_before, pos));
 
-        game.common.lv.entities.tnts.push(make_tnt(0, pos, 80));
-        game.common
+        lp.common.lv.entities.tnts.push(make_tnt(0, pos, 80));
+        lp.common
             .lv
             .entities
             .falling
-            .push(make_falling(game, 0, pos));
-        game.common.lv.entities.projectiles.push(Projectile::new(
+            .push(make_falling(game, lp, 0, pos));
+        lp.common.lv.entities.projectiles.push(Projectile::new(
             ProjectileKind::Snowball,
             pos,
             None,
         ));
-        game.common
+        lp.common
             .lv
             .entities
             .tridents
             .push(ThrownTrident::remote(0, pos, 0.0, 0.0));
-        game.common
+        lp.common
             .lv
             .entities
             .rockets
             .push(Rocket::remote(0, pos, Vec3::ZERO));
-        game.common
+        lp.common
             .lv
             .entities
             .crystals
             .push(Crystal::new(0, pos, false, 0));
-        game.common
+        lp.common
             .lv
             .entities
             .bolts
             .push(Bolt::new(0, [0.5, 64.0, 0.5], true).0);
         game.common
-            .add_remote_ominous_item_spawner(0, [0.5, 64.0, 0.5]);
-        game.common
+            .add_remote_ominous_item_spawner(&mut lp.common, 0, [0.5, 64.0, 0.5]);
+        lp.common
             .lv
             .entities
             .breath_clouds
             .push(make_dragon_breath(0, [0.5, 64.0, 0.5]));
 
         let anchor_after = game.take_entity_id();
-        game.common
+        lp.common
             .lv
             .entities
             .boats
             .push(Boat::new(anchor_after, Arc::from("oak"), pos, 0.0));
 
-        assert!(!capture_passive(game, Dim::Overworld).journal_ops.is_empty());
-        let expected_before = raw_storage_census(game, Dim::Overworld, &[]);
-        assert_oracle_matches(game, Dim::Overworld, &expected_before, "pending_zero_ids");
+        assert!(
+            !capture_passive(game, lp, Dim::Overworld)
+                .journal_ops
+                .is_empty()
+        );
+        let expected_before = raw_storage_census(game, lp, Dim::Overworld, &[]);
+        assert_oracle_matches(
+            game,
+            lp,
+            Dim::Overworld,
+            &expected_before,
+            "pending_zero_ids",
+        );
 
         // Extract a zero-ID projectile: it stays PendingId with Taken availability.
-        let proj_join = game.common.lv.entities.projectiles[0].join_seq();
-        let _lease = game.common.lv.entities.projectiles.extraction_lease();
-        let taken_proj = game
+        let proj_join = lp.common.lv.entities.projectiles[0].join_seq();
+        let _lease = lp.common.lv.entities.projectiles.extraction_lease();
+        let taken_proj = lp
             .common
             .lv
             .entities
@@ -2331,17 +2388,18 @@ fn pending_zero_id_row_stays_ordered_and_promotes_without_duplication() {
             .extract(proj_join)
             .unwrap();
         let lent_pending = expected_lent(Dim::Overworld, Kind::Projectile, 0, proj_join);
-        let expected_lent_proj = raw_storage_census(game, Dim::Overworld, &[lent_pending]);
+        let expected_lent_proj = raw_storage_census(game, lp, Dim::Overworld, &[lent_pending]);
         assert_oracle_matches(
             game,
+            lp,
             Dim::Overworld,
             &expected_lent_proj,
             "pending_zero_id_extracted",
         );
-        game.common.lv.entities.projectiles.put_back(0, taken_proj);
+        lp.common.lv.entities.projectiles.put_back(0, taken_proj);
         drop(_lease);
 
-        let joins_before: Vec<JoinSeq> = raw_storage_census(game, Dim::Overworld, &[])
+        let joins_before: Vec<JoinSeq> = raw_storage_census(game, lp, Dim::Overworld, &[])
             .into_iter()
             .filter(|r| r.ordered)
             .map(|r| r.address.location.join)
@@ -2349,19 +2407,25 @@ fn pending_zero_id_row_stays_ordered_and_promotes_without_duplication() {
 
         let allocations_before_assignment = JoinSeq::thread_allocations();
         let next_id_before_assignment = game.server.next_entity;
-        game.lan_assign_ids();
+        game.lan_assign_ids(lp);
         assert_eq!(JoinSeq::thread_allocations(), allocations_before_assignment);
         assert_eq!(game.server.next_entity - next_id_before_assignment, 9);
 
-        let expected_after = raw_storage_census(game, Dim::Overworld, &[]);
+        let expected_after = raw_storage_census(game, lp, Dim::Overworld, &[]);
         assert!(
             expected_after.iter().all(|r| r.address.id.is_some()),
             "every pending row should now have a live ID"
         );
-        assert_oracle_matches(game, Dim::Overworld, &expected_after, "promoted_zero_ids");
+        assert_oracle_matches(
+            game,
+            lp,
+            Dim::Overworld,
+            &expected_after,
+            "promoted_zero_ids",
+        );
 
         let mut scratch = MembershipScratch::default();
-        let ordered = walk_all(game, Dim::Overworld, &mut scratch).unwrap();
+        let ordered = walk_all(game, lp, Dim::Overworld, &mut scratch).unwrap();
         let joins_after: Vec<JoinSeq> = ordered.iter().map(|e| e.member.location.join).collect();
         let mut sorted_before = joins_before;
         sorted_before.sort();
@@ -2380,71 +2444,71 @@ fn pending_zero_id_row_stays_ordered_and_promotes_without_duplication() {
 #[ignore = "daily"]
 #[inline(always)]
 fn lent_mob_and_nested_lift_report_taken_not_resident_and_preserve_spawn_availability() {
-    with_resident_game(|game| {
+    with_resident_game(|game, lp| {
         let pos = Vec3::new(0.5, 64.0, 0.5);
         let m1_id = game.take_entity_id();
         let m2_id = game.take_entity_id();
         let b_id = game.take_entity_id();
-        game.common
-            .lv
-            .entities
-            .mobs
-            .push(make_pig(game, m1_id, pos));
-        game.common
+        lp.common.lv.entities.mobs.push(make_pig(game, m1_id, pos));
+        lp.common
             .lv
             .entities
             .boats
             .push(Boat::new(b_id, Arc::from("oak"), pos, 0.0));
-        game.common
+        lp.common
             .lv
             .entities
             .mobs
             .push(make_sheep(game, m2_id, pos));
-        let m1_join = game.common.lv.entities.mobs[0].join_seq();
-        let m2_join = game.common.lv.entities.mobs[1].join_seq();
+        let m1_join = lp.common.lv.entities.mobs[0].join_seq();
+        let m2_join = lp.common.lv.entities.mobs[1].join_seq();
 
         // Single extraction: m1 is Taken/Loaned at its original ordinal before boat and m2.
         {
-            let _lease = game.common.lv.entities.mobs.extraction_lease();
-            let lent_m1 = game.common.lv.entities.mobs.extract(m1_join).unwrap();
+            let _lease = lp.common.lv.entities.mobs.extraction_lease();
+            let lent_m1 = lp.common.lv.entities.mobs.extract(m1_join).unwrap();
             let lent_row = expected_lent(Dim::Overworld, Kind::Mob, m1_id, m1_join);
-            let expected = raw_storage_census(game, Dim::Overworld, &[lent_row]);
-            assert_oracle_matches(game, Dim::Overworld, &expected, "single_extracted_mob");
-            game.common.lv.entities.mobs.put_back(0, lent_m1);
+            let expected = raw_storage_census(game, lp, Dim::Overworld, &[lent_row]);
+            assert_oracle_matches(game, lp, Dim::Overworld, &expected, "single_extracted_mob");
+            lp.common.lv.entities.mobs.put_back(0, lent_m1);
         }
-        let restored = raw_storage_census(game, Dim::Overworld, &[]);
-        assert_oracle_matches(game, Dim::Overworld, &restored, "after_put_back");
+        let restored = raw_storage_census(game, lp, Dim::Overworld, &[]);
+        assert_oracle_matches(game, lp, Dim::Overworld, &restored, "after_put_back");
 
         // Whole-list lift + nested spawn inside lifted owner.
-        let mut lifted = game.common.lv.entities.mobs.lift();
+        let mut lifted = lp.common.lv.entities.mobs.lift();
         let m3_id = game.take_entity_id();
-        game.common
-            .lv
-            .entities
-            .mobs
-            .push(make_pig(game, m3_id, pos));
+        lp.common.lv.entities.mobs.push(make_pig(game, m3_id, pos));
         // Remove m2 from the lifted buffer; its membership is retired while m1 stays Loaned.
         let m2_idx = lifted.locate(m2_join).unwrap();
         let _removed_m2 = lifted.remove(m2_idx);
         let expected_lifted = raw_storage_census(
             game,
+            lp,
             Dim::Overworld,
             &[expected_lent(Dim::Overworld, Kind::Mob, m1_id, m1_join)],
         );
         assert_oracle_matches(
             game,
+            lp,
             Dim::Overworld,
             &expected_lifted,
             "lifted_list_with_nested_spawn",
         );
 
-        game.common
+        lp.common
             .lv
             .entities
             .mobs
             .restore(lifted, RestoreOrder::SurvivorsFirst);
-        let final_expected = raw_storage_census(game, Dim::Overworld, &[]);
-        assert_oracle_matches(game, Dim::Overworld, &final_expected, "after_lift_restore");
+        let final_expected = raw_storage_census(game, lp, Dim::Overworld, &[]);
+        assert_oracle_matches(
+            game,
+            lp,
+            Dim::Overworld,
+            &final_expected,
+            "after_lift_restore",
+        );
     });
 }
 
@@ -2452,35 +2516,45 @@ fn lent_mob_and_nested_lift_report_taken_not_resident_and_preserve_spawn_availab
 #[ignore = "daily"]
 #[inline(always)]
 fn policy_routes_match_production_predicates_across_subtypes_and_states() {
-    with_declared_general_types(None, |game| {
+    with_declared_general_types(None, |game, lp| {
         let pos = Vec3::new(0.5, 64.0, 0.5);
 
         // OtherEntity subtypes: ordinary display, marker, explicit knot, summoned eye, quarantined.
         game.load_other(
+            lp,
             parse_tag("{Pos:[0.5d,64.0d,0.5d]}"),
             "minecraft:text_display",
         )
         .unwrap();
-        game.load_other(parse_tag("{Pos:[0.5d,64.0d,0.5d]}"), "minecraft:marker")
-            .unwrap();
-        game.load_other(parse_tag("{Pos:[0.5d,64.0d,0.5d]}"), "minecraft:leash_knot")
+        game.load_other(lp, parse_tag("{Pos:[0.5d,64.0d,0.5d]}"), "minecraft:marker")
             .unwrap();
         game.load_other(
+            lp,
+            parse_tag("{Pos:[0.5d,64.0d,0.5d]}"),
+            "minecraft:leash_knot",
+        )
+        .unwrap();
+        game.load_other(
+            lp,
             parse_tag("{Pos:[0.5d,64.0d,0.5d]}"),
             "minecraft:eye_of_ender",
         )
         .unwrap();
-        game.load_other(parse_tag("{Pos:[0.5d,64.0d,0.5d]}"), "missingmod:widget")
-            .unwrap();
+        game.load_other(
+            lp,
+            parse_tag("{Pos:[0.5d,64.0d,0.5d]}"),
+            "missingmod:widget",
+        )
+        .unwrap();
 
         // Breath subtypes: dragon breath (no potion -> no save) vs potion cloud (saves).
         let db_id = game.take_entity_id();
-        game.common
+        lp.common
             .lv
             .entities
             .breath_clouds
             .push(make_dragon_breath(db_id, [0.5, 64.0, 0.5]));
-        game.load_potion_cloud(&parse_tag(
+        game.load_potion_cloud(lp, &parse_tag(
             r#"{Pos:[0.5d,64.0d,0.5d],Radius:3.0f,Duration:40,potion_contents:{potion:"minecraft:healing"}}"#,
         ))
         .unwrap();
@@ -2489,55 +2563,60 @@ fn policy_routes_match_production_predicates_across_subtypes_and_states() {
         let mut saved_proj = Projectile::new(ProjectileKind::Snowball, pos, None);
         saved_proj.core.id = game.take_entity_id();
         assert!(saved_with_chunk(&saved_proj));
-        game.common.lv.entities.projectiles.push(saved_proj);
+        lp.common.lv.entities.projectiles.push(saved_proj);
 
         let mut unsaved_proj = Projectile::new(ProjectileKind::Trident, pos, None);
         unsaved_proj.core.id = game.take_entity_id();
         assert!(!saved_with_chunk(&unsaved_proj));
-        game.common.lv.entities.projectiles.push(unsaved_proj);
+        lp.common.lv.entities.projectiles.push(unsaved_proj);
 
         // GeneralRow subtypes: Save vs NoSave.
-        let _saved_gen = push_general_row(game, "walkoracle:saved", [50, 51, 52, 53]);
-        let _nosave_gen = push_general_row(game, "walkoracle:nosave", [54, 55, 56, 57]);
+        let _saved_gen = push_general_row(game, lp, "walkoracle:saved", [50, 51, 52, 53]);
+        let _nosave_gen = push_general_row(game, lp, "walkoracle:nosave", [54, 55, 56, 57]);
 
         // Natural knot, bolt, fangs, ominous spawner.
-        let _nat_knot = game.tie_knot([4, 64, 4]);
-        game.spawn_bolt([0.5, 64.0, 0.5], true);
-        game.add_fangs([0.5, 64.0, 0.5], 0.0, 0, 0);
-        game.add_ominous_item_spawner(ItemStack::new("minecraft:stone", 1), [0.5, 64.0, 0.5], 60);
+        let _nat_knot = game.tie_knot(lp, [4, 64, 4]);
+        game.spawn_bolt(lp, [0.5, 64.0, 0.5], true);
+        game.add_fangs(lp, [0.5, 64.0, 0.5], 0.0, 0, 0);
+        game.add_ominous_item_spawner(
+            lp,
+            ItemStack::new("minecraft:stone", 1),
+            [0.5, 64.0, 0.5],
+            60,
+        );
 
         // Independent negative visibility qualifiers: mob_removed, level_removal, destroying_vehicle, held_joins.
         let removed_mob_id = game.take_entity_id();
         let mut removed_mob = make_pig(game, removed_mob_id, pos);
         removed_mob.removed = true;
-        game.common.lv.entities.mobs.push(removed_mob);
+        lp.common.lv.entities.mobs.push(removed_mob);
 
         let removed_boat_id = game.take_entity_id();
-        game.common
+        lp.common
             .lv
             .entities
             .boats
             .push(Boat::new(removed_boat_id, Arc::from("oak"), pos, 0.0));
-        game.common
+        lp.common
             .lv
             .persist
             .removals
             .push(Target::Boat(removed_boat_id));
 
         let destroying_cart_id = game.take_entity_id();
-        game.common.lv.entities.carts.push(Minecart::new(
+        lp.common.lv.entities.carts.push(Minecart::new(
             destroying_cart_id,
             CartKind::Rideable,
             pos,
         ));
-        game.common
+        lp.common
             .lv
             .persist
             .destroying_vehicles
             .insert(Target::Cart(destroying_cart_id));
 
         let provisional_stand_id = game.take_entity_id();
-        game.common
+        lp.common
             .lv
             .entities
             .armor_stands
@@ -2548,10 +2627,10 @@ fn policy_routes_match_production_predicates_across_subtypes_and_states() {
             .push(provisional_stand_id);
 
         // Local player + all guest states: placed network, placed fake, unplaced, held, respawning, released.
-        game.common.pl.player = Some(Box::new(PlayerMotion::new(game.common.motion, pos)));
+        lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.common.motion, pos)));
         let local_id = game.take_entity_id();
         bind_local_player(game, local_id, 0xA01);
-        start_test_lan_host(game);
+        start_test_lan_host(game, lp);
         let g_placed_id = game.take_entity_id();
         let g_fake_id = game.take_entity_id();
         let g_unplaced_id = game.take_entity_id();
@@ -2598,7 +2677,7 @@ fn policy_routes_match_production_predicates_across_subtypes_and_states() {
             host.hub.guests.push(released);
             host.play.insert(10, PlayerBoxes::default());
         }
-        game.reset_entity_residency();
+        game.reset_entity_residency(lp);
 
         let guest_list = &game.server.lan.as_ref().unwrap().hub.guests;
         assert_eq!(
@@ -2609,9 +2688,10 @@ fn policy_routes_match_production_predicates_across_subtypes_and_states() {
                 .source,
             Source::Guest(10)
         );
-        let expected = raw_storage_census(game, Dim::Overworld, &[]);
+        let expected = raw_storage_census(game, lp, Dim::Overworld, &[]);
         assert_oracle_matches(
             game,
+            lp,
             Dim::Overworld,
             &expected,
             "policy_subtypes_and_states",
@@ -2625,36 +2705,37 @@ fn policy_routes_match_production_predicates_across_subtypes_and_states() {
         );
 
         // Probe inside a guest swap: local player becomes DisplacedPlayer, guest becomes InPlacePlayer, no alias duplication.
-        game.with_guest_swap(10, Dim::Overworld, |game, lp| {
-            let expected_swapped = raw_storage_census(game, Dim::Overworld, &[]);
-            assert_oracle_matches(game, Dim::Overworld, &expected_swapped, "inside_guest_swap");
+        game.with_guest_swap(lp, 10, Dim::Overworld, |game, lp| {
+            let expected_swapped = raw_storage_census(game, lp, Dim::Overworld, &[]);
+            assert_oracle_matches(game, lp, Dim::Overworld, &expected_swapped, "inside_guest_swap");
             let spare = game.outer_boxes_mut(0).unwrap();
             let original_dim = spare.server.parked_in.replace(Dim::Nether);
             let mut scratch = MembershipScratch::default();
             assert!(matches!(
-                walk_all(game, Dim::Overworld, &mut scratch),
+                walk_all(game, lp, Dim::Overworld, &mut scratch),
                 Err(WalkError::Source { error: sunrise_sim::join_seq::residency::table::MembershipSourceError::Mismatch { .. }, .. })
             ));
             game.outer_boxes_mut(0).unwrap().server.parked_in = original_dim;
         })
         .unwrap();
 
-        let expected_after_swap = raw_storage_census(game, Dim::Overworld, &[]);
+        let expected_after_swap = raw_storage_census(game, lp, Dim::Overworld, &[]);
         assert_oracle_matches(
             game,
+            lp,
             Dim::Overworld,
             &expected_after_swap,
             "after_guest_swap",
         );
     });
-    with_resident_game(|game| {
+    with_resident_game(|game, lp| {
         let pos = Vec3::new(0.5, 64.0, 0.5);
-        game.common.pl.player = Some(Box::new(PlayerMotion::new(game.common.motion, pos)));
+        lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.common.motion, pos)));
         let local_id = game.take_entity_id();
         bind_local_player(game, local_id, 0xC01);
         let local_hook = game.take_entity_id();
-        game.install_fishing_hook(Hook::remote(local_hook, pos, [1, 2, 3, 4]));
-        start_test_lan_host(game);
+        game.install_fishing_hook(lp, Hook::remote(local_hook, pos, [1, 2, 3, 4]));
+        start_test_lan_host(game, lp);
         let guest_a = game.take_entity_id();
         let guest_b = game.take_entity_id();
         let host = game.server.lan.as_mut().unwrap();
@@ -2668,15 +2749,16 @@ fn policy_routes_match_production_predicates_across_subtypes_and_states() {
             ));
             host.play.insert(conn, PlayerBoxes::default());
         }
-        game.reset_entity_residency();
+        game.reset_entity_residency(lp);
         let hook_a = game.take_entity_id();
-        game.with_guest_swap(16, Dim::Overworld, |game, lp| {
-            game.install_fishing_hook(Hook::remote(hook_a, pos, [5, 6, 7, 8]));
-            game.with_guest_swap(17, Dim::Overworld, |game, lp| {
+        game.with_guest_swap(lp, 16, Dim::Overworld, |game, lp| {
+            game.install_fishing_hook(lp, Hook::remote(hook_a, pos, [5, 6, 7, 8]));
+            game.with_guest_swap(lp, 17, Dim::Overworld, |game, lp| {
                 let mut scratch = MembershipScratch::default();
                 let mut actors = Vec::new();
                 let rows = project_membership_sources(
                     game,
+                    lp,
                     Dim::Overworld,
                     ProjectionMode::Walk,
                     &mut scratch,
@@ -2705,9 +2787,10 @@ fn policy_routes_match_production_predicates_across_subtypes_and_states() {
                     assert_eq!(hook.member.state, MembershipState::ActorOwned);
                 }
                 // A residency reset in the middle of the nested turn keeps both hooks on loan.
-                game.reset_entity_residency();
+                game.reset_entity_residency(lp);
                 let rows = project_membership_sources(
                     game,
+                    lp,
                     Dim::Overworld,
                     ProjectionMode::Walk,
                     &mut scratch,
@@ -2727,9 +2810,9 @@ fn policy_routes_match_production_predicates_across_subtypes_and_states() {
         .unwrap();
 
         let mut scratch = MembershipScratch::default();
-        game.enter_command_level(Dim::Nether).unwrap();
+        game.enter_command_level(lp, Dim::Nether).unwrap();
         assert!(
-            walk_all(game, Dim::Overworld, &mut scratch)
+            walk_all(game, lp, Dim::Overworld, &mut scratch)
                 .unwrap()
                 .iter()
                 .any(|row| {
@@ -2738,19 +2821,19 @@ fn policy_routes_match_production_predicates_across_subtypes_and_states() {
                 })
         );
         assert!(
-            !walk_all(game, Dim::Nether, &mut scratch)
+            !walk_all(game, lp, Dim::Nether, &mut scratch)
                 .unwrap()
                 .iter()
                 .any(|row| row.member.id == NonZeroU32::new(hook_a))
         );
-        game.enter_command_level(Dim::Overworld).unwrap();
+        game.enter_command_level(lp, Dim::Overworld).unwrap();
         let host = game.server.lan.as_mut().unwrap();
         let index = host.hub.guests.connection_index(17).unwrap();
         host.hub
             .guests
             .update(index, |guest| guest.respawning = true);
         assert!(
-            !walk_all(game, Dim::Overworld, &mut scratch)
+            !walk_all(game, lp, Dim::Overworld, &mut scratch)
                 .unwrap()
                 .iter()
                 .any(|row| row.member.id == NonZeroU32::new(guest_b))
@@ -2761,7 +2844,7 @@ fn policy_routes_match_production_predicates_across_subtypes_and_states() {
             guest.released = true;
         });
         assert!(
-            !walk_all(game, Dim::Overworld, &mut scratch)
+            !walk_all(game, lp, Dim::Overworld, &mut scratch)
                 .unwrap()
                 .iter()
                 .any(|row| row.member.id == NonZeroU32::new(guest_b))
@@ -2774,17 +2857,17 @@ fn policy_routes_match_production_predicates_across_subtypes_and_states() {
             .guests
             .update(index, |guest| guest.released = false);
         assert!(
-            walk_all(game, Dim::Overworld, &mut scratch)
+            walk_all(game, lp, Dim::Overworld, &mut scratch)
                 .unwrap()
                 .iter()
                 .any(|row| row.member.id == NonZeroU32::new(guest_b))
         );
     });
-    with_resident_game(|game| {
+    with_resident_game(|game, lp| {
         game.common.options.dedicated = Some(Vec::new());
-        game.common.pl.player = None;
+        lp.common.pl.player = None;
         game.common.resident_entities.local_player.retire();
-        start_test_lan_host(game);
+        start_test_lan_host(game, lp);
         let guest_id = game.take_entity_id();
         let hook_id = game.take_entity_id();
         let host = game.server.lan.as_mut().unwrap();
@@ -2796,21 +2879,21 @@ fn policy_routes_match_production_predicates_across_subtypes_and_states() {
             [0.5, 64.0, 0.5],
         ));
         host.play.insert(19, PlayerBoxes::default());
-        game.reset_entity_residency();
-        game.with_guest_swap(19, Dim::Overworld, |game, lp| {
+        game.reset_entity_residency(lp);
+        game.with_guest_swap(lp, 19, Dim::Overworld, |game, lp| {
             let mut scratch = MembershipScratch::default();
-            game.install_fishing_hook(Hook::remote(hook_id, Vec3::new(0.5, 64.0, 0.5), [1; 4]));
+            game.install_fishing_hook(lp, Hook::remote(hook_id, Vec3::new(0.5, 64.0, 0.5), [1; 4]));
             let present = |rows: &[WalkEntry]| rows.iter().any(|row| row.member.id == NonZeroU32::new(hook_id));
-            assert!(present(walk_all(game, Dim::Overworld, &mut scratch).unwrap()));
-            let recorded = project_membership_sources(game, Dim::Overworld, ProjectionMode::Recorder, &mut scratch, &mut |_, _| {}).unwrap();
+            assert!(present(walk_all(game, lp, Dim::Overworld, &mut scratch).unwrap()));
+            let recorded = project_membership_sources(game, lp, Dim::Overworld, ProjectionMode::Recorder, &mut scratch, &mut |_, _| {}).unwrap();
             assert!(!present(recorded));
 
-            let hook = game.common.pl.hook.as_mut().unwrap();
+            let hook = lp.common.pl.hook.as_mut().unwrap();
             let generation = std::mem::replace(&mut hook.caster_generation, JoinSeq::UNJOINED);
-            assert!(matches!(walk_all(game, Dim::Overworld, &mut scratch), Err(WalkError::Source {
+            assert!(matches!(walk_all(game, lp, Dim::Overworld, &mut scratch), Err(WalkError::Source {
                 error: sunrise_sim::join_seq::residency::table::MembershipSourceError::Mismatch { .. }, ..
             })));
-            game.common.pl.hook.as_mut().unwrap().caster_generation = generation;
+            lp.common.pl.hook.as_mut().unwrap().caster_generation = generation;
         }).unwrap();
     });
 }
@@ -2863,29 +2946,26 @@ fn callback_vetoed_admission_and_provisional_probe_inside_callback() {
     );
 
     mod_platform::testing::with_mods(vec![mod_entry].into(), || {
-        with_resident_game(|game| {
+        with_resident_game(|game, lp| {
             game.common.options.dedicated = Some(Vec::new());
-            game.native_joins_skip();
+            game.native_joins_skip(lp);
             let pos = Vec3::new(0.5, 64.0, 0.5);
 
             // 1. Provisional admission probe before and during admitting_joins.
             let pig_id = game.take_entity_id();
-            game.common
-                .lv
-                .entities
-                .mobs
-                .push(make_pig(game, pig_id, pos));
+            lp.common.lv.entities.mobs.push(make_pig(game, pig_id, pos));
             game.common.native_lifecycle.admitting_joins.push(pig_id);
-            let expected_provisional = raw_storage_census(game, Dim::Overworld, &[]);
+            let expected_provisional = raw_storage_census(game, lp, Dim::Overworld, &[]);
             assert_oracle_matches(
                 game,
+                lp,
                 Dim::Overworld,
                 &expected_provisional,
                 "provisional_admitting_join",
             );
             game.common.native_lifecycle.admitting_joins.pop();
 
-            assert!(game.native_joins_flush(false, pig_id));
+            assert!(game.native_joins_flush(lp, false, pig_id));
             let cow_id = {
                 let notices = heard.lock().unwrap();
                 assert_eq!(notices.iter().filter(|(_, id)| *id == pig_id).count(), 1);
@@ -2895,7 +2975,7 @@ fn callback_vetoed_admission_and_provisional_probe_inside_callback() {
                 id
             };
             assert!(
-                game.common
+                lp.common
                     .lv
                     .entities
                     .mobs
@@ -2905,23 +2985,29 @@ fn callback_vetoed_admission_and_provisional_probe_inside_callback() {
 
             // 2. Callback-vetoed natural-spawning candidate: stays detached in server.natural_admission.
             let sheep_id = game.take_entity_id();
-            game.common
+            lp.common
                 .lv
                 .entities
                 .mobs
                 .push(make_sheep(game, sheep_id, pos));
-            let sheep_join = game.common.lv.entities.mobs.last().unwrap().join_seq();
+            let sheep_join = lp.common.lv.entities.mobs.last().unwrap().join_seq();
             game.server.natural_admission = Some(NaturalAdmission::Placed {
                 level: Dim::Overworld,
                 id: sheep_id,
                 join: sheep_join,
             });
 
-            let before_flush = raw_storage_census(game, Dim::Overworld, &[]);
-            assert_oracle_matches(game, Dim::Overworld, &before_flush, "before_vetoed_flush");
+            let before_flush = raw_storage_census(game, lp, Dim::Overworld, &[]);
+            assert_oracle_matches(
+                game,
+                lp,
+                Dim::Overworld,
+                &before_flush,
+                "before_vetoed_flush",
+            );
 
             BATCH_JOIN_PROBE.set(Some((sheep_id, false)));
-            let kept = game.native_joins_flush(false, sheep_id);
+            let kept = game.native_joins_flush(lp, false, sheep_id);
             assert!(
                 !kept,
                 "sheep join should be vetoed by callback: {:?}",
@@ -2944,7 +3030,7 @@ fn callback_vetoed_admission_and_provisional_probe_inside_callback() {
                 "callback must have observed vetoed sheep"
             );
 
-            let mut expected_after_veto = raw_storage_census(game, Dim::Overworld, &[]);
+            let mut expected_after_veto = raw_storage_census(game, lp, Dim::Overworld, &[]);
             expected_after_veto.push(ExpectedRow {
                 address: MembershipAddress {
                     location: Location {
@@ -2974,6 +3060,7 @@ fn callback_vetoed_admission_and_provisional_probe_inside_callback() {
             });
             assert_oracle_matches(
                 game,
+                lp,
                 Dim::Overworld,
                 &expected_after_veto,
                 "after_vetoed_flush_with_detached_candidate",
@@ -2981,20 +3068,21 @@ fn callback_vetoed_admission_and_provisional_probe_inside_callback() {
 
             // Retiring the detached candidate clears it from membership.
             game.server.natural_admission = None;
-            let after_retire = raw_storage_census(game, Dim::Overworld, &[]);
+            let after_retire = raw_storage_census(game, lp, Dim::Overworld, &[]);
             assert_oracle_matches(
                 game,
+                lp,
                 Dim::Overworld,
                 &after_retire,
                 "after_detached_candidate_retired",
             );
             let queued_id = game.take_entity_id();
-            game.common
+            lp.common
                 .lv
                 .entities
                 .mobs
                 .push(make_sheep(game, queued_id, pos));
-            let queued_join = game.common.lv.entities.mobs.last().unwrap().join_seq();
+            let queued_join = lp.common.lv.entities.mobs.last().unwrap().join_seq();
             game.server.natural_admission = Some(NaturalAdmission::Placed {
                 level: Dim::Overworld,
                 id: queued_id,
@@ -3002,11 +3090,12 @@ fn callback_vetoed_admission_and_provisional_probe_inside_callback() {
             });
             BATCH_JOIN_PROBE.set(Some((queued_id, true)));
             game.storage_scope(|game, lp, _| {
-                assert!(game.native_joins_flush(false, queued_id));
+                assert!(game.native_joins_flush(lp, false, queued_id));
                 assert_eq!(BATCH_JOIN_PROBE.get(), Some((queued_id, true)));
                 let mut scratch = MembershipScratch::default();
                 let entries = project_membership_sources(
                     game,
+                    lp,
                     Dim::Overworld,
                     ProjectionMode::Walk,
                     &mut scratch,
@@ -3044,29 +3133,25 @@ fn callback_vetoed_admission_and_provisional_probe_inside_callback() {
 #[ignore = "daily"]
 #[inline(always)]
 fn open_transaction_removal_and_rollback_keep_membership_truthful() {
-    with_resident_game(|game| {
+    with_resident_game(|game, lp| {
         let pos = Vec3::new(0.5, 64.0, 0.5);
         let boat_id = game.take_entity_id();
         let mob_id = game.take_entity_id();
         let stand_id = game.take_entity_id();
-        game.common
+        lp.common
             .lv
             .entities
             .boats
             .push(Boat::new(boat_id, Arc::from("oak"), pos, 0.0));
-        game.common
-            .lv
-            .entities
-            .mobs
-            .push(make_pig(game, mob_id, pos));
-        game.common
+        lp.common.lv.entities.mobs.push(make_pig(game, mob_id, pos));
+        lp.common
             .lv
             .entities
             .armor_stands
             .push(ArmorStand::new(stand_id, pos, 0.0));
 
-        let before = raw_storage_census(game, Dim::Overworld, &[]);
-        assert_oracle_matches(game, Dim::Overworld, &before, "before_transaction");
+        let before = raw_storage_census(game, lp, Dim::Overworld, &[]);
+        assert_oracle_matches(game, lp, Dim::Overworld, &before, "before_transaction");
 
         // Open transaction, discard boat (Removal::Other) and mob (mob.removed), probe inside, then abort.
         game.storage_scope(|game, lp, _| {
@@ -3075,7 +3160,7 @@ fn open_transaction_removal_and_rollback_keep_membership_truthful() {
             assert!(game.entity_discard(boat_ref));
             assert!(game.entity_discard(mob_ref));
 
-            let inside_expected = raw_storage_census(game, Dim::Overworld, &[]);
+            let inside_expected = raw_storage_census(game, lp, Dim::Overworld, &[]);
             assert!(
                 inside_expected
                     .iter()
@@ -3092,29 +3177,36 @@ fn open_transaction_removal_and_rollback_keep_membership_truthful() {
                         && !r.ordered),
                 "oracle must see mob_removed qualifier on discarded mob"
             );
-            assert_oracle_matches(game, Dim::Overworld, &inside_expected, "inside_open_tx");
+            assert_oracle_matches(game, lp, Dim::Overworld, &inside_expected, "inside_open_tx");
             ((), false)
         });
 
-        let after_abort = raw_storage_census(game, Dim::Overworld, &[]);
+        let after_abort = raw_storage_census(game, lp, Dim::Overworld, &[]);
         assert_oracle_matches(
             game,
+            lp,
             Dim::Overworld,
             &before,
             "rollback_restores_original_rows",
         );
-        assert_oracle_matches(game, Dim::Overworld, &after_abort, "after_tx_abort");
+        assert_oracle_matches(game, lp, Dim::Overworld, &after_abort, "after_tx_abort");
 
         // Commit removal of the boat and verify it disappears cleanly.
         game.storage_scope(|game, lp, _| {
             let boat_ref = game.entity(boat_id).unwrap();
             assert!(game.entity_discard(boat_ref));
-            let inside_commit = raw_storage_census(game, Dim::Overworld, &[]);
-            assert_oracle_matches(game, Dim::Overworld, &inside_commit, "inside_committing_tx");
+            let inside_commit = raw_storage_census(game, lp, Dim::Overworld, &[]);
+            assert_oracle_matches(
+                game,
+                lp,
+                Dim::Overworld,
+                &inside_commit,
+                "inside_committing_tx",
+            );
             ((), true)
         });
 
-        let logically_removed = raw_storage_census(game, Dim::Overworld, &[]);
+        let logically_removed = raw_storage_census(game, lp, Dim::Overworld, &[]);
         assert!(
             logically_removed
                 .iter()
@@ -3124,19 +3216,20 @@ fn open_transaction_removal_and_rollback_keep_membership_truthful() {
         );
         assert_oracle_matches(
             game,
+            lp,
             Dim::Overworld,
             &logically_removed,
             "after_commit_before_sweep",
         );
-        game.native_removals_flush();
-        let after_commit = raw_storage_census(game, Dim::Overworld, &[]);
+        game.native_removals_flush(lp);
+        let after_commit = raw_storage_census(game, lp, Dim::Overworld, &[]);
         assert!(
             after_commit
                 .iter()
                 .all(|r| r.address.id != NonZeroU32::new(boat_id)),
             "committed removal must retire the boat"
         );
-        assert_oracle_matches(game, Dim::Overworld, &after_commit, "after_tx_commit");
+        assert_oracle_matches(game, lp, Dim::Overworld, &after_commit, "after_tx_commit");
     });
 }
 
@@ -3144,24 +3237,25 @@ fn open_transaction_removal_and_rollback_keep_membership_truthful() {
 #[ignore = "daily"]
 #[inline(always)]
 fn exceptional_owners_and_passenger_tree_match_oracle() {
-    with_resident_game(|game| {
+    with_resident_game(|game, lp| {
         let pos = Vec3::new(0.5, 64.0, 0.5);
 
         // 1. Refused admission (`persist.off_level`): conflicting UUID keeps decoded mob off-level.
         let live_id = game.take_entity_id();
-        game.common
+        lp.common
             .lv
             .entities
             .mobs
             .push(make_pig(game, live_id, pos));
-        game.common.lv.persist.uuids.insert(live_id, [9, 8, 7, 6]);
+        lp.common.lv.persist.uuids.insert(live_id, [9, 8, 7, 6]);
         let refused_id = game
             .load_mob(
+                lp,
                 parse_tag(r#"{id:"minecraft:pig",Pos:[1.5d,64.0d,1.5d],UUID:[I;9,8,7,6]}"#),
                 None,
             )
             .unwrap();
-        assert!(game.common.lv.persist.off_level.contains_key(&refused_id));
+        assert!(lp.common.lv.persist.off_level.contains_key(&refused_id));
 
         let mut memory = EntityMemory::default();
         let removed_id = NonZeroU32::new(900).unwrap();
@@ -3219,7 +3313,7 @@ fn exceptional_owners_and_passenger_tree_match_oracle() {
         // 2. Passenger tree + removed vehicle (`persist.removed_vehicles`).
         let boat_id = game.take_entity_id();
         let rider_id = game.take_entity_id();
-        game.common
+        lp.common
             .lv
             .entities
             .boats
@@ -3227,35 +3321,31 @@ fn exceptional_owners_and_passenger_tree_match_oracle() {
         let mut rider = make_sheep(game, rider_id, pos);
         rider.extra.mount = Some(boat_id);
         rider.extra.passenger = true;
-        game.common.lv.entities.mobs.push(rider);
+        lp.common.lv.entities.mobs.push(rider);
 
-        let expected_mounted = raw_storage_census(game, Dim::Overworld, &[]);
+        let expected_mounted = raw_storage_census(game, lp, Dim::Overworld, &[]);
         assert_oracle_matches(
             game,
+            lp,
             Dim::Overworld,
             &expected_mounted,
             "mounted_tree_and_refused_off_level",
         );
 
-        let removed_boat = game.common.lv.entities.boats.remove(0);
-        game.retain_removed_vehicle(boat_id, RemovedVehicle::Boat(removed_boat));
-        assert!(
-            game.common
-                .lv
-                .persist
-                .removed_vehicles
-                .contains_key(&boat_id)
-        );
-        let expected_removed_vehicle = raw_storage_census(game, Dim::Overworld, &[]);
+        let removed_boat = lp.common.lv.entities.boats.remove(0);
+        game.retain_removed_vehicle(lp, boat_id, RemovedVehicle::Boat(removed_boat));
+        assert!(lp.common.lv.persist.removed_vehicles.contains_key(&boat_id));
+        let expected_removed_vehicle = raw_storage_census(game, lp, Dim::Overworld, &[]);
         assert_oracle_matches(
             game,
+            lp,
             Dim::Overworld,
             &expected_removed_vehicle,
             "retained_removed_vehicle_with_live_rider",
         );
 
         // Dismount rider and release retained vehicle.
-        let rider_idx = game
+        let rider_idx = lp
             .common
             .lv
             .entities
@@ -3263,31 +3353,25 @@ fn exceptional_owners_and_passenger_tree_match_oracle() {
             .iter()
             .position(|m| m.core.id == rider_id)
             .unwrap();
-        game.common.lv.entities.mobs[rider_idx].extra.mount = None;
-        game.common.lv.entities.mobs[rider_idx].extra.passenger = false;
-        game.release_removed_vehicle(boat_id);
-        assert!(
-            !game
-                .common
-                .lv
-                .persist
-                .removed_vehicles
-                .contains_key(&boat_id)
-        );
-        let expected_released = raw_storage_census(game, Dim::Overworld, &[]);
+        lp.common.lv.entities.mobs[rider_idx].extra.mount = None;
+        lp.common.lv.entities.mobs[rider_idx].extra.passenger = false;
+        game.release_removed_vehicle(lp, boat_id);
+        assert!(!lp.common.lv.persist.removed_vehicles.contains_key(&boat_id));
+        let expected_released = raw_storage_census(game, lp, Dim::Overworld, &[]);
         assert_oracle_matches(
             game,
+            lp,
             Dim::Overworld,
             &expected_released,
             "after_removed_vehicle_released",
         );
 
-        game.remove_vehicle_rows(&[refused_id]);
-        assert!(!game.common.lv.persist.off_level.contains_key(&refused_id));
+        game.remove_vehicle_rows(lp, &[refused_id]);
+        assert!(!lp.common.lv.persist.off_level.contains_key(&refused_id));
         for route in ["logout", "portal", "teleport"] {
             let root = game.take_entity_id();
             let refused = game.take_entity_id();
-            game.common
+            lp.common
                 .lv
                 .entities
                 .boats
@@ -3295,22 +3379,25 @@ fn exceptional_owners_and_passenger_tree_match_oracle() {
             let mut rider = make_pig(game, refused, pos);
             rider.extra.mount = Some(root);
             rider.extra.passenger = true;
-            game.retain_refused_admission(refused, OffLevel::Mob(rider));
-            assert_eq!(game.vehicle_tree_ids(root), [root, refused]);
+            game.retain_refused_admission(lp, refused, OffLevel::Mob(rider));
+            assert_eq!(game.vehicle_tree_ids(lp, root), [root, refused]);
             match route {
-                "logout" => game.remove_vehicle_tree(root),
-                "portal" => game.remove_portal_vehicle_tree(root),
-                _ => game.extract_vehicle_rows_for_reconstruction(game.vehicle_tree_ids(root)),
+                "logout" => game.remove_vehicle_tree(lp, root),
+                "portal" => game.remove_portal_vehicle_tree(lp, root),
+                _ => {
+                    let ids = game.vehicle_tree_ids(lp, root);
+                    game.extract_vehicle_rows_for_reconstruction(lp, ids)
+                }
             }
-            assert!(!game.common.lv.persist.off_level.contains_key(&refused));
-            let after_discard = raw_storage_census(game, Dim::Overworld, &[]);
-            assert_oracle_matches(game, Dim::Overworld, &after_discard, route);
+            assert!(!lp.common.lv.persist.off_level.contains_key(&refused));
+            let after_discard = raw_storage_census(game, lp, Dim::Overworld, &[]);
+            assert_oracle_matches(game, lp, Dim::Overworld, &after_discard, route);
         }
 
         // 3. Gateway arrival in End: owned pearl (`Transferred`) vs `Arriving::Live` reference (one resident row).
-        game.enter_command_level(Dim::End).unwrap();
+        game.enter_command_level(lp, Dim::End).unwrap();
         let end_mob_id = game.take_entity_id();
-        game.common
+        lp.common
             .lv
             .entities
             .mobs
@@ -3318,14 +3405,14 @@ fn exceptional_owners_and_passenger_tree_match_oracle() {
         let mut pearl = Projectile::new(ProjectileKind::EnderPearl, pos, None);
         pearl.core.id = game.take_entity_id();
         let pearl_id = pearl.core.id;
-        game.common.lv.entities.projectiles.push(pearl);
+        lp.common.lv.entities.projectiles.push(pearl);
 
         // Gateway beyond radius 512 targets END_SPAWN (chunk 6, 0), which is unloaded so both arrivals queue.
         let far_gateway = BlockPos::new(600, 64, 0);
-        game.send_through_gateway(pearl_id, far_gateway);
-        game.send_through_gateway(end_mob_id, far_gateway);
+        game.send_through_gateway(lp, pearl_id, far_gateway);
+        game.send_through_gateway(lp, end_mob_id, far_gateway);
         assert_eq!(game.common.end.arrivals.len(), 2);
-        assert!(game.common.lv.entities.projectiles.is_empty());
+        assert!(lp.common.lv.entities.projectiles.is_empty());
 
         let pearl_arrival = game
             .common
@@ -3345,7 +3432,7 @@ fn exceptional_owners_and_passenger_tree_match_oracle() {
             sunrise_sim::join_seq::residency::table::EntityTable::new(Default::default());
         table.reset_with_membership(true);
         cloned.bind_membership(&table.producer());
-        let address = raw_storage_census(game, Dim::End, &[])
+        let address = raw_storage_census(game, lp, Dim::End, &[])
             .into_iter()
             .find(|row| row.address.id == NonZeroU32::new(pearl_id))
             .unwrap()
@@ -3359,9 +3446,10 @@ fn exceptional_owners_and_passenger_tree_match_oracle() {
             }
         );
 
-        let expected_end = raw_storage_census(game, Dim::End, &[]);
+        let expected_end = raw_storage_census(game, lp, Dim::End, &[]);
         assert_oracle_matches(
             game,
+            lp,
             Dim::End,
             &expected_end,
             "end_gateway_pearl_vs_live_arrival",
@@ -3373,18 +3461,18 @@ fn exceptional_owners_and_passenger_tree_match_oracle() {
 #[ignore = "daily"]
 #[inline(always)]
 fn parked_level_oracle_matches_without_swapping_and_isolates_dimensions() {
-    with_resident_game(|game| {
+    with_resident_game(|game, lp| {
         let pos = Vec3::new(0.5, 64.0, 0.5);
 
         // Populate Overworld with bound families, dragon+parts, pending zero-ID row, passenger tree, and retained vehicle.
         let ow_mob_id = game.take_entity_id();
-        game.common
+        lp.common
             .lv
             .entities
             .mobs
             .push(make_pig(game, ow_mob_id, pos));
         let ow_boat_id = game.take_entity_id();
-        game.common
+        lp.common
             .lv
             .entities
             .boats
@@ -3393,9 +3481,9 @@ fn parked_level_oracle_matches_without_swapping_and_isolates_dimensions() {
         let mut ow_rider = make_sheep(game, ow_rider_id, pos);
         ow_rider.extra.mount = Some(ow_boat_id);
         ow_rider.extra.passenger = true;
-        game.common.lv.entities.mobs.push(ow_rider);
+        lp.common.lv.entities.mobs.push(ow_rider);
         let ow_item_id = game.take_entity_id();
-        game.common
+        lp.common
             .lv
             .entities
             .dropped
@@ -3404,17 +3492,17 @@ fn parked_level_oracle_matches_without_swapping_and_isolates_dimensions() {
         game.server.next_entity += 8;
         let mut ow_dragon = Dragon::new(pos, 0.0, 2);
         ow_dragon.id = ow_dragon_id;
-        game.replace_resident_dragon(ow_dragon);
-        game.common.lv.entities.projectiles.push(Projectile::new(
+        game.replace_resident_dragon(lp, ow_dragon);
+        lp.common.lv.entities.projectiles.push(Projectile::new(
             ProjectileKind::Snowball,
             pos,
             None,
         ));
-        game.load_other(parse_tag("{Pos:[0.5d,64.0d,0.5d]}"), "minecraft:marker")
+        game.load_other(lp, parse_tag("{Pos:[0.5d,64.0d,0.5d]}"), "minecraft:marker")
             .unwrap();
         let ret_boat_id = game.take_entity_id();
         let ret_rider_id = game.take_entity_id();
-        game.common
+        lp.common
             .lv
             .entities
             .boats
@@ -3422,41 +3510,43 @@ fn parked_level_oracle_matches_without_swapping_and_isolates_dimensions() {
         let mut ret_rider = make_pig(game, ret_rider_id, pos);
         ret_rider.extra.mount = Some(ret_boat_id);
         ret_rider.extra.passenger = true;
-        game.common.lv.entities.mobs.push(ret_rider);
-        let removed_boat = game.common.lv.entities.boats.remove(1);
-        game.retain_removed_vehicle(ret_boat_id, RemovedVehicle::Boat(removed_boat));
+        lp.common.lv.entities.mobs.push(ret_rider);
+        let removed_boat = lp.common.lv.entities.boats.remove(1);
+        game.retain_removed_vehicle(lp, ret_boat_id, RemovedVehicle::Boat(removed_boat));
 
         // Park Overworld by entering Nether; populate Nether with distinct entities.
-        game.enter_command_level(Dim::Nether).unwrap();
-        assert_eq!(game.common.lv.dim, Dim::Nether);
+        game.enter_command_level(lp, Dim::Nether).unwrap();
+        assert_eq!(lp.common.lv.dim, Dim::Nether);
         let n_stand_id = game.take_entity_id();
-        game.common
+        lp.common
             .lv
             .entities
             .armor_stands
             .push(ArmorStand::new(n_stand_id, pos, 0.0));
         let n_orb_id = game.take_entity_id();
-        game.common
+        lp.common
             .lv
             .entities
             .orbs
             .push(ExperienceOrb::new(n_orb_id, pos, Vec3::ZERO, 7));
 
-        let expected_overworld = raw_storage_census(game, Dim::Overworld, &[]);
-        let expected_nether = raw_storage_census(game, Dim::Nether, &[]);
+        let expected_overworld = raw_storage_census(game, lp, Dim::Overworld, &[]);
+        let expected_nether = raw_storage_census(game, lp, Dim::Nether, &[]);
         assert_oracle_matches(
             game,
+            lp,
             Dim::Overworld,
             &expected_overworld,
             "parked_overworld_while_in_nether",
         );
         assert_eq!(
-            game.common.lv.dim,
+            lp.common.lv.dim,
             Dim::Nether,
             "probing parked level must not swap active dimension"
         );
         assert_oracle_matches(
             game,
+            lp,
             Dim::Nether,
             &expected_nether,
             "active_nether_isolated_from_overworld",
@@ -3464,21 +3554,27 @@ fn parked_level_oracle_matches_without_swapping_and_isolates_dimensions() {
 
         let mut scratch = MembershipScratch::default();
         assert_eq!(
-            walk_all(game, Dim::End, &mut scratch),
+            walk_all(game, lp, Dim::End, &mut scratch),
             Err(WalkError::AbsentDimension(Dim::End))
         );
 
         // Open End as a loaded empty dimension and confirm it returns Ok(&[]), not AbsentDimension.
-        game.enter_command_level(Dim::End).unwrap();
-        assert!(walk_all(game, Dim::End, &mut scratch).unwrap().is_empty());
+        game.enter_command_level(lp, Dim::End).unwrap();
+        assert!(
+            walk_all(game, lp, Dim::End, &mut scratch)
+                .unwrap()
+                .is_empty()
+        );
         assert_oracle_matches(
             game,
+            lp,
             Dim::Overworld,
             &expected_overworld,
             "parked_overworld_while_in_empty_end",
         );
         assert_oracle_matches(
             game,
+            lp,
             Dim::Nether,
             &expected_nether,
             "parked_nether_while_in_empty_end",
@@ -3490,7 +3586,7 @@ fn parked_level_oracle_matches_without_swapping_and_isolates_dimensions() {
 #[ignore = "daily"]
 #[inline(always)]
 fn recorded_ticks_of_small_scene_match_oracle_every_tick() {
-    with_resident_game(|game| {
+    with_resident_game(|game, lp| {
         let pos = Vec3::new(0.5, 65.0, 0.5);
         // Place solid floor under the origin so falling entities stay stable across ticks.
         let stone = game
@@ -3502,41 +3598,33 @@ fn recorded_ticks_of_small_scene_match_oracle_every_tick() {
             .unwrap();
         for x in -2..=2 {
             for z in -2..=2 {
-                let _ = game.common.lv.world.set(x, 63, z, stone);
+                let _ = lp.common.lv.world.set(x, 63, z, stone);
             }
         }
         // Add an extra unloaded-ticket far chunk to verify non-ticking chunk members stay in walk_all.
-        game.common
+        lp.common
             .lv
             .world
             .chunks
             .insert((32, 32), Arc::new(Chunk::empty(32, 32)));
 
-        game.common.pl.player = Some(Box::new(PlayerMotion::new(game.common.motion, pos)));
+        lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.common.motion, pos)));
         bind_local_player(game, 1, 0xF01);
         let hook_id = game.take_entity_id();
-        game.install_fishing_hook(Hook::remote(hook_id, pos, [60, 61, 62, 63]));
+        game.install_fishing_hook(lp, Hook::remote(hook_id, pos, [60, 61, 62, 63]));
 
         let pig_id = game.take_entity_id();
-        game.common
-            .lv
-            .entities
-            .mobs
-            .push(make_pig(game, pig_id, pos));
+        lp.common.lv.entities.mobs.push(make_pig(game, pig_id, pos));
         let item_id = game.take_entity_id();
-        game.common
-            .lv
-            .entities
-            .dropped
-            .push(make_item(item_id, pos));
+        lp.common.lv.entities.dropped.push(make_item(item_id, pos));
         let orb_id = game.take_entity_id();
-        game.common
+        lp.common
             .lv
             .entities
             .orbs
             .push(ExperienceOrb::new(orb_id, pos, Vec3::ZERO, 4));
         let boat_id = game.take_entity_id();
-        game.common
+        lp.common
             .lv
             .entities
             .boats
@@ -3545,36 +3633,41 @@ fn recorded_ticks_of_small_scene_match_oracle_every_tick() {
         let mut rider = make_sheep(game, rider_id, pos);
         rider.extra.mount = Some(boat_id);
         rider.extra.passenger = true;
-        game.common.lv.entities.mobs.push(rider);
-        game.common.lv.entities.tnts.push(make_tnt(0, pos, 100));
-        game.common.lv.entities.projectiles.push(Projectile::new(
+        lp.common.lv.entities.mobs.push(rider);
+        lp.common.lv.entities.tnts.push(make_tnt(0, pos, 100));
+        lp.common.lv.entities.projectiles.push(Projectile::new(
             ProjectileKind::Snowball,
             pos,
             None,
         ));
         let stand_id = game.take_entity_id();
-        game.common
+        lp.common
             .lv
             .entities
             .armor_stands
             .push(ArmorStand::new(stand_id, pos, 0.0));
         let far_stand_id = game.take_entity_id();
-        game.common.lv.entities.armor_stands.push(ArmorStand::new(
+        lp.common.lv.entities.armor_stands.push(ArmorStand::new(
             far_stand_id,
             Vec3::new(512.5, 65.0, 512.5),
             0.0,
         ));
         game.load_other(
+            lp,
             parse_tag("{Pos:[0.5d,65.0d,0.5d]}"),
             "minecraft:text_display",
         )
         .unwrap();
-        let _knot_id = game.tie_knot([1, 64, 1]);
-        game.add_ominous_item_spawner(ItemStack::new("minecraft:stone", 1), [0.5, 66.0, 0.5], 120);
+        let _knot_id = game.tie_knot(lp, [1, 64, 1]);
+        game.add_ominous_item_spawner(
+            lp,
+            ItemStack::new("minecraft:stone", 1),
+            [0.5, 66.0, 0.5],
+            120,
+        );
 
         use sunrise_sim::ticket_levels::{FULL, PortalTicket, Sources};
-        game.server
-            .lv
+        lp.lv
             .chunk_ticking
             .tickets
             .restore_portal(vec![PortalTicket {
@@ -3582,34 +3675,33 @@ fn recorded_ticks_of_small_scene_match_oracle_every_tick() {
                 level: i32::from(FULL),
                 ticks_left: 100,
             }]);
-        game.server.lv.chunk_ticking.tickets.update(Some(Sources {
+        lp.lv.chunk_ticking.tickets.update(Some(Sources {
             players: vec![(0, 0)],
             view_distance: 2,
             simulation_distance: 2,
             ..Sources::default()
         }));
-        assert!(game.common.lv.world.chunks.contains_key(&(32, 32)));
+        assert!(lp.common.lv.world.chunks.contains_key(&(32, 32)));
         assert!(
-            !game
-                .server
-                .lv
+            !lp.lv
                 .chunk_ticking
                 .tickets
                 .levels()
                 .entity_ticking_at(512, 512)
         );
         for tick in 0..5 {
-            let before = raw_storage_census(game, Dim::Overworld, &[]);
-            assert_recorded_legacy_order(game, &before);
+            let before = raw_storage_census(game, lp, Dim::Overworld, &[]);
+            assert_recorded_legacy_order(game, lp, &before);
             assert_oracle_matches(
                 game,
+                lp,
                 Dim::Overworld,
                 &before,
                 &format!("scene_before_tick_{tick}"),
             );
-            game.tick_world(true).unwrap();
-            let after = raw_storage_census(game, Dim::Overworld, &[]);
-            assert_recorded_legacy_order(game, &after);
+            game.tick_world(lp, true).unwrap();
+            let after = raw_storage_census(game, lp, Dim::Overworld, &[]);
+            assert_recorded_legacy_order(game, lp, &after);
             assert!(
                 after
                     .iter()
@@ -3618,6 +3710,7 @@ fn recorded_ticks_of_small_scene_match_oracle_every_tick() {
             );
             assert_oracle_matches(
                 game,
+                lp,
                 Dim::Overworld,
                 &after,
                 &format!("scene_after_tick_{tick}"),

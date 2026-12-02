@@ -612,7 +612,7 @@ pub(in crate::game) mod tests {
                 mod_api::Flow::Cancel
             }
         }
-        super::super::native_entity_refs::tests::with_client_game(|game| {
+        super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
             for (screen, screen_id, image_width) in [
                 (Screen::Inventory, "inventory", 176),
                 (Screen::Creative, "creative", 195),
@@ -640,7 +640,7 @@ pub(in crate::game) mod tests {
                         default_tooltip: true,
                     },
                 ] {
-                    game.pl.potion_effects.list = vec![EffectInstance::new(case.id, 450, 1)];
+                    lp.common.pl.potion_effects.list = vec![EffectInstance::new(case.id, 450, 1)];
                     let left = 102 + image_width;
                     let origin = (100.0, 50.0);
                     let mut batch = HudBatch::scratch([(left + case.room) as u32, 480]);
@@ -654,7 +654,7 @@ pub(in crate::game) mod tests {
                         Vec::new()
                     };
                     let lines = game
-                        .draw_inventory_effects(&mut batch, origin, image_width)
+                        .draw_inventory_effects(lp, &mut batch, origin, image_width)
                         .unwrap();
                     assert_eq!(
                         lines
@@ -667,6 +667,7 @@ pub(in crate::game) mod tests {
                     // empty list, without running other tooltip hooks.
                     let painted = batch.vertices.len();
                     game.draw_tooltip_lines(
+                        lp,
                         &mut batch,
                         &lines,
                         game.client.cursor.0,
@@ -686,7 +687,7 @@ pub(in crate::game) mod tests {
                             vec![ModEntry::new("effect-tips", Box::new(listener.clone()))].into();
                         mod_platform::testing::with_mods(mods, || {
                             let lines = game
-                                .draw_inventory_effects(&mut batch, origin, image_width)
+                                .draw_inventory_effects(lp, &mut batch, origin, image_width)
                                 .unwrap();
                             let plain: Vec<_> = lines
                                 .iter()
@@ -702,6 +703,7 @@ pub(in crate::game) mod tests {
                             assert_eq!(calls.load(Ordering::Relaxed), 1);
                             let painted = batch.vertices.len();
                             game.draw_tooltip_lines(
+                        lp,
                                 &mut batch,
                                 &lines,
                                 game.client.cursor.0,
@@ -713,7 +715,7 @@ pub(in crate::game) mod tests {
                             // never gather tooltips, even with a subscriber.
                             game.client.cursor = (0.0, 0.0);
                             assert!(
-                                game.draw_inventory_effects(&mut batch, origin, image_width)
+                                game.draw_inventory_effects(lp, &mut batch, origin, image_width)
                                     .is_none()
                             );
                             game.client.cursor = ((left + 7) as f32, 57.0);
@@ -731,10 +733,11 @@ pub(in crate::game) mod tests {
                                     image_width as f32,
                                 );
                                 let layout = game.inventory_effects_layout(
+                                    lp,
                                     &space,
                                     [origin.0, origin.1, image_width as f32, 166.0],
                                 );
-                                let panels = game.effect_panels(&space, &layout);
+                                let panels = game.effect_panels(lp, &space, &layout);
                                 assert!(
                                     inventory_effects::paint(
                                         &mut batch,
@@ -747,7 +750,7 @@ pub(in crate::game) mod tests {
                             });
                             let mut narrow = HudBatch::scratch([(left + 31) as u32, 480]);
                             assert!(
-                                game.draw_inventory_effects(&mut narrow, origin, image_width)
+                                game.draw_inventory_effects(lp, &mut narrow, origin, image_width)
                                     .is_none()
                             );
                             assert_eq!(calls.load(Ordering::Relaxed), 1);
@@ -755,6 +758,6 @@ pub(in crate::game) mod tests {
                     }
                 }
             }
-        });
+        }));
     }
 }

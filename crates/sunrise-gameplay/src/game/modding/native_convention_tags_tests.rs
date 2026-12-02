@@ -7,7 +7,7 @@ use mod_api::{
     StructureKey, TagMembers, TagsUpdatedEvent, WorldClockKey,
 };
 use std::sync::{Arc, Mutex};
-use sunrise_gameplay_common::game::GameGameExt1 as _;
+use sunrise_gameplay_common::game::{GameGameExt1 as _, SideGame as _};
 use sunrise_gameplay_common::game::tables::GameItems as _;
 use sunrise_items::items::ItemStack;
 use sunrise_world::tag_layers::convention;
@@ -184,7 +184,8 @@ fn two_mods_interoperate_through_c_convention_tags_and_all_ten_registries() {
             )
             .unwrap();
             request.save_root = save.path().to_owned();
-            game.load_world(request).unwrap();
+            game.with_turn(|game, lp| {
+            game.load_world(lp, request).unwrap();
 
             // 1. mod_b observed mod_a's bronze_ingot and vanilla iron_ingot via c::items::INGOTS.
             let observed = seen
@@ -208,7 +209,8 @@ fn two_mods_interoperate_through_c_convention_tags_and_all_ten_registries() {
             assert_eq!(&*crafted.item, "minecraft:gold_nugget");
 
             // 3. All ten typed Tags queries resolve with mod_api::tags::c::* constants.
-            let host: &dyn Host = game;
+            let at = game.at_ref(lp);
+            let host: &dyn Host = &at;
             let tags = host.tags();
 
             let TagMembers::Members(ores) = tags.blocks(c::blocks::ORES) else {
@@ -318,6 +320,7 @@ fn two_mods_interoperate_through_c_convention_tags_and_all_ten_registries() {
             assert!(primary_clocks.contains(&WorldClockKey(
                 Identifier::parse("minecraft:overworld").unwrap()
             )));
+            });
         });
     });
 }
@@ -348,9 +351,11 @@ fn all_builtin_convention_tags_bind_cleanly_against_26_3() {
         )
         .unwrap();
         request.save_root = save.path().to_owned();
-        game.load_world(request).unwrap();
+        game.with_turn(|game, lp| {
+        game.load_world(lp, request).unwrap();
 
-        let host: &dyn Host = game;
+        let at = game.at_ref(lp);
+        let host: &dyn Host = &at;
         let tags = host.tags();
         let all = convention::all();
         assert_eq!(all.len(), 9, "expected all 9 convention tag registries");
@@ -458,10 +463,11 @@ fn all_builtin_convention_tags_bind_cleanly_against_26_3() {
 
         // `GameLevel` exposes biome tags through the same bound BiomeKeys snapshot.
         let level_forest_biomes =
-            game.with_level(|_, level, _| mod_api::Tags::biomes(level, c::biomes::IS_FOREST));
+            game.with_level(lp, |_, level, _| mod_api::Tags::biomes(level, c::biomes::IS_FOREST));
         assert!(
             matches!(level_forest_biomes, TagMembers::Members(ref m) if !m.is_empty()),
             "expected GameLevel::biomes(c::biomes::IS_FOREST) to return Members, got {level_forest_biomes:?}"
         );
+        });
     });
 }

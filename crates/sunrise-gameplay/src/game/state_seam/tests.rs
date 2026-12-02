@@ -114,12 +114,11 @@ fn guest_slot_reacquires_by_identity_and_rejects_reuse() {
     assert_eq!(actor.live_slot(&guests), None);
 }
 
-pub(in crate::game) fn record_arrival_ticket(game: &ServerGame<'_>, changed: bool) {
+pub(in crate::game) fn record_arrival_ticket(_game: &ServerGame<'_>, lp: &crate::game::server_side::ServerTurn, changed: bool) {
     ARRIVAL_TICKETS.with_borrow_mut(|observations| {
         if let Some(observations) = observations {
             let [x, _, z] = END_SPAWN;
-            let present = game
-                .server
+            let present = lp
                 .lv
                 .chunk_ticking
                 .tickets
@@ -147,9 +146,9 @@ fn correction_order(packets: &[C], sequence: i32, expected: [bool; 2], receipt_f
     }
 }
 
-fn wire_ack(game: &mut ServerGame<'_>, out: &impl Fn() -> Vec<C>, sequence: i32) {
+fn wire_ack(game: &mut ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, out: &impl Fn() -> Vec<C>, sequence: i32) {
     let before = out().len();
-    game.tick_lan(true);
+    game.tick_lan(lp, true);
     let after = out();
     let ack = packet_index(
         &after,
@@ -181,7 +180,7 @@ fn add_player(game: &mut ServerGame<'_>, conn: u32) -> impl Fn() -> Vec<C> + use
     }
 }
 
-fn use_on(game: &mut ServerGame<'_>, pos: [i32; 3], sequence: i32) {
+fn use_on(game: &mut ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3], sequence: i32) {
     let click = play::UseItemOn {
         hand: 0,
         pos,
@@ -195,6 +194,7 @@ fn use_on(game: &mut ServerGame<'_>, pos: [i32; 3], sequence: i32) {
     body.i64(i64::from(sequence));
     play::UseItemOn::write(&click, &mut body);
     game.lan_guest_packet(
+        lp,
         A,
         S::CustomPayload(CustomPayload {
             channel: USE_CHANNEL.into(),
@@ -340,15 +340,16 @@ fn spectator_arrival(role: ExecutionRole, mode: Travel) {
     .into();
     mod_platform::testing::with_mods(mods, || {
         with_game_role(fixture_root(), role, |game| {
+          game.with_turn(|game, lp| {
             let scratch = tempfile::tempdir().unwrap();
             game.server.world_root = scratch.path().to_path_buf();
             if role == ExecutionRole::DedicatedServer {
                 game.options.dedicated = Some(Vec::new());
             }
-            game.native_level_opened(Dim::Overworld);
-            game.server_lifecycle_world_ready();
+            game.native_level_opened(lp, Dim::Overworld);
+            game.server_lifecycle_world_ready(lp);
             assert_eq!(std::mem::take(&mut *events.lock().unwrap()), ["authority"]);
-            open_fixture_hub(game);
+            open_fixture_hub(game, lp);
             let out = add_player(game, A);
             let watcher = add_player(game, B);
             game.server
@@ -360,13 +361,13 @@ fn spectator_arrival(role: ExecutionRole, mode: Travel) {
                     guest.game_mode = 3;
                 })
                 .unwrap();
-            prepare_entity_ticking_neighborhood(game, ChunkPos::new(0, 0));
-            game.set_state_named(HIT, "minecraft:end_portal", &[])
+            prepare_entity_ticking_neighborhood(game, lp, ChunkPos::new(0, 0));
+            game.set_state_named(lp, HIT, "minecraft:end_portal", &[])
                 .unwrap();
             assert!(game.server.levels.0.parked_world(Dim::End).is_none());
 
-            use_on(game, HIT, 7);
-            assert_eq!(game.lv.dim, Dim::Overworld);
+            use_on(game, lp, HIT, 7);
+            assert_eq!(lp.common.lv.dim, Dim::Overworld);
             if mode == Travel::Refuse {
                 assert_eq!(*events.lock().unwrap(), ["travel"]);
                 assert!(!game.has_pending_travel(A));
@@ -405,38 +406,37 @@ fn spectator_arrival(role: ExecutionRole, mode: Travel) {
             );
             assert!(!before.iter().any(|p| matches!(p, C::PlayerPosition(_))));
 
-            game.enter_level(Dim::End).unwrap();
+            game.enter_level(lp, Dim::End).unwrap();
             if mode == Travel::ReopenDestination {
                 let index = game.guest_index(A).unwrap();
                 let player =
                     PlayerId::guest(game.server.lan.as_ref().unwrap().hub.guest(A).unwrap());
-                let level = LevelId::loaded(game, Dim::End).unwrap();
+                let level = LevelId::loaded(lp, game, Dim::End).unwrap();
                 let actor = ActorInLevel { player, level };
-                assert!(actor.view_at(game, index).is_some());
-                game.native_level_closed(Dim::End);
-                game.native_level_opened(Dim::End);
-                assert!(actor.view_at(game, index).is_none());
+                assert!(actor.view_at(lp, game, index).is_some());
+                game.native_level_closed(lp, Dim::End);
+                game.native_level_opened(lp, Dim::End);
+                assert!(actor.view_at(lp, game, index).is_none());
                 assert!(game.has_pending_travel(A));
             }
             let [x, y, z] = END_SPAWN;
             let (cx, cz) = (x >> 4, z >> 4);
             for dx in -2..=2 {
                 for dz in -2..=2 {
-                    game.server
-                        .lv
+                    lp.lv
                         .streaming
-                        .insert_remote(&mut game.common.lv.world, Chunk::empty(cx + dx, cz + dz));
+                        .insert_remote(&mut lp.common.lv.world, Chunk::empty(cx + dx, cz + dz));
                 }
             }
-            game.set_state_named([x, y - 2, z], "minecraft:stone", &[])
+            game.set_state_named(lp, [x, y - 2, z], "minecraft:stone", &[])
                 .unwrap();
-            game.set_state_named([x, y - 1, z], "minecraft:dirt", &[])
+            game.set_state_named(lp, [x, y - 1, z], "minecraft:dirt", &[])
                 .unwrap();
-            game.enter_level(Dim::Overworld).unwrap();
-            assert!(game.levels_to_tick().contains(&Dim::End));
+            game.enter_level(lp, Dim::Overworld).unwrap();
+            assert!(game.levels_to_tick(lp).contains(&Dim::End));
             RESUMES.with_borrow_mut(Vec::clear);
             let recording = TicketRecording::start();
-            game.tick_server(true).unwrap();
+            game.tick_server(lp, true).unwrap();
             let tickets = recording.finish();
             RESUMES.with_borrow(|resumes| {
                 let expected_valid = mode != Travel::ReopenDestination;
@@ -456,17 +456,17 @@ fn spectator_arrival(role: ExecutionRole, mode: Travel) {
             });
             let ticket_expected = mode != Travel::ReopenDestination;
             assert_eq!(tickets, [(false, false), (true, ticket_expected)]);
-            game.enter_level(Dim::End).unwrap();
+            game.enter_level(lp, Dim::End).unwrap();
             let expected: &[_] = if mode == Travel::ReopenDestination {
                 &["travel", "load", "load", "platform", "changed"]
             } else {
                 &["travel", "load", "platform", "changed"]
             };
             assert_eq!(*events.lock().unwrap(), expected);
-            assert_eq!(&*game.block_name([x, y - 2, z]), "minecraft:obsidian");
-            assert_eq!(&*game.block_name([x, y - 1, z]), "minecraft:air");
+            assert_eq!(&*game.block_name(lp, [x, y - 2, z]), "minecraft:obsidian");
+            assert_eq!(&*game.block_name(lp, [x, y - 1, z]), "minecraft:air");
             assert_eq!(
-                game.portal_tickets_in(Dim::End)
+                game.portal_tickets_in(lp, Dim::End)
                     .iter()
                     .any(|ticket| ticket.chunk == (cx, cz)),
                 ticket_expected
@@ -505,16 +505,16 @@ fn spectator_arrival(role: ExecutionRole, mode: Travel) {
             );
 
             if mode == Travel::Allow {
-                let destination = LevelId::loaded(game, Dim::End).unwrap();
-                game.server.lv.chunk_ticking.tickets.tick_portal(|_| true);
-                game.enter_level(Dim::Overworld).unwrap();
+                let destination = LevelId::loaded(lp, game, Dim::End).unwrap();
+                lp.lv.chunk_ticking.tickets.tick_portal(|_| true);
+                game.enter_level(lp, Dim::Overworld).unwrap();
                 let chunk = (cx, cz);
-                let active = LevelId::loaded(game, Dim::Overworld).unwrap();
-                game.place_portal_ticket(active, chunk);
-                game.server.lv.chunk_ticking.tickets.tick_portal(|_| true);
-                let before = game.portal_tickets_in(Dim::Overworld).to_vec();
-                game.place_portal_ticket(destination, chunk);
-                assert_eq!(game.portal_tickets_in(Dim::Overworld), before);
+                let active = LevelId::loaded(lp, game, Dim::Overworld).unwrap();
+                game.place_portal_ticket(lp, active, chunk);
+                lp.lv.chunk_ticking.tickets.tick_portal(|_| true);
+                let before = game.portal_tickets_in(lp, Dim::Overworld).to_vec();
+                game.place_portal_ticket(lp, destination, chunk);
+                assert_eq!(game.portal_tickets_in(lp, Dim::Overworld), before);
                 let ticket = game
                     .portal_tickets_in(Dim::End)
                     .iter()
@@ -522,6 +522,7 @@ fn spectator_arrival(role: ExecutionRole, mode: Travel) {
                     .unwrap();
                 assert_eq!(ticket.ticks_left, 300);
             }
+          });
         });
     });
 }
@@ -699,21 +700,22 @@ fn placement_packet_restores_actor_and_source_and_corrects_prediction() {
         .into();
         mod_platform::testing::with_mods(mods, || {
             with_game_role(fixture_root(), ExecutionRole::IntegratedServer, |game| {
+              game.with_turn(|game, lp| {
                 let scratch = tempfile::tempdir().unwrap();
                 game.server.world_root = scratch.path().to_path_buf();
-                game.ensure_datapacks();
+                game.ensure_datapacks(lp);
                 game.build_registries();
-                open_fixture_hub(game);
-                game.register_native_commands();
+                open_fixture_hub(game, lp);
+                game.register_native_commands(lp);
                 let out = add_player(game, A);
                 let watcher = add_player(game, B);
-                game.enter_level(Dim::Nether).unwrap();
-                prepare_entity_ticking_neighborhood(game, ChunkPos::new(0, 0));
-                game.set_state_named(HIT, "minecraft:gold_block", &[])
+                game.enter_level(lp, Dim::Nether).unwrap();
+                prepare_entity_ticking_neighborhood(game, lp, ChunkPos::new(0, 0));
+                game.set_state_named(lp, HIT, "minecraft:gold_block", &[])
                     .unwrap();
-                game.enter_level(Dim::Overworld).unwrap();
-                prepare_entity_ticking_neighborhood(game, ChunkPos::new(0, 0));
-                game.set_state_named(HIT, "minecraft:stone", &[]).unwrap();
+                game.enter_level(lp, Dim::Overworld).unwrap();
+                prepare_entity_ticking_neighborhood(game, lp, ChunkPos::new(0, 0));
+                game.set_state_named(lp, HIT, "minecraft:stone", &[]).unwrap();
                 game.server
                     .lan
                     .as_mut()
@@ -725,7 +727,7 @@ fn placement_packet_restores_actor_and_source_and_corrects_prediction() {
                     .unwrap();
 
                 let first = out().len();
-                use_on(game, [15, 64, 4], 1);
+                use_on(game, lp, [15, 64, 4], 1);
                 assert!(events.lock().unwrap().is_empty());
                 let packets = out();
                 packet_index(&packets[first..], |p| receipt(p, 1) == Some([false, false]));
@@ -734,20 +736,20 @@ fn placement_packet_restores_actor_and_source_and_corrects_prediction() {
                         .iter()
                         .any(|p| matches!(p, C::BlockUpdate(_)))
                 );
-                wire_ack(game, &out, 1);
+                wire_ack(game, lp, &out, 1);
 
-                let size = game.common.lv.border.size();
-                game.common.lv.border.set_size(2.0).unwrap();
+                let size = lp.common.lv.border.size();
+                lp.common.lv.border.set_size(2.0).unwrap();
                 let start = out().len();
-                use_on(game, HIT, 2);
+                use_on(game, lp, HIT, 2);
                 assert!(events.lock().unwrap().is_empty());
                 correction_order(&out()[start..], 2, [false, false], false);
-                game.common.lv.border.set_size(size).unwrap();
-                wire_ack(game, &out, 2);
+                lp.common.lv.border.set_size(size).unwrap();
+                wire_ack(game, lp, &out, 2);
 
                 suppress.store(true, Ordering::Relaxed);
                 let start = out().len();
-                use_on(game, HIT, 3);
+                use_on(game, lp, HIT, 3);
                 correction_order(&out()[start..], 3, [true, true], true);
                 let guest = game.server.lan.as_ref().unwrap().hub.guest(A).unwrap();
                 assert_eq!(
@@ -758,33 +760,33 @@ fn placement_packet_restores_actor_and_source_and_corrects_prediction() {
                     *events.lock().unwrap(),
                     ["click", "nested", "restored", "block"]
                 );
-                assert_eq!(&*game.block_name(BESIDE), "minecraft:air");
+                assert_eq!(&*game.block_name(lp, BESIDE), "minecraft:air");
                 events.lock().unwrap().clear();
                 suppress.store(false, Ordering::Relaxed);
-                wire_ack(game, &out, 3);
+                wire_ack(game, lp, &out, 3);
 
                 let start = out().len();
                 let watcher_start = watcher().len();
                 let _recording = Recording::start();
-                let source = game.server_source();
-                game.with_source(source, |game, lp| {
+                let source = game.server_source(lp);
+                game.with_source(lp, source, |game, lp| {
                     assert!(matches!(
-                        game.native_command_origin(0).unwrap(),
+                        game.native_command_origin(lp, 0).unwrap(),
                         CommandSource::Console { .. }
                     ));
-                    use_on(game, HIT, 4);
+                    use_on(game, lp, HIT, 4);
                     assert!(matches!(
-                        game.native_command_origin(0).unwrap(),
+                        game.native_command_origin(lp, 0).unwrap(),
                         CommandSource::Console { .. }
                     ));
                 });
                 assert!(game.server.command_source.is_none());
-                assert!(game.server.pl.lan_acting.is_none());
+                assert!(lp.pl.lan_acting.is_none());
                 assert_eq!(
                     *events.lock().unwrap(),
                     ["click", "nested", "restored", "block"]
                 );
-                assert_eq!(&*game.block_name(BESIDE), "minecraft:dirt");
+                assert_eq!(&*game.block_name(lp, BESIDE), "minecraft:dirt");
                 let host = game.server.lan.as_ref().unwrap();
                 assert_eq!(
                     host.hub.guest(A).unwrap().inventory[0],
@@ -831,7 +833,7 @@ fn placement_packet_restores_actor_and_source_and_corrects_prediction() {
                         .any(|p| receipt(p, 4).is_some()
                             || matches!(p, C::BlockUpdate(p) if p.pos == HIT || p.pos == BESIDE))
                 );
-                wire_ack(game, &out, 4);
+                wire_ack(game, lp, &out, 4);
                 assert!(
                     !watcher()
                         .iter()
@@ -839,25 +841,25 @@ fn placement_packet_restores_actor_and_source_and_corrects_prediction() {
                             || matches!(p, C::BlockChangedAck(_)))
                 );
 
-                game.as_guest(A, |game, lp| {
-                    game.as_guest(B, |game, lp| {
+                game.as_guest(lp, A, |game, lp| {
+                    game.as_guest(lp, B, |game, lp| {
                         let i = game.guest_index(A).unwrap();
                         let player = PlayerId::guest(
                             game.server.lan.as_ref().unwrap().hub.guest(A).unwrap(),
                         );
-                        let level = LevelId::loaded(game, Dim::Overworld).unwrap();
+                        let level = LevelId::loaded(lp, game, Dim::Overworld).unwrap();
                         let actor = ActorInLevel { player, level };
                         assert_eq!(
-                            actor.with_guest(game, i, A, |_| ()),
+                            actor.with_guest(lp, game, i, A, |_, _| ()),
                             Err(TurnRefused::Nested)
                         );
                     })
                     .unwrap();
-                    assert_eq!(game.server.pl.lan_acting, Some(A));
+                    assert_eq!(lp.pl.lan_acting, Some(A));
                 })
                 .unwrap();
 
-                game.set_state_named(BESIDE, "minecraft:air", &[]).unwrap();
+                game.set_state_named(lp, BESIDE, "minecraft:air", &[]).unwrap();
                 let index = game.guest_index(A).unwrap();
                 let guest = game.server.lan.as_ref().unwrap().hub.guest(A).unwrap();
                 let actor = PlayerId::guest(guest);
@@ -867,7 +869,7 @@ fn placement_packet_restores_actor_and_source_and_corrects_prediction() {
                 game.server.pending_sounds.clear();
                 RESUMES.with_borrow_mut(Vec::clear);
                 COMMAND_ACTORS.with_borrow_mut(Vec::clear);
-                use_on(game, HIT, 5);
+                use_on(game, lp, HIT, 5);
                 assert!(SOUND_PRESENT.get());
                 assert!(game.server.pending_sounds.is_empty());
                 let b = PlayerId::guest(game.server.lan.as_ref().unwrap().hub.guest(B).unwrap());
@@ -878,29 +880,30 @@ fn placement_packet_restores_actor_and_source_and_corrects_prediction() {
                         .any(|(id, valid)| id.player == actor && !valid)
                 }));
                 assert!(actor.view_at(game, index).is_none());
-                assert_eq!(&*game.block_name(BESIDE), "minecraft:dirt");
+                assert_eq!(&*game.block_name(lp, BESIDE), "minecraft:dirt");
 
-                game.native_level_opened(Dim::Overworld);
-                let old = LevelId::loaded(game, Dim::Overworld).unwrap();
+                game.native_level_opened(lp, Dim::Overworld);
+                let old = LevelId::loaded(lp, game, Dim::Overworld).unwrap();
                 game.server.levels.0.clear();
-                assert!(old.view(game).is_none());
-                let reset = LevelId::loaded(game, Dim::Overworld).unwrap();
-                game.native_level_closed(Dim::Overworld);
-                assert!(reset.view(game).is_none());
-                assert!(LevelId::loaded(game, Dim::Overworld).is_none());
-                game.native_level_opened(Dim::Overworld);
-                assert!(reset.view(game).is_none());
-                let opened = LevelId::loaded(game, Dim::Overworld).unwrap();
-                game.native_level_closed(Dim::Overworld);
-                game.server_lifecycle_open_at(WorldEpoch::new(123));
-                let lifecycle = LevelId::loaded(game, Dim::Overworld).unwrap();
+                assert!(old.view(lp, game).is_none());
+                let reset = LevelId::loaded(lp, game, Dim::Overworld).unwrap();
+                game.native_level_closed(lp, Dim::Overworld);
+                assert!(reset.view(lp, game).is_none());
+                assert!(LevelId::loaded(lp, game, Dim::Overworld).is_none());
+                game.native_level_opened(lp, Dim::Overworld);
+                assert!(reset.view(lp, game).is_none());
+                let opened = LevelId::loaded(lp, game, Dim::Overworld).unwrap();
+                game.native_level_closed(lp, Dim::Overworld);
+                game.server_lifecycle_open_at(lp, WorldEpoch::new(123));
+                let lifecycle = LevelId::loaded(lp, game, Dim::Overworld).unwrap();
                 assert_ne!(opened, lifecycle);
-                game.native_level_closed(Dim::Overworld);
+                game.native_level_closed(lp, Dim::Overworld);
                 game.server
                     .levels
                     .0
                     .reset_active_closed_for_test(Dim::Overworld);
-                assert_ne!(LevelId::loaded(game, Dim::Overworld).unwrap(), lifecycle);
+                assert_ne!(LevelId::loaded(lp, game, Dim::Overworld).unwrap(), lifecycle);
+              });
             });
         });
     });
@@ -908,10 +911,11 @@ fn placement_packet_restores_actor_and_source_and_corrects_prediction() {
 
 fn falling_continuation_in_a_moving_level(level_closes: bool) {
     with_game_role(fixture_root(), ExecutionRole::IntegratedServer, |game| {
+      game.with_turn(|game, lp| {
         let scratch = tempfile::tempdir().unwrap();
         game.server.world_root = scratch.path().to_path_buf();
-        game.native_level_opened(Dim::Overworld);
-        game.server_lifecycle_world_ready();
+        game.native_level_opened(lp, Dim::Overworld);
+        game.server_lifecycle_world_ready(lp);
         let sand = game
             .pack
             .assets
@@ -921,14 +925,14 @@ fn falling_continuation_in_a_moving_level(level_closes: bool) {
         let damage = sunrise_sim::falling_block::Damage::falling("minecraft:sand");
         let at = sunrise_core::geometry::Vec3::new(4.5, 70.0, 0.5);
         let id = game
-            .spawn_falling_block_entity(sand, at, Default::default(), true, damage)
+            .spawn_falling_block_entity(lp, sand, at, Default::default(), true, damage)
             .unwrap();
-        let join = game.lv.entities.falling[0].core.join;
-        let outcome = game.with_extracted_falling(0, id, join, |game, lp, owner| {
-            game.enter_level(Dim::Nether).unwrap();
+        let join = lp.common.lv.entities.falling[0].core.join;
+        let outcome = game.with_extracted_falling(lp, 0, id, join, |game, lp, owner| {
+            game.enter_level(lp, Dim::Nether).unwrap();
             if level_closes {
-                game.native_level_closed(Dim::Overworld);
-                game.native_level_opened(Dim::Overworld);
+                game.native_level_closed(lp, Dim::Overworld);
+                game.native_level_opened(lp, Dim::Overworld);
             }
             Some((owner, 7))
         });
@@ -936,9 +940,9 @@ fn falling_continuation_in_a_moving_level(level_closes: bool) {
             .lv
             .entities
             .falling;
-        assert_eq!(game.lv.dim, Dim::Nether);
+        assert_eq!(lp.common.lv.dim, Dim::Nether);
         assert!(
-            game.lv.entities.falling.is_empty(),
+            lp.common.lv.entities.falling.is_empty(),
             "nothing lands in the installed level"
         );
         if level_closes {
@@ -952,6 +956,7 @@ fn falling_continuation_in_a_moving_level(level_closes: bool) {
                 "it goes back to the level it was held out of"
             );
         }
+      });
     });
 }
 
@@ -974,13 +979,15 @@ fn a_falling_block_returns_to_the_level_it_was_held_out_of() {
 
 fn mounted_vehicle_arrival(stale_source: bool) {
     with_game_role(fixture_root(), ExecutionRole::IntegratedServer, |game| {
+      game.with_turn(|game, lp| {
         let scratch = tempfile::tempdir().unwrap();
         game.server.world_root = scratch.path().to_path_buf();
-        game.native_level_opened(Dim::Overworld);
-        game.server_lifecycle_world_ready();
+        game.native_level_opened(lp, Dim::Overworld);
+        game.server_lifecycle_world_ready(lp);
         let id = game.server.next_entity + 1;
         game.server.next_entity += 2;
-        game.lv
+        lp.common
+            .lv
             .entities
             .carts
             .push(sunrise_gameplay_common::game::minecarts::Minecart::new(
@@ -988,17 +995,17 @@ fn mounted_vehicle_arrival(stale_source: bool) {
                 sunrise_gameplay_common::game::minecarts::CartKind::Rideable,
                 sunrise_core::geometry::Vec3::ZERO,
             ));
-        let departure = LevelId::loaded(game, Dim::Overworld).unwrap();
-        game.enter_level(Dim::Nether).unwrap();
-        game.native_joins_flush(false, 0);
-        let arrival = LevelId::loaded(game, Dim::Nether).unwrap();
+        let departure = LevelId::loaded(lp, game, Dim::Overworld).unwrap();
+        game.enter_level(lp, Dim::Nether).unwrap();
+        game.native_joins_flush(lp, false, 0);
+        let arrival = LevelId::loaded(lp, game, Dim::Nether).unwrap();
         if stale_source {
-            game.native_level_closed(Dim::Overworld);
-            game.native_level_opened(Dim::Overworld);
+            game.native_level_closed(lp, Dim::Overworld);
+            game.native_level_opened(lp, Dim::Overworld);
         }
         let at = sunrise_core::geometry::Vec3::new(1.5, 70.0, 1.5);
-        game.arrive_vehicle(departure, arrival, id, at, 0.0);
-        let arrived = game.lv.entities.carts.iter().any(|cart| cart.core.id == id);
+        game.arrive_vehicle(lp, departure, arrival, id, at, 0.0);
+        let arrived = lp.common.lv.entities.carts.iter().any(|cart| cart.core.id == id);
         assert_eq!(arrived, !stale_source);
         assert!(
             game.server.levels.0.parked[&Dim::Overworld]
@@ -1008,6 +1015,7 @@ fn mounted_vehicle_arrival(stale_source: bool) {
                 .iter()
                 .all(|cart| cart.core.id != id || stale_source)
         );
+      });
     });
 }
 

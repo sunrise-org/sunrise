@@ -671,10 +671,10 @@ pub mod passenger_relation_tests {
     pub fn value(game: &crate::game::ServerGame<'_>, i: usize, objective: &str) -> i32 {
         game.score.board.score(&actor(i), objective).unwrap().value
     }
-    pub fn vehicle(game: &mut crate::game::ServerGame<'_>, child: usize, parent: usize) {
-        assert!(game.run_command("scoreboard players set #r h150u 91"));
-        assert!(game.run_command("scoreboard players set #s h150u 17"));
-        assert!(game.run_command(&format!(
+    pub fn vehicle(game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, child: usize, parent: usize) {
+        assert!(game.run_command(lp, "scoreboard players set #r h150u 91"));
+        assert!(game.run_command(lp, "scoreboard players set #s h150u 17"));
+        assert!(game.run_command(lp, &format!(
             "execute store result score #r h150u store success score #s h150u as {} on vehicle if entity @s[nbt={{UUID:[I;150,2,0,{parent}]}}]", actor(child)
         )));
         assert_eq!(game.score.board.score("#r", "h150u").unwrap().value, 1);

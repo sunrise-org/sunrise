@@ -1392,6 +1392,7 @@ pub(in crate::game) mod setup_anim_tests {
                 mod_api::HookId::HumanoidSetupAnim
             ));
             super::super::native_entity_refs::tests::with_client_game(|game| {
+            game.with_here(|game, lp| {
                 let mut stand = ArmorStand::new(73, Vec3::ZERO, 0.0);
                 stand.show_arms = true;
                 stand.pitch = 30.0;
@@ -1399,7 +1400,7 @@ pub(in crate::game) mod setup_anim_tests {
                 stand.pose = [[10.0, 20.0, 30.0]; 6];
                 let model = game.client.armor_stand_assets.0.main.as_ref().unwrap();
                 let mut poses = Poses::new(model);
-                game.setup_armor_stand_pose(&stand, 0.5, &mut poses);
+                game.setup_armor_stand_pose(lp, &stand, 0.5, &mut poses);
                 for name in [
                     "head",
                     "body",
@@ -1421,6 +1422,7 @@ pub(in crate::game) mod setup_anim_tests {
                 }
                 let mut verts = Vec::new();
                 game.armor_stand_vertices(
+                    lp,
                     &stand,
                     Some(0.5),
                     glam::Mat4::IDENTITY,
@@ -1429,6 +1431,7 @@ pub(in crate::game) mod setup_anim_tests {
                     &mut verts,
                 );
                 assert!(!verts.is_empty());
+            });
             });
         });
         assert_eq!(HEARD.load(Ordering::Relaxed), 2);
@@ -1564,10 +1567,12 @@ pub(in crate::game) mod setup_anim_tests {
             );
             let mut game_holder = None;
             super::super::native_entity_refs::tests::with_client_game(|game| {
+              game.with_here(|game, lp| {
                 // Baseline: scoped empty layer table (helmet + chestplate both draw once).
-                game.with_resolved_entity_layers(&rows, &std::collections::BTreeMap::new(), || {
+                game.with_resolved_entity_layers(lp, &rows, &std::collections::BTreeMap::new(), || {
                     let mut baseline = Vec::new();
                     game.armor_stand_vertices_with_camera(
+                        lp,
                         &stand,
                         Some((0.0, test_camera)),
                         base,
@@ -1587,10 +1592,12 @@ pub(in crate::game) mod setup_anim_tests {
                     .into(),
                     || {
                         game.with_resolved_entity_layers(
+                            lp,
                             &rows,
                             &std::collections::BTreeMap::new(),
                             || {
                                 game.armor_stand_vertices_with_camera(
+                                    lp,
                                     &stand,
                                     Some((0.0, test_camera)),
                                     base,
@@ -1603,6 +1610,7 @@ pub(in crate::game) mod setup_anim_tests {
                     },
                 );
                 game_holder = Some(());
+              });
             });
             assert!(game_holder.is_some());
             (plain_verts, layered_verts)

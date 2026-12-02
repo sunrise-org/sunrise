@@ -125,7 +125,7 @@ impl ServerGame<'_> {
         let (before, count) = self.count_opener(lp, key, open);
         let edge = (before == 0) != (count == 0);
         if edge {
-            self.set_bool_prop(lp, 
+            self.set_bool_prop(lp,
                 key,
                 "open",
                 count > 0,
@@ -586,7 +586,7 @@ impl ServerGame<'_> {
         let m = &mut lp.common.lv.entities.mobs[index];
         let at = [m.core.position.x, m.core.position.y, m.core.position.z];
         m.damage(
-            crate::game::server_side::entity_server::damage_level_of!(lp; 
+            crate::game::server_side::entity_server::damage_level_of!(lp;
                 self,
                 &sunrise_sim::health::NO_ATTACK,
                 no_push,
@@ -770,30 +770,33 @@ pub mod conduit_target_tests {
     //! then spits a nautilus particle at the mob.
 
     /// A conduit in a loaded chunk.
-    pub fn setup(game: &mut crate::game::ServerGame<'_>) {
+    pub fn setup(game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn) {
         for command in [
             "difficulty normal",
             "forceload add 0 0",
             "setblock 8 100 8 minecraft:conduit",
         ] {
-            assert!(game.run_command(command), "{command}");
+            assert!(game.run_command(lp, command), "{command}");
         }
     }
 
     /// A mob of `kind` beside the conduit, in the water.
-    pub fn summon(game: &mut crate::game::ServerGame<'_>, kind: &str) -> u32 {
-        assert!(game.run_command(&format!("summon minecraft:{kind} 4.5 100 8.5")));
-        let id = game.lv.entities.mobs.last().unwrap().core.id;
-        game.lv.entities.mobs.last_mut().unwrap().fluids.in_water = true;
+    pub fn summon(
+        game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, kind: &str,
+    ) -> u32 {
+        assert!(game.run_command(lp, &format!("summon minecraft:{kind} 4.5 100 8.5")));
+        let id = lp.common.lv.entities.mobs.last().unwrap().core.id;
+        lp.common.lv.entities.mobs.last_mut().unwrap().fluids.in_water = true;
         id
     }
 
     pub fn attack_conduit_for_test(
         game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         hunting: bool,
     ) {
-        game.conduit_attack(&mut super::ConduitServer::default(), pos, hunting);
+        game.conduit_attack(lp, &mut super::ConduitServer::default(), pos, hunting);
     }
 }
 

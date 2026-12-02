@@ -1062,8 +1062,8 @@ mod tests {
         }
         let mut resources = None;
         let mut fixture = crate::game::game_tests::tests::server_game(&mut resources);
-        let game = fixture.game_mut();
-        let _rx = host_for(game);
+        fixture.game_mut().with_turn(|game, lp| {
+        let _rx = host_for(game, lp);
         game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
             g.dimension = "minecraft:overworld".into();
             g.yaw = 15.0;
@@ -1085,8 +1085,8 @@ mod tests {
             })
             .expect("UseItem preserves non-finite float bits on the wire");
             let decoded = Serverbound::decode(sb::USE_ITEM, &built.body).unwrap();
-            let before_proj = game.common.lv.entities.projectiles.len();
-            game.lan_guest_packet(1, decoded);
+            let before_proj = lp.common.lv.entities.projectiles.len();
+            game.lan_guest_packet(lp, 1, decoded);
 
             let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
             assert_eq!(guest.yaw, want_yaw, "sequence {sequence}");
@@ -1097,11 +1097,11 @@ mod tests {
                 "sequence {sequence} still uses the held snowball"
             );
             assert_eq!(
-                game.common.lv.entities.projectiles.len(),
+                lp.common.lv.entities.projectiles.len(),
                 before_proj + 1,
                 "sequence {sequence} spawns a snowball"
             );
-            let proj = game.common.lv.entities.projectiles.last().unwrap();
+            let proj = lp.common.lv.entities.projectiles.last().unwrap();
             assert!(
                 proj.core.velocity.x.is_finite()
                     && proj.core.velocity.y.is_finite()
@@ -1110,5 +1110,6 @@ mod tests {
                 proj.core.velocity
             );
         }
+        });
     }
 }

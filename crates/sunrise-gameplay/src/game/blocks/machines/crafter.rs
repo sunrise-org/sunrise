@@ -314,65 +314,68 @@ pub(in crate::game) mod tests {
         let mut resources = None;
         let mut fixture = server_game(&mut resources);
         let game = fixture.game_mut();
-        let key = (2, 4, 3);
-        let state = game
-            .pack
-            .assets
-            .registry
-            .default_state("minecraft:crafter")
-            .unwrap();
-        game.lv.world.set(key.0, key.1, key.2, state).unwrap();
-        let mut crafter = Crafter::default();
-        crafter.set_slot_state(3, false);
-        game.lv
-            .world
-            .block_entities
-            .insert(key, BlockEntity::Crafter(crafter));
-        crate::game::server_side::native_item_places::tests::open_to_lan(game);
-        let (mut player, _output) =
-            sunrise_gameplay_common::game::server_side::native_sound_refs::tests::guest(
-                1,
-                2123,
-                [2.5, 4.0, 3.5],
+        game.with_turn(|game, lp| {
+            let key = (2, 4, 3);
+            let state = game
+                .pack
+                .assets
+                .registry
+                .default_state("minecraft:crafter")
+                .unwrap();
+            lp.common.lv.world.set(key.0, key.1, key.2, state).unwrap();
+            let mut crafter = Crafter::default();
+            crafter.set_slot_state(3, false);
+            lp.common
+                .lv
+                .world
+                .block_entities
+                .insert(key, BlockEntity::Crafter(crafter));
+            crate::game::server_side::native_item_places::tests::open_to_lan(game, lp);
+            let (mut player, _output) =
+                sunrise_gameplay_common::game::server_side::native_sound_refs::tests::guest(
+                    1,
+                    2123,
+                    [2.5, 4.0, 3.5],
+                );
+            player.menu = Some(sunrise_sim::lan::menu::Menu {
+                window: 1,
+                active_chest: None,
+                kind: 0,
+                registry_id: "minecraft:crafter_3x3".into(),
+                pos: Some(key),
+                slots: sunrise_sim::lan::menu::Slots::Block(key),
+                size: 10,
+                state: 0,
+                sent: vec![None; 46],
+                drag: None,
+                sent_data: vec![],
+                reported_unsent_data_len: None,
+                blockless_data: Vec::new(),
+                mod_type: None,
+                craft: None,
+                links: vec![],
+                asks_still_valid: false,
+                opening_item: None,
+                block_openers: sunrise_sim::lan::menu::Slots::Block(key)
+                    .block_openers(&lp.common.lv.world, Some(key)),
+                opener_block: Some("minecraft:crafter".into()),
+                removed: false,
+                slot_changed_seen: None,
+            });
+            game.server.lan.as_mut().unwrap().hub.guests.push(player);
+            lp.common.lv.world.modified.clear();
+
+            game.lan_crafter_slot_state(lp, 1, 1, 3, true);
+
+            let Some(BlockEntity::Crafter(c)) = lp.common.lv.world.block_entities.get(&key) else {
+                panic!("no crafter");
+            };
+            assert!(!c.disabled[3], "the click enabled the slot");
+            assert!(
+                lp.common.lv.world.modified.contains(&(0, 0)),
+                "the toggled slot left the chunk unmarked"
             );
-        player.menu = Some(sunrise_sim::lan::menu::Menu {
-            window: 1,
-            active_chest: None,
-            kind: 0,
-            registry_id: "minecraft:crafter_3x3".into(),
-            pos: Some(key),
-            slots: sunrise_sim::lan::menu::Slots::Block(key),
-            size: 10,
-            state: 0,
-            sent: vec![None; 46],
-            drag: None,
-            sent_data: vec![],
-            reported_unsent_data_len: None,
-            blockless_data: Vec::new(),
-            mod_type: None,
-            craft: None,
-            links: vec![],
-            asks_still_valid: false,
-            opening_item: None,
-            block_openers: sunrise_sim::lan::menu::Slots::Block(key)
-                .block_openers(&game.lv.world, Some(key)),
-            opener_block: Some("minecraft:crafter".into()),
-            removed: false,
-            slot_changed_seen: None,
         });
-        game.server.lan.as_mut().unwrap().hub.guests.push(player);
-        game.lv.world.modified.clear();
-
-        game.lan_crafter_slot_state(1, 1, 3, true);
-
-        let Some(BlockEntity::Crafter(c)) = game.lv.world.block_entities.get(&key) else {
-            panic!("no crafter");
-        };
-        assert!(!c.disabled[3], "the click enabled the slot");
-        assert!(
-            game.lv.world.modified.contains(&(0, 0)),
-            "the toggled slot left the chunk unmarked"
-        );
     }
     #[test]
     fn hoppers_fill_the_smaller_stacks_first() {
@@ -422,51 +425,58 @@ pub(in crate::game) mod tests {
         let mut resources = None;
         let mut fixture = server_game(&mut resources);
         let game = fixture.game_mut();
-        let at = Vec3::new(9.5, 64.0, 8.5);
-        for kind in [CartKind::Chest, CartKind::Hopper] {
-            game.lv.entities.carts.clear();
-            game.lv.entities.boats.clear();
-            game.lv.entities.carts.push(Minecart::new(1, kind, at));
+        game.with_turn(|game, lp| {
+            let at = Vec3::new(9.5, 64.0, 8.5);
+            for kind in [CartKind::Chest, CartKind::Hopper] {
+                lp.common.lv.entities.carts.clear();
+                lp.common.lv.entities.boats.clear();
+                lp.common.lv.entities.carts.push(Minecart::new(1, kind, at));
+                game.crafter_eject(
+                    lp,
+                    (8, 64, 8),
+                    Direction::East,
+                    ItemStack::new("minecraft:pumpkin_pie", 3),
+                    "minecraft:pumpkin_pie",
+                );
+                let cart = lp
+                    .common
+                    .lv
+                    .entities
+                    .carts
+                    .first()
+                    .expect("the cart is still there");
+                assert_eq!(cart.items[0].as_ref().map(|s| s.count), Some(3));
+                assert!(
+                    lp.common.lv.entities.dropped.is_empty(),
+                    "nothing is dropped beside it"
+                );
+            }
+            lp.common.lv.entities.carts.clear();
+            lp.common
+                .lv
+                .entities
+                .boats
+                .push(Boat::new(1, Arc::from("oak"), at, 0.0).with_chest());
             game.crafter_eject(
+                lp,
                 (8, 64, 8),
                 Direction::East,
                 ItemStack::new("minecraft:pumpkin_pie", 3),
                 "minecraft:pumpkin_pie",
             );
-            let cart = game
+            let boat = lp
+                .common
                 .lv
                 .entities
-                .carts
+                .boats
                 .first()
-                .expect("the cart is still there");
-            assert_eq!(cart.items[0].as_ref().map(|s| s.count), Some(3));
+                .expect("the boat is still there");
+            assert_eq!(boat.items[0].as_ref().map(|s| s.count), Some(3));
             assert!(
-                game.lv.entities.dropped.is_empty(),
+                lp.common.lv.entities.dropped.is_empty(),
                 "nothing is dropped beside it"
             );
-        }
-        game.lv.entities.carts.clear();
-        game.lv
-            .entities
-            .boats
-            .push(Boat::new(1, Arc::from("oak"), at, 0.0).with_chest());
-        game.crafter_eject(
-            (8, 64, 8),
-            Direction::East,
-            ItemStack::new("minecraft:pumpkin_pie", 3),
-            "minecraft:pumpkin_pie",
-        );
-        let boat = game
-            .lv
-            .entities
-            .boats
-            .first()
-            .expect("the boat is still there");
-        assert_eq!(boat.items[0].as_ref().map(|s| s.count), Some(3));
-        assert!(
-            game.lv.entities.dropped.is_empty(),
-            "nothing is dropped beside it"
-        );
+        });
     }
     /// One transfer into a composter is one item, however big the stack: the
     /// `InputContainer` is `changed` after it composts, and its
@@ -478,29 +488,33 @@ pub(in crate::game) mod tests {
         let mut resources = None;
         let mut fixture = server_game(&mut resources);
         let game = fixture.game_mut();
-        let pos = (8, 63, 8);
-        let state = game
-            .pack
-            .assets
-            .registry
-            .default_state("minecraft:composter")
-            .unwrap();
-        game.lv.world.set(pos.0, pos.1, pos.2, state).unwrap();
-        // Pumpkin pie composts one layer always (`compostable/always_add_one`).
-        game.crafter_eject(
-            (8, 64, 8),
-            Direction::Down,
-            ItemStack::new("minecraft:pumpkin_pie", 9),
-            "minecraft:pumpkin_pie",
-        );
-        assert_eq!(game.composter_level([pos.0, pos.1, pos.2]), Some(1));
-        let dropped: Vec<(String, u32)> = game
-            .lv
-            .entities
-            .dropped
-            .iter()
-            .map(|d| (d.stack.item.to_string(), d.stack.count))
-            .collect();
-        assert_eq!(dropped, [("minecraft:pumpkin_pie".to_owned(), 8)]);
+        game.with_turn(|game, lp| {
+            let pos = (8, 63, 8);
+            let state = game
+                .pack
+                .assets
+                .registry
+                .default_state("minecraft:composter")
+                .unwrap();
+            lp.common.lv.world.set(pos.0, pos.1, pos.2, state).unwrap();
+            // Pumpkin pie composts one layer always (`compostable/always_add_one`).
+            game.crafter_eject(
+                lp,
+                (8, 64, 8),
+                Direction::Down,
+                ItemStack::new("minecraft:pumpkin_pie", 9),
+                "minecraft:pumpkin_pie",
+            );
+            assert_eq!(game.composter_level(lp, [pos.0, pos.1, pos.2]), Some(1));
+            let dropped: Vec<(String, u32)> = lp
+                .common
+                .lv
+                .entities
+                .dropped
+                .iter()
+                .map(|d| (d.stack.item.to_string(), d.stack.count))
+                .collect();
+            assert_eq!(dropped, [("minecraft:pumpkin_pie".to_owned(), 8)]);
+        });
     }
 }

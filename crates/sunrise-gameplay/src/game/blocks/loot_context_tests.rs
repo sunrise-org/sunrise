@@ -13,50 +13,58 @@ use sunrise_level::chunk::Chunk;
 
 /// Runs `test` in a game whose world pack adds `tables` (`namespace/path` and JSON), with
 /// the chunk at the origin loaded and a stone floor at y 99.
-fn with_tables(name: &str, tables: &[(&str, &str)], test: impl FnOnce(&mut ServerGame<'_>)) {
+fn with_tables(
+    name: &str,
+    tables: &[(&str, &str)],
+    test: impl FnOnce(&mut ServerGame<'_>, &mut crate::game::server_side::ServerTurn),
+) {
     crate::game::native_entity_refs::tests::with_game(|game| {
-        let root = std::env::temp_dir().join(format!("loot-context-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        game.options.game_dir = Some(root.join("game"));
-        game.build_registries();
-        game.set_allow_commands(true);
-        game.lv
-            .world
-            .chunks
-            .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        game.lv
-            .block_ticks
-            .add_empty_chunk(ChunkPos::new(0, 0))
+        game.with_turn(|game, lp| {
+            let root = std::env::temp_dir().join(format!("loot-context-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&root);
+            game.options.game_dir = Some(root.join("game"));
+            game.build_registries();
+            game.set_allow_commands(true);
+            lp.common
+                .lv
+                .world
+                .chunks
+                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+            lp.common
+                .lv
+                .block_ticks
+                .add_empty_chunk(ChunkPos::new(0, 0))
+                .unwrap();
+            game.server.world_root = root.join("world");
+            let pack = game.server.world_root.join("datapacks/context");
+            std::fs::create_dir_all(&pack).unwrap();
+            std::fs::write(
+                pack.join("pack.mcmeta"),
+                r#"{"pack":{"description":"loot context fixture"}}"#,
+            )
             .unwrap();
-        game.server.world_root = root.join("world");
-        let pack = game.server.world_root.join("datapacks/context");
-        std::fs::create_dir_all(&pack).unwrap();
-        std::fs::write(
-            pack.join("pack.mcmeta"),
-            r#"{"pack":{"description":"loot context fixture"}}"#,
-        )
-        .unwrap();
-        for (id, json) in tables {
-            let (namespace, path) = id.split_once('/').unwrap();
-            let file = pack.join(format!("data/{namespace}/loot_table/{path}.json"));
-            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-            std::fs::write(file, json).unwrap();
-        }
-        std::fs::write(
-            game.server.world_root.join("datapacks.json"),
-            r#"{"enabled":["vanilla","file/context"],"disabled":[]}"#,
-        )
-        .unwrap();
-        let stack = game.reload_datapacks(false, &[]).unwrap();
-        game.server.world_tables.0 = game
-            .stage_world_tables(&stack, false, &game.options.resources.clone())
-            .unwrap()
-            .tables;
-        game.ensure_datapacks();
-        assert!(game.run_command("forceload add 0 0 15 15"));
-        assert!(game.run_command("fill 0 99 0 15 99 15 stone"));
-        test(game);
-        let _ = std::fs::remove_dir_all(&root);
+            for (id, json) in tables {
+                let (namespace, path) = id.split_once('/').unwrap();
+                let file = pack.join(format!("data/{namespace}/loot_table/{path}.json"));
+                std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+                std::fs::write(file, json).unwrap();
+            }
+            std::fs::write(
+                game.server.world_root.join("datapacks.json"),
+                r#"{"enabled":["vanilla","file/context"],"disabled":[]}"#,
+            )
+            .unwrap();
+            let stack = game.reload_datapacks(lp, false, &[]).unwrap();
+            game.server.world_tables.0 = game
+                .stage_world_tables(lp, &stack, false, &game.options.resources.clone())
+                .unwrap()
+                .tables;
+            game.ensure_datapacks(lp);
+            assert!(game.run_command(lp, "forceload add 0 0 15 15"));
+            assert!(game.run_command(lp, "fill 0 99 0 15 99 15 stone"));
+            test(game, lp);
+            let _ = std::fs::remove_dir_all(&root);
+        });
     });
 }
 
@@ -84,9 +92,9 @@ fn match_block_reads_the_block_entitys_full_data() {
         {"rolls":1,"entries":[{"type":"minecraft:item","name":"minecraft:apple"}],
          "condition":{"type":"minecraft:match_block","blocks":"minecraft:stone"}}
     ]}"#;
-    with_tables("match", &[("minecraft/blocks/chest", CHEST)], |game| {
-        assert!(game.run_command("setblock 4 100 4 minecraft:chest"));
-        assert!(game.run_command("setblock 6 100 4 minecraft:chest"));
+    with_tables("match", &[("minecraft/blocks/chest", CHEST)], |game, lp| {
+        assert!(game.run_command(lp, "setblock 4 100 4 minecraft:chest"));
+        assert!(game.run_command(lp, "setblock 6 100 4 minecraft:chest"));
         // The chest at 4 was loaded from a save that kept a stored component patch, as a
         // chest placed from an item with custom data keeps it (`BlockEntity.components`).
         let stored = Tag::compound([
@@ -103,19 +111,21 @@ fn match_block_reads_the_block_entitys_full_data() {
                 )]),
             ),
         ]);
-        game.lv.world.with_chunk_extras((4, 100, 4), |extras| {
+        lp.common.lv.world.with_chunk_extras((4, 100, 4), |extras| {
             extras.block_entity_sources.push(((4, 100, 4), stored))
         });
-        let drops = |game: &mut ServerGame<'_>, x: i32| {
+        let drops = |game: &mut ServerGame<'_>,
+                     lp: &mut crate::game::server_side::ServerTurn,
+                     x: i32| {
             let at = BlockPos::new(x, 100, 4);
-            let state = game.lv.world.block(x, 100, 4);
-            game.with_level(|_, level, _| block_drops_of(level, at, state, None, None))
+            let state = lp.common.lv.world.block(x, 100, 4);
+            game.with_level(lp, |_, level, _| block_drops_of(level, at, state, None, None))
         };
         assert_eq!(
-            names(&drops(game, 4)),
+            names(&drops(game, lp, 4)),
             ["minecraft:diamond", "minecraft:gold_ingot"]
         );
-        assert!(drops(game, 6).is_empty());
+        assert!(drops(game, lp, 6).is_empty());
     });
 }
 
@@ -137,11 +147,11 @@ fn location_check_reads_the_level_at_the_roll_origin() {
          "condition":{"type":"minecraft:location_check",
             "predicate":{"position":{"y":{"min":1000}}}}}
     ]}"#;
-    with_tables("where", &[("test/where", WHERE)], |game| {
+    with_tables("where", &[("test/where", WHERE)], |game, lp| {
         let mut roll = |origin| {
             names(
                 &game
-                    .roll_table_at("test:where", origin, None, None)
+                    .roll_table_at(lp, "test:where", origin, None, None)
                     .unwrap(),
             )
             .join(",")
@@ -185,11 +195,11 @@ fn location_check_reads_the_offset_block_entitys_full_data() {
     with_tables(
         "offset",
         &[("test/near", &near), ("minecraft/blocks/stone", &stone)],
-        |game| {
-            assert!(game.run_command("setblock 4 100 4 minecraft:chest"));
-            assert!(game.run_command("setblock 5 100 4 minecraft:stone"));
-            assert!(game.run_command("setblock 4 100 8 minecraft:chest"));
-            assert!(game.run_command("setblock 5 100 8 minecraft:stone"));
+        |game, lp| {
+            assert!(game.run_command(lp, "setblock 4 100 4 minecraft:chest"));
+            assert!(game.run_command(lp, "setblock 5 100 4 minecraft:stone"));
+            assert!(game.run_command(lp, "setblock 4 100 8 minecraft:chest"));
+            assert!(game.run_command(lp, "setblock 5 100 8 minecraft:stone"));
             let stored = Tag::compound([
                 ("id", Tag::String("minecraft:chest".into())),
                 ("x", Tag::Int(4)),
@@ -204,26 +214,26 @@ fn location_check_reads_the_offset_block_entitys_full_data() {
                     )]),
                 ),
             ]);
-            game.lv.world.with_chunk_extras((4, 100, 4), |extras| {
+            lp.common.lv.world.with_chunk_extras((4, 100, 4), |extras| {
                 extras.block_entity_sources.push(((4, 100, 4), stored))
             });
-            let level = game.level("minecraft:overworld").unwrap();
+            let level = game.level(lp, "minecraft:overworld").unwrap();
             let both = ["minecraft:diamond", "minecraft:gold_ingot"];
             for (z, expected) in [(4, &both[..]), (8, &[][..])] {
                 let origin = [5.5, 100.5, f64::from(z) + 0.5];
-                let rolled = game.roll_table_at("test:near", Some(origin), None, None);
+                let rolled = game.roll_table_at(lp, "test:near", Some(origin), None, None);
                 assert_eq!(
                     names(&rolled.unwrap()),
                     expected,
                     "the game's roll at z {z}"
                 );
-                let rolled = game.level_roll_loot(level, "test:near", origin, None, None);
+                let rolled = game.level_roll_loot(lp, level, "test:near", origin, None, None);
                 assert_eq!(
                     names(&rolled.unwrap()),
                     expected,
                     "LevelRef::roll_loot at z {z}"
                 );
-                let dropped = game.level_block_drops(level, [5, 100, z], None, None);
+                let dropped = game.level_block_drops(lp, level, [5, 100, z], None, None);
                 assert_eq!(
                     names(&dropped.unwrap()),
                     expected,
@@ -312,8 +322,8 @@ fn weather_check_through_loot_place_at_picks_the_vanilla_drop() {
     mod_platform::__private::test_platform::install();
     let loot = weather_loot_data(TABLE);
     with_game(|game| {
-        game.lv.world.weather.rain_level = (0.2_f32, 0.2_f32);
-        let place = game.common.loot_place_at([2.5, 100.5, 2.5], None);
+        lp.common.lv.world.weather.rain_level = (0.2_f32, 0.2_f32);
+        let place = game.common.loot_place_at(&lp.common, [2.5, 100.5, 2.5], None);
         assert_eq!(place.level.as_ref().map(|level| level.raining), Some(true));
         let mut random = sunrise_core::random::LegacyRandom::new(1);
         let drops = sunrise_world::loot::with_native_loot_place(place, || {

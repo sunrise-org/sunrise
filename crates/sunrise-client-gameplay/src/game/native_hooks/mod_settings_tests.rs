@@ -141,7 +141,7 @@ fn single_owner_reads_writes_reloads_exact_f64_and_contains_callback_panics() {
         let beta_on = mod_api::__private::setting_key_by_name("beta", "on").unwrap();
         let foreign = mod_api::__private::setting_key("ghost", 999);
 
-        with_client_game(|game| {
+        with_client_game(|game| game.with_here(|game, lp| {
             game.client.settings.mods.installed = vec![Installed {
                 id: "alpha".into(),
                 title: "Alpha".into(),
@@ -201,7 +201,7 @@ fn single_owner_reads_writes_reloads_exact_f64_and_contains_callback_panics() {
                 registered_setting_keys(),
             );
             game.common.loop_context = Arc::new(load.captured_loop_context(LoopSide::Client));
-            game.sync_native_settings_from_loop_context();
+            game.sync_native_settings_from_loop_context(lp);
             let registered_settings = game.native_page_settings("alpha");
             game.client.settings.mods.installed[0]
                 .native
@@ -238,7 +238,7 @@ fn single_owner_reads_writes_reloads_exact_f64_and_contains_callback_panics() {
             // Options > Mods sends its clicked row through the same persist-and-notify path.
             ui_row_mut(game, "on").click();
             let on_index = ui_setting_index(game, "on");
-            game.native_setting_event(0, on_index);
+            game.native_setting_event(lp, 0, on_index);
             assert_eq!(game.setting_bool(alpha_on), Ok(false));
             let on_file = root.join("alpha/on");
             assert_eq!(fs::read_to_string(&on_file).unwrap(), "false");
@@ -254,20 +254,20 @@ fn single_owner_reads_writes_reloads_exact_f64_and_contains_callback_panics() {
             fs::create_dir(&on_file).unwrap();
             ui_row_mut(game, "on").click();
             let on_index = ui_setting_index(game, "on");
-            game.native_setting_event(0, on_index);
+            game.native_setting_event(lp, 0, on_index);
             assert_eq!(*ui_row(game, "on"), NativeSettingValue::Toggle(false));
             assert_eq!(game.setting_bool(alpha_on), Ok(false));
             fs::remove_dir(&on_file).unwrap();
             fs::write(&on_file, "false").unwrap();
             assert_eq!(
-                game.set_setting(alpha_on, SettingValue::Toggle(false)),
+                game.set_setting(lp, alpha_on, SettingValue::Toggle(false)),
                 Ok(false)
             );
             assert_eq!(alpha_seen.lock().unwrap().len(), 1);
 
             // Exact comparison distinguishes the two zeroes, as OptionInstance.set does.
             assert_eq!(
-                game.set_setting(alpha_scale, SettingValue::Range(-0.0)),
+                game.set_setting(lp, alpha_scale, SettingValue::Range(-0.0)),
                 Ok(true)
             );
             assert_eq!(
@@ -283,11 +283,11 @@ fn single_owner_reads_writes_reloads_exact_f64_and_contains_callback_panics() {
 
             // Invalid kind or out-of-range write refuses without changing live state.
             assert_eq!(
-                game.set_setting(alpha_scale, SettingValue::Range(99.0)),
+                game.set_setting(lp, alpha_scale, SettingValue::Range(99.0)),
                 Err(SettingAccessError::InvalidValue)
             );
             assert_eq!(
-                game.set_setting(alpha_scale, SettingValue::Toggle(true)),
+                game.set_setting(lp, alpha_scale, SettingValue::Toggle(true)),
                 Err(SettingAccessError::WrongKind)
             );
             assert_eq!(
@@ -309,7 +309,7 @@ fn single_owner_reads_writes_reloads_exact_f64_and_contains_callback_panics() {
                 registered_setting_keys(),
             );
             game.common.loop_context = Arc::new(reload.captured_loop_context(LoopSide::Client));
-            game.sync_native_settings_from_loop_context();
+            game.sync_native_settings_from_loop_context(lp);
             assert_eq!(game.setting_bool(alpha_on), Ok(true));
             assert_eq!(game.setting_choice(alpha_mode), Ok(1));
             assert_eq!(
@@ -323,11 +323,11 @@ fn single_owner_reads_writes_reloads_exact_f64_and_contains_callback_panics() {
             // A non-default dependent value survives an Options close/reopen while its
             // controlling choice keeps the row hidden, then remains available when shown.
             assert_eq!(
-                game.set_setting(alpha_scale, SettingValue::Range(0.5)),
+                game.set_setting(lp, alpha_scale, SettingValue::Range(0.5)),
                 Ok(true)
             );
             assert_eq!(
-                game.set_setting(alpha_mode, SettingValue::Choice(0)),
+                game.set_setting(lp, alpha_mode, SettingValue::Choice(0)),
                 Ok(true)
             );
             let reopen = LoadContext::new_with_registered(
@@ -337,7 +337,7 @@ fn single_owner_reads_writes_reloads_exact_f64_and_contains_callback_panics() {
                 registered_setting_keys(),
             );
             game.common.loop_context = Arc::new(reopen.captured_loop_context(LoopSide::Client));
-            game.sync_native_settings_from_loop_context();
+            game.sync_native_settings_from_loop_context(lp);
             assert_eq!(game.setting_choice(alpha_mode), Ok(0));
             assert_eq!(game.setting_f64(alpha_scale), Ok(0.5));
             let reopened_page = game.native_page_settings("alpha");
@@ -363,7 +363,7 @@ fn single_owner_reads_writes_reloads_exact_f64_and_contains_callback_panics() {
                 }
             );
             assert_eq!(
-                game.set_setting(alpha_mode, SettingValue::Choice(1)),
+                game.set_setting(lp, alpha_mode, SettingValue::Choice(1)),
                 Ok(true)
             );
             let shown_scale = game
@@ -377,7 +377,7 @@ fn single_owner_reads_writes_reloads_exact_f64_and_contains_callback_panics() {
             alpha_seen.lock().unwrap().clear();
             fs::write(root.join("alpha/on"), "false").unwrap();
             fs::write(root.join("alpha/mode"), "0").unwrap();
-            game.refresh_native_settings_owner(&root, "alpha");
+            game.refresh_native_settings_owner(lp, &root, "alpha");
             assert_eq!(game.setting_bool(alpha_on), Ok(false));
             assert_eq!(game.setting_choice(alpha_mode), Ok(0));
             assert_eq!(
@@ -391,14 +391,14 @@ fn single_owner_reads_writes_reloads_exact_f64_and_contains_callback_panics() {
             // A panic disables only alpha's setting_changed callback. Its live write stands,
             // and beta continues to receive its own changes through the shared dispatch.
             assert_eq!(
-                game.set_setting(alpha_on, SettingValue::Toggle(true)),
+                game.set_setting(lp, alpha_on, SettingValue::Toggle(true)),
                 Ok(true)
             );
             let seen_before_panic = alpha_seen.lock().unwrap().len();
             let _ = mod_api::__private::take_hook_panics();
             alpha_panic.store(true, Ordering::Relaxed);
             assert_eq!(
-                game.set_setting(alpha_on, SettingValue::Toggle(false)),
+                game.set_setting(lp, alpha_on, SettingValue::Toggle(false)),
                 Ok(true)
             );
             assert_eq!(game.setting_bool(alpha_on), Ok(false));
@@ -412,17 +412,17 @@ fn single_owner_reads_writes_reloads_exact_f64_and_contains_callback_panics() {
 
             alpha_panic.store(false, Ordering::Relaxed);
             assert_eq!(
-                game.set_setting(alpha_on, SettingValue::Toggle(true)),
+                game.set_setting(lp, alpha_on, SettingValue::Toggle(true)),
                 Ok(true)
             );
             assert_eq!(*ui_row(game, "on"), NativeSettingValue::Toggle(true));
             assert_eq!(alpha_seen.lock().unwrap().len(), seen_before_panic);
             assert_eq!(
-                game.set_setting(beta_on, SettingValue::Toggle(false)),
+                game.set_setting(lp, beta_on, SettingValue::Toggle(false)),
                 Ok(true)
             );
             assert_eq!(beta_calls.load(Ordering::Relaxed), 1);
-        });
+        }));
     });
 }
 

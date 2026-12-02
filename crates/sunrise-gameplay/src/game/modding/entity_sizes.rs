@@ -138,7 +138,7 @@ pub(in crate::game) mod tests {
     use mod_api::{EntitySizeEvent, Hooks, Host, Pose};
     use std::sync::{Arc, Mutex};
     use sunrise_gameplay_common::game::{
-        collision_source::CollisionSourceGameExt1 as _,
+        SideGame as _, collision_source::CollisionSourceGameExt1 as _,
         entity_sizes_common::EntitySizesCommonGameExt1 as _,
     };
 
@@ -168,42 +168,44 @@ pub(in crate::game) mod tests {
         )]
         .into();
         mod_platform::testing::with_mods(mods, || {
-            with_game(|game| {
+            with_game(|game| game.with_turn(|game, lp| {
                 let id = game
                     .spawn_mob_spawned(
+                        lp,
                         "cow",
                         [1.0, 70.0, 3.0],
                         sunrise_gameplay_common::game::creatures::SpawnSite::Plain,
                     )
                     .unwrap();
-                let i = game
+                let i = lp
+                    .common
                     .lv
                     .entities
                     .mobs
                     .iter()
                     .position(|m| m.core.id == id)
                     .unwrap();
-                let vanilla = game.lv.entities.mobs[i].vanilla_dims();
-                game.native_mob_sizes();
+                let vanilla = lp.common.lv.entities.mobs[i].vanilla_dims();
+                game.native_mob_sizes(lp);
                 let grown = [vanilla[0] * 2.0, vanilla[1] * 2.0, vanilla[2]];
-                let m = &game.lv.entities.mobs[i];
+                let m = &lp.common.lv.entities.mobs[i];
                 assert_eq!((m.width(), m.height()), (grown[0], grown[1]));
                 assert_eq!(m.eye_height(), f64::from(vanilla[2]));
                 assert!((m.bounds().size().y - f64::from(grown[1])).abs() < 1e-9);
                 // Asked once for a pose and vanilla size, from the constructor's.
-                game.native_mob_sizes();
+                game.native_mob_sizes(lp);
                 assert_eq!(
                     calls.lock().unwrap().as_slice(),
-                    &[(m_pose(game, i), vanilla, vanilla)]
+                    &[(m_pose(game, lp, i), vanilla, vanilla)]
                 );
                 // Grown down to a baby: asked again, from the size it had.
-                sunrise_sim::mobs::finalize::set_baby(&mut game.lv.entities.mobs[i], true);
-                game.native_mob_sizes();
+                sunrise_sim::mobs::finalize::set_baby(&mut lp.common.lv.entities.mobs[i], true);
+                game.native_mob_sizes(lp);
                 let calls = calls.lock().unwrap();
                 assert_eq!(calls.len(), 2);
                 assert_eq!(calls[1].1, grown);
-                assert_eq!(calls[1].2, game.lv.entities.mobs[i].vanilla_dims());
-            })
+                assert_eq!(calls[1].2, lp.common.lv.entities.mobs[i].vanilla_dims());
+            }))
         });
     }
 
@@ -226,23 +228,25 @@ pub(in crate::game) mod tests {
         )]
         .into();
         mod_platform::testing::with_mods(mods, || {
-            with_game(|game| {
+            with_game(|game| game.with_turn(|game, lp| {
                 let id = game
                     .spawn_mob_spawned(
+                        lp,
                         "cow",
                         [1.0, 70.0, 3.0],
                         sunrise_gameplay_common::game::creatures::SpawnSite::Plain,
                     )
                     .unwrap();
-                let i = game
+                let i = lp
+                    .common
                     .lv
                     .entities
                     .mobs
                     .iter()
                     .position(|m| m.core.id == id)
                     .unwrap();
-                let vanilla = game.lv.entities.mobs[i].vanilla_dims();
-                let default_dims = game.lv.entities.mobs[i].dims();
+                let vanilla = lp.common.lv.entities.mobs[i].vanilla_dims();
+                let default_dims = lp.common.lv.entities.mobs[i].dims();
                 for invalid in [
                     f32::NAN,
                     f32::INFINITY,
@@ -255,36 +259,37 @@ pub(in crate::game) mod tests {
                         let mut answer = vanilla;
                         answer[axis] = invalid;
                         *size.lock().unwrap() = answer;
-                        game.lv.entities.mobs[i].size_answer = None;
-                        game.native_mob_sizes();
-                        let mob = &game.lv.entities.mobs[i];
+                        lp.common.lv.entities.mobs[i].size_answer = None;
+                        game.native_mob_sizes(lp);
+                        let mob = &lp.common.lv.entities.mobs[i];
                         assert_eq!(mob.size_answer.unwrap().effective(), vanilla, "{answer:?}");
                         assert_eq!(mob.dims(), default_dims, "{answer:?}");
                     }
                 }
                 // The reported crash input must never become a pathfinding extent.
                 *size.lock().unwrap() = [1e30; 3];
-                game.lv.entities.mobs[i].size_answer = None;
-                game.native_mob_sizes();
-                assert_eq!(game.lv.entities.mobs[i].dims(), default_dims);
+                lp.common.lv.entities.mobs[i].size_answer = None;
+                game.native_mob_sizes(lp);
+                assert_eq!(lp.common.lv.entities.mobs[i].dims(), default_dims);
                 // Both endpoints are valid: zero-size entities are vanilla too.
                 for accepted in [0.0, 32.0] {
                     *size.lock().unwrap() = [accepted; 3];
-                    game.lv.entities.mobs[i].size_answer = None;
-                    game.native_mob_sizes();
+                    lp.common.lv.entities.mobs[i].size_answer = None;
+                    game.native_mob_sizes(lp);
                     assert_eq!(
-                        game.lv.entities.mobs[i].dims(),
+                        lp.common.lv.entities.mobs[i].dims(),
                         (accepted.into(), accepted.into(), accepted.into())
                     );
                 }
                 *size.lock().unwrap() = [0.0; 3];
-                game.lv.entities.mobs[i].size_answer = None;
+                lp.common.lv.entities.mobs[i].size_answer = None;
                 for _ in 0..4 {
-                    game.native_mob_sizes();
-                    let mob = &game.lv.entities.mobs[i];
+                    game.native_mob_sizes(lp);
+                    let mob = &lp.common.lv.entities.mobs[i];
                     let path_mob = mob.path_mob();
                     assert_eq!((path_mob.width, path_mob.height), (0.0, 0.0));
-                    let world = game.mob_world_base(&[]);
+                    let view = game.at_ref(lp);
+                    let world = view.mob_world_base(&[]);
                     assert!(world.no_collision(mob.bounds()));
                     use sunrise_sim::mobs::path::{Evaluator, Finder};
                     for evaluator in [Evaluator::Walk, Evaluator::Swim { breach: true }] {
@@ -293,7 +298,7 @@ pub(in crate::game) mod tests {
                         let _ = finder.find(&[[3, 70, 3]], 8.0, 0, 32);
                     }
                 }
-            })
+            }))
         });
     }
 
@@ -313,10 +318,11 @@ pub(in crate::game) mod tests {
             )]
             .into();
             mod_platform::testing::with_mods(mods, || {
-                with_game(|game| {
+                with_game(|game| game.with_turn(|game, lp| {
                     ready.send(()).unwrap();
                     use sunrise_sim::mobs::path::{Evaluator, Finder, PathType};
-                    game.lv
+                    lp.common
+                        .lv
                         .world
                         .chunks
                         .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
@@ -325,34 +331,37 @@ pub(in crate::game) mod tests {
                     let fence = registry.default_state("minecraft:oak_fence").unwrap();
                     for x in 0..4 {
                         for z in 0..4 {
-                            game.lv.world.set(x, 69, z, stone).unwrap();
+                            lp.common.lv.world.set(x, 69, z, stone).unwrap();
                         }
                     }
-                    game.lv.world.set(0, 70, 0, fence).unwrap();
+                    lp.common.lv.world.set(0, 70, 0, fence).unwrap();
                     // At the block corner, even subnormal widths remain represented
                     // in the box's x/z extents; the fence post is not on the route.
                     let id = game
                         .spawn_mob_spawned(
+                            lp,
                             "cow",
                             [0.0, 70.0, 0.0],
                             sunrise_gameplay_common::game::creatures::SpawnSite::Plain,
                         )
                         .unwrap();
-                    let i = game
+                    let i = lp
+                        .common
                         .lv
                         .entities
                         .mobs
                         .iter()
                         .position(|m| m.core.id == id)
                         .unwrap();
-                    let vanilla = game.lv.entities.mobs[i].vanilla_dims();
+                    let vanilla = lp.common.lv.entities.mobs[i].vanilla_dims();
                     for answer in [[0.0; 3], [1e-30; 3], [1e-45; 3], vanilla] {
                         *size.lock().unwrap() = answer;
-                        game.lv.entities.mobs[i].size_answer = None;
-                        game.native_mob_sizes();
-                        let mut mob = game.lv.entities.mobs[i].path_mob();
+                        lp.common.lv.entities.mobs[i].size_answer = None;
+                        game.native_mob_sizes(lp);
+                        let mut mob = lp.common.lv.entities.mobs[i].path_mob();
                         mob.on_ground = true;
-                        let world = game.mob_world_base(&[]);
+                        let view = game.at_ref(lp);
+                        let world = view.mob_world_base(&[]);
                         let finder = Finder::new(&world, &mob, Evaluator::Walk);
                         assert_eq!(finder.walk_path_type(0, 70, 0), PathType::Fence);
                         let path = finder.find(&[[2, 70, 0]], 8.0, 0, 32);
@@ -360,30 +369,33 @@ pub(in crate::game) mod tests {
                     }
                     let id = game
                         .spawn_mob_spawned(
+                            lp,
                             "silverfish",
                             [0.99, 70.0, 0.921591],
                             sunrise_gameplay_common::game::creatures::SpawnSite::Plain,
                         )
                         .unwrap();
-                    let i = game
+                    let i = lp
+                        .common
                         .lv
                         .entities
                         .mobs
                         .iter()
                         .position(|m| m.core.id == id)
                         .unwrap();
-                    game.lv.entities.mobs[i].extra.model_scale = 0.0625;
-                    *size.lock().unwrap() = game.lv.entities.mobs[i].vanilla_dims();
-                    game.native_mob_sizes();
-                    let mut mob = game.lv.entities.mobs[i].path_mob();
+                    lp.common.lv.entities.mobs[i].extra.model_scale = 0.0625;
+                    *size.lock().unwrap() = lp.common.lv.entities.mobs[i].vanilla_dims();
+                    game.native_mob_sizes(lp);
+                    let mut mob = lp.common.lv.entities.mobs[i].path_mob();
                     mob.on_ground = true;
                     assert!((mob.width - 0.025).abs() < 1e-8);
                     assert!((mob.height - 0.01875).abs() < 1e-8);
-                    let world = game.mob_world_base(&[]);
+                    let view = game.at_ref(lp);
+                    let world = view.mob_world_base(&[]);
                     let finder = Finder::new(&world, &mob, Evaluator::Walk);
                     assert_eq!(finder.walk_path_type(0, 70, 0), PathType::Fence);
                     assert!(finder.find(&[[-1, 70, 0]], 8.0, 0, 32).is_some());
-                });
+                }));
             });
             done.send(()).unwrap();
         });
@@ -427,8 +439,9 @@ pub(in crate::game) mod tests {
                 Vec::new().into()
             };
             mod_platform::testing::with_mods(mods, || {
-                with_game(|game| {
-                    game.lv
+                with_game(|game| game.with_turn(|game, lp| {
+                    lp.common
+                        .lv
                         .world
                         .chunks
                         .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
@@ -438,17 +451,17 @@ pub(in crate::game) mod tests {
                         .registry
                         .default_state("minecraft:stone")
                         .unwrap();
-                    game.lv.world.set(0, 65, 0, stone).unwrap();
+                    lp.common.lv.world.set(0, 65, 0, stone).unwrap();
                     let mut body = PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5));
                     body.shift_key_down = true;
-                    body.pose_fit_sizes = game.body_fit_sizes(1, &body, None);
+                    body.pose_fit_sizes = game.body_fit_sizes(lp, 1, &body, None);
                     assert_eq!(body.pose_fit_sizes.iter().any(Option::is_some), subscribed);
                     assert_eq!(
                         calls.load(std::sync::atomic::Ordering::Relaxed),
                         if subscribed { 3 } else { 0 }
                     );
                     body.size_answer = body.pose_fit_sizes[0];
-                    body.pose_fit_sizes = game.body_fit_sizes(1, &body, body.size_answer);
+                    body.pose_fit_sizes = game.body_fit_sizes(lp, 1, &body, body.size_answer);
                     assert_eq!(
                         calls.load(std::sync::atomic::Ordering::Relaxed),
                         if subscribed { 5 } else { 0 }
@@ -462,7 +475,7 @@ pub(in crate::game) mod tests {
                         side: &side,
                         entities: &[],
                         player: &mut restored,
-                        scene: &mut game.common.lv.world,
+                        scene: &mut lp.common.lv.world,
                         assets: &game.common.pack.assets,
                         collision_binding: game.common.collision,
                         resources: game.common.motion,
@@ -506,16 +519,17 @@ pub(in crate::game) mod tests {
                             .unwrap();
                         assert!(!world.can_fit_pose(MotionPose::Crouching).unwrap());
                     }
-                })
+                }))
             });
         }
     }
 
     pub(in crate::game::server_side) fn m_pose(
-        game: &crate::game::ServerGame<'_>,
+        _game: &crate::game::ServerGame<'_>,
+        lp: &crate::game::server_side::ServerTurn,
         i: usize,
     ) -> Pose {
-        game.lv.entities.mobs[i].pose()
+        lp.common.lv.entities.mobs[i].pose()
     }
 
     /// Each client-copy test boots the normal resource loader, which replaces process-wide
@@ -868,7 +882,11 @@ pub(in crate::game) mod tests {
     /// A server game with `Log` listening (`seen`), or with no listener at all.
     pub(in crate::game::server_side) fn with_server(
         listen: bool,
-        test: impl FnOnce(&mut crate::game::ServerGame<'_>, &Mutex<Seen>),
+        test: impl FnOnce(
+            &mut crate::game::ServerGame<'_>,
+            &mut crate::game::server_side::ServerTurn,
+            &Mutex<Seen>,
+        ),
     ) {
         let seen = Arc::new(Mutex::new(Seen::default()));
         let mods: mod_api::Mods = if listen {
@@ -876,7 +894,7 @@ pub(in crate::game) mod tests {
         } else {
             Vec::new().into()
         };
-        mod_platform::testing::with_mods(mods, || with_game(|game| test(game, &seen)));
+        mod_platform::testing::with_mods(mods, || with_game(|game| game.with_turn(|game, lp| test(game, lp, &seen))));
     }
 
     /// The box `EntityDimensions.makeBoundingBox` makes for `width` by `height` at `at`.
@@ -913,38 +931,41 @@ pub(in crate::game) mod tests {
         if in_fresh_process("server_entities_ask_and_their_boxes_take_the_answer") {
             return;
         }
-        with_server(true, |game, seen| {
+        with_server(true, |game, lp, seen| {
             let (cart_at, other_at) = (Vec3::new(8.5, 70.0, 8.5), Vec3::new(10.0, 70.0, 8.5));
-            game.lv
+            lp.common
+                .lv
                 .entities
                 .carts
                 .push(Minecart::new(9001, CartKind::Rideable, cart_at));
-            game.lv
+            lp.common
+                .lv
                 .entities
                 .carts
                 .push(Minecart::new(9002, CartKind::Rideable, other_at));
             game.spawn_item(
+                lp,
                 sunrise_items::items::ItemStack::new("minecraft:stone", 1),
                 [4.5, 70.0, 4.5],
                 [0.0; 3],
                 0,
             );
-            let item = game.lv.entities.dropped.last().unwrap().core.id;
+            let item = lp.common.lv.entities.dropped.last().unwrap().core.id;
             let stand_at = Vec3::new(2.5, 70.0, 6.5);
-            game.lv
+            lp.common
+                .lv
                 .entities
                 .armor_stands
                 .push(ArmorStand::new(9004, stand_at, 0.0));
             let shot_at = Vec3::new(2.5, 70.0, 2.5);
             let mut shot = Projectile::new(ProjectileKind::Snowball, shot_at, None);
             shot.core.id = 9003;
-            game.lv.entities.projectiles.push(shot);
+            lp.common.lv.entities.projectiles.push(shot);
             for (id, kind) in [
                 (9005, "minecraft:leash_knot"),
                 (9006, "minecraft:block_display"),
             ] {
-                game.server
-                    .lv
+                lp.lv
                     .others
                     .0
                     .push(crate::game::commands::OtherEntity {
@@ -962,7 +983,7 @@ pub(in crate::game) mod tests {
                         interaction: None,
                     });
             }
-            game.native_entity_sizes();
+            game.native_entity_sizes(lp);
             // EntityType.ITEM: 0.25 by 0.25, eyes 0.2125; MINECART: 0.98 by 0.7, eyes 0.595;
             // ARMOR_STAND: 0.5 by 1.975, eyes 1.7775; SNOWBALL: 0.25 by 0.25, eyes 0.2125.
             let (item_size, cart, stand) = (
@@ -984,29 +1005,29 @@ pub(in crate::game) mod tests {
                 ]
             );
             let cart_box = made_box(cart_at, doubled(cart));
-            assert_eq!(corners(game.lv.entities.carts[0].bounds()), cart_box);
-            let item_at = game.lv.entities.dropped.last().unwrap().core.position;
+            assert_eq!(corners(lp.common.lv.entities.carts[0].bounds()), cart_box);
+            let item_at = lp.common.lv.entities.dropped.last().unwrap().core.position;
             assert_eq!(
-                corners(game.lv.entities.dropped.last().unwrap().bounds()),
+                corners(lp.common.lv.entities.dropped.last().unwrap().bounds()),
                 made_box(item_at, doubled(item_size))
             );
             assert_eq!(
-                corners(game.lv.entities.projectiles[0].bounds()),
+                corners(lp.common.lv.entities.projectiles[0].bounds()),
                 made_box(shot_at, doubled(item_size))
             );
             assert_eq!(
-                corners(game.lv.entities.armor_stands[0].bounds()),
+                corners(lp.common.lv.entities.armor_stands[0].bounds()),
                 made_box(stand_at, doubled(stand))
             );
             // The other cart moves against the first one's answered box.
-            let other = game.lv.entities.carts[1].clone();
-            let solids = game.entity_collisions(Mover::Cart(&other));
+            let other = lp.common.lv.entities.carts[1].clone();
+            let solids = game.entity_collisions(lp, Mover::Cart(&other));
             assert!(solids.iter().any(|b| corners(*b) == cart_box), "{solids:?}");
             // The same sizes again: nothing to ask. ArmorStand.setSmall refreshes its size.
-            game.native_entity_sizes();
+            game.native_entity_sizes(lp);
             assert_eq!(seen.lock().unwrap().sizes.len(), 6);
-            game.lv.entities.armor_stands.update(0, |a| a.small = true);
-            game.native_entity_sizes();
+            lp.common.lv.entities.armor_stands.update(0, |a| a.small = true);
+            game.native_entity_sizes(lp);
             assert_eq!(
                 seen.lock().unwrap().sizes.last(),
                 Some(&(9004, Pose::Standing, doubled(stand), [0.25, 0.9875, 0.9875]))
@@ -1024,20 +1045,23 @@ pub(in crate::game) mod tests {
         if in_fresh_process("a_resized_falling_anvil_hits_what_its_answer_covers") {
             return;
         }
-        with_server(true, |game, _| {
-            game.lv
+        with_server(true, |game, lp, _| {
+            lp.common
+                .lv
                 .world
                 .chunks
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
             let at = Vec3::new(8.5, 64.0, 8.5);
             let pig = game
                 .spawn_mob_spawned(
+                    lp,
                     "pig",
                     [9.5, 64.0, 8.5],
                     sunrise_gameplay_common::game::creatures::SpawnSite::Plain,
                 )
                 .unwrap();
-            let health = game
+            let health = lp
+                .common
                 .lv
                 .entities
                 .mobs
@@ -1045,7 +1069,7 @@ pub(in crate::game) mod tests {
                 .find(|m| m.core.id == pig)
                 .unwrap()
                 .health;
-            game.common
+            lp.common
                 .lv
                 .entities
                 .falling
@@ -1075,11 +1099,12 @@ pub(in crate::game) mod tests {
                     damage: sunrise_sim::falling_block::Damage::anvil(),
                     saved: None,
                 });
-            game.native_entity_sizes();
-            let mut anvil = game.lv.entities.falling[0].clone();
-            game.lv.entities.falling.remove(0);
-            game.falling_block_impact(&mut anvil);
-            let hurt = game
+            game.native_entity_sizes(lp);
+            let mut anvil = lp.common.lv.entities.falling[0].clone();
+            lp.common.lv.entities.falling.remove(0);
+            game.falling_block_impact(lp, &mut anvil);
+            let hurt = lp
+                .common
                 .lv
                 .entities
                 .mobs
@@ -1100,32 +1125,36 @@ pub(in crate::game) mod tests {
         if in_fresh_process("a_server_calf_asks_when_it_grows_up") {
             return;
         }
-        with_server(true, |game, seen| {
+        with_server(true, |game, lp, seen| {
             crate::game::native_entity_refs::tests::prepare_entity_ticking_neighborhood(
                 game,
+                lp,
                 sunrise_core::position::ChunkPos::new(0, 0),
             );
             let id = game
                 .spawn_mob_spawned(
+                    lp,
                     "cow",
                     [8.5, 70.0, 8.5],
                     sunrise_gameplay_common::game::creatures::SpawnSite::Plain,
                 )
                 .unwrap();
-            let i = game
+            let i = lp
+                .common
                 .lv
                 .entities
                 .mobs
                 .iter()
                 .position(|m| m.core.id == id)
                 .unwrap();
-            sunrise_sim::mobs::finalize::set_baby(&mut game.lv.entities.mobs[i], true);
-            let calf = game.lv.entities.mobs[i].vanilla_dims();
+            sunrise_sim::mobs::finalize::set_baby(&mut lp.common.lv.entities.mobs[i], true);
+            let calf = lp.common.lv.entities.mobs[i].vanilla_dims();
             // One tick from growing up (`AgeableMob.aiStep`: ++age).
-            game.lv.entities.mobs[i].extra.age = -1;
-            game.native_mob_sizes();
-            game.tick_creature_entities().unwrap();
-            let i = game
+            lp.common.lv.entities.mobs[i].extra.age = -1;
+            game.native_mob_sizes(lp);
+            game.tick_creature_entities(lp).unwrap();
+            let i = lp
+                .common
                 .lv
                 .entities
                 .mobs
@@ -1133,7 +1162,7 @@ pub(in crate::game) mod tests {
                 .position(|m| m.core.id == id)
                 .unwrap();
             assert!(
-                !game.lv.entities.mobs[i].is_baby(),
+                !lp.common.lv.entities.mobs[i].is_baby(),
                 "the calf grew up in its tick"
             );
             // EntityType.COW: 0.9 by 1.4, eyes 1.3.
@@ -1153,7 +1182,7 @@ pub(in crate::game) mod tests {
                     (id, Pose::Standing, doubled(calf), cow),
                 ]
             );
-            assert_eq!(game.lv.entities.mobs[i].height(), 1.4_f32 * 2.0);
+            assert_eq!(lp.common.lv.entities.mobs[i].height(), 1.4_f32 * 2.0);
         });
     }
 
@@ -1166,17 +1195,18 @@ pub(in crate::game) mod tests {
         if in_fresh_process("without_a_listener_the_server_asks_nothing") {
             return;
         }
-        with_server(false, |game, _| {
+        with_server(false, |game, lp, _| {
             let at = Vec3::new(8.5, 70.0, 8.5);
-            game.lv
+            lp.common
+                .lv
                 .entities
                 .carts
                 .push(Minecart::new(9001, CartKind::Rideable, at));
-            game.native_mob_sizes();
-            game.native_entity_sizes();
-            assert_eq!(game.lv.entities.carts[0].size_answer, None);
+            game.native_mob_sizes(lp);
+            game.native_entity_sizes(lp);
+            assert_eq!(lp.common.lv.entities.carts[0].size_answer, None);
             assert_eq!(
-                corners(game.lv.entities.carts[0].bounds()),
+                corners(lp.common.lv.entities.carts[0].bounds()),
                 made_box(at, [0.98, 0.7, 0.0])
             );
         });

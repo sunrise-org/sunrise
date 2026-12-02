@@ -529,8 +529,8 @@ impl crate::game::ServerGame<'_> {
     /// replacement keeps its cursor and crafting inputs. The guest's level
     /// must be the one in place.
     #[cfg(any(test, feature = "test-support"))]
-    pub fn guest_close_all(&mut self, conn: u32) {
-        self.guest_replace_menu(conn, false, |_, lp| ());
+    pub fn guest_close_all(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32) {
+        self.guest_replace_menu(lp, conn, false, |_, _| ());
     }
 
     /// Finish removal before saving or exporting a live guest. Neither menu's
@@ -549,16 +549,17 @@ impl crate::game::ServerGame<'_> {
     #[cfg(any(test, feature = "test-support"))]
     pub fn test_close_guest_menus_for_save(
         &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         leaving: bool,
         before_finish: impl FnOnce(),
     ) {
-        let hold = self.guest_close_menus_for_save(conn);
+        let hold = self.guest_close_menus_for_save(lp, conn);
         before_finish();
         if leaving {
-            self.discard_menu_opens(hold);
+            self.discard_menu_opens(lp, hold);
         } else {
-            self.resume_menu_opens(hold);
+            self.resume_menu_opens(lp, hold);
         }
     }
 

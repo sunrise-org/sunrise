@@ -370,7 +370,7 @@ impl crate::game::ServerGame<'_> {
                 order.push((
                     event,
                     ctx.source.and_then(|source| source.actor()),
-                    self.server.lv.lan_queues.entity_events.len(),
+                    lp.lv.lan_queues.entity_events.len(),
                     if self.common.is_logical_server() {
                         self.server.pending_sounds.len()
                     } else {
@@ -2678,10 +2678,11 @@ pub(in crate::game) mod tests {
         use sunrise_items::items::ItemStack;
         use sunrise_level::chunk::Chunk;
 
-        with_game(|game| {
+        with_game(|game| game.with_turn(|game, lp| {
             game.options.dedicated = Some(Vec::new());
-            game.sculk_prepare();
-            game.lv
+            game.sculk_prepare(lp);
+            lp.common
+                .lv
                 .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
@@ -2691,43 +2692,44 @@ pub(in crate::game) mod tests {
                 .registry
                 .default_state("minecraft:sculk_sensor")
                 .unwrap();
-            game.lv.world.set(1, 64, 1, sensor).unwrap();
-            game.sculk_sync_index();
+            lp.common.lv.world.set(1, 64, 1, sensor).unwrap();
+            game.sculk_sync_index(lp);
             game.spawn_item(
+                lp,
                 ItemStack::new("minecraft:white_wool", 1),
                 [3.5, 64.0, 1.5],
                 [0.0; 3],
                 0,
             );
-            let id = game.lv.entities.dropped[0].core.id;
-            let entity = game.entity(id).unwrap();
-            assert!(game.entity_game_event(entity, "minecraft:step"));
+            let id = lp.common.lv.entities.dropped[0].core.id;
+            let entity = game.entity(lp, id).unwrap();
+            assert!(game.entity_game_event(lp, entity, "minecraft:step"));
             assert!(
-                game.sculk_entity((1, 64, 1))
+                game.sculk_entity(lp, (1, 64, 1))
                     .unwrap()
                     .vibration
                     .selector
                     .current
                     .is_none()
             );
-            game.lv.entities.dropped[0].stack = ItemStack::new("minecraft:stone", 1);
-            assert!(game.entity_game_event(entity, "minecraft:step"));
+            lp.common.lv.entities.dropped[0].stack = ItemStack::new("minecraft:stone", 1);
+            assert!(game.entity_game_event(lp, entity, "minecraft:step"));
             let (info, _) = game
-                .sculk_entity((1, 64, 1))
+                .sculk_entity(lp, (1, 64, 1))
                 .unwrap()
                 .vibration
                 .selector
                 .current
                 .unwrap();
             assert_eq!(info.source, Some(EventSource::Entity(id)));
-            game.sculk_entity((1, 64, 1))
+            game.sculk_entity(lp, (1, 64, 1))
                 .unwrap()
                 .vibration
                 .selector
                 .current = None;
-            game.projectile_landed_event(123, Some(Who::Player), [3.5, 64.0, 1.5]);
+            game.projectile_landed_event(lp, 123, Some(Who::Player), [3.5, 64.0, 1.5]);
             let (info, _) = game
-                .sculk_entity((1, 64, 1))
+                .sculk_entity(lp, (1, 64, 1))
                 .unwrap()
                 .vibration
                 .selector
@@ -2735,7 +2737,7 @@ pub(in crate::game) mod tests {
                 .unwrap();
             assert_eq!(info.source, Some(EventSource::Entity(123)));
             assert_eq!(info.owner, Some(Who::Player));
-        });
+        }));
     }
 
     /// `vanilla_game_event` hears `GameEvent.Context.affectedState`: the state a context
@@ -2773,13 +2775,13 @@ pub(in crate::game) mod tests {
         let heard = Arc::new(Mutex::new(Vec::new()));
         let mods = vec![ModEntry::new("heard", Box::new(Heard(heard.clone())))].into();
         with_mods(mods, || {
-            with_game(|game| {
+            with_game(|game| game.with_turn(|game, lp| {
                 let state = BlockStateId(3);
-                let placed = game.player_context(Some(state));
-                game.post_game_event("minecraft:block_place", [0.5, 64.0, 0.5], placed);
-                let stepped = game.who_context(None, None);
-                game.post_game_event("minecraft:step", [0.5, 64.0, 0.5], stepped);
-            });
+                let placed = game.player_context(lp, Some(state));
+                game.post_game_event(lp, "minecraft:block_place", [0.5, 64.0, 0.5], placed);
+                let stepped = game.who_context(lp, None, None);
+                game.post_game_event(lp, "minecraft:step", [0.5, 64.0, 0.5], stepped);
+            }));
         });
         assert_eq!(*heard.lock().unwrap(), vec![Some(BlockStateId(3)), None]);
     }

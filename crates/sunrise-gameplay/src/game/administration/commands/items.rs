@@ -917,8 +917,12 @@ pub mod registered_slot_source_preservation_tests {
 #[cfg(any())]
 pub(in crate::game) use crate::game::server_side::commands_server::items::registered_slot_source_preservation_tests::scene;
 
-    pub fn count(game: &mut crate::game::ServerGame<'_>, expected: i32) {
-        assert!(game.run_command("execute store result score #r slotprobe run execute if slots block 0 100 0 parity:first_three"));
+    pub fn count(
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+        expected: i32,
+    ) {
+        assert!(game.run_command(lp, "execute store result score #r slotprobe run execute if slots block 0 100 0 parity:first_three"));
         assert_eq!(
             game.score.board.score("#r", "slotprobe").unwrap().value,
             expected

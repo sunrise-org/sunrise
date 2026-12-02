@@ -417,8 +417,8 @@ mod tests {
             Box::new(FrameEdits(angles.clone(), positions.clone())),
         )];
         mod_platform::testing::with_mods(mods.into(), || {
-            with_client_game(|game| {
-                let _event_loop = frame_scene(game);
+            with_client_game(|game| game.with_here(|game, lp| {
+                let _event_loop = frame_scene(game, lp);
                 game.client.screen = Screen::Playing;
                 game.client.settings.view_bobbing = false;
                 // This scene freezes before the camera tick that initializes the FOV scale.
@@ -435,6 +435,7 @@ mod tests {
                 let target = scratch.path().join("final.png");
                 assert!(
                     game.screenshot_sequence_command(
+                        lp,
                         &format!("screenshot-sequence 2 16 {}", target.display()),
                         &reply,
                     )
@@ -444,13 +445,13 @@ mod tests {
                 assert_eq!(angles.load(Ordering::Relaxed), 0);
                 assert_eq!(positions.load(Ordering::Relaxed), 0);
 
-                assert!(game.render_sequence_frame().unwrap());
+                assert!(game.render_sequence_frame(lp).unwrap());
                 assert_eq!(angles.load(Ordering::Relaxed), 1);
                 assert_eq!(positions.load(Ordering::Relaxed), 1);
                 assert_eq!(game.client.screenshot_sequence.0.as_ref().unwrap().next, 2);
                 assert!(result.try_recv().is_err());
 
-                assert!(game.render_sequence_frame().unwrap());
+                assert!(game.render_sequence_frame(lp).unwrap());
                 assert_eq!(angles.load(Ordering::Relaxed), 2);
                 assert_eq!(positions.load(Ordering::Relaxed), 2);
                 assert!(game.client.screenshot_sequence.0.is_none());
@@ -485,7 +486,7 @@ mod tests {
                 );
 
                 game.client.screen = Screen::Paused;
-                game.render_with(|_, frame| {
+                game.render_with(lp, |_, frame| {
                     assert_eq!(frame.bob, glam::Mat4::IDENTITY);
                     assert_eq!(
                         frame.view_transform,
@@ -494,7 +495,7 @@ mod tests {
                     Ok(true)
                 })
                 .unwrap();
-            });
+            }));
         });
     }
 

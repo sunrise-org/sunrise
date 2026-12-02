@@ -2392,7 +2392,11 @@ impl crate::game::ServerGame<'_> {
 #[cfg(any(test, feature = "test-support"))]
 impl crate::game::ServerGame<'_> {
     /// Exercise the real explosion entity walk on an empty, headless world.
-    pub fn run_explosion_items_fixture(&mut self, directory: &std::path::Path) -> Result<()> {
+    pub fn run_explosion_items_fixture(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        directory: &std::path::Path,
+    ) -> Result<()> {
         #[derive(serde::Deserialize)]
         struct Case {
             name: String,
@@ -2406,14 +2410,15 @@ impl crate::game::ServerGame<'_> {
             serde_json::from_str(&std::fs::read_to_string(directory.join("inputs.json"))?)?;
         let mut output = Vec::new();
         for case in cases {
-            self.common.lv.entities.dropped.clear();
+            lp.common.lv.entities.dropped.clear();
             let stack =
                 sunrise_items::item_data::parse_stack(&case.stack)?.ok_or("empty fixture stack")?;
-            self.spawn_item(stack, [0.0, 100.0, 0.0], [0.0; 3], 0);
-            self.common.lv.entities.dropped[0].health = case.health;
-            let original = self.common.lv.entities.dropped[0].core.id;
+            self.spawn_item(lp, stack, [0.0, 100.0, 0.0], [0.0; 3], 0);
+            lp.common.lv.entities.dropped[0].health = case.health;
+            let original = lp.common.lv.entities.dropped[0].core.id;
             if case.sibling {
                 self.spawn_item(
+                    lp,
                     ItemStack::new("minecraft:dirt", 1),
                     [0.0, 100.0, 0.0],
                     [0.0; 3],
@@ -2422,10 +2427,11 @@ impl crate::game::ServerGame<'_> {
             }
             let mut steps = Vec::new();
             for distance in case.distances {
-                for item in &mut self.common.lv.entities.dropped {
+                for item in &mut lp.common.lv.entities.dropped {
                     item.core.position = Vec3::new(distance, 100.0, 0.0);
                 }
                 self.explosion_hurt_entities(
+                    lp,
                     [0.0, 100.0, 0.0],
                     1.0,
                     "minecraft:explosion",
@@ -2433,7 +2439,7 @@ impl crate::game::ServerGame<'_> {
                     &[],
                     ExplosionSource::default(),
                 );
-                let mut remaining: Vec<_> = self
+                let mut remaining: Vec<_> = lp
                     .common
                     .lv
                     .entities
@@ -2443,7 +2449,7 @@ impl crate::game::ServerGame<'_> {
                     .collect();
                 remaining.sort();
                 steps.push(serde_json::json!(remaining));
-                if !self
+                if !lp
                     .common
                     .lv
                     .entities
@@ -2607,10 +2613,11 @@ pub mod tests {
         )]
         .into();
         mod_platform::testing::with_mods(mods, || {
-            with_game(|game| {
+            with_game(|game| game.with_turn(|game, lp| {
                 game.options.dedicated = Some(Vec::new());
                 game.load_server_loot();
-                game.lv
+                lp.common
+                    .lv
                     .world
                     .chunks
                     .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
@@ -2622,7 +2629,7 @@ pub mod tests {
                     .unwrap();
                 let mut targets = [[1, 64, 1], [2, 64, 1], [3, 64, 1]];
                 for [x, y, z] in targets {
-                    game.lv.world.set(x, y, z, dirt).unwrap();
+                    lp.common.lv.world.set(x, y, z, dirt).unwrap();
                 }
                 let start = ExplosionStart::from(mod_api::__private::built::ExplosionStart {
                     dimension: mod_api::DimensionKey::OVERWORLD,
@@ -2634,11 +2641,12 @@ pub mod tests {
                     source: None,
                     owner: None,
                 });
-                game.lv.world.random.set_seed(7);
+                lp.common.lv.world.random.set_seed(7);
                 let (seeds, replay) =
                     record_seeds(|| [unique_seed(), unique_seed(), unique_seed(), unique_seed()]);
                 let hit = replay_seeds(replay.clone(), || {
                     game.explosion_block_step(
+                        lp,
                         &mut targets,
                         4.0,
                         BlockInteraction::Destroy,
@@ -2650,7 +2658,7 @@ pub mod tests {
 
                 assert_eq!(hit, 3);
                 assert_eq!(watch.block_drops_calls.load(Ordering::Relaxed), 0);
-                assert_eq!(game.lv.entities.dropped.len(), 2);
+                assert_eq!(lp.common.lv.entities.dropped.len(), 2);
                 assert!(
                     replay.complete(),
                     "one constructor and one join probe seed per pile"
@@ -2674,7 +2682,7 @@ pub mod tests {
                     ),
                 ];
                 for (i, (name, count, pos, draw)) in expected.into_iter().enumerate() {
-                    let item = &game.lv.entities.dropped[i];
+                    let item = &lp.common.lv.entities.dropped[i];
                     let join = &joins[i];
                     assert_eq!((&*item.stack.item, item.stack.count), (name, count));
                     assert_eq!(join.pos, pos);
@@ -2683,10 +2691,10 @@ pub mod tests {
                     assert_eq!(join.id, item.core.id);
                     let uuid =
                         sunrise_sim::save::insecure_uuid(&mut LegacyRandom::new(seeds[2 * i]));
-                    assert_eq!(game.lv.persist.uuids.get(&item.core.id), Some(&uuid));
+                    assert_eq!(lp.common.lv.persist.uuids.get(&item.core.id), Some(&uuid));
                 }
-                assert_eq!(game.lv.world.random.next_int(), 357_425_922);
-            });
+                assert_eq!(lp.common.lv.world.random.next_int(), 357_425_922);
+            }));
         });
     }
 
@@ -2763,9 +2771,10 @@ pub mod tests {
         )]
         .into();
         mod_platform::testing::with_mods(mods, || {
-            with_game(|game| {
+            with_game(|game| game.with_turn(|game, lp| {
                 game.options.dedicated = Some(Vec::new());
-                game.lv
+                lp.common
+                    .lv
                     .world
                     .chunks
                     .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
@@ -2773,31 +2782,34 @@ pub mod tests {
                 let dirt = registry.default_state("minecraft:dirt").unwrap();
                 let infested = registry.default_state("minecraft:infested_stone").unwrap();
                 for (x, state) in [(3, dirt), (4, infested), (6, infested)] {
-                    game.lv.entities.dropped.clear();
-                    game.lv.entities.orbs.clear();
-                    game.lv.world.set(x, 64, 1, state).unwrap();
-                    game.handle_mob_events(vec![MobEvent::BreakBlock {
+                    lp.common.lv.entities.dropped.clear();
+                    lp.common.lv.entities.orbs.clear();
+                    lp.common.lv.world.set(x, 64, 1, state).unwrap();
+                    game.handle_mob_events(lp, vec![MobEvent::BreakBlock {
                         pos: [x, 64, 1],
                         drop: true,
                         by: None,
                         breaker: None,
                     }])
                     .unwrap();
-                    assert_eq!(game.lv.world.block(x, 64, 1), game.lv.world.air);
+                    assert_eq!(
+                        lp.common.lv.world.block(x, 64, 1),
+                        lp.common.lv.world.air
+                    );
                     match x {
                         4 => {
                             assert!(
-                                game.lv.entities.dropped.is_empty()
-                                    && game.lv.entities.orbs.is_empty()
+                                lp.common.lv.entities.dropped.is_empty()
+                                    && lp.common.lv.entities.orbs.is_empty()
                             );
                             assert!(
-                                game.lv.entities.mobs.is_empty(),
+                                lp.common.lv.entities.mobs.is_empty(),
                                 "cancel suppresses spawnAfterBreak"
                             );
                         }
                         _ => {
-                            assert_eq!(game.lv.entities.dropped.len(), 1);
-                            let item = &game.lv.entities.dropped[0];
+                            assert_eq!(lp.common.lv.entities.dropped.len(), 1);
+                            let item = &lp.common.lv.entities.dropped[0];
                             assert_eq!(
                                 (&*item.stack.item, item.stack.count),
                                 ("minecraft:emerald", 3)
@@ -2806,7 +2818,8 @@ pub mod tests {
                             assert_eq!(item.core.velocity, Vec3::new(0.1, 0.2, 0.3));
                             assert_eq!(item.pickup_delay, 42);
                             assert_eq!(
-                                game.lv
+                                lp.common
+                                    .lv
                                     .entities
                                     .orbs
                                     .iter()
@@ -2818,15 +2831,15 @@ pub mod tests {
                     }
                 }
                 assert_eq!(
-                    game.lv.entities.mobs.len(),
+                    lp.common.lv.entities.mobs.len(),
                     1,
                     "allowed spawnAfterBreak runs exactly once"
                 );
                 assert_eq!(
-                    game.lv.entities.mobs[0].species(),
+                    lp.common.lv.entities.mobs[0].species(),
                     sunrise_sim::mobs::Species::Silverfish
                 );
-            });
+            }));
         });
         assert_eq!(*seen.lock().unwrap(), [[3, 64, 1], [4, 64, 1], [6, 64, 1]]);
     }
@@ -2835,11 +2848,12 @@ pub mod tests {
     /// every step looked its block up.
     pub fn exploded_positions_stepwise(
         game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
         center: [f64; 3],
         radius: f32,
         resists: Option<([i32; 3], f32)>,
     ) -> Vec<[i32; 3]> {
-        let (min_y, max_y) = game.with_level(|_, level, _| {
+        let (min_y, max_y) = game.with_level(lp, |_, level, _| {
             use sunrise_world::level::LevelAccess;
             (level.min_y(), level.max_y())
         });
@@ -2855,14 +2869,14 @@ pub mod tests {
                     let mut zd = f64::from(zz as f32 / 15.0 * 2.0 - 1.0);
                     let d = (xd * xd + yd * yd + zd * zd).sqrt();
                     (xd, yd, zd) = (xd / d, yd / d, zd / d);
-                    let mut power = radius * (0.7 + game.lv.world.random.next_float() * 0.6);
+                    let mut power = radius * (0.7 + lp.common.lv.world.random.next_float() * 0.6);
                     let (mut xp, mut yp, mut zp) = (center[0], center[1], center[2]);
                     while power > 0.0 {
                         let pos = [xp.floor() as i32, yp.floor() as i32, zp.floor() as i32];
                         if pos[1] < min_y || pos[1] >= max_y {
                             break;
                         }
-                        let state = game.lv.world.block(pos[0], pos[1], pos[2]);
+                        let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
                         let f = game.res.facts().get(state);
                         let fluid = if f.fluid != Fluid::None {
                             100.0f32

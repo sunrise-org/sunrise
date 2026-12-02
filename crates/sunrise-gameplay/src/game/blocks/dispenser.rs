@@ -1842,11 +1842,12 @@ pub mod tests {
     /// zombie's slot that took it, whether the stand took it, and where the two stand.
     pub fn dress(
         game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
         row: u32,
         stack: ItemStack,
     ) -> (bool, Option<Slot>, bool, [f64; 3]) {
         use sunrise_core::geometry::Vec3;
-        (game.lv.world.chunks).insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
+        (lp.common.lv.world.chunks).insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
         let kind = game
             .res
             .mob_types()
@@ -1857,14 +1858,16 @@ pub mod tests {
         let at = Vec3::new(6.5, 64.0, f64::from(z) + 0.5);
         let mut zombie = sunrise_sim::mobs::Mob::new(10 + row, kind, at, 0.0);
         zombie.extra.pick_up_loot = true;
-        game.lv.entities.mobs.push(zombie);
-        game.lv
+        lp.common.lv.entities.mobs.push(zombie);
+        lp.common
+            .lv
             .entities
             .armor_stands
             .push(sunrise_sim::entities::ArmorStand::new(20 + row, at, 0.0));
         let mut stack = stack;
-        let done = game.dispense_equipment((5, 64, z), Direction::East, &mut stack);
-        let zombie = game
+        let done = game.dispense_equipment(lp, (5, 64, z), Direction::East, &mut stack);
+        let zombie = lp
+            .common
             .lv
             .entities
             .mobs
@@ -1874,7 +1877,8 @@ pub mod tests {
         let worn = [Slot::Head, Slot::Chest, Slot::Legs, Slot::Feet]
             .into_iter()
             .find(|slot| mob_slot_item(zombie, *slot).is_some());
-        let stand = game
+        let stand = lp
+            .common
             .lv
             .entities
             .armor_stands
@@ -1896,10 +1900,14 @@ pub mod tests {
     #[allow(unused_imports)]
     use sunrise_sim::lan::{Joined, NetConfig, PlayerSender, guest::Guest, hub::HubConfig};
 
-    pub fn dispense_at_guest(game: &mut crate::game::ServerGame<'_>, item: &str) -> (bool, u32) {
+    pub fn dispense_at_guest(
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+        item: &str,
+    ) -> (bool, u32) {
         let mut stack = ItemStack::new(item, 2);
         // The dispenser sits one block over the guest's feet, facing down.
-        let done = game.dispense_equipment((8, 201, 8), Direction::Down, &mut stack);
+        let done = game.dispense_equipment(lp, (8, 201, 8), Direction::Down, &mut stack);
         (done, stack.count)
     }
 

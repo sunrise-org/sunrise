@@ -16,13 +16,14 @@ use sunrise_sim::mobs::Mob;
 /// entity `id`, a `kind`, at (2.5, 64, 2.5).
 fn client_with(
     game: &mut ClientGame<'_>,
+    lp: &mut crate::game::ClientTurn,
     id: i32,
     kind: &str,
 ) -> sunrise_protocol::connection::Pipe {
-    let server = logged_client(game);
+    let server = logged_client(game, lp);
     game.client
         .streaming
-        .insert_remote(&mut game.common.lv.world, Chunk::empty(0, 0));
+        .insert_remote(&mut lp.common.lv.world, Chunk::empty(0, 0));
     let kind = game
         .client
         .remote
@@ -33,7 +34,7 @@ fn client_with(
         .unwrap()
         .id(kind)
         .unwrap();
-    game.handle_packet(C::AddEntity(play::AddEntity {
+    game.handle_packet(lp, C::AddEntity(play::AddEntity {
         id,
         uuid: 0x4984_0000 + id as u128,
         kind,
@@ -49,8 +50,9 @@ fn client_with(
 }
 
 /// The mob `id` of the game's list.
-fn mob<'a>(game: &'a mut ClientGame<'_>, id: u32) -> &'a mut Mob {
-    game.lv
+fn mob(lp: &mut crate::game::ClientTurn, id: u32) -> &mut Mob {
+    lp.common
+        .lv
         .entities
         .mobs
         .iter_mut()
@@ -63,26 +65,26 @@ fn mob<'a>(game: &'a mut ClientGame<'_>, id: u32) -> &'a mut Mob {
 #[ignore = "daily"]
 fn a_walking_villagers_previous_tick_on_a_client() {
     mod_platform::testing::with_mods(Default::default(), || {
-        with_client_game(|game| {
-            let _server = client_with(game, 401, "minecraft:villager");
-            let entity = game.entity(401).expect("the tracked villager");
-            game.tick_remote_entities(true);
-            let m = mob(game, 401);
+        with_client_game(|game| game.with_here(|game, lp| {
+            let _server = client_with(game, lp, 401, "minecraft:villager");
+            let entity = game.entity(lp, 401).expect("the tracked villager");
+            game.tick_remote_entities(lp, true);
+            let m = mob(lp, 401);
             m.core.position = Vec3::new(3.0, 64.0, 2.25);
             m.yaw = 45.0;
             m.head_pitch = 20.0;
-            let host = &*game as &dyn mod_api::ClientHost;
+            let host = &crate::game::client_side::ClientAtRef { g: &*game, lp: &*lp };
             assert_eq!(entity.previous_position(host), Some([2.5, 64.0, 2.5]));
             assert_eq!(entity.previous_rotation(host), Some([0.0, 0.0]));
             assert_eq!(entity.position(host), Some([3.0, 64.0, 2.25]));
-            game.tick_remote_entities(true);
-            let host = &*game as &dyn mod_api::ClientHost;
+            game.tick_remote_entities(lp, true);
+            let host = &crate::game::client_side::ClientAtRef { g: &*game, lp: &*lp };
             assert_eq!(entity.previous_position(host), Some([3.0, 64.0, 2.25]));
             assert_eq!(entity.previous_rotation(host), Some([45.0, 20.0]));
             let other = mod_api::EntityRef::new(entity.epoch(), 9_999);
             assert_eq!(other.previous_position(host), None);
             assert_eq!(other.previous_rotation(host), None);
-        });
+        }));
     });
 }
 
@@ -91,26 +93,26 @@ fn a_walking_villagers_previous_tick_on_a_client() {
 #[ignore = "daily"]
 fn a_zombies_client_copy_dies_with_its_synced_health() {
     mod_platform::testing::with_mods(Default::default(), || {
-        with_client_game(|game| {
-            let _server = client_with(game, 402, "minecraft:zombie");
-            let zombie = game.entity(402).expect("the tracked zombie");
-            let health = |game: &mut ClientGame<'_>, health: f32| {
-                game.handle_packet(C::SetEntityData(play::SetEntityData {
+        with_client_game(|game| game.with_here(|game, lp| {
+            let _server = client_with(game, lp, 402, "minecraft:zombie");
+            let zombie = game.entity(lp, 402).expect("the tracked zombie");
+            let health = |game: &mut ClientGame<'_>, lp: &mut crate::game::ClientTurn, health: f32| {
+                game.handle_packet(lp, C::SetEntityData(play::SetEntityData {
                     id: 402,
                     values: vec![(9, 3, EntityDataValue::Float(health))],
                 }))
                 .unwrap();
             };
-            health(game, 4.0);
-            game.tick_remote_entities(true);
-            let host = &*game as &dyn mod_api::ClientHost;
+            health(game, lp, 4.0);
+            game.tick_remote_entities(lp, true);
+            let host = &crate::game::client_side::ClientAtRef { g: &*game, lp: &*lp };
             assert_eq!(zombie.is_alive(host), Some(true));
-            health(game, 0.0);
-            game.tick_remote_entities(true);
-            let host = &*game as &dyn mod_api::ClientHost;
+            health(game, lp, 0.0);
+            game.tick_remote_entities(lp, true);
+            let host = &crate::game::client_side::ClientAtRef { g: &*game, lp: &*lp };
             assert_eq!(zombie.is_alive(host), Some(false));
             let other = mod_api::EntityRef::new(zombie.epoch(), 9_999);
             assert_eq!(other.is_alive(host), None);
-        });
+        }));
     });
 }

@@ -654,8 +654,8 @@ impl crate::game::ServerGame<'_> {
     /// orbs are hit too (`VehicleEntity.hurtServer` adds 5 x 10 > 40 and
     /// destroys them; an orb has 5 health).
     #[cfg(any(test, feature = "test-support"))]
-    pub fn thunder_hit(&mut self, b: &mut Bolt) -> Vec<EntityView> {
-        self.thunder_hit_state(b.id, b.at, &mut b.strike)
+    pub fn thunder_hit(&mut self, lp: &mut crate::game::server_side::ServerTurn, b: &mut Bolt) -> Vec<EntityView> {
+        self.thunder_hit_state(lp, b.id, b.at, &mut b.strike)
     }
     /// `EntityStruckByLightningEvent`, before `thunderHit` on entity `entity`
     /// from bolt `bolt`: false when a mod cancelled the hit. The entity still
@@ -1122,12 +1122,12 @@ mod fire_radius_tests {
     #[ignore = "daily"]
     fn a_bolt_away_from_players_starts_no_fire() {
         use sunrise_game_data::gamerules::Value;
-        with_game(|game| {
-            game.lv
+        with_game(|game| game.with_turn(|game, lp| {
+            lp.common.lv
                 .world
                 .chunks
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-            game.lv
+            lp.common.lv
                 .block_ticks
                 .add_empty_chunk(sunrise_core::position::ChunkPos::new(0, 0))
                 .unwrap();
@@ -1138,7 +1138,7 @@ mod fire_radius_tests {
                 .default_state("minecraft:stone")
                 .unwrap();
             let air = game.res.facts().air;
-            game.lv.world.set(8, 64, 8, stone).unwrap();
+            lp.common.lv.world.set(8, 64, 8, stone).unwrap();
             let bolt = [8.5, 65.0, 8.5];
             // (radius, player's x): fires expected at the strike.
             for (radius, player_x, fires) in [
@@ -1147,27 +1147,27 @@ mod fire_radius_tests {
                 (0, 8.5, false),
                 (-1, 1000.0, true),
             ] {
-                game.lv.world.set(8, 65, 8, air).unwrap();
+                lp.common.lv.world.set(8, 65, 8, air).unwrap();
                 game.ui
                     .rules
                     .set("fire_spread_radius_around_player", Value::Int(radius));
-                game.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+                lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
                     game.motion,
                     Vec3::new(player_x, 65.0, 8.5),
                 )));
-                let random = game.lv.world.random.clone();
+                let random = lp.common.lv.world.random.clone();
                 let mut bolt_random = LegacyRandom::new(0);
-                let set = game.bolt_fire(bolt, 4, &mut bolt_random);
-                let burning = game.lv.world.block(8, 65, 8) != air;
+                let set = game.bolt_fire(lp, bolt, 4, &mut bolt_random);
+                let burning = lp.common.lv.world.block(8, 65, 8) != air;
                 assert_eq!((set > 0, burning), (fires, fires), "radius {radius}");
                 if !fires {
                     // Neither the bolt nor level RNG draws when fire is disallowed.
                     assert_eq!(bolt_random.next_long(), LegacyRandom::new(0).next_long());
                     let mut before = random;
-                    assert_eq!(game.lv.world.random.next_long(), before.next_long());
+                    assert_eq!(lp.common.lv.world.random.next_long(), before.next_long());
                 }
             }
-        });
+        }));
     }
 }
 
@@ -1236,12 +1236,12 @@ mod strike_tests {
         )]
         .into();
         mod_platform::testing::with_mods(mods, || {
-            crate::game::native_entity_refs::tests::with_game(|game| {
+            crate::game::native_entity_refs::tests::with_game(|game| game.with_turn(|game, lp| {
                 game.options.dedicated = Some(Vec::new());
                 game.ui.difficulty = 2;
                 let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
                 for (id, x) in [(spared, 0.0), (struck, 1.0)] {
-                    game.lv.entities.mobs.push(Mob::new(
+                    lp.common.lv.entities.mobs.push(Mob::new(
                         id,
                         pig.clone(),
                         Vec3::new(x, 64.0, 0.0),
@@ -1249,19 +1249,18 @@ mod strike_tests {
                     ));
                 }
                 let mut bolt = Bolt::struck_at(77, [0.5, 64.0, 0.5]);
-                game.thunder_hit(&mut bolt);
-                let kind = |game: &crate::game::ServerGame<'_>, id| {
-                    game.lv
+                game.thunder_hit(lp, &mut bolt);
+                let kind = |lp: &crate::game::server_side::ServerTurn, id| {
+                    lp.common.lv
                         .entities
                         .mobs
                         .iter()
                         .find(|m| m.core.id == id && !m.removed)
                         .map(|m| m.species())
                 };
-                assert_eq!(kind(game, spared), Some(Species::Pig));
-                assert_eq!(kind(game, struck), None, "converted");
-                let spared_pig = game
-                    .lv
+                assert_eq!(kind(lp, spared), Some(Species::Pig));
+                assert_eq!(kind(lp, struck), None, "converted");
+                let spared_pig = lp.common.lv
                     .entities
                     .mobs
                     .iter()
@@ -1273,7 +1272,7 @@ mod strike_tests {
                 assert_eq!(heard, [(spared, 77), (struck, 77)]);
                 bolt.strike.hit.sort();
                 assert_eq!(bolt.strike.hit, [spared, struck]);
-            });
+            }));
         });
     }
 }

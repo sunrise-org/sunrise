@@ -227,25 +227,27 @@ mod tests {
                 &[],
                 &[],
             );
-            game.server.world_tables.0 = game
-                .stage_world_tables(&stack, false, &root)
-                .unwrap()
-                .tables;
-            let id = game
-                .spawn_mob_raw("minecraft:pillager", [8.5, 64.0, 8.5], false)
-                .unwrap();
-            // Wave 4 > num_groups(1) = 3; odds 1.0 guarantees enchanting.
-            game.apply_raid_buffs(id, RaiderType::Pillager, 4, 1.0);
-            let m = game
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == id)
-                .unwrap();
-            assert_eq!(gear::level(m, MAIN, "minecraft:multishot"), 1);
-            assert_eq!(gear::level(m, MAIN, "minecraft:quick_charge"), 0);
+            game.with_turn(|game, lp| {
+                game.server.world_tables.0 = game
+                    .stage_world_tables(lp, &stack, false, &root)
+                    .unwrap()
+                    .tables;
+                let id = game
+                    .spawn_mob_raw(lp, "minecraft:pillager", [8.5, 64.0, 8.5], false)
+                    .unwrap();
+                // Wave 4 > num_groups(1) = 3; odds 1.0 guarantees enchanting.
+                game.apply_raid_buffs(lp, id, RaiderType::Pillager, 4, 1.0);
+                let m = lp
+                    .common
+                    .lv
+                    .entities
+                    .mobs
+                    .iter()
+                    .find(|m| m.core.id == id)
+                    .unwrap();
+                assert_eq!(gear::level(m, MAIN, "minecraft:multishot"), 1);
+                assert_eq!(gear::level(m, MAIN, "minecraft:quick_charge"), 0);
+            });
         });
     }
 }

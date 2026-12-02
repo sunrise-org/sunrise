@@ -41,16 +41,19 @@ impl crate::game::ClientGame<'_> {
     }
 
     #[cfg(any(test, feature = "test-support"))]
-    pub fn movement_dispatch_fixture(&self, fire: bool) -> f32 {
+    pub fn movement_dispatch_fixture(&self, lp: &crate::game::ClientTurn, fire: bool) -> f32 {
         let mut input = MovementInput {
             move_vector: [0.0, 1.0],
             ..MovementInput::default()
         };
         let call = mod_api::__private::MovementInputUpdateCall { input: &mut input };
         if fire {
-            self.native_movement_input_update(call);
+            self.native_movement_input_update(lp, call);
         } else {
-            mod_api::dispatch_movement_input_update(self, call);
+            mod_api::dispatch_movement_input_update(
+                &crate::game::client_side::ClientAtRef { g: self, lp },
+                call,
+            );
         }
         input.move_vector[1]
     }

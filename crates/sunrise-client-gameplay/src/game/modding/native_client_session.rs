@@ -379,6 +379,8 @@ pub mod tests {
     #[cfg(test)]
     use sunrise_game_data::scoreboard::tag_to_json;
     #[cfg(test)]
+    use sunrise_gameplay_common::game::SideGame as _;
+    #[cfg(test)]
     use sunrise_gameplay_common::game::player_identity::PlayerIdentityGameExt1;
 
     /// Plain text of a display value: the literal words plus the children's, in order.
@@ -528,21 +530,23 @@ pub mod tests {
         use mod_api::{EntityRef, WorldEpoch};
         use sunrise_protocol::packets::play::{self, Clientbound as C};
         with_client_game(|game| {
-            let _server = logged_client(game);
-            let player = PlayerIdentityGameExt1::local_player(game).unwrap();
-            assert_eq!(player.permission_level(game), Some(0));
-            for (event, level) in [(26, 2), (28, 4), (24, 0)] {
-                game.handle_packet(C::EntityEvent(play::EntityEvent { id: 7, event }))
+            game.with_here(|game, lp| {
+                let _server = logged_client(game, lp);
+                let player = PlayerIdentityGameExt1::local_player(game).unwrap();
+                assert_eq!(player.permission_level(&game.at_ref(lp)), Some(0));
+                for (event, level) in [(26, 2), (28, 4), (24, 0)] {
+                    game.handle_packet(lp, C::EntityEvent(play::EntityEvent { id: 7, event }))
+                        .unwrap();
+                    assert_eq!(player.permission_level(&game.at_ref(lp)), Some(level), "event {event}");
+                }
+                // Another entity's event leaves the local player's level alone.
+                game.handle_packet(lp, C::EntityEvent(play::EntityEvent { id: 8, event: 28 }))
                     .unwrap();
-                assert_eq!(player.permission_level(game), Some(level), "event {event}");
-            }
-            // Another entity's event leaves the local player's level alone.
-            game.handle_packet(C::EntityEvent(play::EntityEvent { id: 8, event: 28 }))
-                .unwrap();
-            assert_eq!(player.permission_level(game), Some(0));
-            let epoch: WorldEpoch = player.entity().epoch();
-            let other = mod_api::__private::game::player_ref(EntityRef::new(epoch, 99), 5);
-            assert_eq!(other.permission_level(game), None);
+                assert_eq!(player.permission_level(&game.at_ref(lp)), Some(0));
+                let epoch: WorldEpoch = player.entity().epoch();
+                let other = mod_api::__private::game::player_ref(EntityRef::new(epoch, 99), 5);
+                assert_eq!(other.permission_level(&game.at_ref(lp)), None);
+            });
         });
     }
 
@@ -724,81 +728,84 @@ pub mod tests {
         };
 
         with_client_game(|game| {
-            assert_eq!(game.client_session().client_fishing_hook(), None);
-            let _server = logged_client(game);
-            // No hook out yet.
-            assert_eq!(game.client_session().client_fishing_hook(), None);
+            game.with_here(|game, lp| {
+                assert_eq!(game.at_ref(lp).client_session().client_fishing_hook(), None);
+                let _server = logged_client(game, lp);
+                // No hook out yet.
+                assert_eq!(game.at_ref(lp).client_session().client_fishing_hook(), None);
 
-            let kind = game
-                .client
-                .remote
-                .as_ref()
-                .unwrap()
-                .builtin
-                .get("minecraft:entity_type")
-                .and_then(|ids| ids.id("minecraft:fishing_bobber"))
-                .expect("the builtin registries list the fishing bobber");
-            // The server's add packet for the local player's bobber: the owner's id
-            // is the data, and the local player's entity id is 7 here.
-            game.handle_packet(C::AddEntity(play::AddEntity {
-                id: 11,
-                uuid: 1,
-                kind,
-                position: [4.0, 5.0, 6.0],
-                velocity: [0.0, 0.0, 0.0],
-                pitch: 0,
-                yaw: 0,
-                head_yaw: 0,
-                data: 7,
-            }))
-            .unwrap();
-            let hook = game.client_session().client_fishing_hook().unwrap();
-            assert_eq!(hook.position, mod_api::Vec3::new(4.0, 5.0, 6.0));
-            assert!(!hook.biting, "no bite yet");
+                let kind = game
+                    .client
+                    .remote
+                    .as_ref()
+                    .unwrap()
+                    .builtin
+                    .get("minecraft:entity_type")
+                    .and_then(|ids| ids.id("minecraft:fishing_bobber"))
+                    .expect("the builtin registries list the fishing bobber");
+                // The server's add packet for the local player's bobber: the owner's id
+                // is the data, and the local player's entity id is 7 here.
+                game.handle_packet(lp, C::AddEntity(play::AddEntity {
+                    id: 11,
+                    uuid: 1,
+                    kind,
+                    position: [4.0, 5.0, 6.0],
+                    velocity: [0.0, 0.0, 0.0],
+                    pitch: 0,
+                    yaw: 0,
+                    head_yaw: 0,
+                    data: 7,
+                }))
+                .unwrap();
+                let hook = game.at_ref(lp).client_session().client_fishing_hook().unwrap();
+                assert_eq!(hook.position, mod_api::Vec3::new(4.0, 5.0, 6.0));
+                assert!(!hook.biting, "no bite yet");
 
-            // DATA_BITING from the server.
-            game.handle_packet(C::SetEntityData(play::SetEntityData {
-                id: 11,
-                values: vec![(9, serializer::BOOLEAN, Value::Bool(true))],
-            }))
-            .unwrap();
-            assert!(
-                game.client_session().client_fishing_hook().unwrap().biting,
-                "the server's bite shows"
-            );
-            game.handle_packet(C::SetEntityData(play::SetEntityData {
-                id: 11,
-                values: vec![(9, serializer::BOOLEAN, Value::Bool(false))],
-            }))
-            .unwrap();
-            assert!(
-                !game.client_session().client_fishing_hook().unwrap().biting,
-                "the bite ends"
-            );
+                // DATA_BITING from the server.
+                game.handle_packet(lp, C::SetEntityData(play::SetEntityData {
+                    id: 11,
+                    values: vec![(9, serializer::BOOLEAN, Value::Bool(true))],
+                }))
+                .unwrap();
+                assert!(
+                    game.at_ref(lp).client_session().client_fishing_hook().unwrap().biting,
+                    "the server's bite shows"
+                );
+                game.handle_packet(lp, C::SetEntityData(play::SetEntityData {
+                    id: 11,
+                    values: vec![(9, serializer::BOOLEAN, Value::Bool(false))],
+                }))
+                .unwrap();
+                assert!(
+                    !game.at_ref(lp).client_session().client_fishing_hook().unwrap().biting,
+                    "the bite ends"
+                );
 
-            // Another player's bobber does not move the read.
-            game.handle_packet(C::AddEntity(play::AddEntity {
-                id: 12,
-                uuid: 2,
-                kind,
-                position: [40.0, 50.0, 60.0],
-                velocity: [0.0, 0.0, 0.0],
-                pitch: 0,
-                yaw: 0,
-                head_yaw: 0,
-                data: 8,
-            }))
-            .unwrap();
-            let hook = game.client_session().client_fishing_hook().unwrap();
-            assert_eq!(hook.position, mod_api::Vec3::new(4.0, 5.0, 6.0));
+                // Another player's bobber does not move the read.
+                game.handle_packet(lp, C::AddEntity(play::AddEntity {
+                    id: 12,
+                    uuid: 2,
+                    kind,
+                    position: [40.0, 50.0, 60.0],
+                    velocity: [0.0, 0.0, 0.0],
+                    pitch: 0,
+                    yaw: 0,
+                    head_yaw: 0,
+                    data: 8,
+                }))
+                .unwrap();
+                let hook = game.at_ref(lp).client_session().client_fishing_hook().unwrap();
+                assert_eq!(hook.position, mod_api::Vec3::new(4.0, 5.0, 6.0));
+            });
         });
     }
 
     pub fn logged_client(
         game: &mut crate::game::ClientGame<'_>,
+        lp: &mut crate::game::ClientTurn,
     ) -> sunrise_protocol::connection::Pipe {
         let (client, server) = sunrise_protocol::connection::Pipe::pair();
-        game.connect_local(client, "SessionReadTest").unwrap();
+        game.connect_local(lp, client, "SessionReadTest").unwrap();
         let remote = game.client.remote.as_mut().unwrap();
         remote.logged_in = true;
         remote.entity_id = 7;
@@ -810,6 +817,7 @@ pub mod tests {
     /// read packets from the ordinary client sender.
     pub fn finish_login(
         game: &mut crate::game::ClientGame<'_>,
+        lp: &mut crate::game::ClientTurn,
         server: &mut sunrise_protocol::connection::Connection,
     ) {
         use sunrise_protocol::packets::{Empty, configuration as cfg, login};
@@ -834,7 +842,7 @@ pub mod tests {
         server
             .send(&cfg::Clientbound::FinishConfiguration(Empty).encode())
             .unwrap();
-        game.acknowledge_test_configuration();
+        game.acknowledge_test_configuration(lp);
         server.recv().unwrap(); // Finish configuration.
     }
 
@@ -850,206 +858,217 @@ pub mod tests {
         };
 
         with_client_game(|game| {
-            assert!(matches!(game.client_session().client_tab_list(), Ok(None)));
-            assert_eq!(game.client_session().client_server(), None);
-            assert_eq!(game.client_session().client_language(), None);
-            assert_eq!(game.client_session().client_frame_stats(), None);
-            assert!(matches!(
-                ScoreboardClientHost::client_scoreboard(game),
-                Ok(None)
-            ));
-            let _server = logged_client(game);
-            let empty_list = game.client_session().client_tab_list().unwrap().unwrap();
-            assert_eq!(
-                empty_list.visit_entries(&mut |_| panic!("new session's tab list is empty")),
-                ControlFlow::Continue(())
-            );
-            assert_eq!(empty_list.copy_header(), Ok(None));
-            assert_eq!(empty_list.copy_footer(), Ok(None));
-            game.apply_packet(Clientbound::PlayerInfoUpdate(PlayerInfoUpdate {
-                actions: 1 | 8,
-                entries: vec![
-                    PlayerInfo {
-                        uuid: 1,
-                        name: Some("Hidden".to_owned()),
-                        listed: Some(false),
-                        ..PlayerInfo::default()
-                    },
-                    PlayerInfo {
-                        uuid: 2,
-                        name: Some("Listed".to_owned()),
-                        listed: Some(true),
-                        ..PlayerInfo::default()
-                    },
-                ],
-            }))
-            .unwrap();
-            let list = game.client_session().client_tab_list().unwrap().unwrap();
-            let mut listed = Vec::new();
-            assert_eq!(
-                list.visit_entries(&mut |entry| {
-                    listed.push(entry.uuid());
-                    ControlFlow::Continue(())
-                }),
-                ControlFlow::Continue(())
-            );
-            assert_eq!(
-                listed,
-                [2],
-                "only players the server marked listed are exposed"
-            );
-            game.apply_packet(Clientbound::TabList(TabList {
-                header: Tag::String("Header".into()),
-                footer: Tag::String("Footer".into()),
-            }))
-            .unwrap();
-            let list = game.client_session().client_tab_list().unwrap().unwrap();
-            assert_eq!(list.copy_header(), Ok(Some(Text::literal("Header"))));
-            assert_eq!(list.copy_footer(), Ok(Some(Text::literal("Footer"))));
-            game.apply_packet(Clientbound::TabList(TabList {
-                header: Tag::String("".into()),
-                footer: Tag::String("".into()),
-            }))
-            .unwrap();
-            let list = game.client_session().client_tab_list().unwrap().unwrap();
-            assert_eq!(list.copy_header(), Ok(None));
-            assert_eq!(list.copy_footer(), Ok(None));
-
-            let empty_board = ScoreboardClientHost::client_scoreboard(game)
-                .unwrap()
-                .unwrap();
-            assert_eq!(
-                empty_board.visit_objectives(&mut |_| panic!("new session's board is empty")),
-                ControlFlow::Continue(())
-            );
-            game.remote_objective(SetObjective {
-                name: "received".into(),
-                method: 0,
-                display: Some((Tag::String("Received".into()), 0, None)),
-            });
-            let live_board = ScoreboardClientHost::client_scoreboard(game)
-                .unwrap()
-                .unwrap();
-            assert_eq!(
-                live_board.visit_objectives(&mut |objective| {
-                    assert_eq!(objective.name(), "received");
-                    ControlFlow::Break(())
-                }),
-                ControlFlow::Break(())
-            );
-            let memory = game.client_session().client_server().unwrap();
-            assert_eq!(memory.name, None);
-            assert_eq!(memory.address, None);
-            assert!(
-                !memory.integrated_local,
-                "a memory guest does not own the server"
-            );
-
-            // Exercise the same display-address calculation as Remote construction without
-            // opening an extra network connection for either address.
-            for (address, display) in [
-                ("127.0.0.1:25565", "127.0.0.1:25565"),
-                ("friend:private-invite", "Friend's world"),
-            ] {
-                let remote = game.client.remote.as_mut().unwrap();
-                remote.session.address = address.into();
-                remote.display_address = Remote::display_address_for(&remote.session.address);
-                let external = game.client_session().client_server().unwrap();
-                assert_eq!(external.address, Some(display));
+            game.with_here(|game, lp| {
+                assert!(matches!(game.at_ref(lp).client_session().client_tab_list(), Ok(None)));
+                assert_eq!(game.at_ref(lp).client_session().client_server(), None);
+                assert_eq!(game.at_ref(lp).client_session().client_language(), None);
+                assert_eq!(game.at_ref(lp).client_session().client_frame_stats(), None);
+                assert!(matches!(
+                    ScoreboardClientHost::client_scoreboard(&game.at_ref(lp)),
+                    Ok(None)
+                ));
+                let _server = logged_client(game, lp);
+                let at = game.at_ref(lp);
+                let empty_list = at.client_session().client_tab_list().unwrap().unwrap();
                 assert_eq!(
-                    external.name, None,
-                    "Session.name is the player, not the server"
+                    empty_list.visit_entries(&mut |_| panic!("new session's tab list is empty")),
+                    ControlFlow::Continue(())
                 );
-                assert!(
-                    !external.integrated_local,
-                    "an address does not determine ownership"
+                assert_eq!(empty_list.copy_header(), Ok(None));
+                assert_eq!(empty_list.copy_footer(), Ok(None));
+                game.apply_packet(lp, Clientbound::PlayerInfoUpdate(PlayerInfoUpdate {
+                    actions: 1 | 8,
+                    entries: vec![
+                        PlayerInfo {
+                            uuid: 1,
+                            name: Some("Hidden".to_owned()),
+                            listed: Some(false),
+                            ..PlayerInfo::default()
+                        },
+                        PlayerInfo {
+                            uuid: 2,
+                            name: Some("Listed".to_owned()),
+                            listed: Some(true),
+                            ..PlayerInfo::default()
+                        },
+                    ],
+                }))
+                .unwrap();
+                let at = game.at_ref(lp);
+                let list = at.client_session().client_tab_list().unwrap().unwrap();
+                let mut listed = Vec::new();
+                assert_eq!(
+                    list.visit_entries(&mut |entry| {
+                        listed.push(entry.uuid());
+                        ControlFlow::Continue(())
+                    }),
+                    ControlFlow::Continue(())
                 );
-            }
+                assert_eq!(
+                    listed,
+                    [2],
+                    "only players the server marked listed are exposed"
+                );
+                game.apply_packet(lp, Clientbound::TabList(TabList {
+                    header: Tag::String("Header".into()),
+                    footer: Tag::String("Footer".into()),
+                }))
+                .unwrap();
+                let at = game.at_ref(lp);
+                let list = at.client_session().client_tab_list().unwrap().unwrap();
+                assert_eq!(list.copy_header(), Ok(Some(Text::literal("Header"))));
+                assert_eq!(list.copy_footer(), Ok(Some(Text::literal("Footer"))));
+                game.apply_packet(lp, Clientbound::TabList(TabList {
+                    header: Tag::String("".into()),
+                    footer: Tag::String("".into()),
+                }))
+                .unwrap();
+                let at = game.at_ref(lp);
+                let list = at.client_session().client_tab_list().unwrap().unwrap();
+                assert_eq!(list.copy_header(), Ok(None));
+                assert_eq!(list.copy_footer(), Ok(None));
 
-            game.client.settings.language = "fr_fr".into();
-            let _publication = lang::isolate_publication(Language::of("es_es", []));
-            let outer = game.client_session().client_language().unwrap();
-            assert_eq!(outer.as_ref(), "es_es");
-            let inner = {
-                let _nested = lang::isolate_publication(Language::of("en_us", []));
-                lang::set(Language::of("de_de", []));
-                let inner = game.client_session().client_language().unwrap();
-                assert_eq!(inner.as_ref(), "de_de");
-                lang::scoped(Language::of("ja_jp", []), || {
-                    assert_eq!(
-                        game.client_session().client_language().as_deref(),
-                        Some("ja_jp")
-                    );
-                });
-                assert_eq!(lang::code(), "de_de");
-                inner
-            };
-            assert_eq!(
-                inner.as_ref(),
-                "de_de",
-                "the snapshot outlives its publication"
-            );
-            assert_eq!(
-                game.client_session().client_language().as_deref(),
-                Some("es_es")
-            );
-            assert_eq!(
-                outer.as_ref(),
-                "es_es",
-                "publication does not mutate earlier snapshots"
-            );
-            game.client.debug_charts.frame_times.reset();
-            assert_eq!(
-                game.client_session()
-                    .client_frame_stats()
+                let at = game.at_ref(lp);
+
+                let empty_board = ScoreboardClientHost::client_scoreboard(&at)
                     .unwrap()
-                    .frame_time_ns,
-                None
-            );
-            game.client.fps = 63.5;
-            game.client.frames = 99;
-            game.client.debug_charts.frame_times.log(15_432_123);
-            assert_eq!(
-                game.client_session().client_frame_stats(),
-                Some(ClientFrameStats {
-                    fps: 63.5,
-                    rendered_frames: 99,
-                    frame_time_ns: Some(15_432_123),
-                })
-            );
-            game.client.fps = 59.0;
-            game.client.frames = 100;
-            game.client.debug_charts.frame_times.log(17_123_456);
-            assert_eq!(
-                game.client_session().client_frame_stats(),
-                Some(ClientFrameStats {
-                    fps: 59.0,
-                    rendered_frames: 100,
-                    frame_time_ns: Some(17_123_456),
-                })
-            );
-            game.pause = true;
-            assert!(
-                game.is_paused(),
-                "the existing applied pause read remains canonical"
-            );
-            game.client.remote.as_mut().unwrap().logged_in = false;
-            assert!(matches!(game.client_session().client_tab_list(), Ok(None)));
-            assert_eq!(game.client_session().client_server(), None);
-            assert_eq!(game.client_session().client_language(), None);
-            assert_eq!(game.client_session().client_frame_stats(), None);
-            assert!(matches!(
-                ScoreboardClientHost::client_scoreboard(game),
-                Ok(None)
-            ));
-            game.client.remote = None;
-            // A reconnect target must not be mistaken for the current session.
-            game.connection_starts("stale.example:25565", "OldPlayer", false);
-            assert_eq!(game.client_session().client_server(), None);
-            assert!(matches!(
-                ScoreboardClientHost::client_scoreboard(game),
-                Ok(None)
-            ));
+                    .unwrap();
+                assert_eq!(
+                    empty_board.visit_objectives(&mut |_| panic!("new session's board is empty")),
+                    ControlFlow::Continue(())
+                );
+                game.remote_objective(SetObjective {
+                    name: "received".into(),
+                    method: 0,
+                    display: Some((Tag::String("Received".into()), 0, None)),
+                });
+                let at = game.at_ref(lp);
+                let live_board = ScoreboardClientHost::client_scoreboard(&at)
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(
+                    live_board.visit_objectives(&mut |objective| {
+                        assert_eq!(objective.name(), "received");
+                        ControlFlow::Break(())
+                    }),
+                    ControlFlow::Break(())
+                );
+                let at = game.at_ref(lp);
+                let memory = at.client_session().client_server().unwrap();
+                assert_eq!(memory.name, None);
+                assert_eq!(memory.address, None);
+                assert!(
+                    !memory.integrated_local,
+                    "a memory guest does not own the server"
+                );
+
+                // Exercise the same display-address calculation as Remote construction without
+                // opening an extra network connection for either address.
+                for (address, display) in [
+                    ("127.0.0.1:25565", "127.0.0.1:25565"),
+                    ("friend:private-invite", "Friend's world"),
+                ] {
+                    let remote = game.client.remote.as_mut().unwrap();
+                    remote.session.address = address.into();
+                    remote.display_address = Remote::display_address_for(&remote.session.address);
+                    let at = game.at_ref(lp);
+                    let external = at.client_session().client_server().unwrap();
+                    assert_eq!(external.address, Some(display));
+                    assert_eq!(
+                        external.name, None,
+                        "Session.name is the player, not the server"
+                    );
+                    assert!(
+                        !external.integrated_local,
+                        "an address does not determine ownership"
+                    );
+                }
+
+                game.client.settings.language = "fr_fr".into();
+                let _publication = lang::isolate_publication(Language::of("es_es", []));
+                let outer = game.at_ref(lp).client_session().client_language().unwrap();
+                assert_eq!(outer.as_ref(), "es_es");
+                let inner = {
+                    let _nested = lang::isolate_publication(Language::of("en_us", []));
+                    lang::set(Language::of("de_de", []));
+                    let inner = game.at_ref(lp).client_session().client_language().unwrap();
+                    assert_eq!(inner.as_ref(), "de_de");
+                    lang::scoped(Language::of("ja_jp", []), || {
+                        assert_eq!(
+                            game.at_ref(lp).client_session().client_language().as_deref(),
+                            Some("ja_jp")
+                        );
+                    });
+                    assert_eq!(lang::code(), "de_de");
+                    inner
+                };
+                assert_eq!(
+                    inner.as_ref(),
+                    "de_de",
+                    "the snapshot outlives its publication"
+                );
+                assert_eq!(
+                    game.at_ref(lp).client_session().client_language().as_deref(),
+                    Some("es_es")
+                );
+                assert_eq!(
+                    outer.as_ref(),
+                    "es_es",
+                    "publication does not mutate earlier snapshots"
+                );
+                game.client.debug_charts.frame_times.reset();
+                assert_eq!(
+                    game.at_ref(lp).client_session()
+                        .client_frame_stats()
+                        .unwrap()
+                        .frame_time_ns,
+                    None
+                );
+                game.client.fps = 63.5;
+                game.client.frames = 99;
+                game.client.debug_charts.frame_times.log(15_432_123);
+                assert_eq!(
+                    game.at_ref(lp).client_session().client_frame_stats(),
+                    Some(ClientFrameStats {
+                        fps: 63.5,
+                        rendered_frames: 99,
+                        frame_time_ns: Some(15_432_123),
+                    })
+                );
+                game.client.fps = 59.0;
+                game.client.frames = 100;
+                game.client.debug_charts.frame_times.log(17_123_456);
+                assert_eq!(
+                    game.at_ref(lp).client_session().client_frame_stats(),
+                    Some(ClientFrameStats {
+                        fps: 59.0,
+                        rendered_frames: 100,
+                        frame_time_ns: Some(17_123_456),
+                    })
+                );
+                game.pause = true;
+                assert!(
+                    game.is_paused(),
+                    "the existing applied pause read remains canonical"
+                );
+                game.client.remote.as_mut().unwrap().logged_in = false;
+                assert!(matches!(game.at_ref(lp).client_session().client_tab_list(), Ok(None)));
+                assert_eq!(game.at_ref(lp).client_session().client_server(), None);
+                assert_eq!(game.at_ref(lp).client_session().client_language(), None);
+                assert_eq!(game.at_ref(lp).client_session().client_frame_stats(), None);
+                assert!(matches!(
+                    ScoreboardClientHost::client_scoreboard(&game.at_ref(lp)),
+                    Ok(None)
+                ));
+                game.client.remote = None;
+                // A reconnect target must not be mistaken for the current session.
+                game.connection_starts("stale.example:25565", "OldPlayer", false);
+                assert_eq!(game.at_ref(lp).client_session().client_server(), None);
+                assert!(matches!(
+                    ScoreboardClientHost::client_scoreboard(&game.at_ref(lp)),
+                    Ok(None)
+                ));
+            });
         });
     }
 
@@ -1066,80 +1085,82 @@ pub mod tests {
         }
 
         with_client_game(|game| {
-            assert!(matches!(game.client_session().client_titles(), Ok(None)));
-            assert!(matches!(game.client_session().client_boss_bars(), Ok(None)));
-            let _server = logged_client(game);
-            // Nothing shown yet: an empty snapshot, not None.
-            let titles = game.client_session().client_titles().unwrap().unwrap();
-            assert!(titles.title.is_none());
-            assert!(titles.subtitle.is_none());
-            assert!(titles.action_bar.is_none());
-            assert_eq!(
-                game.client_session().client_boss_bars(),
-                Ok(Some(Vec::new()))
-            );
+            game.with_here(|game, lp| {
+                assert!(matches!(game.at_ref(lp).client_session().client_titles(), Ok(None)));
+                assert!(matches!(game.at_ref(lp).client_session().client_boss_bars(), Ok(None)));
+                let _server = logged_client(game, lp);
+                // Nothing shown yet: an empty snapshot, not None.
+                let titles = game.at_ref(lp).client_session().client_titles().unwrap().unwrap();
+                assert!(titles.title.is_none());
+                assert!(titles.subtitle.is_none());
+                assert!(titles.action_bar.is_none());
+                assert_eq!(
+                    game.at_ref(lp).client_session().client_boss_bars(),
+                    Ok(Some(Vec::new()))
+                );
 
-            // Titles and an action bar.
-            game.handle_packet(C::SetSubtitleText(play::Text { text: s("sub") }))
-                .unwrap();
-            // A subtitle alone is not shown: the HUD draws it under a title.
-            assert!(
-                game.client_session()
-                    .client_titles()
-                    .unwrap()
-                    .unwrap()
-                    .subtitle
-                    .is_none()
-            );
-            game.handle_packet(C::SetTitleText(play::Text { text: s("big") }))
-                .unwrap();
-            game.handle_packet(C::SetActionBarText(play::Text { text: s("bar") }))
-                .unwrap();
-            let titles = game.client_session().client_titles().unwrap().unwrap();
-            assert_eq!(titles.title.as_ref().map(plain).as_deref(), Some("big"));
-            assert_eq!(titles.subtitle.as_ref().map(plain).as_deref(), Some("sub"));
-            assert_eq!(
-                titles.action_bar.as_ref().map(plain).as_deref(),
-                Some("bar")
-            );
-            // The timers run out through the game's own tick: the action bar's 60 ticks
-            // end first, the title's 10 + 70 + 20 after them.
-            for _ in 0..60 {
-                game.client.titles.tick();
-            }
-            let titles = game.client_session().client_titles().unwrap().unwrap();
-            assert!(titles.action_bar.is_none());
-            assert!(titles.title.is_some());
-            for _ in 0..40 {
-                game.client.titles.tick();
-            }
-            let titles = game.client_session().client_titles().unwrap().unwrap();
-            assert!(titles.title.is_none());
-            assert!(titles.subtitle.is_none());
-            assert!(titles.action_bar.is_none());
+                // Titles and an action bar.
+                game.handle_packet(lp, C::SetSubtitleText(play::Text { text: s("sub") }))
+                    .unwrap();
+                // A subtitle alone is not shown: the HUD draws it under a title.
+                assert!(
+                    game.at_ref(lp).client_session()
+                        .client_titles()
+                        .unwrap()
+                        .unwrap()
+                        .subtitle
+                        .is_none()
+                );
+                game.handle_packet(lp, C::SetTitleText(play::Text { text: s("big") }))
+                    .unwrap();
+                game.handle_packet(lp, C::SetActionBarText(play::Text { text: s("bar") }))
+                    .unwrap();
+                let titles = game.at_ref(lp).client_session().client_titles().unwrap().unwrap();
+                assert_eq!(titles.title.as_ref().map(plain).as_deref(), Some("big"));
+                assert_eq!(titles.subtitle.as_ref().map(plain).as_deref(), Some("sub"));
+                assert_eq!(
+                    titles.action_bar.as_ref().map(plain).as_deref(),
+                    Some("bar")
+                );
+                // The timers run out through the game's own tick: the action bar's 60 ticks
+                // end first, the title's 10 + 70 + 20 after them.
+                for _ in 0..60 {
+                    game.client.titles.tick();
+                }
+                let titles = game.at_ref(lp).client_session().client_titles().unwrap().unwrap();
+                assert!(titles.action_bar.is_none());
+                assert!(titles.title.is_some());
+                for _ in 0..40 {
+                    game.client.titles.tick();
+                }
+                let titles = game.at_ref(lp).client_session().client_titles().unwrap().unwrap();
+                assert!(titles.title.is_none());
+                assert!(titles.subtitle.is_none());
+                assert!(titles.action_bar.is_none());
 
-            // Boss bars, in the order the server added them, with their progress.
-            for (id, name, progress) in [(1u128, "Dragon", 0.5f32), (2u128, "Wither", 0.25f32)] {
-                game.handle_packet(C::BossEvent(play::BossEvent {
-                    id,
-                    action: play::BossAction::Add {
-                        name: s(name),
-                        progress,
-                        color: 5,
-                        overlay: 0,
-                        darken: false,
-                        music: false,
-                        fog: false,
-                    },
-                }))
-                .unwrap();
-            }
-            let bars = game.client_session().client_boss_bars().unwrap().unwrap();
-            assert_eq!(bars.len(), 2);
-            assert_eq!(plain(&bars[0].name), "Dragon");
-            assert_eq!(bars[0].progress, 0.5);
-            assert_eq!(plain(&bars[1].name), "Wither");
-            assert_eq!(bars[1].progress, 0.25);
+                // Boss bars, in the order the server added them, with their progress.
+                for (id, name, progress) in [(1u128, "Dragon", 0.5f32), (2u128, "Wither", 0.25f32)] {
+                    game.handle_packet(lp, C::BossEvent(play::BossEvent {
+                        id,
+                        action: play::BossAction::Add {
+                            name: s(name),
+                            progress,
+                            color: 5,
+                            overlay: 0,
+                            darken: false,
+                            music: false,
+                            fog: false,
+                        },
+                    }))
+                    .unwrap();
+                }
+                let bars = game.at_ref(lp).client_session().client_boss_bars().unwrap().unwrap();
+                assert_eq!(bars.len(), 2);
+                assert_eq!(plain(&bars[0].name), "Dragon");
+                assert_eq!(bars[0].progress, 0.5);
+                assert_eq!(plain(&bars[1].name), "Wither");
+                assert_eq!(bars[1].progress, 0.25);
+            });
         });
     }
 
@@ -1161,38 +1182,40 @@ pub mod tests {
     #[ignore = "daily"]
     fn latency_and_item_use_read_the_local_player_as_the_client_sees_it() {
         with_client_game(|game| {
-            assert_eq!(game.client_session().client_latency(), None);
-            assert_eq!(game.local_item_use(), None);
-            let _server = logged_client(game);
-            assert_eq!(
-                game.client_session().client_latency(),
-                None,
-                "not listed yet"
-            );
-            list_self(game.client.remote.as_mut().unwrap(), 0);
-            assert_eq!(game.client_session().client_latency(), Some(0));
-            list_self(game.client.remote.as_mut().unwrap(), 87);
-            assert_eq!(game.client_session().client_latency(), Some(87));
+            game.with_here(|game, lp| {
+                assert_eq!(game.at_ref(lp).client_session().client_latency(), None);
+                assert_eq!(game.local_item_use(lp), None);
+                let _server = logged_client(game, lp);
+                assert_eq!(
+                    game.at_ref(lp).client_session().client_latency(),
+                    None,
+                    "not listed yet"
+                );
+                list_self(game.client.remote.as_mut().unwrap(), 0);
+                assert_eq!(game.at_ref(lp).client_session().client_latency(), Some(0));
+                list_self(game.client.remote.as_mut().unwrap(), 87);
+                assert_eq!(game.at_ref(lp).client_session().client_latency(), Some(87));
 
-            // A bow (use duration 72000) drawn in the main hand for 7 ticks.
-            game.pl.using = Some((game.pl.selected, 7));
-            game.pl.use_duration = 72_000;
-            assert_eq!(
-                game.local_item_use(),
-                Some(mod_api::ItemUse::new(mod_api::Hand::Main, 7, 71_993))
-            );
-            game.pl.using = Some((sunrise_gameplay_common::game::held_items::OFFHAND_SLOT, 3));
-            assert_eq!(
-                game.local_item_use().map(|u| u.hand),
-                Some(mod_api::Hand::Off)
-            );
-            game.pl.using = None;
-            assert_eq!(game.local_item_use(), None, "released");
+                // A bow (use duration 72000) drawn in the main hand for 7 ticks.
+                lp.common.pl.using = Some((lp.common.pl.selected, 7));
+                lp.common.pl.use_duration = 72_000;
+                assert_eq!(
+                    game.local_item_use(lp),
+                    Some(mod_api::ItemUse::new(mod_api::Hand::Main, 7, 71_993))
+                );
+                lp.common.pl.using = Some((sunrise_gameplay_common::game::held_items::OFFHAND_SLOT, 3));
+                assert_eq!(
+                    game.local_item_use(lp).map(|u| u.hand),
+                    Some(mod_api::Hand::Off)
+                );
+                lp.common.pl.using = None;
+                assert_eq!(game.local_item_use(lp), None, "released");
 
-            game.client.remote.as_mut().unwrap().logged_in = false;
-            assert_eq!(game.client_session().client_latency(), None);
-            game.pl.using = Some((game.pl.selected, 7));
-            assert_eq!(game.local_item_use(), None, "no world");
+                game.client.remote.as_mut().unwrap().logged_in = false;
+                assert_eq!(game.at_ref(lp).client_session().client_latency(), None);
+                lp.common.pl.using = Some((lp.common.pl.selected, 7));
+                assert_eq!(game.local_item_use(lp), None, "no world");
+            });
         });
     }
 
@@ -1201,57 +1224,59 @@ pub mod tests {
     #[ignore = "daily"]
     fn local_player_status_tracks_mining_mood_and_refuses_other_handles() {
         with_client_game(|game| {
-            let _server = logged_client(game);
-            let player = PlayerIdentityGameExt1::local_player(game).unwrap();
-            assert_eq!(player.block_breaking(game), Some(BlockBreakingState::Idle));
-            game.client.ambience.moodiness = 0.375;
-            assert_eq!(player.ambient_mood(game), Some(0.375));
-            for (progress, stage) in [(0.0, None), (0.45, Some(4)), (1.0, Some(9))] {
-                game.set_client_mining(Some(super::super::Mining {
-                    pos: [4, 65, -2],
-                    progress,
-                    per_tick: 0.0,
-                    ticks: 3,
-                }));
-                assert_eq!(
-                    player.block_breaking(game),
-                    Some(BlockBreakingState::Breaking {
-                        position: BlockPos::new(4, 65, -2),
+            game.with_here(|game, lp| {
+                let _server = logged_client(game, lp);
+                let player = PlayerIdentityGameExt1::local_player(game).unwrap();
+                assert_eq!(player.block_breaking(&game.at_ref(lp)), Some(BlockBreakingState::Idle));
+                game.client.ambience.moodiness = 0.375;
+                assert_eq!(player.ambient_mood(&game.at_ref(lp)), Some(0.375));
+                for (progress, stage) in [(0.0, None), (0.45, Some(4)), (1.0, Some(9))] {
+                    game.set_client_mining(lp, Some(super::super::Mining {
+                        pos: [4, 65, -2],
                         progress,
-                        stage,
-                    })
-                );
-            }
-            game.set_client_mining(None);
-            game.client.ambience.moodiness = 0.0;
-            assert_eq!(player.block_breaking(game), Some(BlockBreakingState::Idle));
-            assert_eq!(player.ambient_mood(game), Some(0.0));
-            let fields = mod_api::__private::game::player_ref;
-            let epoch = player.entity().epoch();
-            for other in [
-                fields(mod_api::EntityRef::new(epoch, 7), 43),
-                fields(mod_api::EntityRef::new(epoch, 8), 42),
-                fields(mod_api::EntityRef::new(epoch, 99), 999),
-            ] {
-                assert_eq!(other.block_breaking(game), None);
-                assert_eq!(other.ambient_mood(game), None);
-            }
-            game.native_lifecycle.begin_open(None);
-            assert_eq!(player.block_breaking(game), None, "the old epoch is stale");
-            assert_eq!(player.ambient_mood(game), None);
-            let current = PlayerIdentityGameExt1::local_player(game).unwrap();
-            assert_eq!(current.ambient_mood(game), Some(0.0));
-            game.options.execution_role =
-                super::super::execution_role::ExecutionRole::IntegratedServer;
-            assert_eq!(current.block_breaking(game), None);
-            assert_eq!(current.ambient_mood(game), None);
-            assert_eq!(game.client_session().client_server(), None);
-            game.options.execution_role = super::super::execution_role::ExecutionRole::Client;
-            game.client.remote.as_mut().unwrap().logged_in = false;
-            assert_eq!(current.block_breaking(game), None);
-            assert_eq!(current.ambient_mood(game), None);
-            game.client.remote = None;
-            assert_eq!(current.block_breaking(game), None);
+                        per_tick: 0.0,
+                        ticks: 3,
+                    }));
+                    assert_eq!(
+                        player.block_breaking(&game.at_ref(lp)),
+                        Some(BlockBreakingState::Breaking {
+                            position: BlockPos::new(4, 65, -2),
+                            progress,
+                            stage,
+                        })
+                    );
+                }
+                game.set_client_mining(lp, None);
+                game.client.ambience.moodiness = 0.0;
+                assert_eq!(player.block_breaking(&game.at_ref(lp)), Some(BlockBreakingState::Idle));
+                assert_eq!(player.ambient_mood(&game.at_ref(lp)), Some(0.0));
+                let fields = mod_api::__private::game::player_ref;
+                let epoch = player.entity().epoch();
+                for other in [
+                    fields(mod_api::EntityRef::new(epoch, 7), 43),
+                    fields(mod_api::EntityRef::new(epoch, 8), 42),
+                    fields(mod_api::EntityRef::new(epoch, 99), 999),
+                ] {
+                    assert_eq!(other.block_breaking(&game.at_ref(lp)), None);
+                    assert_eq!(other.ambient_mood(&game.at_ref(lp)), None);
+                }
+                game.native_lifecycle.begin_open(None);
+                assert_eq!(player.block_breaking(&game.at_ref(lp)), None, "the old epoch is stale");
+                assert_eq!(player.ambient_mood(&game.at_ref(lp)), None);
+                let current = PlayerIdentityGameExt1::local_player(game).unwrap();
+                assert_eq!(current.ambient_mood(&game.at_ref(lp)), Some(0.0));
+                game.options.execution_role =
+                    super::super::execution_role::ExecutionRole::IntegratedServer;
+                assert_eq!(current.block_breaking(&game.at_ref(lp)), None);
+                assert_eq!(current.ambient_mood(&game.at_ref(lp)), None);
+                assert_eq!(game.at_ref(lp).client_session().client_server(), None);
+                game.options.execution_role = super::super::execution_role::ExecutionRole::Client;
+                game.client.remote.as_mut().unwrap().logged_in = false;
+                assert_eq!(current.block_breaking(&game.at_ref(lp)), None);
+                assert_eq!(current.ambient_mood(&game.at_ref(lp)), None);
+                game.client.remote = None;
+                assert_eq!(current.block_breaking(&game.at_ref(lp)), None);
+            });
         });
     }
 }

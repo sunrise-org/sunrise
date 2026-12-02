@@ -97,6 +97,7 @@ impl crate::game::ClientGame<'_> {
     #[cfg(any(test, feature = "test-support"))]
     pub fn publish_initial_client_models(
         &mut self,
+        lp: &mut crate::game::ClientTurn,
         client_applies: Vec<client_reload::PreparedClientReload>,
     ) -> sunrise_game_data::Result<()> {
         let pack = self.common.pack.clone();
@@ -104,6 +105,7 @@ impl crate::game::ClientGame<'_> {
         let metrics = UiResources::fonts_only(&pack.source)?;
         let gui = std::mem::replace(&mut self.client.gui, metrics);
         self.apply_initial_model_generation(
+            lp,
             InitialModelGeneration {
                 pack,
                 client_pack,

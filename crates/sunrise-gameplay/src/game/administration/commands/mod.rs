@@ -955,7 +955,7 @@ impl crate::game::ServerGame<'_> {
                     ));
                 }
                 let mut cancel = false;
-                self.native_time_skip(lp, 
+                self.native_time_skip(lp,
                     lp.common.lv.dim.id(),
                     total,
                     target,
@@ -976,7 +976,7 @@ impl crate::game::ServerGame<'_> {
                 let t = i64::from(Self::int(ctx, "time").unwrap_or(0));
                 let target = (total + t).max(0);
                 let mut cancel = false;
-                self.native_time_skip(lp, 
+                self.native_time_skip(lp,
                     lp.common.lv.dim.id(),
                     total,
                     target,
@@ -1275,7 +1275,7 @@ impl crate::game::ServerGame<'_> {
             self.server_process_level_events(lp)
                 .map_err(|e| CommandError::new(Text::literal(e.to_string())))?;
         } else if command {
-            self.level_set_with_flags(lp, 
+            self.level_set_with_flags(lp,
                 pos,
                 state,
                 sunrise_world::level::flags::UPDATE_CLIENTS
@@ -1359,12 +1359,12 @@ impl crate::game::ServerGame<'_> {
     /// container saves its items, not the table.
     pub(in crate::game) fn unpack_opened_loot(&mut self, lp: &mut crate::game::server_side::ServerTurn, key: (i32, i32, i32), _name: &str) {
         let player = self.native_acting_player(lp);
-        self.unpack_loot(lp, 
+        self.unpack_loot(lp,
             sunrise_gameplay_common::game::container_loot_level::LootTarget::Block(key),
             player,
         );
         if let Some((other, _)) = self.common.chest_partner(&lp.common, key) {
-            self.unpack_loot(lp, 
+            self.unpack_loot(lp,
                 sunrise_gameplay_common::game::container_loot_level::LootTarget::Block(other),
                 player,
             );
@@ -2498,7 +2498,7 @@ pub(in crate::game) mod forced_respawn_tests {
         use sunrise_level::chunk::Chunk;
 
         mod_platform::testing::with_mods(Vec::new().into(), || {
-            with_guests(|game| {
+            with_guests(|game| game.with_turn(|game, lp| {
                 use sunrise_gameplay_common::game::{
                     chat_common::ChatCommonGameExt1 as _,
                     commands_common::CommandsCommonGameExt2 as _,
@@ -2506,10 +2506,9 @@ pub(in crate::game) mod forced_respawn_tests {
                 game.build_registries();
                 for x in -2..=2 {
                     for z in -2..=2 {
-                        game.server
-                            .lv
+                        lp.lv
                             .streaming
-                            .insert_remote(&mut game.common.lv.world, Chunk::empty(x, z));
+                            .insert_remote(&mut lp.common.lv.world, Chunk::empty(x, z));
                     }
                 }
                 game.level.world_spawn = Some([0, 80, 0]);
@@ -2530,12 +2529,12 @@ pub(in crate::game) mod forced_respawn_tests {
                         .default_state(&format!("minecraft:{block}"))
                         .unwrap();
                     for height in [0, 1] {
-                        game.lv.world.set(5, 64, 5, air).unwrap();
-                        game.lv.world.set(5, 65, 5, air).unwrap();
-                        game.lv.world.set(5, 64 + height, 5, state).unwrap();
-                        assert!(
-                            game.as_console(|g| g.run_command("spawnpoint guest12 5 64 5 45 10"))
-                        );
+                        lp.common.lv.world.set(5, 64, 5, air).unwrap();
+                        lp.common.lv.world.set(5, 65, 5, air).unwrap();
+                        lp.common.lv.world.set(5, 64 + height, 5, state).unwrap();
+                        assert!(game.as_console(lp, |g, lp| {
+                            g.run_command(lp, "spawnpoint guest12 5 64 5 45 10")
+                        }));
                         let config = game
                             .command_guest(12)
                             .unwrap()
@@ -2549,7 +2548,7 @@ pub(in crate::game) mod forced_respawn_tests {
                             g.dead = true;
                             g.health = 0.0;
                         });
-                        game.guest_respawn(12);
+                        game.guest_respawn(lp, 12);
                         let guest = game.command_guest(12).unwrap();
                         assert!(!guest.dead, "{block} at height {height}");
                         assert_eq!(
@@ -2568,7 +2567,7 @@ pub(in crate::game) mod forced_respawn_tests {
                         }
                     }
                 }
-            });
+            }));
         });
     }
 }

@@ -81,8 +81,8 @@ impl ServerGame<'_> {
     }
 
     #[cfg(test)]
-    pub(in crate::game) fn level_event_at(&mut self, id: i32, pos: [i32; 3], data: i32) {
-        self.server_level_event_at(id, pos, data);
+    pub(in crate::game) fn level_event_at(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: i32, pos: [i32; 3], data: i32) {
+        self.server_level_event_at(lp, id, pos, data);
     }
 
     /// Deliver one committed level event immediately without draining unrelated `level_events` or

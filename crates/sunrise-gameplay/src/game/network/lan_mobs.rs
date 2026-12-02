@@ -69,7 +69,7 @@ impl ServerGame<'_> {
         }
         #[cfg(test)]
         if FORCE_GUEST_VIEW_LOAN.get() {
-            return self.lan_guest_views();
+            return self.lan_guest_views(lp);
         }
         self.collect_guest_views::<true>(lp)
     }

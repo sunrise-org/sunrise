@@ -1353,7 +1353,7 @@ mod tests {
             r#"{"feature":"test:decoration","placement":[]}"#,
         );
 
-        with_game(|game| {
+        with_game(|game| game.with_turn(|game, lp| {
             let shape = LevelShape::NETHER;
             let base_conditions = sunrise_world::conditions::LoadConditions::vanilla();
             let empty =
@@ -1404,8 +1404,8 @@ mod tests {
                 biomes.clone(),
                 &overrides,
                 None,
-                game.server.lv.save.0.chunk_reports().clone(),
-                game.server.lv.save.0.save_failure_reporter().clone(),
+                lp.lv.save.0.chunk_reports().clone(),
+                lp.lv.save.0.save_failure_reporter().clone(),
             );
             if invalid {
                 let Err(error) = built else {
@@ -1443,7 +1443,7 @@ mod tests {
             assert_eq!(chunk.get(0, 0, 0), bedrock.0);
             assert_eq!(chunk.get(0, 4, 0), gold.0);
             assert_eq!(biomes.saved_name(chunk.biome(0, 4, 0)), "test:glade");
-        });
+        }));
     }
 
     /// Report the generator selected for saved, packed, and runtime stems.
@@ -1451,6 +1451,7 @@ mod tests {
     #[ignore = "daily"]
     fn a_level_reports_the_generator_it_was_built_with() {
         use crate::game::native_entity_refs::tests::{run_fresh_cases, with_game};
+        use sunrise_gameplay_common::game::SideGame as _;
         use std::fs;
         use sunrise_gameplay_common::game::native_level_refs_common::NativeLevelRefsCommonGameExt1 as _;
         use sunrise_level::chunk::LevelShape;
@@ -1485,7 +1486,7 @@ mod tests {
                 id.clone(),
                 Arc::new(Floor) as Arc<dyn ModChunkGenerator>,
             )]);
-            with_game(|game| {
+            with_game(|game| game.with_turn(|game, lp| {
                 game.server.world_root = root.to_owned();
                 let open = |game: &mut crate::game::ServerGame<'_>, name: &str| {
                     game.runtime_level_queue_open(
@@ -1511,10 +1512,10 @@ mod tests {
                     );
                 }
                 let level = open(game, id.as_str()).unwrap();
-                game.apply_runtime_levels();
-                assert_eq!(level.generator_type(game), Some(id));
-                level.load_chunk(game, [0, 0]).unwrap();
-                let world = game.native_level_world(level).unwrap();
+                game.apply_runtime_levels(lp);
+                assert_eq!(level.generator_type(&game.at_ref(lp)), Some(id));
+                level.load_chunk(&mut game.at(lp), [0, 0]).unwrap();
+                let world = game.native_level_world(lp, level).unwrap();
                 let gold = game
                     .pack
                     .assets
@@ -1522,7 +1523,7 @@ mod tests {
                     .default_state("minecraft:gold_block")
                     .unwrap();
                 assert_eq!(world.block(0, world.shape.min_y, 0), gold);
-            });
+            }));
             return;
         }
         let debug = case == "debug";
@@ -1552,7 +1553,7 @@ mod tests {
             "biome_source":{"type":"minecraft:fixed","biome":"minecraft:plains"}}}"#,
         );
 
-        with_game(|game| {
+        with_game(|game| game.with_turn(|game, lp| {
             let base_conditions = sunrise_world::conditions::LoadConditions::vanilla();
             let empty =
                 sunrise_assets::resource_source::ResourceSource::indexed(Default::default());
@@ -1606,8 +1607,8 @@ mod tests {
                 game.res.biomes().clone(),
                 &overrides,
                 None,
-                game.server.lv.save.0.chunk_reports().clone(),
-                game.server.lv.save.0.save_failure_reporter().clone(),
+                lp.lv.save.0.chunk_reports().clone(),
+                lp.lv.save.0.save_failure_reporter().clone(),
             );
             if debug {
                 let (_, _, _, generator_type) = built.unwrap();
@@ -1621,7 +1622,7 @@ mod tests {
                     "{error}"
                 );
             }
-        });
+        }));
     }
 
     /// A new pack biome receives an ID after the built-ins and generates in the overworld.
@@ -1662,7 +1663,7 @@ mod tests {
             r#"{"type":"minecraft:overworld","generator":{"type":"minecraft:noise","settings":"minecraft:overworld",
             "biome_source":{"type":"minecraft:fixed","biome":"test:new_biome"}}}"#,
         );
-        with_game(|game| {
+        with_game(|game| game.with_turn(|game, lp| {
             // A copy of the game's plains with its own water colour.
             let mut file = game
                 .res
@@ -1719,8 +1720,8 @@ mod tests {
                 biomes.clone(),
                 &overrides,
                 None,
-                game.server.lv.save.0.chunk_reports().clone(),
-                game.server.lv.save.0.save_failure_reporter().clone(),
+                lp.lv.save.0.chunk_reports().clone(),
+                lp.lv.save.0.save_failure_reporter().clone(),
             )
             .unwrap();
             if let Some(locator) = locator {
@@ -1740,7 +1741,7 @@ mod tests {
                     "y {y}"
                 );
             }
-        });
+        }));
     }
 
     fn overworld_biomes_with_pack(files: &[(&str, &str)]) -> Vec<String> {
@@ -1769,7 +1770,7 @@ mod tests {
             write(path, text);
         }
         let mut names = Vec::new();
-        with_game(|game| {
+        with_game(|game| game.with_turn(|game, lp| {
             let empty =
                 sunrise_assets::resource_source::ResourceSource::indexed(Default::default());
             let stack = crate::game::functions::pack_stack(
@@ -1809,8 +1810,8 @@ mod tests {
                 biomes.clone(),
                 &overrides,
                 None,
-                game.server.lv.save.0.chunk_reports().clone(),
-                game.server.lv.save.0.save_failure_reporter().clone(),
+                lp.lv.save.0.chunk_reports().clone(),
+                lp.lv.save.0.save_failure_reporter().clone(),
             )
             .unwrap();
             let mut world = World::new(game.res.facts().air, 7);
@@ -1821,7 +1822,7 @@ mod tests {
                 .into_iter()
                 .map(|x| biomes.saved_name(chunk.biome(x, 64, x)).into_owned())
                 .collect();
-        });
+        }));
         names
     }
 
@@ -2048,7 +2049,7 @@ mod tests {
             .join("target")
             .join(format!("creation-rules-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        with_game(|game| {
+        with_game(|game| game.with_turn(|game, lp| {
             let request = WorldRequest {
                 owner: None,
                 chunk_reports: sunrise_sim::chunk_io::PROCESS_REPORTS.clone(),
@@ -2065,14 +2066,14 @@ mod tests {
                 request.create.as_ref().unwrap().rules.registry(),
                 &request.rule_registry
             ));
-            game.load_world(request).unwrap();
+            game.load_world(lp, request).unwrap();
             assert_eq!(
                 game.ui.rules.get("example:enabled"),
                 Some(Value::Bool(false))
             );
             assert!(Arc::ptr_eq(&game.level.rule_registry, &registry));
-            game.save_game_with(true).unwrap();
-        });
+            game.save_game_with(lp, true).unwrap();
+        }));
         assert_eq!(
             GameRules::load_with_registry(&dir, &[], registry).get("example:enabled"),
             Some(Value::Bool(false))
@@ -2406,7 +2407,7 @@ mod tests {
         }
         .write(&root, &Default::default())
         .unwrap();
-        with_game(|game| {
+        with_game(|game| game.with_turn(|game, lp| {
             let before = Arc::new(game.res.biomes().with_packs([]).unwrap());
             let mut chunk = sunrise_level::chunk::Chunk::empty(8, 8);
             chunk.set_biome_cell(1, 20, 2, before.saved_id("gone_mod:highland"));
@@ -2428,19 +2429,17 @@ mod tests {
             )
             .unwrap();
             request.save_root = root.clone();
-            game.load_world(request).unwrap();
+            game.load_world(lp, request).unwrap();
             assert!(world_biomes!(game).contains("test:present"));
-            game.server
-                .lv
+            lp.lv
                 .streaming
-                .set_forced_loaded(&mut game.common.lv.world, 8, 8, true);
-            let chunk = &game.lv.world.chunks[&(8, 8)];
+                .set_forced_loaded(&mut lp.common.lv.world, 8, 8, true);
+            let chunk = &lp.common.lv.world.chunks[&(8, 8)];
             let id = chunk.biome(4, 16, 8);
             assert_eq!(world_biomes!(game).saved_name(id), "gone_mod:highland");
-            game.lv.world.modified.insert((8, 8));
-            game.save_level(true).unwrap();
-            let reloaded = game
-                .server
+            lp.common.lv.world.modified.insert((8, 8));
+            game.save_level(lp, true).unwrap();
+            let reloaded = lp
                 .lv
                 .save
                 .0
@@ -2450,7 +2449,7 @@ mod tests {
                 world_biomes!(game).saved_name(reloaded.biome(4, 16, 8)),
                 "gone_mod:highland"
             );
-        });
+        }));
         std::fs::remove_dir_all(root).unwrap();
     }
 
@@ -2576,8 +2575,8 @@ mod tests {
             ]
             .into(),
             || {
-                with_game(|game| {
-                    game.load_world(request(&changed)).unwrap();
+                with_game(|game| game.with_turn(|game, lp| {
+                    game.load_world(lp, request(&changed)).unwrap();
                     let lines = warnings();
                     assert_eq!(
                         *heard.lock().unwrap(),
@@ -2596,23 +2595,23 @@ mod tests {
                         !lines.iter().any(|line| line.contains("mod mismatch_test")),
                         "{lines:?}"
                     );
-                    game.save_game_with(true).unwrap();
-                });
+                    game.save_game_with(lp, true).unwrap();
+                }));
                 assert_eq!(
                     Level::read(&changed).unwrap().saved_mods,
                     Some(vec![record("mismatch_test", "2.0.0")])
                 );
                 // An unchanged list still fires.
-                with_game(|game| {
-                    game.load_world(request(&changed)).unwrap();
+                with_game(|game| game.with_turn(|game, lp| {
+                    game.load_world(lp, request(&changed)).unwrap();
                     assert_eq!(heard.lock().unwrap().len(), 2);
-                });
+                }));
                 // A world without the list fires nothing and gets the list on its save.
-                with_game(|game| {
-                    game.load_world(request(&plain)).unwrap();
+                with_game(|game| game.with_turn(|game, lp| {
+                    game.load_world(lp, request(&plain)).unwrap();
                     assert_eq!(heard.lock().unwrap().len(), 2);
-                    game.save_game_with(true).unwrap();
-                });
+                    game.save_game_with(lp, true).unwrap();
+                }));
                 assert_eq!(
                     Level::read(&plain).unwrap().saved_mods,
                     Some(vec![record("mismatch_test", "2.0.0")])

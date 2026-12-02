@@ -58,13 +58,13 @@ fn game_events_ask_client_level_before_playback() {
     )]
     .into();
     mod_platform::testing::with_mods(mods, || {
-        with_client_game(|game| {
-            let _server = logged_client(game);
+        with_client_game(|game| game.with_here(|game, lp| {
+            let _server = logged_client(game, lp);
             let mut player = PlayerMotion::new(game.motion, Vec3::new(1.0, 64.0, 1.0));
             player.dimensions.eye_height = 1.25;
-            game.pl.player = Some(Box::new(player));
+            lp.common.pl.player = Some(Box::new(player));
             for (event, param) in [(6, 1.0), (9, 1.0), (10, 1.4)] {
-                game.handle_packet(C::GameEvent(play::GameEvent { event, param }))
+                game.handle_packet(lp, C::GameEvent(play::GameEvent { event, param }))
                     .unwrap();
             }
             assert_eq!(
@@ -94,7 +94,7 @@ fn game_events_ask_client_level_before_playback() {
                 game.client.audio.0.heard.is_empty(),
                 "all three canceled requests stop before Audio"
             );
-            game.handle_packet(C::GameEvent(play::GameEvent {
+            game.handle_packet(lp, C::GameEvent(play::GameEvent {
                 event: 10,
                 param: 1.5,
             }))
@@ -105,7 +105,7 @@ fn game_events_ask_client_level_before_playback() {
                 "a silent curse asks no sound hook"
             );
             let level = sunrise_client::particles::ParticleLevel {
-                world: &game.common.lv.world,
+                world: &lp.common.lv.world,
                 facts: game.common.res.facts(),
                 collision: game.common.collision,
                 player: None,
@@ -117,7 +117,7 @@ fn game_events_ask_client_level_before_playback() {
                 2,
                 "neither silent nor canceled sound suppresses the apparition"
             );
-        });
+        }));
     });
 }
 
@@ -132,15 +132,15 @@ fn local_level_requests_can_mute_sound_without_undoing_prediction() {
     )]
     .into();
     mod_platform::testing::with_mods(mods, || {
-        with_client_game(|game| {
-            let _server = logged_client(game);
-            game.pl.player = Some(Box::new(PlayerMotion::new(
+        with_client_game(|game| game.with_here(|game, lp| {
+            let _server = logged_client(game, lp);
+            lp.common.pl.player = Some(Box::new(PlayerMotion::new(
                 game.motion,
                 Vec3::new(1.0, 64.0, 1.0),
             )));
             game.client
                 .streaming
-                .insert_remote(&mut game.common.lv.world, Chunk::empty(0, 0));
+                .insert_remote(&mut lp.common.lv.world, Chunk::empty(0, 0));
             let old = game
                 .pack
                 .assets
@@ -153,9 +153,10 @@ fn local_level_requests_can_mute_sound_without_undoing_prediction() {
                 .registry
                 .default_state("minecraft:birch_door")
                 .unwrap();
-            game.lv.world.set(1, 64, 1, old).unwrap();
+            lp.common.lv.world.set(1, 64, 1, old).unwrap();
             let at = BlockPos::new(1, 64, 1);
             game.predict_use(
+                lp,
                 &(
                     vec![(at, new)],
                     vec![(
@@ -169,11 +170,11 @@ fn local_level_requests_can_mute_sound_without_undoing_prediction() {
                 1,
             );
             assert_eq!(
-                game.lv.world.block(1, 64, 1),
+                lp.common.lv.world.block(1, 64, 1),
                 new,
                 "sound cancellation does not cancel the use"
             );
-            game.player_menu_sound(sunrise_items::bundle::INSERT_FAIL);
+            game.player_menu_sound(lp, sunrise_items::bundle::INSERT_FAIL);
             let stack = ItemStack {
                 item: "minecraft:apple".into(),
                 count: 1,
@@ -187,8 +188,8 @@ fn local_level_requests_can_mute_sound_without_undoing_prediction() {
                 .consumable
                 .clone()
                 .unwrap();
-            game.emit_consume(&consumable, &stack, 16);
-            game.play_player_bound_sound("minecraft:item.goat_horn.sound.0", 2, 8.0, 1.0, true);
+            game.emit_consume(lp, &consumable, &stack, 16);
+            game.play_player_bound_sound(lp, "minecraft:item.goat_horn.sound.0", 2, 8.0, 1.0, true);
             assert!(
                 game.client.audio.0.heard.is_empty(),
                 "all four canceled requests stop before Audio"
@@ -221,7 +222,7 @@ fn local_level_requests_can_mute_sound_without_undoing_prediction() {
             ];
             assert_eq!(*requests.lock().unwrap(), expected);
             game.client.audio.0.engine.loaded = true;
-            game.play_client_player_sound("minecraft:block.honey_block.slide", 1.0, 1.0);
+            game.play_client_player_sound(lp, "minecraft:block.honey_block.slide", 1.0, 1.0);
             assert_eq!(
                 game.client
                     .audio
@@ -234,7 +235,7 @@ fn local_level_requests_can_mute_sound_without_undoing_prediction() {
                 game.client.audio.0.engine.bound_entities().is_empty(),
                 "LocalPlayer.playSound stays positional"
             );
-        });
+        }));
     });
 }
 

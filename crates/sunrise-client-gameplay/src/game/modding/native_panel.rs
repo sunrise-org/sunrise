@@ -2071,20 +2071,30 @@ pub mod tests {
     }
 
     /// `panel_search("jei", text)` through the host, as mod `caller`'s hook calls it.
-    pub fn search_as(game: &mut crate::game::ClientGame<'_>, caller: &'static str, text: &str) {
+    pub fn search_as(
+        game: &mut crate::game::ClientGame<'_>,
+        lp: &mut crate::game::ClientTurn,
+        caller: &'static str,
+        text: &str,
+    ) {
         use mod_api::content::crash::{ModCall, enter_native_mod};
+        use sunrise_gameplay_common::game::SideGame as _;
         let _call = enter_native_mod(ModCall {
             id: caller,
             hook: "panel_event",
             part: None,
         });
-        mod_api::prelude::RecipesClientHost::panel_search(game, "jei", text);
+        mod_api::prelude::RecipesClientHost::panel_search(&mut game.at(lp), "jei", text);
     }
     /// One frame of the panel on a window `size` pixels big: what the mods heard.
-    pub fn frame(game: &mut crate::game::ClientGame<'_>, size: [u32; 2]) -> Vec<(String, String)> {
+    pub fn frame(
+        game: &mut crate::game::ClientGame<'_>,
+        lp: &mut crate::game::ClientTurn,
+        size: [u32; 2],
+    ) -> Vec<(String, String)> {
         let mut batch =
             sunrise_client::hud::HudBatch::new(size, game.client.settings.gui_scale_inputs());
-        game.draw_mod_browser(&mut batch);
+        game.draw_mod_browser(lp, &mut batch);
         std::mem::take(&mut *HEARD.lock().unwrap())
     }
 }

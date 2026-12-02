@@ -168,11 +168,14 @@ fn await_identity_scans() {
 /// The game's frames up to the loader, as `render_with_hooks` runs them: the frame follows the
 /// pick, then the loader runs.
 #[cfg(test)]
-pub(super) fn loader_frame(game: &mut crate::game::ClientGame<'_>) {
+pub(super) fn loader_frame(
+    game: &mut crate::game::ClientGame<'_>,
+    lp: &mut crate::game::ClientTurn,
+) {
     let sky = sunrise_level::environment::Sky::default();
     let camera = glam::DVec3::new(0.5, 65.5, 0.5);
-    game.follow_frame();
-    game.shader_pack_inputs(camera, camera, 0.0, &sky);
+    game.follow_frame(lp);
+    game.shader_pack_inputs(lp, camera, camera, 0.0, &sky);
 }
 
 /// Frames until the pick runs, installed for `wanted` (its dimension and served answer), with
@@ -181,11 +184,12 @@ pub(super) fn loader_frame(game: &mut crate::game::ClientGame<'_>) {
 #[cfg(test)]
 pub(super) fn settle_shader_pack(
     game: &mut crate::game::ClientGame<'_>,
+    lp: &mut crate::game::ClientTurn,
     wanted: (i32, Option<Tonemap>),
 ) {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
     loop {
-        loader_frame(game);
+        loader_frame(game, lp);
         let renderer = game.client.renderer.0.as_ref().unwrap();
         if !renderer.shader_pack_building()
             && renderer.shader_pack_kind() == Some("iris")
@@ -3221,7 +3225,7 @@ pub(in crate::game) mod native_pack_tests {
 fn projectile_body_uses_its_own_shader_entity_id() {
     use sunrise_sim::projectiles::{Projectile, ProjectileKind};
 
-    super::native_entity_refs::tests::with_client_game(|game| {
+    super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
         game.client.pack_ids = Some(PackIds::with_entity_ids([
             ("minecraft:snowball", 41),
             ("minecraft:ominous_item_spawner", 42),
@@ -3238,13 +3242,14 @@ fn projectile_body_uses_its_own_shader_entity_id() {
             arrow(None),
             arrow(Some(("minecraft:glowing", 200))),
         ] {
-            game.lv.entities.projectiles.push(Projectile::new(
+            lp.common.lv.entities.projectiles.push(Projectile::new(
                 kind,
                 sunrise_core::geometry::Vec3::new(0.5, 64.0, 0.5),
                 None,
             ));
         }
         game.entity_geometry(
+            lp,
             glam::DVec3::new(0.5, 64.0, -4.5),
             1.0,
             None,
@@ -3260,7 +3265,7 @@ fn projectile_body_uses_its_own_shader_entity_id() {
             .map(|span| span[0].id)
             .collect();
         assert_eq!(ids, [41, 43, 44]);
-    });
+    }));
 }
 
 #[cfg(test)]

@@ -662,12 +662,13 @@ mod tests {
         use mod_api::{BlockUpdateFlags, FLUIDS, resource_util::move_resources};
         use sunrise_level::chunk::Chunk;
         with_game(|game| {
+            game.with_turn(|game, lp| {
             game.options.dedicated = Some(Vec::new());
-            game.lv
+            lp.common.lv
                 .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            let level = game.level("minecraft:overworld").unwrap();
+            let level = game.level(lp, "minecraft:overworld").unwrap();
             let water = |game: &crate::game::ServerGame<'_>, n: u32| {
                 let state = sunrise_world::chunk::BlockState {
                     name: "minecraft:water_cauldron".to_owned(),
@@ -678,19 +679,20 @@ mod tests {
             let (full, one) = (water(game, 3), water(game, 1));
             let (from, to) = ([0, 64, 0], [2, 64, 0]);
             let flags = BlockUpdateFlags::NEIGHBORS;
-            assert_eq!(game.level_set_block(level, from, full, flags), Ok(true));
-            assert_eq!(game.level_set_block(level, to, one, flags), Ok(true));
+            assert_eq!(game.level_set_block(lp, level, from, full, flags), Ok(true));
+            assert_eq!(game.level_set_block(lp, level, to, one, flags), Ok(true));
             // The source probes a bucket; the target accepts two levels, which the source
             // can extract exactly.
-            let host: &mut dyn ServerHost = game;
+            let mut at = crate::game::server_side::ServerAt { g: &mut *game, lp: &mut *lp };
+            let host: &mut dyn ServerHost = &mut at;
             let source = level.capability(host, &FLUIDS, from, None).unwrap();
             let target = level.capability(host, &FLUIDS, to, None).unwrap();
             let moved = host.transaction(|host, tx| {
                 move_resources(host, &source, &target, |_| true, 1000, Some(tx))
             });
             assert_eq!(moved, Ok(667));
-            assert_eq!(game.lv.world.block(from[0], from[1], from[2]), one);
-            assert_eq!(game.lv.world.block(to[0], to[1], to[2]), full);
+            assert_eq!(lp.common.lv.world.block(from[0], from[1], from[2]), one);
+            assert_eq!(lp.common.lv.world.block(to[0], to[1], to[2]), full);
 
             // Into empty, one level costs 333 mB, but the full source gives its top
             // level only for 334 mB. A mismatch must restore both cauldrons.
@@ -700,15 +702,17 @@ mod tests {
                 .registry
                 .default_state("minecraft:cauldron")
                 .unwrap();
-            assert_eq!(game.level_set_block(level, from, full, flags), Ok(true));
-            assert_eq!(game.level_set_block(level, to, empty, flags), Ok(true));
-            let host: &mut dyn ServerHost = game;
+            assert_eq!(game.level_set_block(lp, level, from, full, flags), Ok(true));
+            assert_eq!(game.level_set_block(lp, level, to, empty, flags), Ok(true));
+            let mut at = crate::game::server_side::ServerAt { g: &mut *game, lp: &mut *lp };
+            let host: &mut dyn ServerHost = &mut at;
             let moved = host.transaction(|host, tx| {
                 move_resources(host, &source, &target, |_| true, 500, Some(tx))
             });
             assert_eq!(moved, Ok(0));
-            assert_eq!(game.lv.world.block(from[0], from[1], from[2]), full);
-            assert_eq!(game.lv.world.block(to[0], to[1], to[2]), empty);
+            assert_eq!(lp.common.lv.world.block(from[0], from[1], from[2]), full);
+            assert_eq!(lp.common.lv.world.block(to[0], to[1], to[2]), empty);
+            });
         });
     }
 

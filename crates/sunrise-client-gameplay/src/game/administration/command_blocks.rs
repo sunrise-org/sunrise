@@ -557,61 +557,63 @@ pub(in crate::game) mod tests {
     #[ignore = "daily"]
     fn the_edit_screen_is_laid_out_by_the_build() {
         super::super::native_entity_refs::tests::with_client_game(|game| {
-            game.client.title.0 = None;
-            // 1280x720 at GUI scale 3 is 427x240.
-            game.client.settings.gui_scale = 3;
-            let block = CommandBlock::default;
-            game.open_edit_screen((0, 0, 0), None, block(), Mode::Redstone, false);
-            assert_eq!(game.client.screen, Screen::CommandBlock);
-            game.build_screen();
-            let boxes = |game: &crate::game::ClientGame<'_>| {
-                let s = game.client.command_block_screen.0.as_ref().unwrap();
-                let (i, p) = (&s.command.input, &s.previous);
-                ([i.x, i.y, i.width, i.height], [p.x, p.y, p.width, p.height])
-            };
-            let buttons = |game: &crate::game::ClientGame<'_>, w, h| {
-                game.built_command_block(w, h)
-                    .map(|layout| layout.buttons.clone())
-            };
-            assert_eq!(boxes(game), ([63, 50, 300, 20], [63.0, 135.0, 276.0, 20.0]));
-            assert_eq!(
-                buttons(game, 427.0, 240.0),
-                Some(vec![
-                    (Button::Output, 343.0, 135.0, 20.0),
-                    (Button::Mode, 59.0, 165.0, 100.0),
-                    (Button::Conditional, 163.0, 165.0, 100.0),
-                    (Button::Auto, 267.0, 165.0, 100.0),
-                    (Button::Done, 59.0, 192.0, 150.0),
-                    (Button::Cancel, 217.0, 192.0, 150.0),
-                ])
-            );
-            // A minecart's screen at the same size: no mode switches, and the
-            // output toggle lower.
-            game.open_edit_screen((0, 0, 0), Some(7), block(), Mode::Redstone, false);
-            game.build_screen();
-            assert_eq!(
-                buttons(game, 427.0, 240.0),
-                Some(vec![
-                    (Button::Output, 343.0, 150.0, 20.0),
-                    (Button::Done, 59.0, 192.0, 150.0),
-                    (Button::Cancel, 217.0, 192.0, 150.0),
-                ])
-            );
-            // GUI scale 1 (1280x720): the build moves both boxes and the buttons.
-            game.client.settings.gui_scale = 1;
-            game.build_screen();
-            assert_eq!(
-                boxes(game),
-                ([490, 50, 300, 20], [490.0, 150.0, 276.0, 20.0])
-            );
-            assert_eq!(
-                buttons(game, 1280.0, 720.0),
-                Some(vec![
-                    (Button::Output, 770.0, 150.0, 20.0),
-                    (Button::Done, 486.0, 312.0, 150.0),
-                    (Button::Cancel, 644.0, 312.0, 150.0),
-                ])
-            );
+            game.with_here(|game, lp| {
+                game.client.title.0 = None;
+                // 1280x720 at GUI scale 3 is 427x240.
+                game.client.settings.gui_scale = 3;
+                let block = CommandBlock::default;
+                game.open_edit_screen(lp, (0, 0, 0), None, block(), Mode::Redstone, false);
+                assert_eq!(game.client.screen, Screen::CommandBlock);
+                game.build_screen(lp);
+                let boxes = |game: &crate::game::ClientGame<'_>| {
+                    let s = game.client.command_block_screen.0.as_ref().unwrap();
+                    let (i, p) = (&s.command.input, &s.previous);
+                    ([i.x, i.y, i.width, i.height], [p.x, p.y, p.width, p.height])
+                };
+                let buttons = |game: &crate::game::ClientGame<'_>, w, h| {
+                    game.built_command_block(w, h)
+                        .map(|layout| layout.buttons.clone())
+                };
+                assert_eq!(boxes(game), ([63, 50, 300, 20], [63.0, 135.0, 276.0, 20.0]));
+                assert_eq!(
+                    buttons(game, 427.0, 240.0),
+                    Some(vec![
+                        (Button::Output, 343.0, 135.0, 20.0),
+                        (Button::Mode, 59.0, 165.0, 100.0),
+                        (Button::Conditional, 163.0, 165.0, 100.0),
+                        (Button::Auto, 267.0, 165.0, 100.0),
+                        (Button::Done, 59.0, 192.0, 150.0),
+                        (Button::Cancel, 217.0, 192.0, 150.0),
+                    ])
+                );
+                // A minecart's screen at the same size: no mode switches, and the
+                // output toggle lower.
+                game.open_edit_screen(lp, (0, 0, 0), Some(7), block(), Mode::Redstone, false);
+                game.build_screen(lp);
+                assert_eq!(
+                    buttons(game, 427.0, 240.0),
+                    Some(vec![
+                        (Button::Output, 343.0, 150.0, 20.0),
+                        (Button::Done, 59.0, 192.0, 150.0),
+                        (Button::Cancel, 217.0, 192.0, 150.0),
+                    ])
+                );
+                // GUI scale 1 (1280x720): the build moves both boxes and the buttons.
+                game.client.settings.gui_scale = 1;
+                game.build_screen(lp);
+                assert_eq!(
+                    boxes(game),
+                    ([490, 50, 300, 20], [490.0, 150.0, 276.0, 20.0])
+                );
+                assert_eq!(
+                    buttons(game, 1280.0, 720.0),
+                    Some(vec![
+                        (Button::Output, 770.0, 150.0, 20.0),
+                        (Button::Done, 486.0, 312.0, 150.0),
+                        (Button::Cancel, 644.0, 312.0, 150.0),
+                    ])
+                );
+            });
         });
     }
 }

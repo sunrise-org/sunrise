@@ -741,8 +741,12 @@ pub mod tests {
     use sunrise_gameplay_common::game::creatures::SpawnSite;
     use sunrise_sim::mobs::spawn_rules::Reason;
 
-    pub fn spawn_pig(game: &mut crate::game::ServerGame<'_>) -> Option<u32> {
+    pub fn spawn_pig(
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> Option<u32> {
         game.spawn_mob(
+            lp,
             "minecraft:pig",
             AT,
             false,

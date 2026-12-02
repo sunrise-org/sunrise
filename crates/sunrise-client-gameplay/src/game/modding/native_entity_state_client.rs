@@ -469,8 +469,8 @@ mod tests {
                 SERVER_INPUTS,
                 &["entity-models.json", "gameplay-facts.json"],
             ]);
-            with_game_role_client(root, ExecutionRole::Client, |game| {
-                let _server = logged_client(game);
+            with_game_role_client(root, ExecutionRole::Client, |game| game.with_here(|game, lp| {
+                let _server = logged_client(game, lp);
                 let epoch = game.common.native_lifecycle.epoch().unwrap();
 
                 // 1. Tracked remote players with a projected `Mob` body (both positive and
@@ -478,8 +478,8 @@ mod tests {
                 //    draw state all read the projected `Mob` store that
                 //    `entity_set_client_fire_immunity` writes.
                 for (wire_id, handle_id) in [(12_i32, 12_u32), (-2_147_483_647_i32, 0x8000_0001)] {
-                    game.spawn_entity(wire_id, "minecraft:player", [0.0, 64.0, 0.0], [0.0; 3]);
-                    game.handle_packet(C::SetEntityData(play::SetEntityData {
+                    game.spawn_entity(lp, wire_id, "minecraft:player", [0.0, 64.0, 0.0], [0.0; 3]);
+                    game.handle_packet(lp, C::SetEntityData(play::SetEntityData {
                         id: wire_id,
                         values: vec![(0, 0, Value::Byte(1))],
                     }))
@@ -487,13 +487,13 @@ mod tests {
 
                     let entity = EntityRef::new(epoch, handle_id);
                     assert_eq!(
-                        game.native_client_entity_target(entity),
+                        game.native_client_entity_target(lp, entity),
                         Some(Target::Mob(handle_id))
                     );
-                    assert_eq!(game.entity_fire_immune(entity), Some(false));
-                    assert_eq!(game.entity_is_on_fire(entity), Some(true));
+                    assert_eq!(game.entity_fire_immune(lp, entity), Some(false));
+                    assert_eq!(game.entity_is_on_fire(lp, entity), Some(true));
                     assert!(
-                        game.common
+                        lp.common
                             .lv
                             .entities
                             .mobs
@@ -504,11 +504,11 @@ mod tests {
                     );
 
                     for (grant, burning) in [(true, false), (false, true)] {
-                        assert!(game.entity_set_client_fire_immunity(entity, grant));
-                        assert_eq!(game.entity_fire_immune(entity), Some(grant));
-                        assert_eq!(game.entity_is_on_fire(entity), Some(burning));
+                        assert!(game.entity_set_client_fire_immunity(lp, entity, grant));
+                        assert_eq!(game.entity_fire_immune(lp, entity), Some(grant));
+                        assert_eq!(game.entity_is_on_fire(lp, entity), Some(burning));
                         assert_eq!(
-                            game.common
+                            lp.common
                                 .lv
                                 .entities
                                 .mobs
@@ -527,24 +527,24 @@ mod tests {
                 //    agree with `entity_set_client_fire_immunity` on the `Tracked` store.
                 game.client.remote.as_mut().unwrap().player_type = None;
                 for (wire_id, handle_id) in [(13_i32, 13_u32), (-2_147_483_646_i32, 0x8000_0002)] {
-                    game.spawn_entity(wire_id, "minecraft:player", [2.0, 64.0, 0.0], [0.0; 3]);
-                    game.handle_packet(C::SetEntityData(play::SetEntityData {
+                    game.spawn_entity(lp, wire_id, "minecraft:player", [2.0, 64.0, 0.0], [0.0; 3]);
+                    game.handle_packet(lp, C::SetEntityData(play::SetEntityData {
                         id: wire_id,
                         values: vec![(0, 0, Value::Byte(1))],
                     }))
                     .unwrap();
 
                     let tracked_only = EntityRef::new(epoch, handle_id);
-                    assert_eq!(game.native_client_entity_target(tracked_only), None);
-                    assert_eq!(game.entity_fire_immune(tracked_only), Some(false));
-                    assert_eq!(game.entity_is_on_fire(tracked_only), Some(true));
+                    assert_eq!(game.native_client_entity_target(lp, tracked_only), None);
+                    assert_eq!(game.entity_fire_immune(lp, tracked_only), Some(false));
+                    assert_eq!(game.entity_is_on_fire(lp, tracked_only), Some(true));
                     for (grant, burning) in [(true, false), (false, true)] {
-                        assert!(game.entity_set_client_fire_immunity(tracked_only, grant));
-                        assert_eq!(game.entity_fire_immune(tracked_only), Some(grant));
-                        assert_eq!(game.entity_is_on_fire(tracked_only), Some(burning));
+                        assert!(game.entity_set_client_fire_immunity(lp, tracked_only, grant));
+                        assert_eq!(game.entity_fire_immune(lp, tracked_only), Some(grant));
+                        assert_eq!(game.entity_is_on_fire(lp, tracked_only), Some(burning));
                     }
                 }
-            });
+            }));
         });
     }
 }

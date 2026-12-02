@@ -1941,19 +1941,21 @@ impl crate::game::ServerGame<'_> {
     #[cfg(any(test, feature = "test-support"))]
     pub fn hurt_dragon(
         &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         part: usize,
         damage: f32,
         counts: bool,
         by: Option<FightWho>,
         kind: DamageKind,
     ) -> Hurt {
-        self.hurt_dragon_part(part, damage, counts, by, kind, None)
+        self.hurt_dragon_part(lp, part, damage, counts, by, kind, None)
     }
     /// `EnderDragonPart.hurtServer` on the dragon in the level. `by` is the
     /// player behind the hit, remembered for the kill credit.
     #[cfg(any(test, feature = "test-support"))]
     fn hurt_dragon_part(
         &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         part: usize,
         damage: f32,
         counts: bool,
@@ -1964,11 +1966,12 @@ impl crate::game::ServerGame<'_> {
         // `dealDefaultKnockback` for a player's melee: away from the attacker's
         // feet. The scope names that player to the knockback hook.
         let from = (matches!(kind, DamageKind::PlayerAttack | DamageKind::Thorns))
-            .then(|| self.common.pl.player.as_ref().map(|p| p.position))
+            .then(|| lp.common.pl.player.as_ref().map(|p| p.position))
             .flatten();
         let hooks = DragonHitHooks::capture();
-        let hit = |game: &mut Self| {
+        let hit = |game: &mut Self, lp: &mut crate::game::server_side::ServerTurn| {
             game.hurt_dragon_part_at(
+                lp,
                 part,
                 damage,
                 counts,
@@ -1987,12 +1990,12 @@ impl crate::game::ServerGame<'_> {
         };
         if hooks.death
             && let Some(shot) = direct
-            && self.server.pl.combat.0.attack().projectile != Some(shot.core.id as i32)
+            && lp.pl.combat.0.attack().projectile != Some(shot.core.id as i32)
         {
-            let attack = self.projectile_attack(shot);
-            self.with_attack(attack, hit)
+            let attack = self.projectile_attack(lp, shot);
+            self.with_attack(lp, attack, hit)
         } else {
-            hit(self)
+            hit(self, lp)
         }
     }
     /// The dragon's `getAttributeValue(KNOCKBACK_RESISTANCE)` now, which both knockback entries
@@ -5695,7 +5698,7 @@ pub(in crate::game) mod tests {
         let output = std::env::var("SUNRISE_DRAGON_SPAWN_OUTPUT").expect("harness output path");
         let cases = std::fs::read_to_string(cases).expect("harness cases file");
         let mut lines = Vec::new();
-        crate::game::native_entity_refs::tests::with_game(|game| {
+        crate::game::native_entity_refs::tests::with_game(|game| game.with_turn(|game, lp| {
             for case in cases.lines().filter(|line| !line.trim().is_empty()) {
                 let name = case.split_whitespace().next().expect("a case name");
                 let seed = case
@@ -5704,18 +5707,19 @@ pub(in crate::game) mod tests {
                     .expect("a seed")
                     .parse::<i64>()
                     .expect("a numeric seed");
-                game.common.lv.entities.dragon.discard();
-                game.common.lv.world.random.set_seed(seed);
+                lp.common.lv.entities.dragon.discard();
+                lp.common.lv.world.random.set_seed(seed);
                 // Command summoning fixes the yaw at zero, as vanilla's
                 // SummonCommand does, so finalization is the first draw.
                 let id = game
                     .spawn_mob_spawned(
+                        lp,
                         "minecraft:ender_dragon",
                         [8.5, 100.0, 8.5],
                         SpawnSite::Finalizing(Reason::Command),
                     )
                     .expect("a summoned dragon");
-                let left_handed = game
+                let left_handed = lp
                     .common
                     .lv
                     .entities
@@ -5723,11 +5727,11 @@ pub(in crate::game) mod tests {
                     .as_ref()
                     .expect("the spawned dragon")
                     .left_handed;
-                let next = game.common.lv.world.random.next_long();
-                game.native_joins_flush(false, id);
+                let next = lp.common.lv.world.random.next_long();
+                game.native_joins_flush(lp, false, id);
                 lines.push(format!("{name} lh={left_handed} next={next}"));
             }
-        });
+        }));
         std::fs::write(output, lines.join("\n") + "\n").expect("harness output file");
     }
 }

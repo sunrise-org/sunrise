@@ -1923,17 +1923,17 @@ impl crate::game::ServerGame<'_> {
 
     /// The hub's view of the server for packets sent outside its own tick.
     #[cfg(any(test, feature = "test-support"))]
-    pub fn server_ctx(&mut self) -> TickCtx<'_> {
+    pub fn server_ctx<'a>(&'a mut self, lp: &'a mut crate::game::server_side::ServerTurn) -> TickCtx<'a> {
         let spawn = self.world_spawn_position();
         let clock_rate = self.network_clock_rate();
         TickCtx {
-            sea_level: self
+            sea_level: lp
                 .common
                 .lv
                 .end
                 .locator()
                 .map_or(63, |terrain| terrain.sea_level()),
-            world: &mut self.common.lv.world,
+            world: &mut lp.common.lv.world,
             entities: &[],
             next_entity: &mut self.server.next_entity,
             spawn,
@@ -1947,9 +1947,9 @@ impl crate::game::ServerGame<'_> {
             tick_frozen: self.common.clock.frozen(),
             tick_steps: self.common.clock.step_state(),
             collision: Some(self.common.collision),
-            border: &self.common.lv.border,
-            streaming: Some(&self.server.lv.streaming),
-            ticking: Some(self.server.lv.chunk_ticking.tickets.levels()),
+            border: &lp.common.lv.border,
+            streaming: Some(&lp.lv.streaming),
+            ticking: Some(lp.lv.chunk_ticking.tickets.levels()),
         }
     }
 }
@@ -2069,25 +2069,30 @@ pub mod credits_respawn_tests {
     use sunrise_level::chunk::Chunk;
     use sunrise_world::registry::BlockStateId;
 
-    pub fn light_spawn_chunks(game: &mut crate::game::ServerGame<'_>) {
+    pub fn light_spawn_chunks(
+        _game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         for x in -2..=2 {
             for z in -2..=2 {
-                game.server
-                    .lv
+                lp.lv
                     .streaming
-                    .insert_remote(&mut game.common.lv.world, Chunk::empty(x, z));
+                    .insert_remote(&mut lp.common.lv.world, Chunk::empty(x, z));
             }
         }
     }
 
-    pub fn charge_anchor(game: &mut crate::game::ServerGame<'_>) -> BlockStateId {
+    pub fn charge_anchor(
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> BlockStateId {
         let registry = game.pack.assets.registry;
         let id = registry.default_state("minecraft:respawn_anchor").unwrap();
         let mut value = registry.state(id).unwrap().clone();
         value.properties.insert("charges".into(), "1".into());
         let charged = registry.resolve(&value).unwrap();
         let [x, y, z] = ANCHOR;
-        game.lv.world.set(x, y, z, charged).unwrap();
+        lp.common.lv.world.set(x, y, z, charged).unwrap();
         charged
     }
 }

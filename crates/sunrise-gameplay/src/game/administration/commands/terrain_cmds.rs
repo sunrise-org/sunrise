@@ -516,8 +516,12 @@ pub mod loot_mine_component_tests {
     use super::*;
     use sunrise_level::containers::BlockEntity;
 
-    pub fn slot(game: &crate::game::ServerGame<'_>, index: usize) -> ItemStack {
-        let Some(BlockEntity::Chest(items)) = game.lv.world.block_entities.get(&(12, 200, 4))
+    pub fn slot(
+        _game: &crate::game::ServerGame<'_>,
+        lp: &crate::game::server_side::ServerTurn,
+        index: usize,
+    ) -> ItemStack {
+        let Some(BlockEntity::Chest(items)) = lp.common.lv.world.block_entities.get(&(12, 200, 4))
         else {
             panic!("actual command-created chest required");
         };

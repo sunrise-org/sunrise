@@ -1779,10 +1779,10 @@ pub mod tests {
                     Box::new(RefuseThunder(seen.clone())),
                 )];
                 mod_platform::testing::with_mods(mods.into(), || {
-                    crate::game::native_entity_refs::tests::with_game(|game| {
+                    crate::game::native_entity_refs::tests::with_game(|game| game.with_turn(|game, lp| {
                         game.server.world_root = game.options.game_dir.clone().unwrap();
-                        game.enter_level(Dim::Nether).unwrap();
-                        game.enter_level(Dim::Overworld).unwrap();
+                        game.enter_level(lp, Dim::Nether).unwrap();
+                        game.enter_level(lp, Dim::Overworld).unwrap();
                         let pack = game.server.world_root.join("datapacks/fixture");
                         let environments = pack.join("data/example/test_environment");
                         std::fs::create_dir_all(&environments).unwrap();
@@ -1799,11 +1799,15 @@ pub mod tests {
                             )
                             .unwrap();
                         }
-                        game.reload_datapacks(false, &[]).unwrap();
+                        game.reload_datapacks(lp, false, &[]).unwrap();
                         // Exercise the real runner's environment lifecycle without spawning a structure.
                         let run_batch =
-                            |game: &mut crate::game::ServerGame<'_>, dimension, name: &str| {
+                            |game: &mut crate::game::ServerGame<'_>,
+                             lp: &mut crate::game::server_side::ServerTurn,
+                             dimension,
+                             name: &str| {
                                 game.track_and_start_batches(
+                                    lp,
                                     vec![Batch {
                                         index: 0,
                                         environment: format!("example:{name}"),
@@ -1814,8 +1818,8 @@ pub mod tests {
                                     RunnerOptions::new(false, None, false),
                                 );
                             };
-                        let parameters = |game: &crate::game::ServerGame<'_>| {
-                            let w = &game.lv.world.weather;
+                        let parameters = |lp: &crate::game::server_side::ServerTurn| {
+                            let w = &lp.common.lv.world.weather;
                             (
                                 w.clear_time,
                                 w.rain_time,
@@ -1824,9 +1828,9 @@ pub mod tests {
                                 w.thundering,
                             )
                         };
-                        game.lv.world.weather.raining = true;
-                        game.lv.world.weather.thundering = true;
-                        game.lv.world.weather.set_levels(1.0, 1.0);
+                        lp.common.lv.world.weather.raining = true;
+                        lp.common.lv.world.weather.thundering = true;
+                        lp.common.lv.world.weather.set_levels(1.0, 1.0);
                         game.server
                             .levels
                             .0
@@ -1836,27 +1840,27 @@ pub mod tests {
                             .world
                             .weather
                             .set_levels(1.0, 1.0);
-                        run_batch(game, Dim::Nether, "rain");
-                        assert_eq!(parameters(game), (0, 100_000, 100_000, true, false));
-                        game.clear_game_tests();
+                        run_batch(game, lp, Dim::Nether, "rain");
+                        assert_eq!(parameters(lp), (0, 100_000, 100_000, true, false));
+                        game.clear_game_tests(lp);
                         // Neither the shared flags nor the Nether's raw strengths make it wet.
-                        assert_eq!(parameters(game), (100_000, 0, 0, false, false));
+                        assert_eq!(parameters(lp), (100_000, 0, 0, false, false));
 
-                        game.enter_level(Dim::Nether).unwrap();
+                        game.enter_level(lp, Dim::Nether).unwrap();
                         // The Overworld is still locally thundering despite the now-clear flags.
-                        run_batch(game, Dim::Overworld, "rain");
-                        assert_eq!(parameters(game), (0, 100_000, 100_000, true, false));
-                        game.lv.world.weather.clear_time = 73;
-                        game.clear_game_tests();
+                        run_batch(game, lp, Dim::Overworld, "rain");
+                        assert_eq!(parameters(lp), (0, 100_000, 100_000, true, false));
+                        lp.common.lv.world.weather.clear_time = 73;
+                        game.clear_game_tests(lp);
                         // resetWeatherCycle still runs, but the saved thunder write is vetoed.
-                        assert_eq!(parameters(game), (73, 0, 0, false, false));
+                        assert_eq!(parameters(lp), (73, 0, 0, false, false));
 
-                        game.lv.world.weather.rain_time = 9;
-                        run_batch(game, Dim::Nether, "thunder");
-                        assert_eq!(parameters(game), (73, 9, 0, false, false));
-                        game.clear_game_tests();
+                        lp.common.lv.world.weather.rain_time = 9;
+                        run_batch(game, lp, Dim::Nether, "thunder");
+                        assert_eq!(parameters(lp), (73, 9, 0, false, false));
+                        game.clear_game_tests(lp);
                         // The vetoed setup must not arrange a teardown that changes the weather.
-                        assert_eq!(parameters(game), (73, 9, 0, false, false));
+                        assert_eq!(parameters(lp), (73, 9, 0, false, false));
                         let nether = || String::from("minecraft:the_nether");
                         let overworld = || String::from("minecraft:overworld");
                         assert_eq!(
@@ -1869,8 +1873,8 @@ pub mod tests {
                                 (nether(), 0, 100_000, true, true),
                             ]
                         );
-                        assert_eq!(game.lv.dim, Dim::Nether);
-                    });
+                        assert_eq!(lp.common.lv.dim, Dim::Nether);
+                    }));
                 });
             },
         );
@@ -1920,14 +1924,17 @@ pub mod tests {
         // A fixture stops before content loading, so its Parts' item and declared block-entity
         // type keys are resolved here rather than by the open path `with_game` takes.
         resolve_fixture_key_tables(&game).unwrap();
-        game.reset_entity_residency();
-        game.install_root_block_transformers();
-        game.native_lifecycle
-            .begin_open(Some(mod_api::Authority::IntegratedServer));
-        game.lv
-            .world
-            .chunks
-            .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
+        game.with_turn(|game, lp| {
+            game.reset_entity_residency(lp);
+            game.install_root_block_transformers();
+            game.native_lifecycle
+                .begin_open(Some(mod_api::Authority::IntegratedServer));
+            lp.common
+                .lv
+                .world
+                .chunks
+                .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
+        });
         TestServerGame {
             game,
             _language: language,

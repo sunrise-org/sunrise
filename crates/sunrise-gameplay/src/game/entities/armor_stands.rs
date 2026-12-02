@@ -605,8 +605,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     #[cfg(any(test, feature = "test-support"))]
-    pub fn tick_armor_stands(&mut self) -> Result<()> {
-        let joins: Vec<_> = self
+    pub fn tick_armor_stands(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> Result<()> {
+        let joins: Vec<_> = lp
             .common
             .lv
             .entities
@@ -614,7 +614,7 @@ impl crate::game::ServerGame<'_> {
             .iter()
             .map(|stand| stand.core.join)
             .collect();
-        self.tick_armor_stand_turns(joins)
+        self.tick_armor_stand_turns(lp, joins)
     }
 
     pub(in crate::game::server_side) fn tick_armor_stand_turns(

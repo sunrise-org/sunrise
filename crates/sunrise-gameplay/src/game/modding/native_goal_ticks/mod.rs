@@ -954,13 +954,19 @@ impl crate::game::ServerGame<'_> {
     }
     /// Run `read` against the goal view of `mob`'s tick, as a mod goal reads.
     #[cfg(any(test, feature = "test-support"))]
-    pub fn in_goal_view<R>(&self, mob: &mut Mob, read: impl FnOnce(&GoalCx<'_, '_>) -> R) -> R {
-        let mut world = self.mob_world_base(&[]);
-        world.goal_host = Some(self as &dyn mobs::part_goals::GoalHost);
+    pub fn in_goal_view<R>(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        mob: &mut Mob,
+        read: impl FnOnce(&GoalCx<'_, '_>) -> R,
+    ) -> R {
+        let at = crate::game::server_side::ServerAtRef { g: self, lp };
+        let mut world = at.mob_world_base(&[]);
+        world.goal_host = Some(&at as &dyn mobs::part_goals::GoalHost);
         read(&GoalCx {
             m: mob,
             w: &world,
-            host: self,
+            host: &at,
         })
     }
     /// Dispatch a target change against the mob tick's scoped read view. The

@@ -315,7 +315,7 @@ pub(in crate::game) mod tests {
                 }
                 let mods: mod_api::Mods = vec![ModEntry::new("toasts", Box::new(Listener))].into();
                 mod_platform::testing::with_mods(mods, || {
-                    super::super::native_entity_refs::tests::with_client_game(|game| {
+                    super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
                         let advancement = |name: &str| Toast {
                             icon: ItemStack::new("minecraft:stone", 1),
                             frame: Frame::Challenge,
@@ -326,9 +326,9 @@ pub(in crate::game) mod tests {
                             changed: false,
                             last_changed: 0,
                         };
-                        game.add_advancement_toast(advancement("cancel"));
+                        game.add_advancement_toast(lp, advancement("cancel"));
                         assert!(game.client.toast_manager.queued.is_empty());
-                        game.add_advancement_toast(advancement("untouched"));
+                        game.add_advancement_toast(lp, advancement("untouched"));
                         let QueuedToast::Advancement(original) =
                             &game.client.toast_manager.queued[0]
                         else {
@@ -344,7 +344,7 @@ pub(in crate::game) mod tests {
                             original.slide.origin.is_none(),
                             "not animated before admission"
                         );
-                        game.add_advancement_toast(advancement("edit"));
+                        game.add_advancement_toast(lp, advancement("edit"));
                         let QueuedToast::Advancement(edited) = &game.client.toast_manager.queued[1]
                         else {
                             panic!("expected advancement toast")
@@ -361,12 +361,12 @@ pub(in crate::game) mod tests {
                         ] {
                             let mut title = Text::literal("title");
                             let mut description = Some(Text::literal("cancel"));
-                            assert!(!game.admit_toast(kind, &mut title, &mut description));
+                            assert!(!game.admit_toast(lp, kind, &mut title, &mut description));
                         }
                         let mut system =
                             sunrise_client::toasts::SystemToast::new("system".into(), None);
                         system.message = Some(Text::literal("edit"));
-                        assert!(game.add_system_toast(None, system));
+                        assert!(game.add_system_toast(lp, None, system));
                         let Some(QueuedToast::System(_, system)) =
                             game.client.toast_manager.queued.back()
                         else {
@@ -376,6 +376,7 @@ pub(in crate::game) mod tests {
                         assert_eq!(system.message.as_ref().unwrap().plain(), "changed");
                         for id in [SystemToastId::PackLoadFailure, SystemToastId::Narrator] {
                             assert!(game.add_system_toast(
+                                lp,
                                 Some(id),
                                 SystemToast::new("Other notice".into(), None)
                             ));
@@ -399,8 +400,8 @@ pub(in crate::game) mod tests {
                             "Older mod toast",
                         )))
                         .unwrap();
-                        game.admit_mod_toasts();
-                        game.add_advancement_toast(advancement("newer advancement"));
+                        game.admit_mod_toasts(lp);
+                        game.add_advancement_toast(lp, advancement("newer advancement"));
                         let fading = game
                             .client
                             .toast_manager
@@ -458,7 +459,7 @@ pub(in crate::game) mod tests {
                             (Some(false), false),
                             "the first visibility change wins, even while another family slides in"
                         );
-                    });
+                    }));
                 });
             },
         );

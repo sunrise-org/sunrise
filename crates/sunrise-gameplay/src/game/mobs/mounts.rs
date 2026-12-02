@@ -942,7 +942,7 @@ impl ServerGame<'_> {
                 {
                     break;
                 }
-                let level = crate::game::entity_server::damage_level_of!(lp; 
+                let level = crate::game::entity_server::damage_level_of!(lp;
                     self,
                     &sunrise_sim::health::NO_ATTACK,
                     no_push,
@@ -1079,7 +1079,7 @@ impl DismountWorld for GameDismountWorld<'_, '_> {
 }
 /// `getDismountLocationForPassenger`, and the pose the rider takes there: each
 /// vehicle class's own rule, and `Entity`'s on top of the mount for the rest.
-pub fn dismount_location(lp: &crate::game::server_side::ServerTurn, 
+pub fn dismount_location(lp: &crate::game::server_side::ServerTurn,
     mount: &Mount,
     rider: &Rider,
     world: &impl DismountWorld,
@@ -1106,7 +1106,7 @@ pub fn dismount_location(lp: &crate::game::server_side::ServerTurn,
 }
 /// `AbstractHorse.getDismountLocationForPassenger`: out of the horse's box to
 /// the main hand's side first, then the other, then its own position.
-pub(in crate::game::server_side) fn horse_dismount_location(lp: &crate::game::server_side::ServerTurn, 
+pub(in crate::game::server_side) fn horse_dismount_location(lp: &crate::game::server_side::ServerTurn,
     mount: &Mount,
     rider: &Rider,
     world: &impl DismountWorld,
@@ -1127,7 +1127,7 @@ pub(in crate::game::server_side) fn horse_dismount_location(lp: &crate::game::se
 }
 /// `AbstractHorse.getDismountLocationInDirection`: from the horse's feet up to
 /// 0.75 above its box, in each of the rider's dismount poses.
-pub(in crate::game::server_side) fn horse_side(lp: &crate::game::server_side::ServerTurn, 
+pub(in crate::game::server_side) fn horse_side(lp: &crate::game::server_side::ServerTurn,
     mount: &Mount,
     rider: &Rider,
     world: &impl DismountWorld,
@@ -1163,7 +1163,7 @@ pub(in crate::game::server_side) fn horse_side(lp: &crate::game::server_side::Se
 }
 /// `Animal.getDismountLocationForPassenger`: the eight blocks around the
 /// mount, its own facing's right side first, at the mount's own height.
-pub(in crate::game::server_side) fn animal_dismount_location(lp: &crate::game::server_side::ServerTurn, 
+pub(in crate::game::server_side) fn animal_dismount_location(lp: &crate::game::server_side::ServerTurn,
     mount: &Mount,
     rider: &Rider,
     world: &impl DismountWorld,
@@ -1223,7 +1223,7 @@ pub(in crate::game::server_side) fn animal_dismount_location(lp: &crate::game::s
 /// with no lava, a valid floor (`DismountHelper.isBlockFloorValid`) and room
 /// for one of the rider's dismount poses (`canDismountTo`) wins, with that
 /// pose; without one, on top of the strider with the pose unchanged.
-pub(in crate::game::server_side) fn strider_dismount_location(lp: &crate::game::server_side::ServerTurn, 
+pub(in crate::game::server_side) fn strider_dismount_location(lp: &crate::game::server_side::ServerTurn,
     strider: &Mount,
     rider: &Rider,
     world: &impl DismountWorld,
@@ -1338,10 +1338,10 @@ pub mod tests {
     }
     #[cfg(test)]
     impl DismountWorld for Sea {
-        fn lava(&self, p: [i32; 3]) -> bool {
+        fn lava(&self, _: &crate::game::server_side::ServerTurn, p: [i32; 3]) -> bool {
             p[1] <= 30 && !self.solid(p)
         }
-        fn floor_height(&self, p: [i32; 3]) -> f64 {
+        fn floor_height(&self, _: &crate::game::server_side::ServerTurn, p: [i32; 3]) -> f64 {
             if self.solid(p) {
                 1.0
             } else if self.solid([p[0], p[1] - 1, p[2]]) {
@@ -1350,7 +1350,7 @@ pub mod tests {
                 f64::NEG_INFINITY
             }
         }
-        fn can_dismount_to(&self, bounds: Aabb) -> bool {
+        fn can_dismount_to(&self, _: &crate::game::server_side::ServerTurn, bounds: Aabb) -> bool {
             let (lo, hi) = (bounds.min_position(), bounds.max_position());
             let cells = |a: f64, b: f64| a.floor() as i32..=(b - 1.0e-7).floor() as i32;
             !cells(lo.x, hi.x).any(|x| {
@@ -1601,46 +1601,64 @@ pub mod tests {
     }
 
     #[cfg(test)]
+    fn with_turn_of_fixture(test: impl FnOnce(&crate::game::server_side::ServerTurn)) {
+        let mut resources = None;
+        let mut fixture = crate::game::game_tests::tests::server_game(&mut resources);
+        fixture.game_mut().with_turn(|_, lp| test(lp));
+    }
+
+    #[cfg(test)]
     #[test]
+    #[ignore = "daily"]
     fn a_strider_in_open_lava_puts_its_rider_on_its_back() {
         // #3513: getting off in a lava sea used to put the player beside the
         // strider, in the lava; with no floor in reach vanilla puts the rider
         // on top of the strider instead.
-        let sea = Sea::with(&[]);
-        let (at, pose) = dismount_location(&strider_at(0.5, 0.5), &rider(0.0), &sea);
-        assert!(!sea.lava(block_of(at)), "dismounted into lava at {at:?}");
-        assert_eq!(at, Vec3::new(0.5, SURFACE + 1.7, 0.5));
-        assert_eq!(pose, None);
+        with_turn_of_fixture(|lp| {
+            let sea = Sea::with(&[]);
+            let (at, pose) = dismount_location(lp, &strider_at(0.5, 0.5), &rider(0.0), &sea);
+            assert!(!sea.lava(lp, block_of(at)), "dismounted into lava at {at:?}");
+            assert_eq!(at, Vec3::new(0.5, SURFACE + 1.7, 0.5));
+            assert_eq!(pose, None);
+        });
     }
 
     #[cfg(test)]
     #[test]
+    #[ignore = "daily"]
     fn a_strider_by_the_shore_puts_its_rider_on_the_shore() {
         // Netherrack 45 degrees to the right of a rider facing south (+z);
         // the straight-ahead and 22.5 degree columns are lava.
-        let sea = Sea::with(&[[-1, 30, 1]]);
-        let (at, pose) = dismount_location(&strider_at(0.5, 0.5), &rider(0.0), &sea);
-        assert_eq!(at, Vec3::new(-0.5, 31.0, 1.5));
-        assert_eq!(pose, Some(Pose::Standing));
+        with_turn_of_fixture(|lp| {
+            let sea = Sea::with(&[[-1, 30, 1]]);
+            let (at, pose) = dismount_location(lp, &strider_at(0.5, 0.5), &rider(0.0), &sea);
+            assert_eq!(at, Vec3::new(-0.5, 31.0, 1.5));
+            assert_eq!(pose, Some(Pose::Standing));
+        });
     }
 
     #[cfg(test)]
     #[test]
+    #[ignore = "daily"]
     fn a_low_ceiling_on_the_shore_makes_the_rider_crawl_off() {
-        let sea = Sea::with(&[[0, 30, 1], [0, 32, 1]]);
-        let (at, pose) = dismount_location(&strider_at(0.5, 0.5), &rider(0.0), &sea);
-        assert_eq!(at, Vec3::new(0.5, 31.0, 1.5));
-        assert_eq!(pose, Some(Pose::Swimming));
+        with_turn_of_fixture(|lp| {
+            let sea = Sea::with(&[[0, 30, 1], [0, 32, 1]]);
+            let (at, pose) = dismount_location(lp, &strider_at(0.5, 0.5), &rider(0.0), &sea);
+            assert_eq!(at, Vec3::new(0.5, 31.0, 1.5));
+            assert_eq!(pose, Some(Pose::Swimming));
+        });
     }
 
     /// Feeds `item` to mob 0 and collects the sounds and the `minecraft:eat`
     /// game events it made.
-    pub fn feed(game: &mut crate::game::ServerGame<'_>, item: &str) -> (bool, Shown) {
-        game.common.pl.inventory[game.common.pl.selected] = Some(ItemStack::new(item, 2));
+    pub fn feed(
+        game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, item: &str,
+    ) -> (bool, Shown) {
+        lp.common.pl.inventory[lp.common.pl.selected] = Some(ItemStack::new(item, 2));
         game.start_audio_capture();
         crate::game::sculk_server::TEST_POSTED_EVENTS
             .with(|events| *events.borrow_mut() = Some(Vec::new()));
-        let used = game.interact_mount(0, item);
+        let used = game.interact_mount(lp, 0, item);
         let sounds = std::mem::take(&mut game.server.pending_sounds)
             .into_iter()
             .map(|s| (s.event, s.position, s.volume, s.pitch))
@@ -1662,6 +1680,7 @@ pub mod tests {
     /// random, alone in `game`.
     pub fn mount(
         game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
         kind: &str,
         id: u32,
         at: [f64; 3],
@@ -1672,18 +1691,20 @@ pub mod tests {
         m.extra.tame = true;
         m.health = m.attrs.max_health;
         m.random = sunrise_core::random::LegacyRandom::new(seed);
-        game.lv.entities.mobs.clear();
-        game.lv.entities.mobs.push(m);
+        lp.common.lv.entities.mobs.clear();
+        lp.common.lv.entities.mobs.push(m);
     }
 
     /// Equips `item` on mob 0 and collects the sounds and the `minecraft:equip`
     /// game events it made.
-    pub fn equip(game: &mut crate::game::ServerGame<'_>, item: &str) -> (bool, Shown) {
-        game.common.pl.inventory[game.common.pl.selected] = Some(ItemStack::new(item, 2));
+    pub fn equip(
+        game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, item: &str,
+    ) -> (bool, Shown) {
+        lp.common.pl.inventory[lp.common.pl.selected] = Some(ItemStack::new(item, 2));
         game.start_audio_capture();
         crate::game::sculk_server::TEST_POSTED_EVENTS
             .with(|events| *events.borrow_mut() = Some(Vec::new()));
-        let used = game.interact_mount(0, item);
+        let used = game.interact_mount(lp, 0, item);
         let sounds = std::mem::take(&mut game.server.pending_sounds)
             .into_iter()
             .map(|s| (s.event, s.position, s.volume, s.pitch))

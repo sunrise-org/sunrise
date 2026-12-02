@@ -29,9 +29,9 @@ fn cancelled_background_keeps_custom_geometry_and_one_blur_request() {
     mod_platform::testing::with_mods(
         vec![ModEntry::new("background", background::hooks())].into(),
         || {
-            with_client_game(|game| {
+            with_client_game(|game| game.with_here(|game, lp| {
                 let mut batch = sunrise_client::hud::HudBatch::scratch([800, 600]);
-                game.render_transparent_background("inventory", &mut batch);
+                game.render_transparent_background(lp, "inventory", &mut batch);
                 assert_eq!(
                     batch.vertices.len(),
                     6,
@@ -39,20 +39,20 @@ fn cancelled_background_keeps_custom_geometry_and_one_blur_request() {
                 );
                 assert!(game.client.screen_blur_requested.get());
                 batch.vertices.clear();
-                game.render_transparent_background("chest", &mut batch);
+                game.render_transparent_background(lp, "chest", &mut batch);
                 assert_eq!(
                     batch.vertices.len(),
                     6,
                     "uncancelled screen keeps its gradient"
                 );
                 game.client.screen_blur_requested.set(false);
-                game.render_transparent_background("inventory", &mut batch);
+                game.render_transparent_background(lp, "inventory", &mut batch);
                 assert_eq!(
                     batch.vertices.len(),
                     12,
                     "the next frame may request blur again"
                 );
-            })
+            }))
         },
     );
 }

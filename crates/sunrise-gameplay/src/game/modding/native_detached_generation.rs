@@ -317,7 +317,7 @@ impl ServerGame<'_> {
 
 #[cfg(test)]
 mod tests {
-    use crate::game::ServerGame;
+    use crate::game::{ServerGame, server_side::ServerAtRef};
     use crate::game::native_entity_refs::tests::with_game;
     use mod_api::{GenerationError, GenerationStage};
     use std::sync::Arc;
@@ -362,20 +362,21 @@ mod tests {
     #[ignore = "daily"]
     fn detached_generator_stages_lighting_surface_columns_and_close_cleanup() {
         with_game(|game| {
-            let level = game.level("minecraft:overworld").unwrap();
+          game.with_turn(|game, lp| {
+            let level = game.level(lp, "minecraft:overworld").unwrap();
             // No generator installed yet -> returns None.
-            game.common.lv.end.set_locator(None);
-            assert!(level.detached_generator(game).is_none());
+            lp.common.lv.end.set_locator(None);
+            assert!(level.detached_generator(&ServerAtRef { g: &*game, lp: &*lp }).is_none());
 
             let terrain = make_flat_terrain(game);
-            game.common.lv.end.set_locator(Some(terrain.clone()));
+            lp.common.lv.end.set_locator(Some(terrain.clone()));
             let generator = level
-                .detached_generator(game)
+                .detached_generator(&ServerAtRef { g: &*game, lp: &*lp })
                 .expect("detached generator available");
 
             let before = (
-                game.common.lv.world.chunks.len(),
-                game.server.lv.streaming.pending(),
+                lp.common.lv.world.chunks.len(),
+                lp.lv.streaming.pending(),
             );
             let bedrock_key = mod_api::__private::block_key("minecraft:bedrock").unwrap();
             let dirt_key = mod_api::__private::block_key("minecraft:dirt").unwrap();
@@ -450,13 +451,13 @@ mod tests {
             assert_eq!(
                 before,
                 (
-                    game.common.lv.world.chunks.len(),
-                    game.server.lv.streaming.pending()
+                    lp.common.lv.world.chunks.len(),
+                    lp.lv.streaming.pending()
                 )
             );
 
             // Closing the level immediately invalidates handles and drops all pooled workers.
-            let dim = game.common.lv.dim;
+            let dim = lp.common.lv.dim;
             game.close_detached_generators_for_dim(dim);
             assert_eq!(
                 generator
@@ -468,6 +469,7 @@ mod tests {
                 generator.sample_surface_columns(&[(0, 0)]),
                 Err(GenerationError::Unavailable)
             );
+          });
         });
     }
 
@@ -475,6 +477,7 @@ mod tests {
     #[ignore = "daily"]
     fn detached_carvers_matches_live_worldgen_bit_for_bit() {
         with_game(|game| {
+          game.with_turn(|game, lp| {
             let directory = game.common.options.resources.join("worldgen");
             let terrain = Arc::new(
                 VanillaTerrain::for_world(
@@ -492,9 +495,9 @@ mod tests {
                 )
                 .expect("overworld terrain"),
             );
-            game.common.lv.end.set_locator(Some(terrain.clone()));
-            let level = game.level("minecraft:overworld").unwrap();
-            let generator = level.detached_generator(game).unwrap();
+            lp.common.lv.end.set_locator(Some(terrain.clone()));
+            let level = game.level(lp, "minecraft:overworld").unwrap();
+            let generator = level.detached_generator(&ServerAtRef { g: &*game, lp: &*lp }).unwrap();
 
             // Compare detached Carvers snapshot against live GeneratorWorker::generate_proto
             // on the exact same seed & chunk coordinate.
@@ -519,6 +522,7 @@ mod tests {
                     }
                 }
             }
+          });
         });
     }
 
@@ -526,6 +530,7 @@ mod tests {
     #[ignore = "daily"]
     fn detached_generator_covers_overworld_noise_surface_features_light_nether_and_parked_level() {
         with_game(|game| {
+          game.with_turn(|game, lp| {
             let directory = game.common.options.resources.join("worldgen");
             let overworld_terrain = Arc::new(
                 VanillaTerrain::for_world(
@@ -543,13 +548,13 @@ mod tests {
                 )
                 .expect("overworld terrain"),
             );
-            game.common
+            lp.common
                 .lv
                 .end
                 .set_locator(Some(overworld_terrain.clone()));
-            let overworld = game.level("minecraft:overworld").unwrap();
+            let overworld = game.level(lp, "minecraft:overworld").unwrap();
             let generator = overworld
-                .detached_generator(game)
+                .detached_generator(&ServerAtRef { g: &*game, lp: &*lp })
                 .expect("overworld detached generator");
 
             let pos = [3, -5];
@@ -657,15 +662,15 @@ mod tests {
                 )
                 .expect("nether terrain"),
             );
-            let back = game.common.lv.dim;
-            game.enter_level(Dim::Nether).unwrap();
-            game.common.lv.end.set_locator(Some(nether_terrain));
-            game.enter_level(back).unwrap();
-            assert_eq!(game.common.lv.dim, Dim::Overworld);
+            let back = lp.common.lv.dim;
+            game.enter_level(lp, Dim::Nether).unwrap();
+            lp.common.lv.end.set_locator(Some(nether_terrain));
+            game.enter_level(lp, back).unwrap();
+            assert_eq!(lp.common.lv.dim, Dim::Overworld);
 
-            let nether = game.level("minecraft:the_nether").unwrap();
+            let nether = game.level(lp, "minecraft:the_nether").unwrap();
             let nether_gen = nether
-                .detached_generator(game)
+                .detached_generator(&ServerAtRef { g: &*game, lp: &*lp })
                 .expect("parked Nether detached generator available");
             let nether_light = nether_gen
                 .generate_chunk([1, 1], GenerationStage::Light)
@@ -689,6 +694,7 @@ mod tests {
 
             game.close_detached_generators_for_dim(Dim::Nether);
             game.close_detached_generators_for_dim(Dim::Overworld);
+          });
         });
     }
 }

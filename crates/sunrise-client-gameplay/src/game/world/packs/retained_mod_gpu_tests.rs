@@ -75,7 +75,7 @@ fn submit_frame(
     )]
     .into();
     with_mods(mods, || {
-        assert!(game.render().unwrap());
+        assert!(game.with_here(|game, lp| game.render(lp)).unwrap());
         let panics = mod_api::__private::take_hook_panics();
         assert!(panics.is_empty(), "{panics:?}");
     });
@@ -262,7 +262,7 @@ fn retained_mod_gpu_handles_follow_the_device_lifetime() {
                 )
                 .unwrap();
             assert_eq!(replacement.info.backend, wgpu::Backend::Vulkan);
-            game.adopt_renderer(replacement);
+            game.with_here(|game, lp| game.adopt_renderer(lp, replacement));
             assert!(
                 !same_device(&device, &game.client.renderer.0.as_ref().unwrap().device),
                 "renderer adoption kept the old device"

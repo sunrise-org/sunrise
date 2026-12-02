@@ -1069,12 +1069,12 @@ pub mod datapack_damage_tests {
     use sunrise_core::geometry::Vec3;
     use sunrise_sim::mobs::Mob;
 
-    pub fn pig(game: &mut crate::game::ServerGame<'_>, id: u32, at: Vec3) {
+    pub fn pig(game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, id: u32, at: Vec3) {
         game.server.next_entity = game.server.next_entity.max(id);
         let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
         let mut pig = Mob::new(id, kind, at, 0.0);
         pig.no_ai = true;
-        game.lv.entities.mobs.push(pig);
+        lp.common.lv.entities.mobs.push(pig);
     }
 }
 

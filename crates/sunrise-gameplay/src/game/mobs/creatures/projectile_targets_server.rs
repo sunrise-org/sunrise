@@ -502,47 +502,47 @@ impl<'r> crate::game::ServerGame<'r> {
     }
     /// All non-mob pickable entities (`Entity::can_be_hit_by_projectile` plus `BlockAttachedEntity`).
     #[cfg(any(test, feature = "test-support"))]
-    pub fn pickable_object_targets(&self) -> Vec<(Who, Aabb)> {
+    pub fn pickable_object_targets(&self, lp: &crate::game::server_side::ServerTurn) -> Vec<(Who, Aabb)> {
         let mut out = Vec::new();
-        for b in self.common.lv.entities.boats.iter() {
+        for b in lp.common.lv.entities.boats.iter() {
             if b.can_be_hit_by_projectile() {
                 out.push((Who::Mob(b.core.id), b.bounds()));
             }
         }
-        for c in self.common.lv.entities.carts.iter() {
+        for c in lp.common.lv.entities.carts.iter() {
             if c.can_be_hit_by_projectile() {
                 out.push((Who::Mob(c.core.id), c.bounds()));
             }
         }
-        for a in self.common.lv.entities.armor_stands.iter() {
+        for a in lp.common.lv.entities.armor_stands.iter() {
             if a.can_be_hit_by_projectile() {
                 out.push((Who::Mob(a.core.id), a.bounds()));
             }
         }
-        for t in self.common.lv.entities.tnts.iter() {
+        for t in lp.common.lv.entities.tnts.iter() {
             if t.can_be_hit_by_projectile() {
                 out.push((Who::Mob(t.core.id), t.bounds()));
             }
         }
-        for f in self.common.lv.entities.falling.iter() {
+        for f in lp.common.lv.entities.falling.iter() {
             if f.can_be_hit_by_projectile() {
                 out.push((Who::Mob(f.core.id), f.bounds()));
             }
         }
-        for f in self.common.lv.entities.item_frames.iter() {
+        for f in lp.common.lv.entities.item_frames.iter() {
             out.push((Who::Mob(f.id), extents(f.bounds())));
         }
-        for p in self.common.lv.entities.paintings.iter() {
+        for p in lp.common.lv.entities.paintings.iter() {
             out.push((Who::Mob(p.id), extents(p.bounds())));
         }
-        for c in self.common.lv.entities.cushions.iter() {
+        for c in lp.common.lv.entities.cushions.iter() {
             out.push((Who::Mob(c.id), extents(c.bounds())));
         }
-        for k in self.common.lv.entities.knots.iter() {
+        for k in lp.common.lv.entities.knots.iter() {
             let pos = sunrise_sim::mobs::leash::knot_state(k.fence).position;
             out.push((Who::Mob(k.id), knot_bounds(pos)));
         }
-        for o in self.server.lv.others.0.iter() {
+        for o in lp.lv.others.0.iter() {
             if o.kind == "minecraft:leash_knot" {
                 out.push((Who::Mob(o.id), knot_bounds(o.position)));
             }

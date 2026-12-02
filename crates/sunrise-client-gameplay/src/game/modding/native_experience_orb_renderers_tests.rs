@@ -115,15 +115,24 @@ fn hanging(id: u32, previous: Vec3) -> ExperienceOrb {
 }
 
 /// The vertices one frame of experience orbs draws for a single entity.
-fn orb_frame(game: &mut crate::game::ClientGame<'_>, id: u32) -> Vec<Vertex> {
-    orb_frame_from(game, id, Vec3::new(FEET[0], FEET[1], FEET[2]))
+fn orb_frame(
+    game: &mut crate::game::ClientGame<'_>,
+    lp: &mut crate::game::ClientTurn,
+    id: u32,
+) -> Vec<Vertex> {
+    orb_frame_from(game, lp, id, Vec3::new(FEET[0], FEET[1], FEET[2]))
 }
 
 /// [`orb_frame`] for an orb that moved to its position from `previous`.
-fn orb_frame_from(game: &mut crate::game::ClientGame<'_>, id: u32, previous: Vec3) -> Vec<Vertex> {
-    game.common.lv.entities.orbs.clear();
-    game.common.lv.entities.orbs.push(hanging(id, previous));
-    let live = game.common.lv.entities.orbs.iter().map(|o| {
+fn orb_frame_from(
+    game: &mut crate::game::ClientGame<'_>,
+    lp: &mut crate::game::ClientTurn,
+    id: u32,
+    previous: Vec3,
+) -> Vec<Vertex> {
+    lp.common.lv.entities.orbs.clear();
+    lp.common.lv.entities.orbs.push(hanging(id, previous));
+    let live = lp.common.lv.entities.orbs.iter().map(|o| {
         let at = [
             o.previous.x + (o.core.position.x - o.previous.x) * f64::from(ALPHA),
             o.previous.y + (o.core.position.y - o.previous.y) * f64::from(ALPHA),
@@ -132,8 +141,8 @@ fn orb_frame_from(game: &mut crate::game::ClientGame<'_>, id: u32, previous: Vec
         (o, at, ALPHA)
     });
     let mut out = Vec::new();
-    let frame = game.orb_frame();
-    game.orb_geometry(CAMERA, &frame, live, None, &mut out);
+    let frame = game.orb_frame(lp);
+    game.orb_geometry(lp, CAMERA, &frame, live, None, &mut out);
     out
 }
 
@@ -169,7 +178,12 @@ fn an_experience_orb_registration_resolves_to_the_orb_slot() {
 /// once per process.
 fn in_scene(
     test: &str,
-    check: impl FnOnce(&mut crate::game::ClientGame<'_>, &Arc<Mutex<Heard>>, &Flaky),
+    check: impl FnOnce(
+        &mut crate::game::ClientGame<'_>,
+        &mut crate::game::ClientTurn,
+        &Arc<Mutex<Heard>>,
+        &Flaky,
+    ),
 ) {
     if std::env::var_os("SUNRISE_EXPERIENCE_ORB_RENDERERS_CHILD").is_none() {
         let status = std::process::Command::new(std::env::current_exe().unwrap())
@@ -225,8 +239,10 @@ fn in_scene(
                 sunrise_gameplay_common::game::execution_role::ExecutionRole::Client,
             );
             super::native_entity_refs::tests::with_client_game(|game| {
-                game.resolve_entity_renderers();
-                check(game, &heard, &flaky);
+                game.with_here(|game, lp| {
+                    game.resolve_entity_renderers(lp);
+                    check(game, lp, &heard, &flaky);
+                })
             });
         });
         return;
@@ -241,8 +257,10 @@ fn in_scene(
             sunrise_gameplay_common::game::execution_role::ExecutionRole::Client,
         );
         super::native_entity_refs::tests::with_client_game(|game| {
-            game.resolve_entity_renderers();
-            check(game, &heard, &flaky);
+            game.with_here(|game, lp| {
+                game.resolve_entity_renderers(lp);
+                check(game, lp, &heard, &flaky);
+            })
         });
     });
 }
@@ -252,11 +270,11 @@ fn in_scene(
 fn a_registered_experience_orb_draws_its_renderer_in_place_of_the_quad() {
     in_scene(
         "a_registered_experience_orb_draws_its_renderer_in_place_of_the_quad",
-        |game, heard, _| {
+        |game, lp, heard, _| {
             // Moved from (-0.5, 60, -1.5) to (0.5, 64, 0.5), half way (ALPHA) it stands at
             // (0, 62, -0.5); the camera at (0.5, 64, -4.5) puts it at (-0.5, -2, 4) from there.
             // The quad's corners, in blocks from the entity: x 0 and 1, y 100 and 101, z 0.
-            let drawn = orb_frame_from(game, 91, Vec3::new(-0.5, 60.0, -1.5));
+            let drawn = orb_frame_from(game, lp, 91, Vec3::new(-0.5, 60.0, -1.5));
             assert_eq!(drawn.len(), 4, "one quad and no orb: {drawn:?}");
             let corners: Vec<[f32; 3]> = drawn.iter().map(|v| v.pos).collect();
             assert_eq!(
@@ -304,21 +322,21 @@ fn an_unregistered_experience_orb_is_byte_identical_to_the_vanilla_route() {
         assert!(status.success());
         return;
     }
-    super::native_entity_refs::tests::with_client_game(|game| {
-        game.resolve_entity_renderers();
-        let first = orb_frame(game, 92);
+    super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
+        game.resolve_entity_renderers(lp);
+        let first = orb_frame(game, lp, 92);
         assert!(!first.is_empty(), "its vanilla quad");
         assert!(
             first.iter().all(|v| above(v) < 2.0),
             "near the entity: {first:?}"
         );
-        let second = orb_frame(game, 92);
+        let second = orb_frame(game, lp, 92);
         assert_eq!(
             verts(&first),
             verts(&second),
             "two frames of the same orb match byte for byte"
         );
-    });
+    }));
 }
 
 /// A renderer returning `Err` falls back to the quad for that frame only and stays active for
@@ -328,8 +346,8 @@ fn an_unregistered_experience_orb_is_byte_identical_to_the_vanilla_route() {
 fn a_failed_experience_orb_renderer_falls_back_to_the_quad_for_that_frame_only() {
     in_scene(
         "a_failed_experience_orb_renderer_falls_back_to_the_quad_for_that_frame_only",
-        |game, _, flaky| {
-            let drawn = orb_frame(game, 93);
+        |game, lp, _, flaky| {
+            let drawn = orb_frame(game, lp, 93);
             assert!(!drawn.is_empty(), "the failing frame: its own quad");
             assert!(
                 drawn.iter().all(|v| above(v) < 2.0),
@@ -337,13 +355,13 @@ fn a_failed_experience_orb_renderer_falls_back_to_the_quad_for_that_frame_only()
             );
             assert_eq!(flaky.calls(), 1);
 
-            let drawn = orb_frame(game, 93);
+            let drawn = orb_frame(game, lp, 93);
             assert_eq!(flaky.calls(), 2, "asked again on the next frame");
             assert_eq!(drawn.len(), 4, "one quad and no orb: {drawn:?}");
             assert!(drawn.iter().all(|v| (400.0..=401.0).contains(&above(v))));
 
-            crate::game::client_side::model_baking_completed_tests::reload(game);
-            let drawn = orb_frame(game, 93);
+            crate::game::client_side::model_baking_completed_tests::reload(game, lp);
+            let drawn = orb_frame(game, lp, 93);
             assert_eq!(flaky.calls(), 3, "the reload resolved it again");
             assert_eq!(drawn.len(), 4, "one quad and no orb: {drawn:?}");
             assert!(drawn.iter().all(|v| (400.0..=401.0).contains(&above(v))));

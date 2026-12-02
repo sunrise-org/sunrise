@@ -56,8 +56,17 @@ impl crate::game::ServerGame<'_> {
 
     /// `Mob.equipItemIfPossible`, as the tests ask it.
     #[cfg(any(test, feature = "test-support"))]
-    pub fn equip_item_if_possible(&mut self, index: usize, stack: &ItemStack) -> Option<u32> {
-        sunrise_gameplay::mob_looting::equip_item_if_possible(self, index, stack)
+    pub fn equip_item_if_possible(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        index: usize,
+        stack: &ItemStack,
+    ) -> Option<u32> {
+        sunrise_gameplay::mob_looting::equip_item_if_possible(
+            &mut crate::game::server_side::ServerAt { g: self, lp },
+            index,
+            stack,
+        )
     }
 
     /// The numbers `Mob.compareArmor` and `compareWeapons` read off `stack`

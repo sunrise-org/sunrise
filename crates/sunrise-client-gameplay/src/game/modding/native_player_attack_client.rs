@@ -54,9 +54,9 @@ mod tests {
         use sunrise_sim::motion::PlayerMotion;
 
         mod_platform::testing::with_mods(Default::default(), || {
-            with_client_game(|game| {
-                let _server = logged_client(game);
-                game.common.pl.player =
+            with_client_game(|game| game.with_here(|game, lp| {
+                let _server = logged_client(game, lp);
+                lp.common.pl.player =
                     Some(Box::new(PlayerMotion::new(game.common.motion, Vec3::ZERO)));
                 let local = game.local_player().unwrap();
                 let other = mod_api::__private::game::player_ref(
@@ -67,16 +67,18 @@ mod tests {
                 let delay = 5.0;
                 for (ticks, scale) in [(0, 0.0), (2, 0.4), (40, 1.0)] {
                     game.client.hand_strength.ticker = ticks;
-                    let host = &*game as &dyn mod_api::ClientHost;
+                    let host: &dyn mod_api::ClientHost =
+                        &crate::game::client_side::ClientAtRef { g: &*game, lp: &*lp };
                     assert_eq!(local.current_item_attack_strength_delay(host), Some(delay));
                     assert_eq!(local.attack_strength_scale(host, 0.0), Some(scale));
                     assert_eq!(other.current_item_attack_strength_delay(host), None);
                     assert_eq!(other.attack_strength_scale(host, 0.0), None);
                 }
-                let host = &*game as &dyn mod_api::ClientHost;
+                let host: &dyn mod_api::ClientHost =
+                        &crate::game::client_side::ClientAtRef { g: &*game, lp: &*lp };
                 assert_eq!(local.attack_strength_scale(host, 0.0), Some(1.0));
                 assert_eq!(local.attack_strength_scale(host, f32::NAN), None);
-            });
+            }));
         });
     }
 }

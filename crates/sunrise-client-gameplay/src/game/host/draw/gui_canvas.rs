@@ -871,7 +871,7 @@ mod tests {
     #[test]
     #[ignore = "daily"]
     fn a_tinted_item_multiplies_the_vertices_the_item_draws() {
-        crate::game::native_entity_refs::tests::with_client_game(|game| {
+        crate::game::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
             // The glint options a frame captures (full strength), as a frame drawing items has.
             game.client.glint_frame = sunrise_client::item_render::GlintFrame {
                 millis: 0,
@@ -900,7 +900,7 @@ mod tests {
                     GameGuiCanvas::draw(
                         &mut batch,
                         &game.client.gui.atlas,
-                        Some(&*game),
+                        Some((&*game, &*lp)),
                         None,
                         &mut |root| match argb {
                             None => root.item(&stack, [4.0, 4.0], 0),
@@ -937,7 +937,7 @@ mod tests {
                 assert_eq!(!glint.is_empty(), foil, "{item}");
                 assert!(glint.iter().all(|&color| color == abgr(tint)), "{item}");
             }
-        });
+        }));
     }
 
     /// `blit` and `texture` refuse a bad region the same way and before their lookup (#5994),
@@ -1904,7 +1904,7 @@ mod tests {
         ) {
             return;
         }
-        crate::game::native_entity_refs::tests::with_client_game(|game| {
+        crate::game::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
             let look = mod_api::GuiEntityLook::Turned {
                 yaw: 30.0,
                 pitch: 0.0,
@@ -1912,15 +1912,16 @@ mod tests {
             let view = GuiEntityView::new([0.0, 0.0, 16.0, 16.0], 8.0, 0.0, look);
             let zombie = GuiEntity::kind("minecraft:zombie");
             let mut plain = HudBatch::scratch([320, 240]);
-            game.native_draw_entity(&mut plain, &zombie, view).unwrap();
+            game.native_draw_entity(lp, &mut plain, &zombie, view).unwrap();
             assert!(!plain.vertices.is_empty(), "the zombie's model is drawn");
 
             let mut batch = HudBatch::scratch([320, 240]);
             let game = &*game;
+            let lp = &*lp;
             GameGuiCanvas::draw_root(
                 &mut batch,
                 &game.client.gui.atlas,
-                Some(game),
+                Some((game, lp)),
                 None,
                 true,
                 &mut |root| {
@@ -1954,7 +1955,7 @@ mod tests {
             GameGuiCanvas::draw_root(
                 &mut batch,
                 &game.client.gui.atlas,
-                Some(game),
+                Some((game, lp)),
                 None,
                 true,
                 &mut |root| {
@@ -1990,7 +1991,7 @@ mod tests {
             turned.into_iter().for_each(|op| pose_apply(&mut pose, op));
             let big = GuiEntityView::new([0.0, 0.0, 16.0, 16.0], 40.0, 0.0, look);
             let mut plain = HudBatch::scratch([320, 240]);
-            game.native_draw_entity(&mut plain, &zombie, big).unwrap();
+            game.native_draw_entity(lp, &mut plain, &zombie, big).unwrap();
             let outside =
                 |[x, y]: [f32; 2]| !(0.0..=16.0).contains(&x) || !(0.0..=16.0).contains(&y);
             assert!(
@@ -2001,7 +2002,7 @@ mod tests {
             GameGuiCanvas::draw_root(
                 &mut batch,
                 &game.client.gui.atlas,
-                Some(game),
+                Some((game, lp)),
                 None,
                 true,
                 &mut |root| {
@@ -2036,6 +2037,6 @@ mod tests {
             let (x0, y0) = (device(x0), device(y0));
             let clip = [x0, y0, device(x1) - x0, device(y1) - y0];
             assert_eq!(batch.runs(), [(0..n, HudBlend::Depth(clip))]);
-        });
+        }));
     }
 }

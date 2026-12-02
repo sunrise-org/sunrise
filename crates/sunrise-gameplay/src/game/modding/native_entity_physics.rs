@@ -331,6 +331,7 @@ use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCo
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sunrise_gameplay_common::game::SideGame as _;
 
     #[test]
     #[ignore = "daily"]
@@ -344,24 +345,25 @@ mod tests {
         use sunrise_sim::thrown_trident::ThrownTrident;
 
         with_resident_game(|game| {
+            game.with_turn(|game, lp| {
             game.options.dedicated = Some(Vec::new());
-            game.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
-            crate::game::native_entity_refs::tests::bind_local_player(game, 20, 123);
-            let player = game.entity(20).unwrap();
-            game.pl.player.as_mut().unwrap().spectator = false;
-            game.pl.player.as_mut().unwrap().local_spectator = false;
-            assert_eq!(player.no_physics(game), Some(false));
-            game.pl.player.as_mut().unwrap().spectator = true;
-            game.pl.player.as_mut().unwrap().local_spectator = true;
-            assert_eq!(player.no_physics(game), Some(true));
+            lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+            crate::game::native_entity_refs::tests::bind_local_player(game, lp, 20, 123);
+            let player = game.entity(lp, 20).unwrap();
+            lp.common.pl.player.as_mut().unwrap().spectator = false;
+            lp.common.pl.player.as_mut().unwrap().local_spectator = false;
+            assert_eq!(player.no_physics(&game.at_ref(lp)), Some(false));
+            lp.common.pl.player.as_mut().unwrap().spectator = true;
+            lp.common.pl.player.as_mut().unwrap().local_spectator = true;
+            assert_eq!(player.no_physics(&game.at_ref(lp)), Some(true));
 
             let kind = game.res.mob_types().get("minecraft:vex").unwrap().clone();
-            game.lv
+            lp.common.lv
                 .entities
                 .mobs
                 .push(Mob::new(42, kind, Vec3::ZERO, 0.0));
-            let mob = game.entity(42).unwrap();
-            assert_eq!(mob.no_physics(game), Some(false));
+            let mob = game.entity(lp, 42).unwrap();
+            assert_eq!(mob.no_physics(&game.at_ref(lp)), Some(false));
 
             let mut arrow = Projectile::new(
                 ProjectileKind::Arrow {
@@ -374,31 +376,31 @@ mod tests {
             );
             arrow.core.id = game.take_entity_id();
             let arrow_id = arrow.core.id;
-            game.lv.entities.projectiles.push(arrow);
-            let arrow = game.entity(arrow_id).unwrap();
-            assert_eq!(arrow.no_physics(game), Some(false));
-            game.lv
+            lp.common.lv.entities.projectiles.push(arrow);
+            let arrow = game.entity(lp, arrow_id).unwrap();
+            assert_eq!(arrow.no_physics(&game.at_ref(lp)), Some(false));
+            lp.common.lv
                 .entities
                 .projectiles
                 .update(0, |p| p.arrow.as_mut().unwrap().no_physics = true);
-            assert_eq!(arrow.no_physics(game), Some(true));
+            assert_eq!(arrow.no_physics(&game.at_ref(lp)), Some(true));
 
             let trident_id = game.take_entity_id();
-            game.lv
+            lp.common.lv
                 .entities
                 .tridents
                 .push(ThrownTrident::remote(trident_id, Vec3::ZERO, 0.0, 0.0));
-            let trident = game.entity(trident_id).unwrap();
-            assert_eq!(trident.no_physics(game), Some(false));
-            game.lv.entities.tridents[0].no_physics = true;
-            assert_eq!(trident.no_physics(game), Some(true));
+            let trident = game.entity(lp, trident_id).unwrap();
+            assert_eq!(trident.no_physics(&game.at_ref(lp)), Some(false));
+            lp.common.lv.entities.tridents[0].no_physics = true;
+            assert_eq!(trident.no_physics(&game.at_ref(lp)), Some(true));
 
             let mut snowball = Projectile::new(ProjectileKind::Snowball, Vec3::ZERO, None);
             snowball.core.id = game.take_entity_id();
             let snowball_id = snowball.core.id;
-            game.lv.entities.projectiles.push(snowball);
-            let snowball = game.entity(snowball_id).unwrap();
-            assert_eq!(snowball.no_physics(game), None);
+            lp.common.lv.entities.projectiles.push(snowball);
+            let snowball = game.entity(lp, snowball_id).unwrap();
+            assert_eq!(snowball.no_physics(&game.at_ref(lp)), None);
 
             let mut bullet = Projectile::new(
                 ProjectileKind::ShulkerBullet {
@@ -413,19 +415,19 @@ mod tests {
             );
             bullet.core.id = game.take_entity_id();
             let bullet_id = bullet.core.id;
-            game.lv.entities.projectiles.push(bullet);
-            let bullet = game.entity(bullet_id).unwrap();
-            assert_eq!(bullet.no_physics(game), Some(true));
+            lp.common.lv.entities.projectiles.push(bullet);
+            let bullet = game.entity(lp, bullet_id).unwrap();
+            assert_eq!(bullet.no_physics(&game.at_ref(lp)), Some(true));
 
             let mut dragon =
                 sunrise_gameplay_common::game::dragon_common::Dragon::new(Vec3::ZERO, 0.0, 0);
             dragon.id = game.take_entity_id();
             let dragon_id = dragon.id;
-            game.lv.entities.dragon.replace(dragon);
-            let dragon = game.entity(dragon_id).unwrap();
-            assert_eq!(dragon.no_physics(game), Some(true));
+            lp.common.lv.entities.dragon.replace(dragon);
+            let dragon = game.entity(lp, dragon_id).unwrap();
+            assert_eq!(dragon.no_physics(&game.at_ref(lp)), Some(true));
 
-            game.lv
+            lp.common.lv
                 .entities
                 .boats
                 .push(super::super::boats_common::Boat::new(
@@ -434,10 +436,11 @@ mod tests {
                     Vec3::ZERO,
                     0.0,
                 ));
-            let boat = game.entity(44).unwrap();
-            assert_eq!(boat.no_physics(game), None);
+            let boat = game.entity(lp, 44).unwrap();
+            assert_eq!(boat.no_physics(&game.at_ref(lp)), None);
             let stale = EntityRef::new(WorldEpoch::new(mob.epoch().get() + 1), mob.id());
-            assert_eq!(stale.no_physics(game), None);
+            assert_eq!(stale.no_physics(&game.at_ref(lp)), None);
+            });
         });
     }
 
@@ -456,18 +459,19 @@ mod tests {
         use sunrise_sim::thrown_trident::ThrownTrident;
 
         with_game(|game| {
+            game.with_turn(|game, lp| {
             game.options.dedicated = Some(Vec::new());
             for (x, z) in (-1..=1).flat_map(|x| (-1..=1).map(move |z| (x, z))) {
                 let mut chunk = sunrise_level::chunk::Chunk::empty(x, z);
                 chunk.lit = true;
-                game.lv
+                lp.common.lv
                     .world
                     .chunks
                     .insert((x, z), std::sync::Arc::new(chunk));
             }
-            game.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
-            crate::game::native_entity_refs::tests::bind_local_player(game, 20, 123);
-            game.server.lv.others.0.push(OtherEntity {
+            lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+            crate::game::native_entity_refs::tests::bind_local_player(game, lp, 20, 123);
+            lp.lv.others.0.push(OtherEntity {
                 size_answer: None,
                 attachment_lifetime: Default::default(),
                 join: Default::default(),
@@ -481,29 +485,30 @@ mod tests {
                 knot_check: None,
                 eye: None,
             });
-            let marker = game.entity(14).unwrap();
-            assert_eq!(marker.no_physics(game), Some(false));
+            let marker = game.entity(lp, 14).unwrap();
+            assert_eq!(marker.no_physics(&game.at_ref(lp)), Some(false));
             // The write lands, and holds: no tick of the marker's own rewrites it.
-            assert!(marker.set_no_physics(game, true));
-            assert_eq!(marker.no_physics(game), Some(true));
+            assert!(marker.set_no_physics(&mut game.at(lp), true));
+            assert_eq!(marker.no_physics(&game.at_ref(lp)), Some(true));
             for _ in 0..20 {
-                game.tick_mobs().unwrap();
+                game.tick_mobs(lp).unwrap();
             }
             assert_eq!(
-                marker.no_physics(game),
+                marker.no_physics(&game.at_ref(lp)),
                 Some(true),
                 "the write did not hold across ticks"
             );
-            assert!(marker.set_no_physics(game, false));
-            assert_eq!(marker.no_physics(game), Some(false));
+            assert!(marker.set_no_physics(&mut game.at(lp), false));
+            assert_eq!(marker.no_physics(&game.at_ref(lp)), Some(false));
 
             // A player rewrites the flag from its spectator state every tick.
-            let player = game.entity(20).unwrap();
-            assert!(!player.set_no_physics(game, true));
-            assert_eq!(player.no_physics(game), Some(false));
+            let player = game.entity(lp, 20).unwrap();
+            assert!(!player.set_no_physics(&mut game.at(lp), true));
+            assert_eq!(player.no_physics(&game.at_ref(lp)), Some(false));
 
             // An item entity recomputes it from the blocks it is in.
             game.spawn_item(
+                lp,
                 ItemStack {
                     item: "minecraft:stone".into(),
                     count: 1,
@@ -514,19 +519,19 @@ mod tests {
                 [0.0; 3],
                 0,
             );
-            let item = game.entity(game.lv.entities.dropped[0].core.id).unwrap();
-            assert!(!item.set_no_physics(game, true));
-            assert_eq!(item.no_physics(game), None);
+            let item = game.entity(lp, lp.common.lv.entities.dropped[0].core.id).unwrap();
+            assert!(!item.set_no_physics(&mut game.at(lp), true));
+            assert_eq!(item.no_physics(&game.at_ref(lp)), None);
 
             // A vex sets it inside its own tick.
             let vex = game.res.mob_types().get("minecraft:vex").unwrap().clone();
-            game.lv
+            lp.common.lv
                 .entities
                 .mobs
                 .push(Mob::new(42, vex, Vec3::new(0.5, 100.0, 0.5), 0.0));
-            let vex = game.entity(42).unwrap();
-            assert!(!vex.set_no_physics(game, true));
-            assert_eq!(vex.no_physics(game), Some(false));
+            let vex = game.entity(lp, 42).unwrap();
+            assert!(!vex.set_no_physics(&mut game.at(lp), true));
+            assert_eq!(vex.no_physics(&game.at_ref(lp)), Some(false));
 
             // A mob that keeps its flag takes the write and holds it.
             let zombie = game
@@ -535,14 +540,14 @@ mod tests {
                 .get("minecraft:zombie")
                 .unwrap()
                 .clone();
-            game.lv
+            lp.common.lv
                 .entities
                 .mobs
                 .push(Mob::new(43, zombie, Vec3::new(1.5, 100.0, 0.5), 0.0));
-            let zombie = game.entity(43).unwrap();
-            assert!(zombie.set_no_physics(game, true));
-            game.tick_mobs().unwrap();
-            assert_eq!(zombie.no_physics(game), Some(true));
+            let zombie = game.entity(lp, 43).unwrap();
+            assert!(zombie.set_no_physics(&mut game.at(lp), true));
+            game.tick_mobs(lp).unwrap();
+            assert_eq!(zombie.no_physics(&game.at_ref(lp)), Some(true));
 
             // An arrow and a trident write their synced flag with it.
             let mut arrow = Projectile::new(
@@ -556,33 +561,33 @@ mod tests {
             );
             arrow.core.id = game.take_entity_id();
             let arrow_id = arrow.core.id;
-            game.lv.entities.projectiles.push(arrow);
-            let arrow = game.entity(arrow_id).unwrap();
-            assert!(arrow.set_no_physics(game, true));
-            assert_eq!(arrow.no_physics(game), Some(true));
-            assert!(game.lv.entities.projectiles[0].needs_sync);
+            lp.common.lv.entities.projectiles.push(arrow);
+            let arrow = game.entity(lp, arrow_id).unwrap();
+            assert!(arrow.set_no_physics(&mut game.at(lp), true));
+            assert_eq!(arrow.no_physics(&game.at_ref(lp)), Some(true));
+            assert!(lp.common.lv.entities.projectiles[0].needs_sync);
 
             let trident_id = game.take_entity_id();
-            game.lv
+            lp.common.lv
                 .entities
                 .tridents
                 .push(ThrownTrident::remote(trident_id, Vec3::ZERO, 0.0, 0.0));
-            let trident_id = game.lv.entities.tridents[0].core.id;
-            let trident = game.entity(trident_id).unwrap();
-            assert!(trident.set_no_physics(game, true));
-            assert_eq!(trident.no_physics(game), Some(true));
-            assert!(game.lv.entities.tridents[0].needs_sync);
+            let trident_id = lp.common.lv.entities.tridents[0].core.id;
+            let trident = game.entity(lp, trident_id).unwrap();
+            assert!(trident.set_no_physics(&mut game.at(lp), true));
+            assert_eq!(trident.no_physics(&game.at_ref(lp)), Some(true));
+            assert!(lp.common.lv.entities.tridents[0].needs_sync);
 
             // An armor stand takes it, and recomputes it on a load.
-            game.lv
+            lp.common.lv
                 .entities
                 .armor_stands
                 .push(ArmorStand::new(44, Vec3::ZERO, 0.0));
-            let stand = game.entity(44).unwrap();
-            assert!(stand.set_no_physics(game, true));
-            assert_eq!(stand.no_physics(game), Some(true));
+            let stand = game.entity(lp, 44).unwrap();
+            assert!(stand.set_no_physics(&mut game.at(lp), true));
+            assert_eq!(stand.no_physics(&game.at_ref(lp)), Some(true));
             let saved = sunrise_sim::entity_nbt::armor_stand_to_nbt(
-                &game.lv.entities.armor_stands[0],
+                &lp.common.lv.entities.armor_stands[0],
                 [1, 2, 3, 4],
                 None,
                 &Default::default(),
@@ -608,23 +613,24 @@ mod tests {
             );
             bullet.core.id = game.take_entity_id();
             let bullet_id = bullet.core.id;
-            game.lv.entities.projectiles.push(bullet);
-            let bullet = game.entity(bullet_id).unwrap();
-            assert_eq!(bullet.no_physics(game), Some(true));
-            assert!(bullet.set_no_physics(game, false));
-            assert_eq!(bullet.no_physics(game), Some(false));
-            assert!(bullet.set_no_physics(game, true));
-            assert_eq!(bullet.no_physics(game), Some(true));
+            lp.common.lv.entities.projectiles.push(bullet);
+            let bullet = game.entity(lp, bullet_id).unwrap();
+            assert_eq!(bullet.no_physics(&game.at_ref(lp)), Some(true));
+            assert!(bullet.set_no_physics(&mut game.at(lp), false));
+            assert_eq!(bullet.no_physics(&game.at_ref(lp)), Some(false));
+            assert!(bullet.set_no_physics(&mut game.at(lp), true));
+            assert_eq!(bullet.no_physics(&game.at_ref(lp)), Some(true));
 
             let mut dragon =
                 sunrise_gameplay_common::game::dragon_common::Dragon::new(Vec3::ZERO, 0.0, 0);
             dragon.id = game.take_entity_id();
             let dragon_id = dragon.id;
-            game.lv.entities.dragon.replace(dragon);
-            let dragon = game.entity(dragon_id).unwrap();
-            assert_eq!(dragon.no_physics(game), Some(true));
-            assert!(dragon.set_no_physics(game, false));
-            assert_eq!(dragon.no_physics(game), Some(false));
+            lp.common.lv.entities.dragon.replace(dragon);
+            let dragon = game.entity(lp, dragon_id).unwrap();
+            assert_eq!(dragon.no_physics(&game.at_ref(lp)), Some(true));
+            assert!(dragon.set_no_physics(&mut game.at(lp), false));
+            assert_eq!(dragon.no_physics(&game.at_ref(lp)), Some(false));
+            });
         });
     }
 
@@ -641,7 +647,7 @@ mod tests {
         use sunrise_sim::mobs::Mob;
         use sunrise_sim::projectiles::Projectile;
 
-        let bullet = |game: &mut crate::game::ServerGame<'_>, at: Vec3| {
+        let bullet = |game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, at: Vec3| {
             let mut bullet = Projectile::new(
                 ProjectileKind::ShulkerBullet {
                     target: None,
@@ -655,31 +661,32 @@ mod tests {
             );
             bullet.core.id = game.take_entity_id();
             let id = bullet.core.id;
-            game.lv.entities.projectiles.push(bullet);
+            lp.common.lv.entities.projectiles.push(bullet);
             id
         };
 
         with_resident_game(|game| {
+            game.with_turn(|game, lp| {
             let kind = game
                 .res
                 .mob_types()
                 .get("minecraft:shulker")
                 .expect("the shulker type")
                 .clone();
-            game.lv
+            lp.common.lv
                 .entities
                 .mobs
                 .push(Mob::new(24, kind, Vec3::new(24.0, 200.0, 24.0), 0.0));
-            let cleared = bullet(game, Vec3::new(10.5, 200.0, 10.5));
-            let left_alone = bullet(game, Vec3::new(13.5, 200.0, 10.5));
-            let handle = game.entity(cleared).expect("the bullet handle");
-            assert!(handle.set_no_physics(game, false));
-            assert_eq!(handle.no_physics(game), Some(false));
+            let cleared = bullet(game, lp, Vec3::new(10.5, 200.0, 10.5));
+            let left_alone = bullet(game, lp, Vec3::new(13.5, 200.0, 10.5));
+            let handle = game.entity(lp, cleared).expect("the bullet handle");
+            assert!(handle.set_no_physics(&mut game.at(lp), false));
+            assert_eq!(handle.no_physics(&game.at_ref(lp)), Some(false));
 
             let area = Aabb::new(Vec3::new(9.0, 200.0, 9.0), Vec3::new(15.0, 201.0, 12.0));
-            game.lid_push(Lid::Shulker(24), area, Vec3::new(0.0, 0.25, 0.0));
+            game.lid_push(lp, Lid::Shulker(24), area, Vec3::new(0.0, 0.25, 0.0));
             let y = |id: u32| {
-                game.lv
+                lp.common.lv
                     .entities
                     .projectiles
                     .iter()
@@ -699,6 +706,7 @@ mod tests {
                 200.0,
                 "a bullet left at its default noPhysics is spared"
             );
+            });
         });
     }
 
@@ -714,6 +722,7 @@ mod tests {
         use sunrise_sim::projectiles::Projectile;
 
         with_resident_game(|game| {
+            game.with_turn(|game, lp| {
             let mut bullet = Projectile::new(
                 ProjectileKind::ShulkerBullet {
                     target: None,
@@ -727,16 +736,17 @@ mod tests {
             );
             bullet.core.id = game.take_entity_id();
             let id = bullet.core.id;
-            game.lv.entities.projectiles.push(bullet);
-            let bullet = game.entity(id).expect("the bullet handle");
-            assert!(bullet.set_no_physics(game, false));
-            assert!(game.lv.persist.no_physics.contains_key(&id));
+            lp.common.lv.entities.projectiles.push(bullet);
+            let bullet = game.entity(lp, id).expect("the bullet handle");
+            assert!(bullet.set_no_physics(&mut game.at(lp), false));
+            assert!(lp.common.lv.persist.no_physics.contains_key(&id));
 
-            let _ = game.entity_chunks(&HashSet::from([(0, 0)]), true);
+            let _ = game.entity_chunks(lp, &HashSet::from([(0, 0)]), true);
             assert!(
-                !game.lv.persist.no_physics.contains_key(&id),
+                !lp.common.lv.persist.no_physics.contains_key(&id),
                 "the entry left with its entity"
             );
+            });
         });
     }
 
@@ -751,6 +761,7 @@ mod tests {
         use sunrise_sim::projectiles::Projectile;
 
         with_resident_game(|game| {
+            game.with_turn(|game, lp| {
             let mut bullet = Projectile::new(
                 ProjectileKind::ShulkerBullet {
                     target: None,
@@ -764,21 +775,22 @@ mod tests {
             );
             bullet.core.id = game.take_entity_id();
             let id = bullet.core.id;
-            game.lv.entities.projectiles.push(bullet);
-            let bullet = game.entity(id).expect("the bullet handle");
-            assert!(bullet.set_no_physics(game, false));
-            assert!(game.lv.persist.no_physics.contains_key(&id));
+            lp.common.lv.entities.projectiles.push(bullet);
+            let bullet = game.entity(lp, id).expect("the bullet handle");
+            assert!(bullet.set_no_physics(&mut game.at(lp), false));
+            assert!(lp.common.lv.persist.no_physics.contains_key(&id));
 
             game.set_allow_commands(true);
             assert!(
-                game.run_command("kill @e[type=minecraft:shulker_bullet]"),
+                game.run_command(lp, "kill @e[type=minecraft:shulker_bullet]"),
                 "the command found and removed the bullet"
             );
-            assert!(!game.lv.entities.projectiles.iter().any(|p| p.core.id == id));
+            assert!(!lp.common.lv.entities.projectiles.iter().any(|p| p.core.id == id));
             assert!(
-                !game.lv.persist.no_physics.contains_key(&id),
+                !lp.common.lv.persist.no_physics.contains_key(&id),
                 "the entry left with the entity the command killed"
             );
+            });
         });
     }
 
@@ -792,6 +804,7 @@ mod tests {
         use sunrise_sim::projectiles::Projectile;
 
         with_resident_game(|game| {
+            game.with_turn(|game, lp| {
             let mut bullet = Projectile::new(
                 ProjectileKind::ShulkerBullet {
                     target: None,
@@ -805,17 +818,18 @@ mod tests {
             );
             bullet.core.id = game.take_entity_id();
             let id = bullet.core.id;
-            game.lv.entities.projectiles.push(bullet);
-            let bullet = game.entity(id).expect("the bullet handle");
-            assert!(bullet.set_no_physics(game, false));
-            assert!(game.lv.persist.no_physics.contains_key(&id));
+            lp.common.lv.entities.projectiles.push(bullet);
+            let bullet = game.entity(lp, id).expect("the bullet handle");
+            assert!(bullet.set_no_physics(&mut game.at(lp), false));
+            assert!(lp.common.lv.persist.no_physics.contains_key(&id));
 
-            game.hit_shulker_bullet(0);
-            assert!(!game.lv.entities.projectiles.iter().any(|p| p.core.id == id));
+            game.hit_shulker_bullet(lp, 0);
+            assert!(!lp.common.lv.entities.projectiles.iter().any(|p| p.core.id == id));
             assert!(
-                !game.lv.persist.no_physics.contains_key(&id),
+                !lp.common.lv.persist.no_physics.contains_key(&id),
                 "the entry left with the bullet the player's blow removed"
             );
+            });
         });
     }
 
@@ -828,20 +842,22 @@ mod tests {
         use sunrise_items::items::ItemStack;
 
         with_game(|game| {
-            game.add_ominous_item_spawner(ItemStack::new("minecraft:air", 1), [4.5, 200.0, 4.5], 1);
-            let id = game.lv.entities.ominous_spawners[0].id;
-            game.lv.persist.no_physics.insert(id, false);
-            assert!(game.lv.persist.no_physics.contains_key(&id));
+            game.with_turn(|game, lp| {
+            game.add_ominous_item_spawner(lp, ItemStack::new("minecraft:air", 1), [4.5, 200.0, 4.5], 1);
+            let id = lp.common.lv.entities.ominous_spawners[0].id;
+            lp.common.lv.persist.no_physics.insert(id, false);
+            assert!(lp.common.lv.persist.no_physics.contains_key(&id));
 
-            game.tick_ominous_item_spawners();
+            game.tick_ominous_item_spawners(lp);
             assert!(
-                !game.lv.entities.ominous_spawners.iter().any(|s| s.id == id),
+                !lp.common.lv.entities.ominous_spawners.iter().any(|s| s.id == id),
                 "the spawner finished"
             );
             assert!(
-                !game.lv.persist.no_physics.contains_key(&id),
+                !lp.common.lv.persist.no_physics.contains_key(&id),
                 "the entry left with the spawner that finished"
             );
+            });
         });
     }
 
@@ -854,8 +870,9 @@ mod tests {
         use sunrise_gameplay_common::game::dragon_common::Breath;
 
         with_game(|game| {
+            game.with_turn(|game, lp| {
             let id = game.take_entity_id();
-            game.lv.entities.breath_clouds.push(Breath {
+            lp.common.lv.entities.breath_clouds.push(Breath {
                 attachment_lifetime: Default::default(),
                 join: Default::default(),
                 id,
@@ -871,18 +888,19 @@ mod tests {
                 victims: Vec::new(),
                 potion: None,
             });
-            game.lv.persist.no_physics.insert(id, false);
-            assert!(game.lv.persist.no_physics.contains_key(&id));
+            lp.common.lv.persist.no_physics.insert(id, false);
+            assert!(lp.common.lv.persist.no_physics.contains_key(&id));
 
-            game.tick_breath();
+            game.tick_breath(lp);
             assert!(
-                !game.lv.entities.breath_clouds.iter().any(|c| c.id == id),
+                !lp.common.lv.entities.breath_clouds.iter().any(|c| c.id == id),
                 "the cloud expired"
             );
             assert!(
-                !game.lv.persist.no_physics.contains_key(&id),
+                !lp.common.lv.persist.no_physics.contains_key(&id),
                 "the entry left with the cloud that expired"
             );
+            });
         });
     }
 
@@ -896,11 +914,12 @@ mod tests {
         use sunrise_gameplay_common::game::dragon_common::{Breath, Dragon};
 
         with_game(|game| {
+            game.with_turn(|game, lp| {
             let mut dragon = Dragon::new(Vec3::ZERO, 0.0, 0);
             dragon.id = game.take_entity_id();
-            game.lv.entities.dragon.replace(dragon);
+            lp.common.lv.entities.dragon.replace(dragon);
             let id = game.take_entity_id();
-            game.lv.entities.breath_clouds.push(Breath {
+            lp.common.lv.entities.breath_clouds.push(Breath {
                 attachment_lifetime: Default::default(),
                 join: Default::default(),
                 id,
@@ -916,19 +935,20 @@ mod tests {
                 victims: Vec::new(),
                 potion: None,
             });
-            game.lv.persist.no_physics.insert(id, false);
-            assert!(game.lv.persist.no_physics.contains_key(&id));
+            lp.common.lv.persist.no_physics.insert(id, false);
+            assert!(lp.common.lv.persist.no_physics.contains_key(&id));
 
-            game.lv.entities.dragon.as_mut().unwrap().flame_ended = true;
-            game.tick_breath();
+            lp.common.lv.entities.dragon.as_mut().unwrap().flame_ended = true;
+            game.tick_breath(lp);
             assert!(
-                !game.lv.entities.breath_clouds.iter().any(|c| c.id == id),
+                !lp.common.lv.entities.breath_clouds.iter().any(|c| c.id == id),
                 "the flame cloud is gone"
             );
             assert!(
-                !game.lv.persist.no_physics.contains_key(&id),
+                !lp.common.lv.persist.no_physics.contains_key(&id),
                 "the entry left with the flame cloud"
             );
+            });
         });
     }
 }

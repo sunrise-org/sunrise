@@ -4,35 +4,42 @@ use sunrise_core::random::LegacyRandom;
 pub const SEED: i64 = 2;
 pub const AT: [f64; 3] = [10.0, 64.0, 20.0];
 
-pub fn breed_pair(game: &mut crate::game::ServerGame<'_>, kind: &str) -> (u32, u32, Option<u32>) {
-    breed_pair_credited(game, kind, false)
+pub fn breed_pair(
+    game: &mut crate::game::ServerGame<'_>,
+    lp: &mut crate::game::server_side::ServerTurn,
+    kind: &str,
+) -> (u32, u32, Option<u32>) {
+    breed_pair_credited(game, lp, kind, false)
 }
 
 /// [`breed_pair`] with the host player credited for feeding the parents into love (what the
 /// goal records in `love_cause`), when `credited`.
 pub fn breed_pair_credited(
     game: &mut crate::game::ServerGame<'_>,
+    lp: &mut crate::game::server_side::ServerTurn,
     kind: &str,
     credited: bool,
 ) -> (u32, u32, Option<u32>) {
     let kind = game.res.mob_types().get(kind).unwrap().clone();
     let base = game.server.next_entity;
     game.server.next_entity += 2;
-    game.lv.entities.mobs.push(Mob::new(
+    lp.common.lv.entities.mobs.push(Mob::new(
         base + 1,
         kind.clone(),
         Vec3::new(0.0, 64.0, 0.0),
         0.0,
     ));
-    game.lv
+    lp.common
+        .lv
         .entities
         .mobs
         .push(Mob::new(base + 2, kind, Vec3::new(1.0, 64.0, 0.0), 0.0));
-    game.native_joins_skip();
+    game.native_joins_skip(lp);
     if credited {
         game.server.love_cause.insert(base + 1, None);
     }
-    let parent = game
+    let parent = lp
+        .common
         .lv
         .entities
         .mobs
@@ -51,7 +58,8 @@ pub fn breed_pair_credited(
     } else {
         parent.extra.age = 6000;
     }
-    let partner = game
+    let partner = lp
+        .common
         .lv
         .entities
         .mobs
@@ -60,6 +68,7 @@ pub fn breed_pair_credited(
         .unwrap();
     partner.extra.in_love = 600;
     let child = game.breed(
+        lp,
         base + 1,
         base + 2,
         None,
@@ -91,10 +100,14 @@ pub fn cube(game: &mut crate::game::ServerGame<'_>, kind: &str, size: i32, seed:
 }
 
 /// Two cows bred by the real route; the parent's id ends in `mode`.
-pub fn breed(game: &mut crate::game::ServerGame<'_>, mode: u32) -> (u32, u32, Option<u32>) {
-    game.common.lv.entities.mobs.clear();
+pub fn breed(
+    game: &mut crate::game::ServerGame<'_>,
+    lp: &mut crate::game::server_side::ServerTurn,
+    mode: u32,
+) -> (u32, u32, Option<u32>) {
+    lp.common.lv.entities.mobs.clear();
     game.server.next_entity = next_parent_id(game, mode) - 1;
-    breed_pair(game, "minecraft:cow")
+    breed_pair(game, lp, "minecraft:cow")
 }
 
 /// Select the fixture mode without reusing an ID issued to an earlier mob or breeding orb.
@@ -106,11 +119,15 @@ pub(in crate::game::server_side) fn next_parent_id(
 }
 
 /// A size-4 slime whose entity id ends in `mode`, split by the real route.
-pub fn split(game: &mut crate::game::ServerGame<'_>, mode: u32) -> Vec<Mob> {
-    game.common.lv.entities.mobs.clear();
+pub fn split(
+    game: &mut crate::game::ServerGame<'_>,
+    lp: &mut crate::game::server_side::ServerTurn,
+    mode: u32,
+) -> Vec<Mob> {
+    lp.common.lv.entities.mobs.clear();
     let mut dying = cube(game, "minecraft:slime", 4, SEED);
     game.server.next_entity = next_parent_id(game, mode);
     dying.core.id = game.server.next_entity;
-    game.split_cube_children(&mut dying);
-    game.common.lv.entities.mobs.to_vec()
+    game.split_cube_children(lp, &mut dying);
+    lp.common.lv.entities.mobs.to_vec()
 }

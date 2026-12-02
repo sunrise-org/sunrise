@@ -18,6 +18,7 @@ use mod_api::{
 };
 use std::sync::{Arc, Mutex};
 use sunrise_client_render::{block_entity_render::diffuse_lights, hud::HudBatch};
+use sunrise_gameplay_common::game::SideGame as _;
 use sunrise_gameplay_common::game::api_values::TryIntoApi as _;
 use sunrise_level::containers::{BlockEntity, ModBlockEntity};
 use sunrise_sim::mobs::Mob;
@@ -155,7 +156,7 @@ fn block_entity_entity_renderer_scene_and_two_view_isolation() {
     sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
 
     mod_platform::testing::with_mods(mods, || {
-        super::native_entity_refs::tests::with_client_game(|game| {
+        super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
             let stone_state = game
                 .pack
                 .assets
@@ -163,7 +164,7 @@ fn block_entity_entity_renderer_scene_and_two_view_isolation() {
                 .default_state("minecraft:stone")
                 .unwrap();
             let pos = [4, 64, 8];
-            game.lv.world.block_entities.insert(
+            lp.common.lv.world.block_entities.insert(
                 (pos[0], pos[1], pos[2]),
                 BlockEntity::Mod(Box::new(ModBlockEntity::new(
                     "view_observer:observer".into(),
@@ -195,6 +196,7 @@ fn block_entity_entity_renderer_scene_and_two_view_isolation() {
             let blocks = [(pos, stone_state.0)];
             let mut out_a = Vec::new();
             game.mod_block_entity_geometry_with_view(
+                lp,
                 blocks.iter().map(|b| (b, true)),
                 DVec3::from(cam_a.position),
                 view_a.partial_tick,
@@ -203,6 +205,7 @@ fn block_entity_entity_renderer_scene_and_two_view_isolation() {
             );
             let mut out_b = Vec::new();
             game.mod_block_entity_geometry_with_view(
+                lp,
                 blocks.iter().map(|b| (b, true)),
                 DVec3::from(cam_b.position),
                 view_b.partial_tick,
@@ -225,6 +228,7 @@ fn block_entity_entity_renderer_scene_and_two_view_isolation() {
             let scene_view = SceneView::new([0.5, 0.5, 0.5], 45.0, 25.0, 16.0);
             let prepared = scene_blocks(&scene.blocks).unwrap();
             game.native_draw_scene(
+                lp,
                 &mut batch,
                 [0.0, 0.0, 200.0, 200.0],
                 &prepared,
@@ -305,6 +309,7 @@ fn block_entity_entity_renderer_scene_and_two_view_isolation() {
                 let feet = DVec3::from_array(state.position);
                 let mut out = Vec::new();
                 assert!(game.mod_entity_renderer_geometry_with_view(
+                    lp,
                     &renderer,
                     &state,
                     &mob.kind.id,
@@ -339,7 +344,7 @@ fn block_entity_entity_renderer_scene_and_two_view_isolation() {
                 (DVec3::new(9.0, 64.0, 10.0) - DVec3::from(cam_b.position)).length_squared();
             assert!((mob_seen[1].0.distance_to_camera_sq - expected_dist_b).abs() < 1e-9);
             assert_eq!(mob_seen[1].1.camera_position, cam_b.position);
-        });
+        }));
     });
 }
 
@@ -354,7 +359,7 @@ fn entity_layer_and_scene_entity_receive_their_view_and_placement() {
         return;
     }
 
-    super::native_entity_refs::tests::with_client_game(|game| {
+    super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
         let log = Arc::new(Mutex::new(Vec::<(EntityRenderState, ObservedView)>::new()));
         struct LayerObserver {
             log: Arc<Mutex<Vec<(EntityRenderState, ObservedView)>>>,
@@ -402,7 +407,7 @@ fn entity_layer_and_scene_entity_receive_their_view_and_placement() {
             )]
             .into(),
             || {
-                game.resolve_entity_renderers();
+                game.resolve_entity_renderers(lp);
 
                 // 1. World draw in two views via registered_layer_geometry_with_view.
                 let kind = game
@@ -435,6 +440,7 @@ fn entity_layer_and_scene_entity_receive_their_view_and_placement() {
                     0xF0F0,
                 );
                 game.registered_layer_geometry_with_view(
+                    lp,
                     super::native_entity_layers::RegisteredLayerDraw {
                         mob: &mob,
                         id: mob.core.id,
@@ -472,6 +478,7 @@ fn entity_layer_and_scene_entity_receive_their_view_and_placement() {
                 let prepared = scene_blocks(&scene.blocks).unwrap();
                 let mut batch = HudBatch::new([800, 600], game.client.settings.gui_scale_inputs());
                 game.native_draw_scene(
+                lp,
                     &mut batch,
                     [0.0, 0.0, 200.0, 200.0],
                     &prepared,
@@ -498,23 +505,24 @@ fn entity_layer_and_scene_entity_receive_their_view_and_placement() {
         assert_eq!(seen[1].1.game_time, 12);
         assert_eq!(seen[1].1.partial_tick, 0.25);
         assert_eq!(seen[1].1.animation_time, 12.25);
-    });
+    }));
 }
 
 #[test]
 #[ignore = "daily"]
 fn posed_instance_group_draws_under_pose_and_rejects_stale_or_disabled() {
-    super::native_entity_refs::tests::with_client_game(|game| {
+    super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
         let stone = game
             .pack
             .assets
             .registry
             .default_state("minecraft:stone")
             .unwrap();
-        let model = game
+        let at = game.at_ref(lp);
+        let model = at
             .block_state_model(stone.try_into_api().unwrap())
             .unwrap();
-        let group = game.create_group(model, 2).unwrap();
+        let group = at.create_group(model, 2).unwrap();
         let copy = ModelInstance::new(
             [1.0, 2.0, 0.0],
             IDENTITY_TRANSFORM,
@@ -522,7 +530,7 @@ fn posed_instance_group_draws_under_pose_and_rejects_stale_or_disabled() {
             LightCoords::FULL_BRIGHT,
             Overlay::NONE,
         );
-        group.write(game, 0, &[copy]).unwrap();
+        group.write(&at, 0, &[copy]).unwrap();
 
         let cam = test_camera([0.0, 0.0, 0.0], 0.0, 0.0, 0.0);
         let view = WorldRenderView::new(&cam, None, 0.0, 0, 0.0, false, &[]);
@@ -536,7 +544,7 @@ fn posed_instance_group_draws_under_pose_and_rejects_stale_or_disabled() {
             diffuse_lights(false),
             Vec::new(),
         );
-        GameBlockEntityDrawContext::new(game, &mut base)
+        GameBlockEntityDrawContext::new(lp, game, &mut base)
             .instance_group(group)
             .unwrap();
         let base_verts = base.into_vertices();
@@ -554,7 +562,7 @@ fn posed_instance_group_draws_under_pose_and_rejects_stale_or_disabled() {
             Vec::new(),
         );
         {
-            let mut ctx = GameBlockEntityDrawContext::new(game, &mut posed);
+            let mut ctx = GameBlockEntityDrawContext::new(lp, game, &mut posed);
             ctx.translate([10.0, 0.0, -5.0]);
             ctx.rotate_about([0.0, 1.0, 0.0], 90.0, [0.0; 3]);
             ctx.instance_group(group).unwrap();
@@ -571,7 +579,7 @@ fn posed_instance_group_draws_under_pose_and_rejects_stale_or_disabled() {
         }
 
         // Destroyed group returns Stale without appending vertices.
-        group.destroy(game).unwrap();
+        group.destroy(&at).unwrap();
         let mut after_destroy = BlockEntityDraw::posed_with_view(
             view,
             0xF0F0,
@@ -581,7 +589,7 @@ fn posed_instance_group_draws_under_pose_and_rejects_stale_or_disabled() {
             Vec::new(),
         );
         assert_eq!(
-            GameBlockEntityDrawContext::new(game, &mut after_destroy).instance_group(group),
+            GameBlockEntityDrawContext::new(lp, game, &mut after_destroy).instance_group(group),
             Err(GroupError::Stale)
         );
         assert!(after_destroy.into_vertices().is_empty());
@@ -594,8 +602,8 @@ fn posed_instance_group_draws_under_pose_and_rejects_stale_or_disabled() {
                     hook: "test",
                     part: None,
                 });
-            let g = game.create_group(model, 1).unwrap();
-            g.write(game, 0, &[copy]).unwrap();
+            let g = at.create_group(model, 1).unwrap();
+            g.write(&at, 0, &[copy]).unwrap();
             g
         };
         game.client.instance_groups.borrow_mut().retire_disabled(
@@ -610,18 +618,19 @@ fn posed_instance_group_draws_under_pose_and_rejects_stale_or_disabled() {
             Vec::new(),
         );
         assert_eq!(
-            GameBlockEntityDrawContext::new(game, &mut after_disable).instance_group(owned),
+            GameBlockEntityDrawContext::new(lp, game, &mut after_disable).instance_group(owned),
             Err(GroupError::Stale)
         );
         assert!(after_disable.into_vertices().is_empty());
-    });
+    }));
 }
 
 #[test]
 #[ignore = "daily"]
 fn prepare_item_and_prepared_item_match_draw_item_and_invalidate() {
-    super::native_entity_refs::tests::with_client_game(|game| {
-        let host: &dyn ClientHost = game;
+    super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
+        let at = game.at_ref(lp);
+        let host: &dyn ClientHost = &at;
         let air = ItemStack::of(
             host.item_key(&Identifier::parse("minecraft:air").unwrap())
                 .unwrap(),
@@ -652,7 +661,7 @@ fn prepare_item_and_prepared_item_match_draw_item_and_invalidate() {
                 Vec::new(),
             );
             {
-                let mut ctx = GameBlockEntityDrawContext::new(game, &mut expected_draw);
+                let mut ctx = GameBlockEntityDrawContext::new(lp, game, &mut expected_draw);
                 ctx.unlit(unlit);
                 assert!(ctx.item(&stack, ItemDisplayContext::Fixed, None, 7));
             }
@@ -665,7 +674,7 @@ fn prepare_item_and_prepared_item_match_draw_item_and_invalidate() {
                 Vec::new(),
             );
             {
-                let mut ctx = GameBlockEntityDrawContext::new(game, &mut got_draw);
+                let mut ctx = GameBlockEntityDrawContext::new(lp, game, &mut got_draw);
                 ctx.unlit(unlit);
                 ctx.prepared_item(prepared).unwrap();
             }
@@ -683,8 +692,8 @@ fn prepare_item_and_prepared_item_match_draw_item_and_invalidate() {
         }
 
         // Destroy invalidates the handle and a second destroy fails with StaleModel.
-        prepared.destroy(game).unwrap();
-        assert_eq!(prepared.destroy(game), Err(ModelError::StaleModel));
+        prepared.destroy(&at).unwrap();
+        assert_eq!(prepared.destroy(&at), Err(ModelError::StaleModel));
         let mut stale_draw = BlockEntityDraw::posed_with_view(
             view,
             0xF0F0,
@@ -694,7 +703,7 @@ fn prepare_item_and_prepared_item_match_draw_item_and_invalidate() {
             Vec::new(),
         );
         assert_eq!(
-            GameBlockEntityDrawContext::new(game, &mut stale_draw).prepared_item(prepared),
+            GameBlockEntityDrawContext::new(lp, game, &mut stale_draw).prepared_item(prepared),
             Err(ModelError::StaleModel)
         );
         assert!(stale_draw.into_vertices().is_empty());
@@ -713,7 +722,7 @@ fn prepare_item_and_prepared_item_match_draw_item_and_invalidate() {
             Vec::new(),
         );
         assert_eq!(
-            GameBlockEntityDrawContext::new(game, &mut reload_draw).prepared_item(reloaded),
+            GameBlockEntityDrawContext::new(lp, game, &mut reload_draw).prepared_item(reloaded),
             Err(ModelError::StaleModel)
         );
         assert!(reload_draw.into_vertices().is_empty());
@@ -747,7 +756,7 @@ fn prepare_item_and_prepared_item_match_draw_item_and_invalidate() {
             Vec::new(),
         );
         assert_eq!(
-            GameBlockEntityDrawContext::new(game, &mut disable_draw).prepared_item(owned),
+            GameBlockEntityDrawContext::new(lp, game, &mut disable_draw).prepared_item(owned),
             Err(ModelError::StaleModel)
         );
         assert!(disable_draw.into_vertices().is_empty());
@@ -760,9 +769,9 @@ fn prepare_item_and_prepared_item_match_draw_item_and_invalidate() {
             diffuse_lights(false),
             Vec::new(),
         );
-        GameBlockEntityDrawContext::new(game, &mut survivor_draw)
+        GameBlockEntityDrawContext::new(lp, game, &mut survivor_draw)
             .prepared_item(surviving)
             .unwrap();
         assert!(!survivor_draw.into_vertices().is_empty());
-    });
+    }));
 }

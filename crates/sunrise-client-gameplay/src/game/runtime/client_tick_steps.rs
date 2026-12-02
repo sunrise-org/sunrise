@@ -167,7 +167,7 @@ mod tests {
         with_client_game(|game| {
             game.client.title.0 = None;
             assert!(game.client.remote.is_none());
-            StartupMenu::default().handoff(game);
+            game.with_here(|game, lp| StartupMenu::default().handoff(lp, game));
             assert!(
                 game.client.title.0.is_some(),
                 "handoff must never leave a disconnected client without a title screen"

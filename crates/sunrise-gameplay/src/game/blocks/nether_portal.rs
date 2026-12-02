@@ -2338,11 +2338,12 @@ pub mod tests {
     /// the portal process use the same delay.
     pub fn portal_cooldown_keeps_the_process(
         game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         entry: BlockPos,
         expected: i32,
     ) {
-        game.server.lv.portal_states.entities.insert(
+        lp.lv.portal_states.entities.insert(
             id,
             PortalState {
                 cooldown: 0,
@@ -2353,21 +2354,21 @@ pub mod tests {
                 }),
             },
         );
-        game.set_portal_cooldown(id);
-        let state = game.server.lv.portal_states.entities.get_mut(&id).unwrap();
+        game.set_portal_cooldown(lp, id);
+        let state = lp.lv.portal_states.entities.get_mut(&id).unwrap();
         assert_eq!(state.cooldown, expected);
         let process = state.process.unwrap();
         assert_eq!(process.entry, entry);
         assert_eq!(process.time, 7);
         assert!(process.inside);
         state.cooldown = 1;
-        assert!(game.restart_portal_cooldown(id));
+        assert!(game.restart_portal_cooldown(lp, id));
         assert_eq!(
-            game.server.lv.portal_states.entities[&id].cooldown,
+            lp.lv.portal_states.entities[&id].cooldown,
             expected
         );
-        let delay = game.dimension_changing_delay(id);
-        let state = game.server.lv.portal_states.entities.get_mut(&id).unwrap();
+        let delay = game.dimension_changing_delay(lp, id);
+        let state = lp.lv.portal_states.entities.get_mut(&id).unwrap();
         assert_eq!(state.handle(true, 0, delay), Some(entry));
         assert_eq!(state.cooldown, expected);
         assert_eq!(state.handle(true, 0, delay), None);

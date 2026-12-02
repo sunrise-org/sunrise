@@ -17,10 +17,13 @@ pub fn with_guests(test: impl FnOnce(&mut crate::game::ServerGame<'_>)) {
 /// Runs the guest fixture with the origin and its neighboring columns loaded and ticking.
 pub fn with_resident_guests(test: impl FnOnce(&mut crate::game::ServerGame<'_>)) {
     with_guests(|game| {
-        super::native_entity_refs::tests::prepare_entity_ticking_neighborhood(
-            game,
-            sunrise_core::position::ChunkPos::new(0, 0),
-        );
+        game.with_turn(|game, lp| {
+            super::native_entity_refs::tests::prepare_entity_ticking_neighborhood(
+                game,
+                lp,
+                sunrise_core::position::ChunkPos::new(0, 0),
+            );
+        });
         test(game);
     });
 }
@@ -38,13 +41,15 @@ pub fn with_guests_for_role(
     test: impl FnOnce(&mut crate::game::ServerGame<'_>),
 ) {
     super::native_entity_refs::tests::with_game_role(root, role, |game| {
-        open_fixture_hub(game);
-        add_fixture_guests(game);
+        game.with_turn(|game, lp| {
+            open_fixture_hub(game, lp);
+            add_fixture_guests(game);
+        });
         test(game);
     });
 }
 
-pub fn open_fixture_hub(game: &mut crate::game::ServerGame<'_>) {
+pub fn open_fixture_hub(game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn) {
     let role = game.options.execution_role;
     let settings = LanSettings {
         port: 0,
@@ -63,7 +68,7 @@ pub fn open_fixture_hub(game: &mut crate::game::ServerGame<'_>) {
         hardcore: false,
         view_distance: 2,
         simulation_distance: 2,
-        dimension: game.lv.dim.id().to_owned(),
+        dimension: lp.common.lv.dim.id().to_owned(),
         allow_flight: true,
         seed: 0,
         max_players: 2,
@@ -71,7 +76,7 @@ pub fn open_fixture_hub(game: &mut crate::game::ServerGame<'_>) {
         levels: game.server.level_shapes.clone(),
         level_seeds: game.server.levels.0.runtime.seeds(),
     };
-    game.lan_host(settings, net, config).unwrap();
+    game.lan_host(lp, settings, net, config).unwrap();
 }
 
 pub fn add_fixture_guests(game: &mut crate::game::ServerGame<'_>) {
@@ -107,7 +112,7 @@ pub fn add_fixture_guest(game: &mut crate::game::ServerGame<'_>, id: u32) {
 }
 
 /// Add a fixture menu to both the hub's protocol registry and the mod API's menu keys.
-pub fn register_test_menu(game: &mut crate::game::ServerGame<'_>, id: &str) -> mod_api::MenuKey {
+pub fn register_test_menu(game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, id: &str) -> mod_api::MenuKey {
     use sunrise_protocol::registry::Ids;
     use sunrise_sim::lan::data::SyncData;
 
@@ -123,7 +128,7 @@ pub fn register_test_menu(game: &mut crate::game::ServerGame<'_>, id: &str) -> m
     sync.builtin
         .registries
         .insert("minecraft:menu".into(), Ids::from_names(names));
-    game.with_advancement_hub(|hub, owners| hub.reload_resources(Arc::new(sync), owners))
+    game.with_advancement_hub(lp, |hub, owners| hub.reload_resources(Arc::new(sync), owners))
         .unwrap();
     mod_api::__private::menu_keys()
         .into_iter()
@@ -132,25 +137,25 @@ pub fn register_test_menu(game: &mut crate::game::ServerGame<'_>, id: &str) -> m
 }
 
 /// The UUIDs of the players in the level, checked against the full reader.
-pub fn level_uuids(game: &crate::game::ServerGame<'_>) -> Vec<u128> {
-    let uuids: Vec<u128> = game.level_player_uuids(game.lv.dim.id()).collect();
-    let players: Vec<u128> = game.level_players().iter().map(|p| p.uuid).collect();
+pub fn level_uuids(game: &crate::game::ServerGame<'_>, lp: &crate::game::server_side::ServerTurn) -> Vec<u128> {
+    let uuids: Vec<u128> = game.level_player_uuids(lp, lp.common.lv.dim.id()).collect();
+    let players: Vec<u128> = game.level_players(lp).iter().map(|p| p.uuid).collect();
     assert_eq!(uuids, players, "both enumerations select the same players");
     uuids
 }
 
 /// The host in place, with a body and UUID 99.
-pub fn place_host(game: &mut crate::game::ServerGame<'_>) {
+pub fn place_host(game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn) {
     let mut body = sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::new(0.0, 64.0, 0.0));
     body.entity_id = 99;
-    game.pl.player = Some(Box::new(body));
+    lp.common.pl.player = Some(Box::new(body));
     game.level.player_uuid = Some([0, 0, 0, 99]);
 }
 
 /// Put the follow-up blow outside the victim's damage cooldown.
-pub fn expire_guest_damage_cooldown(game: &mut crate::game::ServerGame<'_>, conn: u32) {
-    game.as_guest(conn, |game, lp| {
-        let health = &mut game.pl.player.as_mut().unwrap().health;
+pub fn expire_guest_damage_cooldown(game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, conn: u32) {
+    game.as_guest(lp, conn, |_, lp| {
+        let health = &mut lp.common.pl.player.as_mut().unwrap().health;
         while health.hurt.cooldown > 0 {
             health.advance_damage_cooldown();
         }
@@ -160,9 +165,10 @@ pub fn expire_guest_damage_cooldown(game: &mut crate::game::ServerGame<'_>, conn
 
 /// An armor stand summoned at (1.5, 70, 1.5) in the level in place, which `with_guests` puts
 /// its two players beside, at (3, 64, 5).
-pub fn summon_stand(game: &mut crate::game::ServerGame<'_>) -> mod_api::EntityRef {
+pub fn summon_stand(game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn) -> mod_api::EntityRef {
     game.options.dedicated = Some(Vec::new());
-    game.lv
+    lp.common
+        .lv
         .world
         .chunks
         .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
@@ -171,16 +177,16 @@ pub fn summon_stand(game: &mut crate::game::ServerGame<'_>) -> mod_api::EntityRe
     else {
         unreachable!()
     };
-    let level = game.level(game.lv.dim.id()).unwrap();
-    game.level_summon(level, "minecraft:armor_stand", [1.5, 70.0, 1.5], tag)
+    let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+    game.level_summon(lp, level, "minecraft:armor_stand", [1.5, 70.0, 1.5], tag)
         .unwrap()
         .unwrap()
 }
 
 /// Whether anything the server sent the acting player since `before` is a chat line.
-pub fn told_since(game: &crate::game::ServerGame<'_>, before: usize) -> bool {
+pub fn told_since(lp: &crate::game::server_side::ServerTurn, before: usize) -> bool {
     use sunrise_protocol::packets::play::Clientbound as C;
-    game.server.pl.guest_packets[before..]
+    lp.pl.guest_packets[before..]
         .iter()
         .any(|p| matches!(p, C::SystemChat(_)))
 }
@@ -199,8 +205,8 @@ pub fn with_command_guests(name: &str, body: impl FnOnce(&mut crate::game::Serve
 #[test]
 #[ignore = "daily"]
 fn a_guests_first_and_respawned_turns_start_from_fresh_values() {
-    fn assert_fresh_twins(game: &crate::game::ServerGame<'_>) {
-        let (c, s) = (&game.common.pl, &game.server.pl);
+    fn assert_fresh_twins(lp: &crate::game::server_side::ServerTurn) {
+        let (c, s) = (&lp.common.pl, &lp.pl);
         assert!(c.mining.is_none() && c.using.is_none() && c.death_cause.is_none());
         assert!(c.adv_levitation.is_none() && s.attack_item.is_none() && s.digging.is_none());
         assert!(s.suggestion.is_none() && s.destroy_pos.is_none() && s.delayed.is_none());
@@ -242,53 +248,55 @@ fn a_guests_first_and_respawned_turns_start_from_fresh_values() {
         assert_eq!(s.score_recorded.health_and_absorption, None);
     }
     with_guests(|game| {
-        game.as_guest(12, |game, lp| {
-            assert_fresh_twins(game);
-            assert_fresh_sculk(&game.server.pl);
-            let (c, s) = (&mut game.common.pl, &mut game.server.pl);
-            c.use_delay = 4;
-            c.adv_last_inventory = 77;
-            c.death_cause = Some("kill".into());
-            c.potion_protection_for = Some((1, Vec::new()));
-            c.potion_enchant_modifiers.push(Default::default());
-            s.destroy_delay = 9;
-            s.chat_spam = 2;
-            s.suggestion_budget = true;
-            s.left_game = true;
-            s.last_equipment = Some(Default::default());
-            s.sculk_last_health = Some(1.0);
-            s.sculk_mount = Some((5, [0.0; 3]));
-        })
-        .unwrap();
-        // Nothing resets between turns of the same body.
-        game.as_guest(12, |game, lp| {
-            let (c, s) = (&game.common.pl, &game.server.pl);
-            assert_eq!((c.use_delay, c.adv_last_inventory), (4, 77));
-            assert_eq!(c.death_cause.as_deref(), Some("kill"));
-            assert_eq!((s.destroy_delay, s.chat_spam), (9, 2));
-            assert!(s.suggestion_budget && s.left_game);
-            assert!(s.last_equipment.is_some() && c.potion_protection_for.is_some());
-        })
-        .unwrap();
-        // A new body clears what the body was given, and only that.
-        game.install_guest_body(12, |g| g.motion = None).unwrap();
-        let play = &game.server.lan.as_ref().unwrap().play[&12];
-        assert_fresh_body(&play.common, &play.server);
-        game.as_guest(12, |game, lp| {
-            assert_fresh_sculk(&game.server.pl);
-            let (c, s) = (&game.common.pl, &game.server.pl);
-            assert_eq!((c.use_delay, c.adv_last_inventory), (4, 77));
-            assert_eq!(c.death_cause.as_deref(), Some("kill"));
-            assert_eq!((s.destroy_delay, s.chat_spam), (9, 2));
-            assert!(s.suggestion_budget && s.left_game);
-        })
-        .unwrap();
-        // Another guest's first turn is untouched by all of it.
-        game.as_guest(13, |game, lp| {
-            assert_fresh_twins(game);
-            assert_fresh_sculk(&game.server.pl);
-        })
-        .unwrap();
+        game.with_turn(|game, lp| {
+            game.as_guest(lp, 12, |_, lp| {
+                assert_fresh_twins(lp);
+                assert_fresh_sculk(&lp.pl);
+                let (c, s) = (&mut lp.common.pl, &mut lp.pl);
+                c.use_delay = 4;
+                c.adv_last_inventory = 77;
+                c.death_cause = Some("kill".into());
+                c.potion_protection_for = Some((1, Vec::new()));
+                c.potion_enchant_modifiers.push(Default::default());
+                s.destroy_delay = 9;
+                s.chat_spam = 2;
+                s.suggestion_budget = true;
+                s.left_game = true;
+                s.last_equipment = Some(Default::default());
+                s.sculk_last_health = Some(1.0);
+                s.sculk_mount = Some((5, [0.0; 3]));
+            })
+            .unwrap();
+            // Nothing resets between turns of the same body.
+            game.as_guest(lp, 12, |_, lp| {
+                let (c, s) = (&lp.common.pl, &lp.pl);
+                assert_eq!((c.use_delay, c.adv_last_inventory), (4, 77));
+                assert_eq!(c.death_cause.as_deref(), Some("kill"));
+                assert_eq!((s.destroy_delay, s.chat_spam), (9, 2));
+                assert!(s.suggestion_budget && s.left_game);
+                assert!(s.last_equipment.is_some() && c.potion_protection_for.is_some());
+            })
+            .unwrap();
+            // A new body clears what the body was given, and only that.
+            game.install_guest_body(12, |g| g.motion = None).unwrap();
+            let play = &game.server.lan.as_ref().unwrap().play[&12];
+            assert_fresh_body(&play.common, &play.server);
+            game.as_guest(lp, 12, |_, lp| {
+                assert_fresh_sculk(&lp.pl);
+                let (c, s) = (&lp.common.pl, &lp.pl);
+                assert_eq!((c.use_delay, c.adv_last_inventory), (4, 77));
+                assert_eq!(c.death_cause.as_deref(), Some("kill"));
+                assert_eq!((s.destroy_delay, s.chat_spam), (9, 2));
+                assert!(s.suggestion_budget && s.left_game);
+            })
+            .unwrap();
+            // Another guest's first turn is untouched by all of it.
+            game.as_guest(lp, 13, |_, lp| {
+                assert_fresh_twins(lp);
+                assert_fresh_sculk(&lp.pl);
+            })
+            .unwrap();
+        });
     });
 }
 
@@ -298,45 +306,44 @@ fn a_guests_first_and_respawned_turns_start_from_fresh_values() {
 #[ignore = "daily"]
 fn a_guests_combat_record_lives_in_its_boxes() {
     with_guests(|game| {
-        let at = game.common.lv.world.game_time;
-        assert!(game.guest_combat_record(12).is_none());
-        game.as_guest(12, |game, lp| {
-            assert!(game.guest_combat_record(12).is_some());
-            game.server.pl.combat.0.note_hurt_by_player(
-                sunrise_gameplay_common::game::combat_common::PlayerCredit(7),
-                at,
-            );
-        })
-        .unwrap();
-        let credit = |game: &crate::game::ServerGame<'_>| {
-            game.guest_combat_record(12)
-                .and_then(|c| c.player_credit(at).map(|c| c.0))
-        };
-        assert_eq!(credit(game), Some(7));
-        game.as_guest(12, |game, lp| {
-            assert!(game.guest_combat_record(13).is_none(), "13 has not acted");
-            game.as_guest(13, |game, lp| {
-                assert!(game.guest_combat_record(13).is_some());
-                assert!(
-                    game.guest_combat_record(12).is_none(),
-                    "12 is the outer player"
+        game.with_turn(|game, lp| {
+            let at = lp.common.lv.world.game_time;
+            assert!(game.guest_combat_record(lp, 12).is_none());
+            game.as_guest(lp, 12, |game, lp| {
+                assert!(game.guest_combat_record(lp, 12).is_some());
+                lp.pl.combat.0.note_hurt_by_player(
+                    sunrise_gameplay_common::game::combat_common::PlayerCredit(7),
+                    at,
                 );
-                assert!(game.server.pl.combat.0.player_credit(at).is_none());
             })
             .unwrap();
-            assert_eq!(
-                game.server.pl.combat.0.player_credit(at).map(|c| c.0),
-                Some(7)
-            );
-        })
-        .unwrap();
-        assert_eq!(credit(game), Some(7));
-        game.install_guest_body(12, |g| g.motion = None).unwrap();
-        assert!(game.guest_combat_record(12).is_none());
-        game.as_guest(12, |game, lp| {
-            assert!(game.server.pl.combat.0.player_credit(at).is_none())
-        })
-        .unwrap();
+            let credit = |game: &crate::game::ServerGame<'_>, lp: &crate::game::server_side::ServerTurn| {
+                game.guest_combat_record(lp, 12)
+                    .and_then(|c| c.player_credit(at).map(|c| c.0))
+            };
+            assert_eq!(credit(game, lp), Some(7));
+            game.as_guest(lp, 12, |game, lp| {
+                assert!(game.guest_combat_record(lp, 13).is_none(), "13 has not acted");
+                game.as_guest(lp, 13, |game, lp| {
+                    assert!(game.guest_combat_record(lp, 13).is_some());
+                    assert!(
+                        game.guest_combat_record(lp, 12).is_none(),
+                        "12 is the outer player"
+                    );
+                    assert!(lp.pl.combat.0.player_credit(at).is_none());
+                })
+                .unwrap();
+                assert_eq!(lp.pl.combat.0.player_credit(at).map(|c| c.0), Some(7));
+            })
+            .unwrap();
+            assert_eq!(credit(game, lp), Some(7));
+            game.install_guest_body(12, |g| g.motion = None).unwrap();
+            assert!(game.guest_combat_record(lp, 12).is_none());
+            game.as_guest(lp, 12, |_, lp| {
+                assert!(lp.pl.combat.0.player_credit(at).is_none())
+            })
+            .unwrap();
+        });
     });
 }
 
@@ -347,60 +354,78 @@ fn a_guests_combat_record_lives_in_its_boxes() {
 fn a_nested_turn_puts_the_outer_player_in_its_own_place() {
     use sunrise_items::items::ItemStack;
     with_guests(|game| {
-        let stack = |name: &str| Some(ItemStack::new(name, 1));
-        for (conn, name) in [(12, "minecraft:dirt"), (13, "minecraft:stone")] {
-            game.server
-                .lan
-                .as_mut()
-                .unwrap()
-                .hub
-                .update_guest(conn, |g| g.inventory[0] = stack(name))
+        game.with_turn(|game, lp| {
+            let stack = |name: &str| Some(ItemStack::new(name, 1));
+            for (conn, name) in [(12, "minecraft:dirt"), (13, "minecraft:stone")] {
+                game.server
+                    .lan
+                    .as_mut()
+                    .unwrap()
+                    .hub
+                    .update_guest(conn, |g| g.inventory[0] = stack(name))
+                    .unwrap();
+                game.as_guest(lp, conn, |_, _| {}).unwrap();
+            }
+            lp.common.pl.inventory[0] = stack("minecraft:emerald");
+            let row = |game: &crate::game::ServerGame<'_>, conn: u32| {
+                game.server
+                    .lan
+                    .as_ref()
+                    .unwrap()
+                    .hub
+                    .guest(conn)
+                    .unwrap()
+                    .inventory[0]
+                    .clone()
+            };
+            game.as_guest(lp, 12, |game, lp| {
+                assert_eq!(lp.common.pl.inventory[0], stack("minecraft:dirt"));
+                assert_eq!(row(game, 12), stack("minecraft:emerald"));
+                let before = game
+                    .server
+                    .lan
+                    .as_ref()
+                    .unwrap()
+                    .hub
+                    .guest(12)
+                    .unwrap()
+                    .position;
+                lp.common.pl.player.as_mut().unwrap().position.x += 5.0;
+                game.as_guest(lp, 13, |game, lp| {
+                    // Putting the guest aside writes nothing back to its row.
+                    let guest = game.server.lan.as_ref().unwrap().hub.guest(12).unwrap();
+                    assert_eq!(guest.position, before);
+                    assert_eq!(guest.motion.as_ref().unwrap().position.x, before[0] + 5.0);
+                    assert!(guest.awaiting_teleport.is_none());
+                    assert_eq!(lp.common.pl.inventory[0], stack("minecraft:stone"));
+                    // The suspended guest's own row holds its own items, and its body.
+                    assert_eq!(row(game, 12), stack("minecraft:dirt"));
+                    let host = game.server.lan.as_ref().unwrap();
+                    assert!(host.hub.guest(12).unwrap().motion.is_some());
+                    assert!(host.play.contains_key(&12));
+                    // The host's wait in the row of the guest in place.
+                    assert_eq!(row(game, 13), stack("minecraft:emerald"));
+                })
                 .unwrap();
-            game.as_guest(conn, |_, lp| {}).unwrap();
-        }
-        game.common.pl.inventory[0] = stack("minecraft:emerald");
-        let row = |game: &crate::game::ServerGame<'_>, conn: u32| {
-            game.server
-                .lan
-                .as_ref()
-                .unwrap()
-                .hub
-                .guest(conn)
-                .unwrap()
-                .inventory[0]
-                .clone()
-        };
-        game.as_guest(12, |game, lp| {
-            assert_eq!(game.common.pl.inventory[0], stack("minecraft:dirt"));
-            assert_eq!(row(game, 12), stack("minecraft:emerald"));
-            let before = game
-                .server
-                .lan
-                .as_ref()
-                .unwrap()
-                .hub
-                .guest(12)
-                .unwrap()
-                .position;
-            game.common.pl.player.as_mut().unwrap().position.x += 5.0;
-            game.as_guest(13, |game, lp| {
-                // Putting the guest aside writes nothing back to its row.
-                let guest = game.server.lan.as_ref().unwrap().hub.guest(12).unwrap();
-                assert_eq!(guest.position, before);
-                assert_eq!(guest.motion.as_ref().unwrap().position.x, before[0] + 5.0);
-                assert!(guest.awaiting_teleport.is_none());
-                assert_eq!(game.common.pl.inventory[0], stack("minecraft:stone"));
-                // The suspended guest's own row holds its own items, and its body.
-                assert_eq!(row(game, 12), stack("minecraft:dirt"));
-                let host = game.server.lan.as_ref().unwrap();
-                assert!(host.hub.guest(12).unwrap().motion.is_some());
-                assert!(host.play.contains_key(&12));
-                // The host's wait in the row of the guest in place.
-                assert_eq!(row(game, 13), stack("minecraft:emerald"));
+                assert_eq!(lp.common.pl.inventory[0], stack("minecraft:dirt"));
+                assert_eq!(row(game, 12), stack("minecraft:emerald"));
+                assert!(
+                    game.server
+                        .lan
+                        .as_ref()
+                        .unwrap()
+                        .hub
+                        .guest(12)
+                        .unwrap()
+                        .motion
+                        .is_none()
+                );
             })
             .unwrap();
-            assert_eq!(game.common.pl.inventory[0], stack("minecraft:dirt"));
-            assert_eq!(row(game, 12), stack("minecraft:emerald"));
+            assert_eq!(lp.common.pl.inventory[0], stack("minecraft:emerald"));
+            assert_eq!(row(game, 12), stack("minecraft:dirt"));
+            assert_eq!(row(game, 13), stack("minecraft:stone"));
+            // The turn's own exit saw the move: the guest is told.
             assert!(
                 game.server
                     .lan
@@ -409,25 +434,9 @@ fn a_nested_turn_puts_the_outer_player_in_its_own_place() {
                     .hub
                     .guest(12)
                     .unwrap()
-                    .motion
-                    .is_none()
+                    .awaiting_teleport
+                    .is_some()
             );
-        })
-        .unwrap();
-        assert_eq!(game.common.pl.inventory[0], stack("minecraft:emerald"));
-        assert_eq!(row(game, 12), stack("minecraft:dirt"));
-        assert_eq!(row(game, 13), stack("minecraft:stone"));
-        // The turn's own exit saw the move: the guest is told.
-        assert!(
-            game.server
-                .lan
-                .as_ref()
-                .unwrap()
-                .hub
-                .guest(12)
-                .unwrap()
-                .awaiting_teleport
-                .is_some()
-        );
+        });
     });
 }

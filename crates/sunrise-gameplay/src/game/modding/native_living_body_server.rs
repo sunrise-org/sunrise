@@ -86,9 +86,9 @@ mod issue_6336_tests {
             )]
             .into();
             mod_platform::testing::with_mods(mods, || {
-                with_game(|game| {
-                    place_host(game);
-                    open_fixture_hub(game);
+                with_game(|game| game.with_turn(|game, lp| {
+                    place_host(game, lp);
+                    open_fixture_hub(game, lp);
                     let (tx, _rx) = mpsc::channel();
                     let mut guest = Guest::new(
                         Joined {
@@ -111,10 +111,10 @@ mod issue_6336_tests {
                     guest.loaded = true;
                     guest.load_timeout = 0;
                     game.server.lan.as_mut().unwrap().hub.guests.push(guest);
-                    game.reset_entity_residency();
+                    game.reset_entity_residency(lp);
 
                     // DamageSource.getEntity names the parked guest while the host takes the hit.
-                    let _ = game.hurt_player_from(
+                    let _ = game.hurt_player_from(lp,
                         1.0,
                         None,
                         "minecraft:generic",
@@ -122,9 +122,9 @@ mod issue_6336_tests {
                         false,
                     );
                     // The next hit reads Entity.getId from the guest's acting victim body.
-                    game.as_guest(CONN, |game, lp| game.hurt_player_by("minecraft:generic", 1.0))
+                    game.as_guest(lp, CONN, |game, lp| game.hurt_player_by(lp, "minecraft:generic", 1.0))
                         .unwrap();
-                });
+                }));
             });
             assert_eq!(
                 seen.lock().unwrap().as_slice(),

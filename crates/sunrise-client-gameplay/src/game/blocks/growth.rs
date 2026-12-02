@@ -141,15 +141,17 @@ pub(in crate::game) mod tests {
         .into();
         mod_platform::testing::with_mods(mods, || {
             super::super::native_entity_refs::tests::with_client_game(|game| {
-                let stack = ItemStack::new("minecraft:bone_meal", 3);
-                *game.held_mut() = Some(stack.clone());
-                assert_eq!(game.held_bonemeal(CROP, &stack).0.crop, Some(true));
-                assert_eq!(game.held().map(|s| s.count), Some(1));
-                game.pl.creative = true;
-                *game.held_mut() = Some(stack.clone());
-                let (ask, held) = game.held_bonemeal(CROP, &stack);
-                assert_eq!((ask.crop, held.count), (Some(true), 3));
-                assert_eq!(game.held().map(|s| s.count), Some(3));
+                game.with_here(|game, lp| {
+                    let stack = ItemStack::new("minecraft:bone_meal", 3);
+                    *game.held_mut(&mut lp.common) = Some(stack.clone());
+                    assert_eq!(game.held_bonemeal(lp, CROP, &stack).0.crop, Some(true));
+                    assert_eq!(game.held(&lp.common).map(|s| s.count), Some(1));
+                    lp.common.pl.creative = true;
+                    *game.held_mut(&mut lp.common) = Some(stack.clone());
+                    let (ask, held) = game.held_bonemeal(lp, CROP, &stack);
+                    assert_eq!((ask.crop, held.count), (Some(true), 3));
+                    assert_eq!(game.held(&lp.common).map(|s| s.count), Some(3));
+                })
             });
         });
     }

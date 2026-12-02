@@ -326,17 +326,20 @@ impl GoalCx<'_, '_> {
 #[cfg(test)]
 pub(in crate::game) fn test_goal_pick(
     game: &crate::game::ServerGame<'_>,
+    lp: &crate::game::server_side::ServerTurn,
     mob: &mut Mob,
     entity: EntityRef,
     distance: f64,
     include_fluids: bool,
 ) -> Option<mod_api::ClipHit> {
-    let mut world = game.mob_world_base(&[]);
-    world.goal_host = Some(game);
+    use sunrise_gameplay_common::game::SideGame as _;
+    let at = game.at_ref(lp);
+    let mut world = at.mob_world_base(&[]);
+    world.goal_host = Some(&at);
     let context = GoalCx {
         m: mob,
         w: &world,
-        host: game,
+        host: &at,
     };
     entity.pick(&context, distance, include_fluids)
 }

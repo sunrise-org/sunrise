@@ -64,7 +64,7 @@ impl Hooks for Listen {
     }
 }
 
-fn with_families(test: impl FnOnce(&mut ServerGame<'_>, &Heard, &Cancel, &Discard)) {
+fn with_families(test: impl FnOnce(&mut ServerGame<'_>, &mut crate::game::server_side::ServerTurn, &Heard, &Cancel, &Discard)) {
     let heard = Heard::default();
     let cancel = Cancel::default();
     let discard = Discard::default();
@@ -77,26 +77,28 @@ fn with_families(test: impl FnOnce(&mut ServerGame<'_>, &Heard, &Cancel, &Discar
     mod_platform::testing::with_mods(Arc::from([entry]), || {
         with_game(|game| {
             game.options.dedicated = Some(Vec::new());
-            prepare_entity_ticking_neighborhood(game, ChunkPos::new(0, 0));
-            game.build_registries();
-            assert!(game.as_console(|g, lp| g.run_command("forceload add 0 0")));
-            game.sync_tick_chunks();
-            assert!(game.entity_ticking_area()(4, 4));
-            game.server.next_entity = 100;
-            assert!(game.as_console(|g, lp| {
-                g.run_command("summon minecraft:item_frame 8 100 8 {Facing:3b}")
-                    && g.run_command("summon minecraft:glow_item_frame 10 100 8 {Facing:3b}")
-                    && g.run_command("summon minecraft:painting 12 100 8 {facing:0b}")
-            }));
-            game.lv
-                .entities
-                .armor_stands
-                .push(ArmorStand::new(STAND, AT, 0.0));
-            game.lv
-                .entities
-                .tridents
-                .push(ThrownTrident::remote(TRIDENT, AT, 0.0, 0.0));
-            test(game, &heard, &cancel, &discard);
+            game.with_turn(|game, lp| {
+                prepare_entity_ticking_neighborhood(game, lp, ChunkPos::new(0, 0));
+                game.build_registries();
+                assert!(game.as_console(lp, |g, lp| g.run_command(lp, "forceload add 0 0")));
+                game.sync_tick_chunks(lp);
+                assert!(game.entity_ticking_area(lp)(4, 4));
+                game.server.next_entity = 100;
+                assert!(game.as_console(lp, |g, lp| {
+                    g.run_command(lp, "summon minecraft:item_frame 8 100 8 {Facing:3b}")
+                        && g.run_command(lp, "summon minecraft:glow_item_frame 10 100 8 {Facing:3b}")
+                        && g.run_command(lp, "summon minecraft:painting 12 100 8 {facing:0b}")
+                }));
+                lp.common.lv
+                    .entities
+                    .armor_stands
+                    .push(ArmorStand::new(STAND, AT, 0.0));
+                lp.common.lv
+                    .entities
+                    .tridents
+                    .push(ThrownTrident::remote(TRIDENT, AT, 0.0, 0.0));
+                test(game, lp, &heard, &cancel, &discard);
+            });
         });
     });
 }
@@ -112,89 +114,89 @@ fn told(id: u32, kind: &str) -> [(&'static str, u32, String); 2] {
 #[test]
 #[ignore = "daily"]
 fn item_and_glow_item_frames_are_told_their_tick() {
-    with_families(|game, listened, _, _| {
-        assert_eq!(game.lv.entities.item_frames.len(), 2);
+    with_families(|game, lp, listened, _, _| {
+        assert_eq!(lp.common.lv.entities.item_frames.len(), 2);
         // Summoned in this order: the item frame, then the glow item frame.
         let (frame, glow) = (
-            game.lv.entities.item_frames[0].id,
-            game.lv.entities.item_frames[1].id,
+            lp.common.lv.entities.item_frames[0].id,
+            lp.common.lv.entities.item_frames[1].id,
         );
         heard(listened);
-        game.tick_item_frames();
+        game.tick_item_frames(lp);
         let expected = [
             told(frame, "minecraft:item_frame"),
             told(glow, "minecraft:glow_item_frame"),
         ]
         .concat();
         assert_eq!(heard(listened), expected);
-        assert!(game.lv.entities.item_frames.iter().all(|f| f.ticks == 1));
+        assert!(lp.common.lv.entities.item_frames.iter().all(|f| f.ticks == 1));
     });
 }
 
 #[test]
 #[ignore = "daily"]
 fn a_painting_is_told_its_tick() {
-    with_families(|game, listened, _, _| {
-        let id = game.lv.entities.paintings[0].id;
+    with_families(|game, lp, listened, _, _| {
+        let id = lp.common.lv.entities.paintings[0].id;
         heard(listened);
-        game.tick_paintings();
+        game.tick_paintings(lp);
         assert_eq!(heard(listened), told(id, "minecraft:painting"));
-        assert_eq!(game.lv.entities.paintings[0].ticks, 1);
+        assert_eq!(lp.common.lv.entities.paintings[0].ticks, 1);
     });
 }
 
 #[test]
 #[ignore = "daily"]
 fn an_armor_stand_is_told_its_tick() {
-    with_families(|game, listened, _, _| {
+    with_families(|game, lp, listened, _, _| {
         heard(listened);
-        game.tick_armor_stands().unwrap();
+        game.tick_armor_stands(lp).unwrap();
         assert_eq!(heard(listened), told(STAND, "minecraft:armor_stand"));
-        assert_eq!(game.lv.entities.armor_stands[0].tick_count, 1);
+        assert_eq!(lp.common.lv.entities.armor_stands[0].tick_count, 1);
     });
 }
 
 #[test]
 #[ignore = "daily"]
 fn a_thrown_trident_is_told_its_tick() {
-    with_families(|game, listened, _, _| {
-        let age = game.lv.entities.tridents[0].age;
+    with_families(|game, lp, listened, _, _| {
+        let age = lp.common.lv.entities.tridents[0].age;
         heard(listened);
-        game.tick_tridents();
+        game.tick_tridents(lp);
         assert_eq!(heard(listened), told(TRIDENT, "minecraft:trident"));
-        assert_eq!(game.lv.entities.tridents[0].age, age + 1);
+        assert_eq!(lp.common.lv.entities.tridents[0].age, age + 1);
     });
 }
 
 #[test]
 #[ignore = "daily"]
 fn a_canceled_pre_skips_the_tick_and_the_post_of_each_family() {
-    with_families(|game, listened, cancel, _| {
-        let frames = game
+    with_families(|game, lp, listened, cancel, _| {
+        let frames = lp.common
             .lv
             .entities
             .item_frames
             .iter()
             .map(|f| f.id)
             .collect::<Vec<_>>();
-        let painting = game.lv.entities.paintings[0].id;
-        let age = game.lv.entities.tridents[0].age;
+        let painting = lp.common.lv.entities.paintings[0].id;
+        let age = lp.common.lv.entities.tridents[0].age;
         cancel
             .lock()
             .unwrap()
             .extend(frames.iter().copied().chain([painting, STAND, TRIDENT]));
         heard(listened);
-        game.tick_item_frames();
-        game.tick_paintings();
-        game.tick_armor_stands().unwrap();
-        game.tick_tridents();
+        game.tick_item_frames(lp);
+        game.tick_paintings(lp);
+        game.tick_armor_stands(lp).unwrap();
+        game.tick_tridents(lp);
         let phases = heard(listened);
         assert_eq!(phases.len(), frames.len() + 3);
         assert!(phases.iter().all(|(phase, _, _)| *phase == "pre"));
-        assert!(game.lv.entities.item_frames.iter().all(|f| f.ticks == 0));
-        assert_eq!(game.lv.entities.paintings[0].ticks, 0);
-        assert_eq!(game.lv.entities.armor_stands[0].tick_count, 0);
-        assert_eq!(game.lv.entities.tridents[0].age, age);
+        assert!(lp.common.lv.entities.item_frames.iter().all(|f| f.ticks == 0));
+        assert_eq!(lp.common.lv.entities.paintings[0].ticks, 0);
+        assert_eq!(lp.common.lv.entities.armor_stands[0].tick_count, 0);
+        assert_eq!(lp.common.lv.entities.tridents[0].age, age);
     });
 }
 
@@ -211,35 +213,35 @@ fn times(phases: &[(&'static str, u32, String)], phase: &str, id: u32) -> usize 
 #[test]
 #[ignore = "daily"]
 fn discarding_the_first_in_its_post_spares_the_other_frames_paintings_and_tridents() {
-    with_families(|game, listened, _, discard| {
-        assert!(game.as_console(|g, lp| {
-            g.run_command("summon minecraft:item_frame 6 102 8 {Facing:3b}")
-                && g.run_command("summon minecraft:painting 6 100 8 {facing:0b}")
-                && g.run_command("summon minecraft:painting 2 100 8 {facing:0b}")
+    with_families(|game, lp, listened, _, discard| {
+        assert!(game.as_console(lp, |g, lp| {
+            g.run_command(lp, "summon minecraft:item_frame 6 102 8 {Facing:3b}")
+                && g.run_command(lp, "summon minecraft:painting 6 100 8 {facing:0b}")
+                && g.run_command(lp, "summon minecraft:painting 2 100 8 {facing:0b}")
         }));
-        game.lv
+        lp.common.lv
             .entities
             .tridents
             .push(ThrownTrident::remote(TRIDENT + 1, AT, 0.0, 0.0));
-        game.lv
+        lp.common.lv
             .entities
             .tridents
             .push(ThrownTrident::remote(TRIDENT + 2, AT, 0.0, 0.0));
-        let frames = game
+        let frames = lp.common
             .lv
             .entities
             .item_frames
             .iter()
             .map(|f| f.id)
             .collect::<Vec<_>>();
-        let paintings = game
+        let paintings = lp.common
             .lv
             .entities
             .paintings
             .iter()
             .map(|p| p.id)
             .collect::<Vec<_>>();
-        let tridents = game
+        let tridents = lp.common
             .lv
             .entities
             .tridents
@@ -251,9 +253,9 @@ fn discarding_the_first_in_its_post_spares_the_other_frames_paintings_and_triden
             discard.lock().unwrap().push(family[0]);
         }
         heard(listened);
-        game.tick_item_frames();
-        game.tick_paintings();
-        game.tick_tridents();
+        game.tick_item_frames(lp);
+        game.tick_paintings(lp);
+        game.tick_tridents(lp);
         let phases = heard(listened);
         for family in [&frames, &paintings, &tridents] {
             for &id in &family[1..] {

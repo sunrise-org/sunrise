@@ -615,7 +615,10 @@ pub mod tests {
 
     /// Opens the game to LAN guests with no saved board on disk (the test world keeps its
     /// folder between runs); returns the scoreboard file's path.
-    pub fn open_lan(game: &mut crate::game::ServerGame<'_>) -> std::path::PathBuf {
+    pub fn open_lan(
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> std::path::PathBuf {
         let config = HubConfig {
             default_game_mode: 0,
             guest_commands: false,
@@ -638,7 +641,7 @@ pub mod tests {
             guest_commands: false,
             force_game_mode: false,
         };
-        game.lan_host(settings, net, config).unwrap();
+        game.lan_host(lp, settings, net, config).unwrap();
         // The test world keeps its folder between runs: start from no saved board.
         let saved_board = game.server.world_root.join("data/minecraft/scoreboard.dat");
         let _ = std::fs::remove_file(&saved_board);

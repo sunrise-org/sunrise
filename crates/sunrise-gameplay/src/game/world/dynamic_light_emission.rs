@@ -124,15 +124,27 @@ impl crate::game::ServerGame<'_> {
 
 #[cfg(any(test, feature = "test-support"))]
 impl crate::game::ServerGame<'_> {
-    pub fn test_load_full_column(&mut self, column: (i32, i32)) -> bool {
-        self.load_full_column(column)
+    pub fn test_load_full_column(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        column: (i32, i32),
+    ) -> bool {
+        self.load_full_column(lp, column)
     }
 
-    pub fn test_ask_loaded_light_emission(&mut self, first: usize) {
-        self.ask_loaded_light_emission(first);
+    pub fn test_ask_loaded_light_emission(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        first: usize,
+    ) {
+        self.ask_loaded_light_emission(lp, first);
     }
 
-    pub fn test_ask_edited_light_emission(&mut self, dim: Dim) {
-        self.ask_edited_light_emission(dim);
+    pub fn test_ask_edited_light_emission(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        dim: Dim,
+    ) {
+        self.ask_edited_light_emission(lp, dim);
     }
 }

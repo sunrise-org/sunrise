@@ -233,14 +233,17 @@ impl ClientGame<'_> {
 #[cfg(any(test, feature = "test-support"))]
 pub mod tests {
     /// The F3+B outline's white edges: their lowest and highest corner.
-    pub fn white_outline(game: &mut crate::game::ClientGame<'_>) -> ([f64; 3], [f64; 3]) {
+    pub fn white_outline(
+        game: &mut crate::game::ClientGame<'_>,
+        lp: &mut crate::game::ClientTurn,
+    ) -> ([f64; 3], [f64; 3]) {
         // F3+B, on entries with no file behind them: nothing is saved.
         game.client.debug_entries.0 = sunrise_client::debug_entries::DebugEntries::default();
         game.client
             .debug_entries
             .0
             .toggle_status("entity_hitboxes", false);
-        let gizmos = game.debug_gizmos(1.0, [0.0; 3]);
+        let gizmos = game.debug_gizmos(lp, 1.0, [0.0; 3]);
         let ends: Vec<[f64; 3]> = gizmos
             .lines
             .iter()
@@ -300,8 +303,8 @@ mod construction_tests {
         }
         let mods = vec![ModEntry::new("size_zombie", Box::new(SizeZombie))].into();
         mod_platform::testing::with_mods(mods, || {
-            with_client_game(|game| {
-                let _server = logged_client(game);
+            with_client_game(|game| game.with_here(|game, lp| {
+                let _server = logged_client(game, lp);
                 game.common.native_lifecycle.begin_open(None);
                 let kind = game
                     .client
@@ -313,7 +316,7 @@ mod construction_tests {
                     .unwrap()
                     .id("minecraft:zombie")
                     .unwrap();
-                game.handle_packet(Clientbound::AddEntity(AddEntity {
+                game.handle_packet(lp, Clientbound::AddEntity(AddEntity {
                     id: 32,
                     uuid: 32,
                     kind,
@@ -327,10 +330,10 @@ mod construction_tests {
                 .unwrap();
                 let entity = EntityRef::new(game.common.native_lifecycle.epoch().unwrap(), 32);
                 assert_eq!(
-                    game.client_entity_bounding_box(entity),
+                    game.client_entity_bounding_box(lp, entity),
                     Some([[7.75, 70.0, 7.75], [9.25, 74.0, 9.25]]),
                 );
-            });
+            }));
         });
     }
 }

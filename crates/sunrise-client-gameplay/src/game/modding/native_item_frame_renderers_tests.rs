@@ -114,11 +114,16 @@ fn hanging(id: u32, glow: bool) -> ItemFrame {
 }
 
 /// The vertices one frame of item frames draws for a single entity.
-fn frame_frame(game: &mut crate::game::ClientGame<'_>, id: u32, glow: bool) -> Vec<Vertex> {
-    game.common.lv.entities.item_frames.clear();
-    game.common.lv.entities.item_frames.push(hanging(id, glow));
+fn frame_frame(
+    game: &mut crate::game::ClientGame<'_>,
+    lp: &mut crate::game::ClientTurn,
+    id: u32,
+    glow: bool,
+) -> Vec<Vertex> {
+    lp.common.lv.entities.item_frames.clear();
+    lp.common.lv.entities.item_frames.push(hanging(id, glow));
     let mut out = Vec::new();
-    game.frame_geometry(CAMERA, ALPHA, &mut out);
+    game.frame_geometry(lp, CAMERA, ALPHA, &mut out);
     out
 }
 
@@ -128,6 +133,7 @@ fn frame_frame(game: &mut crate::game::ClientGame<'_>, id: u32, glow: bool) -> V
 /// successful replacement drops the contents, and the fallback test checks that they stay.
 fn expected_frame(
     game: &crate::game::ClientGame<'_>,
+    lp: &crate::game::ClientTurn,
     f: &ItemFrame,
     camera: glam::DVec3,
 ) -> Vec<Vertex> {
@@ -152,7 +158,7 @@ fn expected_frame(
         ) - camera,
     ) * glam::DMat4::from_rotation_x(x_rot.to_radians())
         * glam::DMat4::from_rotation_y(y_rot.to_radians());
-    let light = game.common.lv.world.light(f.pos[0], f.pos[1], f.pos[2]);
+    let light = lp.common.lv.world.light(f.pos[0], f.pos[1], f.pos[2]);
     let frame_light = if f.glow {
         (light & 0xF0) | (light & 15).max(5)
     } else {
@@ -249,7 +255,7 @@ fn an_item_frame_registration_resolves_to_the_frame_slots() {
 /// kept once per process.
 fn in_scene(
     test: &str,
-    check: impl FnOnce(&mut crate::game::ClientGame<'_>, &Arc<Mutex<Heard>>, &Flaky),
+    check: impl FnOnce(&mut crate::game::ClientGame<'_>, &mut crate::game::ClientTurn, &Arc<Mutex<Heard>>, &Flaky),
 ) {
     if std::env::var_os("SUNRISE_ITEM_FRAME_RENDERERS_CHILD").is_none() {
         let status = std::process::Command::new(std::env::current_exe().unwrap())
@@ -309,8 +315,10 @@ fn in_scene(
                 super::execution_role::ExecutionRole::Client,
             );
             super::native_entity_refs::tests::with_client_game(|game| {
-                game.resolve_entity_renderers();
-                check(game, &heard, &flaky);
+                game.with_here(|game, lp| {
+                    game.resolve_entity_renderers(lp);
+                    check(game, lp, &heard, &flaky);
+                })
             });
         });
         return;
@@ -325,8 +333,10 @@ fn in_scene(
             super::execution_role::ExecutionRole::Client,
         );
         super::native_entity_refs::tests::with_client_game(|game| {
-            game.resolve_entity_renderers();
-            check(game, &heard, &flaky);
+            game.with_here(|game, lp| {
+                game.resolve_entity_renderers(lp);
+                check(game, lp, &heard, &flaky);
+            })
         });
     });
 }
@@ -371,16 +381,16 @@ fn assert_raised_at_hanging_pose(drawn: &[Vertex]) {
 fn a_registered_item_frame_draws_its_renderer_in_place_of_the_model() {
     in_scene(
         "a_registered_item_frame_draws_its_renderer_in_place_of_the_model",
-        |game, heard, _| {
+        |game, lp, heard, _| {
             // A lived-ticks counter, a non-zero partial, and a held item: age is ticks +
             // partial, and a successful replacement drops the frame and its contents.
             let mut frame = hanging(91, false);
             frame.ticks = 6;
             frame.item = Some(ItemStack::new("minecraft:diamond", 1));
-            game.lv.entities.item_frames.clear();
-            game.lv.entities.item_frames.push(frame);
+            lp.common.lv.entities.item_frames.clear();
+            lp.common.lv.entities.item_frames.push(frame);
             let mut drawn = Vec::new();
-            game.frame_geometry(CAMERA, ALPHA, &mut drawn);
+            game.frame_geometry(lp, CAMERA, ALPHA, &mut drawn);
             assert_eq!(drawn.len(), 4, "one quad, no frame and no item: {drawn:?}");
             assert_raised_at_hanging_pose(&drawn);
             let state = heard
@@ -394,10 +404,10 @@ fn a_registered_item_frame_draws_its_renderer_in_place_of_the_model() {
             heard.lock().unwrap().state = None;
             let mut glow = hanging(94, true);
             glow.ticks = 3;
-            game.lv.entities.item_frames.clear();
-            game.lv.entities.item_frames.push(glow);
+            lp.common.lv.entities.item_frames.clear();
+            lp.common.lv.entities.item_frames.push(glow);
             let mut drawn = Vec::new();
-            game.frame_geometry(CAMERA, ALPHA, &mut drawn);
+            game.frame_geometry(lp, CAMERA, ALPHA, &mut drawn);
             assert_eq!(drawn.len(), 4, "glow: one quad and no frame: {drawn:?}");
             assert_raised_at_hanging_pose(&drawn);
             let state = heard
@@ -431,9 +441,9 @@ fn an_unregistered_item_frame_is_byte_identical_to_the_vanilla_route() {
         assert!(status.success());
         return;
     }
-    super::native_entity_refs::tests::with_client_game(|game| {
-        game.resolve_entity_renderers();
-        let first = frame_frame(game, 92, false);
+    super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
+        game.resolve_entity_renderers(lp);
+        let first = frame_frame(game, lp, 92, false);
         assert!(!first.is_empty(), "its vanilla frame model");
         assert!(
             first.iter().all(|v| above(v) < 2.0),
@@ -441,16 +451,16 @@ fn an_unregistered_item_frame_is_byte_identical_to_the_vanilla_route() {
         );
         assert_eq!(
             verts(&first),
-            verts(&expected_frame(game, &hanging(92, false), CAMERA)),
+            verts(&expected_frame(game, lp, &hanging(92, false), CAMERA)),
             "matches the independent item-frame baseline"
         );
-        let second = frame_frame(game, 92, false);
+        let second = frame_frame(game, lp, 92, false);
         assert_eq!(
             verts(&first),
             verts(&second),
             "two frames of the same item frame match byte for byte"
         );
-        let glow = frame_frame(game, 95, true);
+        let glow = frame_frame(game, lp, 95, true);
         assert!(!glow.is_empty(), "its vanilla glow frame model");
         assert!(
             glow.iter().all(|v| above(v) < 2.0),
@@ -458,15 +468,15 @@ fn an_unregistered_item_frame_is_byte_identical_to_the_vanilla_route() {
         );
         assert_eq!(
             verts(&glow),
-            verts(&expected_frame(game, &hanging(95, true), CAMERA)),
+            verts(&expected_frame(game, lp, &hanging(95, true), CAMERA)),
             "glow matches the independent item-frame baseline"
         );
         let mut loaded = hanging(96, false);
         loaded.item = Some(ItemStack::new("minecraft:diamond", 1));
-        game.lv.entities.item_frames.clear();
-        game.lv.entities.item_frames.push(loaded);
+        lp.common.lv.entities.item_frames.clear();
+        lp.common.lv.entities.item_frames.push(loaded);
         let mut with_item = Vec::new();
-        game.frame_geometry(CAMERA, ALPHA, &mut with_item);
+        game.frame_geometry(lp, CAMERA, ALPHA, &mut with_item);
         assert!(
             with_item.len() > first.len(),
             "fallback keeps the framed item: empty {} verts, with item {} verts: {with_item:?}",
@@ -477,7 +487,7 @@ fn an_unregistered_item_frame_is_byte_identical_to_the_vanilla_route() {
             with_item.iter().all(|v| above(v) < 2.0),
             "item stays near the entity: {with_item:?}"
         );
-    });
+    }));
 }
 
 /// A renderer returning `Err` falls back to the frame model for that frame only and stays active
@@ -487,8 +497,8 @@ fn an_unregistered_item_frame_is_byte_identical_to_the_vanilla_route() {
 fn a_failed_item_frame_renderer_falls_back_to_the_model_for_that_frame_only() {
     in_scene(
         "a_failed_item_frame_renderer_falls_back_to_the_model_for_that_frame_only",
-        |game, _, flaky| {
-            let drawn = frame_frame(game, 93, false);
+        |game, lp, _, flaky| {
+            let drawn = frame_frame(game, lp, 93, false);
             assert!(!drawn.is_empty(), "the failing frame: its own model");
             assert!(
                 drawn.iter().all(|v| above(v) < 2.0),
@@ -496,13 +506,13 @@ fn a_failed_item_frame_renderer_falls_back_to_the_model_for_that_frame_only() {
             );
             assert_eq!(flaky.calls(), 1);
 
-            let drawn = frame_frame(game, 93, false);
+            let drawn = frame_frame(game, lp, 93, false);
             assert_eq!(flaky.calls(), 2, "asked again on the next frame");
             assert_eq!(drawn.len(), 4, "one quad and no frame: {drawn:?}");
             assert!(drawn.iter().all(|v| (400.0..=401.0).contains(&above(v))));
 
-            crate::game::client_side::model_baking_completed_tests::reload(game);
-            let drawn = frame_frame(game, 93, false);
+            crate::game::client_side::model_baking_completed_tests::reload(game, lp);
+            let drawn = frame_frame(game, lp, 93, false);
             assert_eq!(flaky.calls(), 3, "the reload resolved it again");
             assert_eq!(drawn.len(), 4, "one quad and no frame: {drawn:?}");
             assert!(drawn.iter().all(|v| (400.0..=401.0).contains(&above(v))));

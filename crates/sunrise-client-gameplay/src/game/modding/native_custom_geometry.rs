@@ -242,6 +242,7 @@ impl ClientGame<'_> {
     #[cfg(test)]
     pub(in crate::game) fn fill_world_geometry(
         &mut self,
+        lp: &mut crate::game::ClientTurn,
         title: bool,
         frame_camera: Option<&mod_api::Camera>,
         camera: [f64; 3],
@@ -267,13 +268,13 @@ impl ClientGame<'_> {
         draw.set_model_cut(entities.len() as u32);
         // Seconds of game time, wrapping every hour (72,000 ticks) so f32 keeps sub-tick steps.
         draw.set_time(
-            ((self.common.lv.world.game_time.rem_euclid(72_000) as f64 + alpha) / 20.0) as f32,
+            ((lp.common.lv.world.game_time.rem_euclid(72_000) as f64 + alpha) / 20.0) as f32,
         );
         let view = mod_api::WorldRenderView::new(
             frame_camera,
-            self.world_camera_entity_eye(),
+            self.world_camera_entity_eye(lp),
             alpha as f32,
-            self.common.lv.world.game_time,
+            lp.common.lv.world.game_time,
             self.animation_time(),
             oit_on,
             sections,
@@ -281,17 +282,17 @@ impl ClientGame<'_> {
         // Exact NeoForge 26.3 / vanilla 26.3 frame sequence:
         // 1. Custom geometry submission + debug renderers (deferred to STAGE_CUSTOM_GEOMETRY).
         draw.begin_custom_geometry();
-        self.native_submit_custom_geometry(&view, draw);
+        self.native_submit_custom_geometry(lp, &view, draw);
         self.follow_debug_selection();
-        self.submit_debug_geometry(&view, draw);
+        self.submit_debug_geometry(lp, &view, draw);
         // 2. AfterSky (no active render pass).
         {
             let mut surface = draw.stage_surface(RenderLevelStage::AfterSky);
-            self.native_render_level_stage(RenderLevelStage::AfterSky, &view, &mut surface);
+            self.native_render_level_stage(lp, RenderLevelStage::AfterSky, &view, &mut surface);
         }
         // 3. Prepare render buffers before pass-bearing stages run, then resolve queued groups
         // using their prepared transforms, lengths, and records.
-        self.native_prepare_render_buffers(&view, draw);
+        self.native_prepare_render_buffers(lp, &view, draw);
         self.resolve_submitted_groups(draw);
         // 4. Pass-bearing stages in exact frame order (classic or OIT).
         for &stage in RenderLevelStage::frame_order(oit_on) {
@@ -299,16 +300,16 @@ impl ClientGame<'_> {
                 continue;
             }
             let mut surface = draw.stage_surface(stage);
-            self.native_render_level_stage(stage, &view, &mut surface);
+            self.native_render_level_stage(lp, stage, &view, &mut surface);
         }
         // 5. AfterLevel (no active render pass).
         {
             let mut surface = draw.stage_surface(RenderLevelStage::AfterLevel);
-            self.native_render_level_stage(RenderLevelStage::AfterLevel, &view, &mut surface);
+            self.native_render_level_stage(lp, RenderLevelStage::AfterLevel, &view, &mut surface);
         }
         // 6. Close pass stages, append deferred custom geometry, commit model instances and labels.
         draw.finalize();
-        self.commit_model_instances(draw, DVec3::from(camera), entities);
+        self.commit_model_instances(lp, draw, DVec3::from(camera), entities);
         // Labels (`name_tag`) draw with the world's translucent name tags, far to near, their
         // see-through copies over everything.
         draw.sort_labels();
@@ -1233,7 +1234,7 @@ impl ClientGame<'_> {
         if vertices.is_empty() {
             return Ok(());
         }
-        self.native_world_draw_vertices(lp, 
+        self.native_world_draw_vertices(lp,
             draw,
             pipeline,
             &[bytemuck::cast_slice(&vertices)],
@@ -1961,11 +1962,13 @@ impl ClientGame<'_> {
     #[cfg(test)]
     pub(in crate::game) fn commit_model_instances(
         &self,
+        lp: &crate::game::ClientTurn,
         draw: &mut WorldGeometry,
         camera: DVec3,
         entities: &mut Vec<Vertex>,
     ) {
         self.bake_model_instances(
+            lp,
             draw,
             camera,
             entities,
@@ -2498,12 +2501,28 @@ mod tests {
 
     fn context<'a, 'g>(
         game: &'a ClientGame<'g>,
+        lp: &'a crate::game::ClientTurn,
         draw: &'a mut WorldGeometry,
     ) -> GameWorldDrawContext<'a, 'g> {
         GameWorldDrawContext {
             game,
             surface: draw,
+            lp,
         }
+    }
+
+    fn at_ref<'a, 'g>(
+        game: &'a ClientGame<'g>,
+        lp: &'a crate::game::ClientTurn,
+    ) -> crate::game::client_side::ClientAtRef<'a, 'g> {
+        crate::game::client_side::ClientAtRef { g: game, lp }
+    }
+
+    fn client_at<'a, 'g>(
+        game: &'a mut ClientGame<'g>,
+        lp: &'a mut crate::game::ClientTurn,
+    ) -> crate::game::client_side::ClientAt<'a, 'g> {
+        crate::game::client_side::ClientAt { g: game, lp }
     }
 
     struct Restore;
@@ -2695,7 +2714,7 @@ mod tests {
     fn an_opaque_copy_with_a_colour_or_hidden_faces_is_baked_on_the_cpu() {
         let _fixture =
             sunrise_client::models::standalone_fixture(vec!["minecraft:block/grass_block".into()]);
-        super::super::native_entity_refs::tests::with_client_game(|game| {
+        super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
             let _restore = Restore;
             let model = grass(game);
             let camera = DVec3::new(0.0, 70.0, 0.0);
@@ -2703,7 +2722,7 @@ mod tests {
             let mut draw = WorldGeometry::default();
             draw.reset(camera.to_array(), Mat4::IDENTITY, [0.0, 0.0]);
             // One whole copy, and one with its bottom faces hidden (direction bit 0).
-            context(game, &mut draw)
+            context(game, lp, &mut draw)
                 .draw_model_instances(
                     model,
                     &[
@@ -2715,7 +2734,7 @@ mod tests {
                 )
                 .unwrap();
             let mut entities = Vec::new();
-            game.commit_model_instances(&mut draw, camera, &mut entities);
+            game.commit_model_instances(lp, &mut draw, camera, &mut entities);
             assert!(
                 game.client.prepared_model_draws.borrow().is_empty(),
                 "no GPU copy"
@@ -2732,21 +2751,21 @@ mod tests {
             assert!(entities.len() < faces * 8, "the hidden faces are absent");
             // Vertex colours are ABGR: white times `half_red` (`0xFF80FFFF`) on every face.
             assert!(entities.iter().all(|v| v.color == 0xFFFF_FF80));
-        });
+        }));
     }
 
     #[test]
     #[ignore = "daily"]
     fn a_block_state_resolves_once_and_an_unknown_state_is_refused() {
         let _fixture = sunrise_client::models::standalone_fixture(Vec::new());
-        super::super::native_entity_refs::tests::with_client_game(|game| {
+        super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
             let slot = |state: u32| {
                 game.native_block_state_model(sunrise_world::registry::BlockStateId(state))
                     .map(|model| mod_api::__private::game::Fields::fields(&model).slot)
             };
             // Air has no model, and a state past the registry's table is not a panic.
             assert_eq!(
-                slot(game.common.lv.world.air.0),
+                slot(lp.common.lv.world.air.0),
                 Err(mod_api::ModelError::UnknownModel)
             );
             assert_eq!(slot(u32::MAX), Err(mod_api::ModelError::UnknownModel));
@@ -2755,7 +2774,7 @@ mod tests {
                 .find_map(|state| slot(state).ok().map(|slot| (state, slot)))
                 .expect("some block state has a model");
             assert_eq!(slot(state), Ok(first));
-        });
+        }));
     }
 
     #[test]
@@ -2765,7 +2784,7 @@ mod tests {
             "game::client_side::native_custom_geometry::tests::a_special_block_state_draws_its_renderer_and_a_faded_copy_blends",
             || {
                 let _fixture = sunrise_client::models::standalone_fixture(Vec::new());
-                super::super::native_entity_refs::tests::with_client_game(|game| {
+                super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
                     let chest = game
                         .pack
                         .assets
@@ -2784,7 +2803,7 @@ mod tests {
                     let camera = DVec3::new(0.0, 70.0, 0.0);
                     let mut draw = WorldGeometry::default();
                     draw.reset(camera.to_array(), Mat4::IDENTITY, [0.0, 0.0]);
-                    context(game, &mut draw)
+                    context(game, lp, &mut draw)
                         .draw_model_instances(
                             model,
                             &[
@@ -2795,7 +2814,7 @@ mod tests {
                         )
                         .unwrap();
                     let mut entities = Vec::new();
-                    game.commit_model_instances(&mut draw, camera, &mut entities);
+                    game.commit_model_instances(lp, &mut draw, camera, &mut entities);
                     let (opaque, faded): (Vec<&Vertex>, Vec<&Vertex>) =
                         entities.iter().partition(|vertex| vertex.pos[0] < 5.0);
                     assert!(!opaque.is_empty() && opaque.len() == faded.len());
@@ -2822,6 +2841,7 @@ mod tests {
                     let special = |state, pose, color| {
                         let mut out = Vec::new();
                         game.special_model_part(
+                            lp,
                             state,
                             pose,
                             0xF0F0,
@@ -2871,7 +2891,7 @@ mod tests {
                             .special,
                         Some(table)
                     );
-                });
+                }));
             },
         );
     }
@@ -2947,7 +2967,7 @@ mod tests {
             "minecraft:block/grass_block".into(),
             "minecraft:block/glass".into(),
         ]);
-        super::super::native_entity_refs::tests::with_client_game(|game| {
+        super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
             let _restore = Restore;
             let model = grass(game);
             sunrise_client::gfx::cap_prepared_instance_slots(16_384);
@@ -2957,25 +2977,26 @@ mod tests {
                     hook: "test",
                     part: None,
                 });
-            let large_group = game.create_group(model, 16_385).unwrap();
-            large_group.destroy(game).unwrap();
+            let large_group = at_ref(game, lp).create_group(model, 16_385).unwrap();
+            large_group.destroy(&at_ref(game, lp)).unwrap();
             let glass = game
                 .native_model(&Identifier::parse("minecraft:block/glass").unwrap())
                 .unwrap();
-            assert!(game.create_group(glass, 1).is_ok());
-            let group = game.create_group(model, 8).unwrap();
+            assert!(at_ref(game, lp).create_group(glass, 1).is_ok());
+            let group = at_ref(game, lp).create_group(model, 8).unwrap();
             let near = ModelInstance::at([0.0; 3], 0xFF80_C040);
             let far = ModelInstance::at([40.0, 0.0, 0.0], 0xFFFF_FFFF);
-            let setup: &dyn mod_api::ClientSetupContext = game;
+            let setup = client_at(game, lp);
+            let setup: &dyn mod_api::ClientSetupContext = &setup;
             group.write(setup, 0, &[far, near]).unwrap();
-            assert_eq!(group.write(game, 8, &[near]), Err(GroupError::OutOfRange));
+            assert_eq!(group.write(&at_ref(game, lp), 8, &[near]), Err(GroupError::OutOfRange));
             let mut bad = near;
             bad.light.block = 16;
             assert_eq!(
-                group.write(game, 1, &[far, bad]),
+                group.write(&at_ref(game, lp), 1, &[far, bad]),
                 Err(GroupError::InvalidLight)
             );
-            assert_eq!(group.set_len(game, 9), Err(GroupError::OutOfRange));
+            assert_eq!(group.set_len(&at_ref(game, lp), 9), Err(GroupError::OutOfRange));
             game.client.view_frustum = Some(sunrise_client::gfx::test_frustum([
                 glam::Vec4::new(-1.0, 0.0, 0.0, 4.0),
                 glam::Vec4::W,
@@ -2995,20 +3016,20 @@ mod tests {
                 );
                 // Handles are not gated on the TLS caller mod name: another mod holding the
                 // live handle can update, validate, and submit it.
-                group.write(game, 0, &[far, near]).unwrap();
-                group.set_len(game, 2).unwrap();
+                group.write(&at_ref(game, lp), 0, &[far, near]).unwrap();
+                group.set_len(&at_ref(game, lp), 2).unwrap();
                 assert_eq!(
-                    group.set_group_transform(game, [f32::NAN; 12]),
+                    group.set_group_transform(&at_ref(game, lp), [f32::NAN; 12]),
                     Err(GroupError::NonFinite)
                 );
                 draw.reset([0.0; 3], Mat4::IDENTITY, [0.0; 2]);
-                context(game, &mut draw).draw_instance_group(group).unwrap();
+                context(game, lp, &mut draw).draw_instance_group(group).unwrap();
                 game.resolve_submitted_groups(&mut draw);
                 assert_eq!(game.client.prepared_model_draws.borrow().len(), 1);
                 game.client.prepared_model_draws.borrow_mut().clear();
             }
             let invalid_only = vec![ModelInstance::at([f64::NAN; 3], 0); 4];
-            context(game, &mut draw)
+            context(game, lp, &mut draw)
                 .draw_model_instances(model, &invalid_only)
                 .unwrap();
             assert!(game.client.prepared_model_draws.borrow().is_empty());
@@ -3040,20 +3061,20 @@ mod tests {
             };
             use mod_api::__private::game::Fields;
             draw.reset([0.0; 3], Mat4::IDENTITY, [0.0; 2]);
-            context(game, &mut draw)
+            context(game, lp, &mut draw)
                 .draw_model_instances(model, &[far, near])
                 .unwrap();
             let expected = render(game);
             assert!(expected.as_chunks::<4>().0.iter().any(|p| p[..3] != [0; 3]));
             game.client.prepared_model_draws.borrow_mut().clear();
             draw.reset([0.0; 3], Mat4::IDENTITY, [0.0; 2]);
-            context(game, &mut draw).draw_instance_group(group).unwrap();
-            context(game, &mut draw).draw_instance_group(group).unwrap();
+            context(game, lp, &mut draw).draw_instance_group(group).unwrap();
+            context(game, lp, &mut draw).draw_instance_group(group).unwrap();
             game.resolve_submitted_groups(&mut draw);
             assert_eq!(game.client.prepared_model_draws.borrow().len(), 2);
             draw.reset([0.0; 3], Mat4::IDENTITY, [0.0; 2]);
             game.client.prepared_model_draws.borrow_mut().clear();
-            context(game, &mut draw).draw_instance_group(group).unwrap();
+            context(game, lp, &mut draw).draw_instance_group(group).unwrap();
             game.resolve_submitted_groups(&mut draw);
             assert_eq!(expected, render(game));
             let bytes = || game.client.instance_groups.borrow().converted_bytes();
@@ -3062,7 +3083,7 @@ mod tests {
             // An unchanged frame stages all visible records, but converts none.
             draw.reset([0.0; 3], Mat4::IDENTITY, [0.0; 2]);
             game.client.prepared_model_draws.borrow_mut().clear();
-            context(game, &mut draw).draw_instance_group(group).unwrap();
+            context(game, lp, &mut draw).draw_instance_group(group).unwrap();
             game.resolve_submitted_groups(&mut draw);
             assert_eq!(bytes(), before);
             assert_eq!(
@@ -3073,18 +3094,18 @@ mod tests {
             let mut changed = near;
             changed.tint = 0xFFFF_2040;
             changed.transform = [2.0, 0.0, 0.0, 0.2, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
-            group.write(game, 1, &[changed]).unwrap();
+            group.write(&at_ref(game, lp), 1, &[changed]).unwrap();
             assert_eq!(bytes() - before, stride);
             draw.reset([0.0; 3], Mat4::IDENTITY, [0.0; 2]);
             game.client.prepared_model_draws.borrow_mut().clear();
-            context(game, &mut draw)
+            context(game, lp, &mut draw)
                 .draw_model_instances(model, &[far, changed])
                 .unwrap();
             let rewritten = render(game);
             assert_ne!(expected, rewritten);
             draw.reset([0.0; 3], Mat4::IDENTITY, [0.0; 2]);
             game.client.prepared_model_draws.borrow_mut().clear();
-            context(game, &mut draw).draw_instance_group(group).unwrap();
+            context(game, lp, &mut draw).draw_instance_group(group).unwrap();
             game.resolve_submitted_groups(&mut draw);
             assert_eq!(rewritten, render(game));
             assert_eq!(
@@ -3094,7 +3115,7 @@ mod tests {
             let pose = [
                 0.5, 0.0, 0.0, 0.125, 0.0, 0.5, 0.0, 0.25, 0.0, 0.0, 0.5, 0.0,
             ];
-            group.set_group_transform(game, pose).unwrap();
+            group.set_group_transform(&at_ref(game, lp), pose).unwrap();
             assert_eq!(bytes() - before, 3 * stride); // one copy, then two live copies
             let mut precomposed = changed;
             // Independent result of scale(0.5) * (scale_x(2) + translate_x(0.2)).
@@ -3103,20 +3124,20 @@ mod tests {
             ];
             draw.reset([0.0; 3], Mat4::IDENTITY, [0.0; 2]);
             game.client.prepared_model_draws.borrow_mut().clear();
-            context(game, &mut draw)
+            context(game, lp, &mut draw)
                 .draw_model_instances(model, &[precomposed])
                 .unwrap();
             let transformed = render(game);
             assert_ne!(expected, transformed);
             let count = bytes();
             assert_eq!(
-                group.set_group_transform(game, [f32::INFINITY; 12]),
+                group.set_group_transform(&at_ref(game, lp), [f32::INFINITY; 12]),
                 Err(GroupError::NonFinite)
             );
             assert_eq!(bytes(), count);
             draw.reset([0.0; 3], Mat4::IDENTITY, [0.0; 2]);
             game.client.prepared_model_draws.borrow_mut().clear();
-            context(game, &mut draw).draw_instance_group(group).unwrap();
+            context(game, lp, &mut draw).draw_instance_group(group).unwrap();
             game.resolve_submitted_groups(&mut draw);
             assert_eq!(transformed, render(game));
             assert_eq!(
@@ -3125,11 +3146,11 @@ mod tests {
             );
             let mut outside = pose;
             outside[3] = 40.0;
-            group.set_len(game, 0).unwrap();
+            group.set_len(&at_ref(game, lp), 0).unwrap();
             let count = bytes();
-            group.set_group_transform(game, outside).unwrap();
+            group.set_group_transform(&at_ref(game, lp), outside).unwrap();
             assert_eq!(bytes(), count, "no live records to rebuild");
-            group.set_len(game, 2).unwrap();
+            group.set_len(&at_ref(game, lp), 2).unwrap();
             assert_eq!(
                 bytes() - count,
                 2 * stride,
@@ -3137,14 +3158,14 @@ mod tests {
             );
             draw.reset([0.0; 3], Mat4::IDENTITY, [0.0; 2]);
             game.client.prepared_model_draws.borrow_mut().clear();
-            context(game, &mut draw).draw_instance_group(group).unwrap();
+            context(game, lp, &mut draw).draw_instance_group(group).unwrap();
             game.resolve_submitted_groups(&mut draw);
             assert!(
                 game.client.prepared_model_draws.borrow().is_empty(),
                 "cull group-transformed bounds"
             );
             group
-                .set_group_transform(game, mod_api::IDENTITY_TRANSFORM)
+                .set_group_transform(&at_ref(game, lp), mod_api::IDENTITY_TRANSFORM)
                 .unwrap();
             group
                 .write(
@@ -3156,10 +3177,10 @@ mod tests {
                     )],
                 )
                 .unwrap();
-            group.set_len(game, 1).unwrap();
+            group.set_len(&at_ref(game, lp), 1).unwrap();
             draw.reset([30_000_000.0; 3], Mat4::IDENTITY, [0.0; 2]);
             game.client.prepared_model_draws.borrow_mut().clear();
-            context(game, &mut draw).draw_instance_group(group).unwrap();
+            context(game, lp, &mut draw).draw_instance_group(group).unwrap();
             game.resolve_submitted_groups(&mut draw);
             {
                 let staged = game.client.prepared_model_draws.borrow();
@@ -3168,31 +3189,31 @@ mod tests {
                 assert_eq!(staged[0].instance.model[3], [0.25, 0.5, 0.75, 1.0]);
             }
             // Groups grow past the old 65,536 per-mod cap.
-            let sibling = game.create_group(model, 16_384).unwrap();
-            let third = game.create_group(model, 16_384).unwrap();
-            let fourth = game.create_group(model, 16_384).unwrap();
-            let fifth = game.create_group(model, 16_384).unwrap();
-            let sixth = game.create_group(model, 1).unwrap();
+            let sibling = at_ref(game, lp).create_group(model, 16_384).unwrap();
+            let third = at_ref(game, lp).create_group(model, 16_384).unwrap();
+            let fourth = at_ref(game, lp).create_group(model, 16_384).unwrap();
+            let fifth = at_ref(game, lp).create_group(model, 16_384).unwrap();
+            let sixth = at_ref(game, lp).create_group(model, 1).unwrap();
             for handle in [sibling, third, fourth, fifth, sixth] {
-                handle.destroy(game).unwrap();
+                handle.destroy(&at_ref(game, lp)).unwrap();
             }
-            group.destroy(game).unwrap();
-            assert_eq!(group.set_len(game, 1), Err(GroupError::Stale));
+            group.destroy(&at_ref(game, lp)).unwrap();
+            assert_eq!(group.set_len(&at_ref(game, lp), 1), Err(GroupError::Stale));
             assert_eq!(
-                group.set_group_transform(game, pose),
+                group.set_group_transform(&at_ref(game, lp), pose),
                 Err(GroupError::Stale)
             );
             assert_eq!(
-                context(game, &mut draw).draw_instance_group(group),
+                context(game, lp, &mut draw).draw_instance_group(group),
                 Err(GroupError::Stale)
             );
-            let fresh = game.create_group(model, 8).unwrap();
+            let fresh = at_ref(game, lp).create_group(model, 8).unwrap();
             assert_ne!(fresh, group);
-            game.spawn_pack_reload(super::super::packs::ReloadKind::Selection)
+            game.spawn_pack_reload(lp, super::super::packs::ReloadKind::Selection)
                 .unwrap();
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
             while game.client.pack_reload.0.is_some() && std::time::Instant::now() < deadline {
-                game.drive_pack_reload();
+                game.drive_pack_reload(lp);
                 std::thread::sleep(std::time::Duration::from_millis(1));
             }
             assert_ne!(
@@ -3201,22 +3222,24 @@ mod tests {
                 "reload error: {:?}",
                 game.client.chat_ui.options.resource_error
             );
-            let reload: &dyn mod_api::ClientReloadHost = game;
+            let reloaded_model = grass(game);
+            let view = client_at(game, lp);
+            let reload: &dyn mod_api::ClientReloadHost = &view;
             assert_eq!(fresh.set_len(reload, 1), Err(GroupError::Stale));
             let after_reload: Vec<_> = (0..4)
                 .map(|_| {
                     reload
                         .instance_groups()
-                        .create_group(grass(game), 16_384)
+                        .create_group(reloaded_model, 16_384)
                         .unwrap()
                 })
                 .collect();
             assert_ne!(fresh, after_reload[0]);
             after_reload[0].write(reload, 0, &[near]).unwrap();
-            game.native_lifecycle_world_closed();
-            assert_eq!(after_reload[0].destroy(game), Err(GroupError::Stale));
-            assert_ne!(after_reload[0], game.create_group(grass(game), 1).unwrap());
-        });
+            game.native_lifecycle_world_closed(lp);
+            assert_eq!(after_reload[0].destroy(&at_ref(game, lp)), Err(GroupError::Stale));
+            assert_ne!(after_reload[0], at_ref(game, lp).create_group(grass(game), 1).unwrap());
+        }));
     }
 
     #[test]
@@ -3226,7 +3249,7 @@ mod tests {
         use mod_api::{GroupError, InstanceGroups};
         let _fixture =
             sunrise_client::models::standalone_fixture(vec!["minecraft:block/grass_block".into()]);
-        super::super::native_entity_refs::tests::with_client_game(|game| {
+        super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
             let _restore = Restore;
             let model = grass(game);
             let _owner =
@@ -3272,16 +3295,16 @@ mod tests {
                     Overlay::NONE
                 };
                 composed.overlay = copy.overlay;
-                let group = game.create_group(model, 1).unwrap();
-                group.write(game, 0, &[copy]).unwrap();
-                group.set_group_transform(game, rows(pose)).unwrap();
+                let group = at_ref(game, lp).create_group(model, 1).unwrap();
+                group.write(&at_ref(game, lp), 0, &[copy]).unwrap();
+                group.set_group_transform(&at_ref(game, lp), rows(pose)).unwrap();
                 let mut batch = WorldGeometry::default();
                 batch.reset(camera.to_array(), Mat4::IDENTITY, [0.0; 2]);
-                context(game, &mut batch)
+                context(game, lp, &mut batch)
                     .draw_model_instances(model, &[composed])
                     .unwrap();
                 let mut expected = Vec::new();
-                game.commit_model_instances(&mut batch, camera, &mut expected);
+                game.commit_model_instances(lp, &mut batch, camera, &mut expected);
                 assert!(game.client.prepared_model_draws.borrow().is_empty());
                 let expected_pixels = pixels(game, &expected);
                 assert!(
@@ -3293,27 +3316,27 @@ mod tests {
                 );
                 let mut draw = WorldGeometry::default();
                 draw.reset(camera.to_array(), Mat4::IDENTITY, [0.0; 2]);
-                context(game, &mut draw).draw_instance_group(group).unwrap();
-                context(game, &mut draw).draw_instance_group(group).unwrap();
+                context(game, lp, &mut draw).draw_instance_group(group).unwrap();
+                context(game, lp, &mut draw).draw_instance_group(group).unwrap();
                 // Destruction before prepare invalidates the handle, not the accepted copies.
-                group.destroy(game).unwrap();
-                assert_eq!(group.write(game, 0, &[copy]), Err(GroupError::Stale));
-                assert_eq!(group.destroy(game), Err(GroupError::Stale));
+                group.destroy(&at_ref(game, lp)).unwrap();
+                assert_eq!(group.write(&at_ref(game, lp), 0, &[copy]), Err(GroupError::Stale));
+                assert_eq!(group.destroy(&at_ref(game, lp)), Err(GroupError::Stale));
                 assert_eq!(
-                    context(game, &mut draw).draw_instance_group(group),
+                    context(game, lp, &mut draw).draw_instance_group(group),
                     Err(GroupError::Stale)
                 );
-                let replacement = game.create_group(model, 1).unwrap();
+                let replacement = at_ref(game, lp).create_group(model, 1).unwrap();
                 assert_eq!(replacement.fields().slot, group.fields().slot);
                 assert_ne!(replacement.fields().generation, group.fields().generation);
-                assert_eq!(group.set_len(game, 1), Err(GroupError::Stale));
+                assert_eq!(group.set_len(&at_ref(game, lp), 1), Err(GroupError::Stale));
                 assert_eq!(
-                    group.set_group_transform(game, rows(pose)),
+                    group.set_group_transform(&at_ref(game, lp), rows(pose)),
                     Err(GroupError::Stale)
                 );
                 game.resolve_submitted_groups(&mut draw);
                 let mut actual = Vec::new();
-                game.commit_model_instances(&mut draw, camera, &mut actual);
+                game.commit_model_instances(lp, &mut draw, camera, &mut actual);
                 assert_eq!(
                     actual.len(),
                     expected.len() * 2,
@@ -3329,24 +3352,24 @@ mod tests {
                     expected_pixels,
                     "CPU route {route} second submission"
                 );
-                replacement.write(game, 0, &[copy]).unwrap();
-                replacement.set_len(game, 0).unwrap();
+                replacement.write(&at_ref(game, lp), 0, &[copy]).unwrap();
+                replacement.set_len(&at_ref(game, lp), 0).unwrap();
                 draw.reset(camera.to_array(), Mat4::IDENTITY, [0.0; 2]);
-                context(game, &mut draw)
+                context(game, lp, &mut draw)
                     .draw_instance_group(replacement)
                     .unwrap();
                 game.resolve_submitted_groups(&mut draw);
                 assert_eq!(draw.copy_count(), 0);
-                replacement.destroy(game).unwrap();
+                replacement.destroy(&at_ref(game, lp)).unwrap();
             }
-            let extra_group = game.create_group(model, 2).unwrap();
-            extra_group.write(game, 0, &[copy, copy]).unwrap();
+            let extra_group = at_ref(game, lp).create_group(model, 2).unwrap();
+            extra_group.write(&at_ref(game, lp), 0, &[copy, copy]).unwrap();
             let mut large = WorldGeometry::default();
             large.reset(camera.to_array(), Mat4::IDENTITY, [0.0; 2]);
-            context(game, &mut large)
+            context(game, lp, &mut large)
                 .draw_model_instances(model, &vec![copy; 16_383])
                 .unwrap();
-            context(game, &mut large)
+            context(game, lp, &mut large)
                 .draw_instance_group(extra_group)
                 .unwrap();
             game.resolve_submitted_groups(&mut large);
@@ -3355,8 +3378,8 @@ mod tests {
                 16_385,
                 "groups and batches grow past the initial 16,384 hint"
             );
-            extra_group.destroy(game).unwrap();
-            let released = game.create_group(model, 16_384).unwrap();
+            extra_group.destroy(&at_ref(game, lp)).unwrap();
+            let released = at_ref(game, lp).create_group(model, 16_384).unwrap();
             let other_group = {
                 let _other = mod_platform::content::crash::enter_native_mod(
                     mod_api::content::crash::ModCall {
@@ -3367,8 +3390,8 @@ mod tests {
                 );
                 // Another mod holding the handle can access it while the owner stays enabled;
                 // disabling the owner retires it below.
-                released.set_len(game, 1).unwrap();
-                game.create_group(model, 1).unwrap()
+                released.set_len(&at_ref(game, lp), 1).unwrap();
+                at_ref(game, lp).create_group(model, 1).unwrap()
             };
             game.client
                 .settings
@@ -3378,7 +3401,7 @@ mod tests {
             game.sync_native_switches();
             let mut draw = WorldGeometry::default();
             assert_eq!(
-                context(game, &mut draw).draw_instance_group(released),
+                context(game, lp, &mut draw).draw_instance_group(released),
                 Err(GroupError::Stale)
             );
             assert_eq!(draw.copy_count(), 0);
@@ -3390,24 +3413,24 @@ mod tests {
                         part: None,
                     },
                 );
-                other_group.set_len(game, 1).unwrap();
-                other_group.destroy(game).unwrap();
+                other_group.set_len(&at_ref(game, lp), 1).unwrap();
+                other_group.destroy(&at_ref(game, lp)).unwrap();
             }
             game.client.settings.mods.disabled.remove("group-owner");
             game.sync_native_switches();
-            assert_eq!(released.set_len(game, 1), Err(GroupError::Stale));
+            assert_eq!(released.set_len(&at_ref(game, lp), 1), Err(GroupError::Stale));
             let reenabled: Vec<_> = (0..4)
-                .map(|_| game.create_group(model, 16_384).unwrap())
+                .map(|_| at_ref(game, lp).create_group(model, 16_384).unwrap())
                 .collect();
             assert_ne!(reenabled[0], released);
             // The same owner id after retirement cannot resurrect old generations.
-            game.native_lifecycle_world_closed();
-            assert_eq!(released.set_len(game, 1), Err(GroupError::Stale));
-            let renewed = game.create_group(model, 16_384).unwrap();
+            game.native_lifecycle_world_closed(lp);
+            assert_eq!(released.set_len(&at_ref(game, lp), 1), Err(GroupError::Stale));
+            let renewed = at_ref(game, lp).create_group(model, 16_384).unwrap();
             assert_eq!(released.fields().slot, renewed.fields().slot);
-            assert_eq!(released.destroy(game), Err(GroupError::Stale));
+            assert_eq!(released.destroy(&at_ref(game, lp)), Err(GroupError::Stale));
             assert_ne!(renewed, released);
-        });
+        }));
     }
 
     #[test]
@@ -3415,7 +3438,7 @@ mod tests {
     fn draw_model_instances_matches_cpu_pixels() {
         let _fixture =
             sunrise_client::models::standalone_fixture(vec!["minecraft:block/grass_block".into()]);
-        super::super::native_entity_refs::tests::with_client_game(|game| {
+        super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
             let _restore = Restore;
             let model = grass(game);
             sunrise_client::gfx::cap_prepared_instance_slots(8);
@@ -3449,11 +3472,11 @@ mod tests {
             );
             let mut draw = WorldGeometry::default();
             draw.reset(camera.to_array(), Mat4::IDENTITY, [0.0, 0.0]);
-            context(game, &mut draw)
+            context(game, lp, &mut draw)
                 .draw_model_instances(model, &[lit, other, hurt])
                 .unwrap();
             let mut entities = Vec::new();
-            game.commit_model_instances(&mut draw, camera, &mut entities);
+            game.commit_model_instances(lp, &mut draw, camera, &mut entities);
             let staged = game.client.prepared_model_draws.borrow();
             assert_eq!(staged.len(), 2, "the lit copies were not instanced");
             assert_eq!(staged[0].instance.light, 0x30F0);
@@ -3506,7 +3529,7 @@ mod tests {
             eprintln!("worst {worst} cpu {cpu_px:?} gpu {gpu_px:?}");
             assert_eq!(worst, 0, "instanced and cpu pixels differed by {worst}");
             assert!(cpu_px != [0; 4], "the model drew no colour");
-        });
+        }));
     }
 
     #[test]
@@ -3514,7 +3537,7 @@ mod tests {
     fn a_partial_tint_alpha_matches_on_tinted_faces_only() {
         let _fixture =
             sunrise_client::models::standalone_fixture(vec!["minecraft:block/grass_block".into()]);
-        super::super::native_entity_refs::tests::with_client_game(|game| {
+        super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
             let _restore = Restore;
             let model = grass(game);
             let local = Mat4::from_scale(Vec3::splat(1.0));
@@ -3535,11 +3558,11 @@ mod tests {
             sunrise_client::gfx::cap_prepared_instance_slots(8);
             let mut draw = WorldGeometry::default();
             draw.reset(camera.to_array(), Mat4::IDENTITY, [0.0, 0.0]);
-            context(game, &mut draw)
+            context(game, lp, &mut draw)
                 .draw_model_instances(model, &[lit])
                 .unwrap();
             let mut spare = Vec::new();
-            game.commit_model_instances(&mut draw, camera, &mut spare);
+            game.commit_model_instances(lp, &mut draw, camera, &mut spare);
             let staged = game.client.prepared_model_draws.borrow();
             let instance = staged[0].instance;
             let slot = staged[0].slot;
@@ -3549,11 +3572,11 @@ mod tests {
             sunrise_client::gfx::set_test_prepared_generation(None);
             let mut cpu_draw = WorldGeometry::default();
             cpu_draw.reset(camera.to_array(), Mat4::IDENTITY, [0.0, 0.0]);
-            context(game, &mut cpu_draw)
+            context(game, lp, &mut cpu_draw)
                 .draw_model_instances(model, &[lit])
                 .unwrap();
             let mut entities = Vec::new();
-            game.commit_model_instances(&mut cpu_draw, camera, &mut entities);
+            game.commit_model_instances(lp, &mut cpu_draw, camera, &mut entities);
             assert!(
                 entities.iter().any(|vertex| vertex.color >> 24 == 255),
                 "an untinted face stays opaque"
@@ -3566,7 +3589,7 @@ mod tests {
                 worst_pixels(game, &entities, &instance, slot, uploaded, view);
             eprintln!("partial worst {worst} cpu {cpu_px:?} gpu {gpu_px:?}");
             assert_eq!(worst, 0, "partial tint alpha differed by {worst}");
-        });
+        }));
     }
 
     #[test]
@@ -3574,7 +3597,7 @@ mod tests {
     fn translucent_and_hidden_copies_take_the_cpu_routes() {
         let _fixture =
             sunrise_client::models::standalone_fixture(vec!["minecraft:block/grass_block".into()]);
-        super::super::native_entity_refs::tests::with_client_game(|game| {
+        super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
             let _restore = Restore;
             let model = grass(game);
             let camera = DVec3::new(0.0, 70.0, 0.0);
@@ -3583,7 +3606,7 @@ mod tests {
             draw.reset(camera.to_array(), Mat4::IDENTITY, [0.0, 0.0]);
             // A near and a far translucent copy and an opaque copy with
             // every face hidden that draws nothing.
-            context(game, &mut draw)
+            context(game, lp, &mut draw)
                 .draw_model_instances(
                     model,
                     &[
@@ -3594,7 +3617,7 @@ mod tests {
                 )
                 .unwrap();
             let mut entities = Vec::new();
-            game.commit_model_instances(&mut draw, camera, &mut entities);
+            game.commit_model_instances(lp, &mut draw, camera, &mut entities);
             assert!(
                 game.client.prepared_model_draws.borrow().is_empty(),
                 "no GPU copy"
@@ -3621,7 +3644,7 @@ mod tests {
             assert_eq!(mean_x(&entities[..half]), 3.5);
             assert_eq!(mean_x(&entities[half..]), 9.5);
             assert!(entities.iter().all(|v| v.color >> 24 == 0x80));
-        });
+        }));
     }
 
     #[test]
@@ -3629,7 +3652,7 @@ mod tests {
     fn draw_model_instances_bakes_overflow_after_the_instanced_prefix() {
         let _fixture =
             sunrise_client::models::standalone_fixture(vec!["minecraft:block/grass_block".into()]);
-        super::super::native_entity_refs::tests::with_client_game(|game| {
+        super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
             let _restore = Restore;
             let model = grass(game);
             sunrise_client::gfx::cap_prepared_instance_slots(1);
@@ -3645,11 +3668,11 @@ mod tests {
             };
             let mut draw = WorldGeometry::default();
             draw.reset(camera.to_array(), Mat4::IDENTITY, [0.0, 0.0]);
-            context(game, &mut draw)
+            context(game, lp, &mut draw)
                 .draw_model_instances(model, &[copy(0.0), copy(3.0), copy(6.0)])
                 .unwrap();
             let mut entities = Vec::new();
-            game.commit_model_instances(&mut draw, camera, &mut entities);
+            game.commit_model_instances(lp, &mut draw, camera, &mut entities);
             let staged = game.client.prepared_model_draws.borrow();
             assert_eq!(staged.len(), 1, "only the first copy fits the room");
             assert_eq!(staged[0].cpu_vertices, 0, "baked copies follow the prefix");
@@ -3685,7 +3708,7 @@ mod tests {
                 (second - 6.0).abs() < 1.5,
                 "second overflow copy, got {second}"
             );
-        });
+        }));
     }
 
     #[test]
@@ -3693,7 +3716,7 @@ mod tests {
     fn draw_model_instances_culls_skips_invalid_and_grows_past_initial_hint() {
         let _fixture =
             sunrise_client::models::standalone_fixture(vec!["minecraft:block/grass_block".into()]);
-        super::super::native_entity_refs::tests::with_client_game(|game| {
+        super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
             let _restore = Restore;
             let model = grass(game);
             sunrise_client::gfx::cap_prepared_instance_slots(16_384);
@@ -3709,7 +3732,7 @@ mod tests {
             draw.reset([0.0; 3], Mat4::IDENTITY, [0.0, 0.0]);
             let near = ModelInstance::at([1.0, 0.0, 0.0], 0xFFFF_FFFF);
             let far = ModelInstance::at([40.0, 0.0, 0.0], 0xFFFF_FFFF);
-            context(game, &mut draw)
+            context(game, lp, &mut draw)
                 .draw_model_instances(model, &[far, near])
                 .unwrap();
             assert_eq!(
@@ -3718,13 +3741,13 @@ mod tests {
                 "only the visible copy is staged"
             );
             let mut committed = Vec::new();
-            game.commit_model_instances(&mut draw, DVec3::ZERO, &mut committed);
+            game.commit_model_instances(lp, &mut draw, DVec3::ZERO, &mut committed);
             assert_eq!(draw.copy_count(), 0, "commit takes the copies");
             assert!(committed.is_empty(), "the staged copy is not also baked");
             game.client.prepared_model_draws.borrow_mut().clear();
             draw.reset([0.0; 3], Mat4::IDENTITY, [0.0, 0.0]);
             {
-                let mut ctx = context(game, &mut draw);
+                let mut ctx = context(game, lp, &mut draw);
                 ctx.draw_model_instances(model, &[near]).unwrap();
                 let mut bad = near;
                 bad.light.block = 16;
@@ -3743,7 +3766,7 @@ mod tests {
                 assert_eq!(game.client.prepared_model_draws.borrow().len(), 0);
                 assert_eq!(ctx.surface.copy_count(), 0);
             }
-        });
+        }));
     }
 
     static STAGES_ARMED: AtomicBool = AtomicBool::new(false);
@@ -3951,7 +3974,7 @@ mod tests {
     #[test]
     #[ignore = "daily"]
     fn each_stage_is_asked_in_frame_order_and_its_lines_draw_there() {
-        super::super::native_entity_refs::tests::with_client_game(|game| {
+        super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
             mod_platform::__private::install(
                 vec![ModEntry::new(
                     "staged",
@@ -3976,6 +3999,7 @@ mod tests {
             STAGE_ORDER.lock().unwrap().clear();
             STAGES_ARMED.store(true, Ordering::Relaxed);
             game.fill_world_geometry(
+                lp,
                 false,
                 Some(&frame_camera),
                 [0.0; 3],
@@ -4018,6 +4042,7 @@ mod tests {
             STAGE_ORDER.lock().unwrap().clear();
             STAGES_ARMED.store(true, Ordering::Relaxed);
             game.fill_world_geometry(
+                lp,
                 false,
                 Some(&frame_camera),
                 [0.0; 3],
@@ -4055,6 +4080,7 @@ mod tests {
 
             // A title view draws no world: nothing, and every stage empty.
             game.fill_world_geometry(
+                lp,
                 true,
                 None,
                 [0.0; 3],
@@ -4070,7 +4096,7 @@ mod tests {
             assert_eq!(draw.batch().oit.stage_ends, [[0; 4]; 2]);
             game.client.debug_renderers.0.clear();
             game.client.debug_renderers_version = None;
-        });
+        }));
     }
 
     static VIEW_CHECK_ARMED: AtomicBool = AtomicBool::new(false);
@@ -4225,12 +4251,12 @@ mod tests {
         }
         let _fixture =
             sunrise_client::models::standalone_fixture(vec!["minecraft:block/grass_block".into()]);
-        super::super::native_entity_refs::tests::with_client_game(|game| {
+        super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
             let _restore = Restore;
             let model = grass(game);
             sunrise_client::gfx::cap_prepared_instance_slots(16);
             game.client.view_frustum = None;
-            game.common.lv.world.game_time = 12_345;
+            lp.common.lv.world.game_time = 12_345;
             *PREPARE_MODEL.lock().unwrap() = Some(model);
             *PREPARE_GROUP.lock().unwrap() = None;
             PREPARE_EVENTS.lock().unwrap().clear();
@@ -4284,8 +4310,8 @@ mod tests {
                         part: None,
                     },
                 );
-                let created = game.create_group(model, 4).unwrap();
-                created.set_len(game, 0).unwrap();
+                let created = at_ref(game, lp).create_group(model, 4).unwrap();
+                created.set_len(&at_ref(game, lp), 0).unwrap();
                 *PREPARE_GROUP.lock().unwrap() = Some(created);
             }
 
@@ -4296,6 +4322,7 @@ mod tests {
             VIEW_CHECK_HITS.store(0, Ordering::Relaxed);
             VIEW_CHECK_ARMED.store(true, Ordering::Relaxed);
             game.fill_world_geometry(
+                lp,
                 false,
                 Some(&frame_camera),
                 frame_camera.position,
@@ -4333,6 +4360,7 @@ mod tests {
             VIEW_CHECK_HITS.store(0, Ordering::Relaxed);
             VIEW_CHECK_ARMED.store(true, Ordering::Relaxed);
             game.fill_world_geometry(
+                lp,
                 false,
                 Some(&frame_camera),
                 frame_camera.position,
@@ -4371,12 +4399,12 @@ mod tests {
                         part: None,
                     },
                 );
-                group.destroy(game).unwrap();
+                group.destroy(&at_ref(game, lp)).unwrap();
             }
             *PREPARE_MODEL.lock().unwrap() = None;
             game.client.debug_renderers.0.clear();
             game.client.debug_renderers_version = None;
-        });
+        }));
     }
 
     #[test]
@@ -4384,7 +4412,7 @@ mod tests {
     fn fill_world_geometry_commits_an_accepted_batch() {
         let _fixture =
             sunrise_client::models::standalone_fixture(vec!["minecraft:block/grass_block".into()]);
-        super::super::native_entity_refs::tests::with_client_game(|game| {
+        super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
             let _restore = Restore;
             let model = grass(game);
             sunrise_client::gfx::cap_prepared_instance_slots(8);
@@ -4397,6 +4425,7 @@ mod tests {
             let mut entities = vec![<Vertex as bytemuck::Zeroable>::zeroed(); 4];
             let frame_camera = test_camera([0.0; 3], Mat4::IDENTITY);
             game.fill_world_geometry(
+                lp,
                 false,
                 Some(&frame_camera),
                 [0.0; 3],
@@ -4416,7 +4445,7 @@ mod tests {
             assert_eq!(draw.copy_count(), 0);
             assert_eq!(entities.len(), 4);
             assert_eq!(game.client.prepared_model_draws.borrow()[0].cpu_vertices, 4);
-        });
+        }));
     }
 
     #[test]
@@ -4653,7 +4682,7 @@ mod tests {
         use mod_api::__private::{HookPanicReport, take_hook_panics};
         use sunrise_client::gfx::world_primitives::FrameHooks;
 
-        super::super::native_entity_refs::tests::with_client_game(|game| {
+        super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
             mod_platform::__private::install(
                 [("render_fault", true), ("render_healthy", false)]
                     .into_iter()
@@ -4684,7 +4713,7 @@ mod tests {
                 assert_eq!(game.client.debug_renderers.0.len(), 2);
 
                 draw.reset([0.0; 3], Mat4::IDENTITY, [0.0; 2]);
-                let mut driver = GameWorldStageDriver::new(game, &camera, 0.0, &mut draw);
+                let mut driver = GameWorldStageDriver::new(lp, game, &camera, 0.0, &mut draw);
                 driver.on_custom_geometry(&[], false);
                 driver.on_prepare_render_buffers(&[], false, &mut Default::default());
                 let requests =
@@ -4719,7 +4748,7 @@ mod tests {
                     },
                 ],
             );
-        });
+        }));
     }
 
     #[test]
@@ -4929,7 +4958,7 @@ mod tests {
         ) {
             return;
         }
-        super::super::native_entity_refs::tests::with_client_game(|game| {
+        super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
             let (_event_loop, window) =
                 crate::game::native_hooks::particle_count_tests::hidden_window();
             game.common.options.offscreen = true;
@@ -5016,7 +5045,7 @@ mod tests {
             let mut draw = WorldGeometry::default();
             draw.reset([0.0; 3], Mat4::IDENTITY, [0.0; 2]);
             {
-                let mut driver = GameWorldStageDriver::new(game, &camera, 0.0, &mut draw);
+                let mut driver = GameWorldStageDriver::new(lp, game, &camera, 0.0, &mut draw);
                 driver.on_frame_graph_setup(&[], false);
                 // The recorded pass draws into the mod render target the hook created.
                 let graph = driver.take_frame_graph().unwrap();
@@ -5084,17 +5113,17 @@ mod tests {
                 .set(Some(mod_api::ShaderPackState::new(false, None, 1)));
             let depth = mod_api::DrawBindings::default()
                 .texture("ColorTex", mod_api::TextureSource::WorldDepth);
-            assert!(game.resolve_draw_bindings(&mut draw, 0, &depth).is_ok());
+            assert!(game.resolve_draw_bindings(lp, &mut draw, 0, &depth).is_ok());
             game.client.pack_frame_slots.borrow_mut().push(0);
             assert_eq!(
-                game.resolve_draw_bindings(&mut draw, 0, &depth)
+                game.resolve_draw_bindings(lp, &mut draw, 0, &depth)
                     .unwrap_err(),
                 PipelineDrawError::PackSamplerLayout
             );
             let filterable = mod_api::DrawBindings::default()
                 .texture("ColorTex", mod_api::TextureSource::Lightmap);
             assert!(
-                game.resolve_draw_bindings(&mut draw, 0, &filterable)
+                game.resolve_draw_bindings(lp, &mut draw, 0, &filterable)
                     .is_ok()
             );
             game.client.pack_frame_slots.borrow_mut().clear();
@@ -5116,7 +5145,7 @@ mod tests {
             );
             assert_eq!(game.mesh_release(mesh), Err(MeshError::Unavailable));
             assert_eq!(
-                game.native_world_draw_mesh(
+                game.native_world_draw_mesh(lp,
                     &mut draw,
                     pipeline,
                     mesh,
@@ -5129,7 +5158,7 @@ mod tests {
                 Err(mod_api::PipelineDrawError::Mesh(MeshError::Unavailable))
             );
             game.client.renderer.0 = renderer_slot;
-        });
+        }));
     }
 
     /// The answers of a pass's two draws in [`MipHazardProbe`].
@@ -5225,7 +5254,7 @@ mod tests {
         ) {
             return;
         }
-        super::super::native_entity_refs::tests::with_client_game(|game| {
+        super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
             let (_event_loop, window) =
                 crate::game::native_hooks::particle_count_tests::hidden_window();
             game.common.options.offscreen = true;
@@ -5303,7 +5332,7 @@ mod tests {
             let mut draw = WorldGeometry::default();
             draw.reset([0.0; 3], Mat4::IDENTITY, [0.0; 2]);
             {
-                let mut driver = GameWorldStageDriver::new(game, &camera, 0.0, &mut draw);
+                let mut driver = GameWorldStageDriver::new(lp, game, &camera, 0.0, &mut draw);
                 driver.on_frame_graph_setup(&[], false);
                 let graph = driver.take_frame_graph().unwrap();
                 assert_eq!(graph.passes.len(), 1);
@@ -5318,7 +5347,7 @@ mod tests {
                 [Ok(()), Err(PipelineDrawError::TargetReadWriteHazard)],
                 "sampling mip 0 is fine in a pass into mip 1; sampling mip 1 is the hazard"
             );
-        });
+        }));
     }
 
     /// What each draw a [`RangeProbe`] records answered, in order.
@@ -5409,7 +5438,7 @@ mod tests {
         ) {
             return;
         }
-        super::super::native_entity_refs::tests::with_client_game(|game| {
+        super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
             let (_event_loop, window) =
                 crate::game::native_hooks::particle_count_tests::hidden_window();
             game.common.options.offscreen = true;
@@ -5483,7 +5512,7 @@ mod tests {
             let mut draw = WorldGeometry::default();
             draw.reset([0.0; 3], Mat4::IDENTITY, [0.0; 2]);
             {
-                let mut driver = GameWorldStageDriver::new(game, &camera, 0.0, &mut draw);
+                let mut driver = GameWorldStageDriver::new(lp, game, &camera, 0.0, &mut draw);
                 driver.on_frame_graph_setup(&[], false);
                 let graph = driver.take_frame_graph().unwrap();
                 assert_eq!(graph.passes.len(), 1);
@@ -5503,7 +5532,7 @@ mod tests {
                     Ok(()),
                 ]
             );
-        });
+        }));
     }
 
     struct WorldDepthCompute(std::sync::Arc<Mutex<Option<mod_api::RenderTargetRef>>>);
@@ -5629,6 +5658,7 @@ mod tests {
     /// the pixel the compute pass wrote. Returns what `render` returned with that pixel.
     fn world_depth_frame(
         game: &mut ClientGame<'_>,
+        lp: &mut crate::game::ClientTurn,
         depth: &wgpu::TextureView,
         value: f32,
         render: &std::sync::Arc<sunrise_client_render::assets::RenderAssets>,
@@ -5660,7 +5690,7 @@ mod tests {
         draw.reset([0.0; 3], Mat4::IDENTITY, [0.0; 2]);
         let original = std::mem::replace(&mut game.client.client_pack.render, render.clone());
         let graph = {
-            let mut driver = GameWorldStageDriver::new(game, &camera, 0.0, &mut draw);
+            let mut driver = GameWorldStageDriver::new(lp, game, &camera, 0.0, &mut draw);
             driver.on_frame_graph_setup(&[], false);
             driver.take_frame_graph().expect("native compute graph")
         };
@@ -5673,7 +5703,7 @@ mod tests {
             depth_seen: Vec::new(),
         };
         let drawn = game
-            .render_with(|renderer, frame| renderer.render(frame, Some(&mut hooks)))
+            .render_with(lp, |renderer, frame| renderer.render(frame, Some(&mut hooks)))
             .unwrap();
         let target = probe.lock().unwrap().expect("native output target");
         let (_, view, _) = gpu
@@ -5726,7 +5756,7 @@ mod tests {
             return;
         }
 
-        super::super::native_entity_refs::tests::with_client_game(|game| {
+        super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
             let (event_loop, window) =
                 crate::game::native_hooks::particle_count_tests::hidden_window();
             game.common.options.offscreen = true;
@@ -5792,7 +5822,7 @@ void main() {
             // green 0.4 times 255 rounds to 102.
             let (initial_id, depth) = gpu.mod_world_depth_texture_view();
             assert_eq!(
-                world_depth_frame(game, &depth, 0.25, &render, &probe, &gpu),
+                world_depth_frame(game, lp, &depth, 0.25, &render, &probe, &gpu),
                 (true, [64, 102, 191, 255])
             );
             assert_eq!(gpu.mod_world_depth_texture_view().0, initial_id);
@@ -5812,12 +5842,12 @@ void main() {
             );
             assert_ne!(resized_id, initial_id);
             assert_eq!(
-                world_depth_frame(game, &depth, 0.75, &render, &probe, &gpu),
+                world_depth_frame(game, lp, &depth, 0.75, &render, &probe, &gpu),
                 (true, [191, 102, 64, 255])
             );
             drop(game.client.renderer.0.take());
             drop(game.client.mod_gpu.take());
-        });
+        }));
     }
 
     /// A screenshot twice the window's size draws one frame over a world depth of its own
@@ -5834,7 +5864,7 @@ void main() {
             return;
         }
 
-        super::super::native_entity_refs::tests::with_client_game(|game| {
+        super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
             let (event_loop, window) =
                 crate::game::native_hooks::particle_count_tests::hidden_window();
             game.common.options.offscreen = true;
@@ -5865,7 +5895,7 @@ void main() {
                 depth_seen: Vec::new(),
             };
             let drawn = game
-                .render_with(|renderer, frame| renderer.render(frame, Some(&mut hooks)))
+                .render_with(lp, |renderer, frame| renderer.render(frame, Some(&mut hooks)))
                 .unwrap();
             assert!(!drawn, "the screenshot frame never reaches the window");
 
@@ -5885,7 +5915,7 @@ void main() {
             );
             drop(game.client.renderer.0.take());
             drop(game.client.mod_gpu.take());
-        });
+        }));
     }
 
     #[test]

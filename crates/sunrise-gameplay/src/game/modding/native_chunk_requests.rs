@@ -530,12 +530,13 @@ mod tests {
     use std::sync::Arc;
     use std::time::{Duration, Instant};
     use sunrise_gameplay_common::game::Dim;
+    use sunrise_gameplay_common::game::SideGame as _;
     use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
     use sunrise_gameplay_common::game::native_hooks::base::GameHooks as _;
     use sunrise_gameplay_common::game::test_fixtures::run_fresh_cases;
     use sunrise_level::chunk::Chunk;
 
-    fn insert_lit_stone_chunk(game: &mut crate::game::ServerGame<'_>, pos: (i32, i32)) {
+    fn insert_lit_stone_chunk(lp: &mut crate::game::server_side::ServerTurn, pos: (i32, i32)) {
         let stone_key = mod_api::__private::block_key("minecraft:stone").unwrap();
         let stone_id = sunrise_gameplay_common::game::api_values::default_state(stone_key)
             .unwrap()
@@ -543,91 +544,112 @@ mod tests {
         let mut column = Chunk::empty(pos.0, pos.1);
         column.lit = true;
         Arc::make_mut(&mut column.sections[4]).set(0, stone_id);
-        game.common.lv.world.chunks.insert(pos, Arc::new(column));
+        lp.common.lv.world.chunks.insert(pos, Arc::new(column));
     }
 
     #[test]
     #[ignore = "daily"]
     fn request_chunk_is_non_blocking_level_33_and_respects_spare_time_budget() {
         with_game(|game| {
-            game.server.lv.streaming.paused = false;
-            let level = game.level("minecraft:overworld").unwrap();
-            let stone_key = mod_api::__private::block_key("minecraft:stone").unwrap();
+            game.with_turn(|game, lp| {
+                lp.lv.streaming.paused = false;
+                let level = game.level(lp, "minecraft:overworld").unwrap();
+                let stone_key = mod_api::__private::block_key("minecraft:stone").unwrap();
 
-            // 1. Non-blocking request queues level-33 ticket (accessible, NOT ticking).
-            let req = {
-                let _g = mod_api::__private::enter("mod_a", "test");
-                level
-                    .request_chunk(game, [12, -8])
-                    .expect("request admitted")
-            };
-            assert!(game.server.lv.streaming.has_async_requests());
-            game.rebuild_chunk_tickets(false);
-            let levels = game.server.lv.chunk_ticking.tickets.levels();
-            assert!(levels.loaded_full(12, -8), "level-33 FULL ticket active");
-            assert!(!levels.entity_ticking(12, -8));
-            assert!(!levels.block_ticking(12, -8));
-            assert!(!levels.random_ticking(12, -8));
-            assert!(!levels.loaded_ticking(12, -8));
+                // 1. Non-blocking request queues level-33 ticket (accessible, NOT ticking).
+                let req = {
+                    let _g = mod_api::__private::enter("mod_a", "test");
+                    level
+                        .request_chunk(&mut game.at(lp), [12, -8])
+                        .expect("request admitted")
+                };
+                assert!(lp.lv.streaming.has_async_requests());
+                game.rebuild_chunk_tickets(lp, false);
+                let levels = lp.lv.chunk_ticking.tickets.levels();
+                assert!(levels.loaded_full(12, -8), "level-33 FULL ticket active");
+                assert!(!levels.entity_ticking(12, -8));
+                assert!(!levels.block_ticking(12, -8));
+                assert!(!levels.random_ticking(12, -8));
+                assert!(!levels.loaded_ticking(12, -8));
 
-            // 2. While not ready, drain returns empty Some(vec![]).
-            {
-                let _g = mod_api::__private::enter("mod_a", "test");
-                assert!(level.drain_chunk_requests(game).unwrap().is_empty());
-            }
+                // 2. While not ready, drain returns empty Some(vec![]).
+                {
+                    let _g = mod_api::__private::enter("mod_a", "test");
+                    assert!(
+                        level
+                            .drain_chunk_requests(&mut game.at(lp))
+                            .unwrap()
+                            .is_empty()
+                    );
+                }
 
-            // 3. Once resident & lit, process captures ChunkSnapshot and releases the ticket.
-            insert_lit_stone_chunk(game, (12, -8));
-            game.process_async_chunk_requests();
-            assert!(!game.server.lv.streaming.has_async_requests());
-            {
-                let _g = mod_api::__private::enter("mod_a", "test");
-                let done = level.drain_chunk_requests(game).unwrap();
-                assert_eq!(done.len(), 1);
-                assert_eq!(done[0].request, req);
-                assert_eq!(done[0].pos, [12, -8]);
-                let snap = done[0].result.as_ref().expect("snapshot ok");
-                assert_eq!(snap.block_state(0, 0, 0).unwrap().block(), stone_key);
-                assert!(snap.has_light());
-                // Draining again is empty.
-                assert!(level.drain_chunk_requests(game).unwrap().is_empty());
-            }
+                // 3. Once resident & lit, process captures ChunkSnapshot and releases the ticket.
+                insert_lit_stone_chunk(lp, (12, -8));
+                game.process_async_chunk_requests(lp);
+                assert!(!lp.lv.streaming.has_async_requests());
+                {
+                    let _g = mod_api::__private::enter("mod_a", "test");
+                    let done = level.drain_chunk_requests(&mut game.at(lp)).unwrap();
+                    assert_eq!(done.len(), 1);
+                    assert_eq!(done[0].request, req);
+                    assert_eq!(done[0].pos, [12, -8]);
+                    let snap = done[0].result.as_ref().expect("snapshot ok");
+                    assert_eq!(snap.block_state(0, 0, 0).unwrap().block(), stone_key);
+                    assert!(snap.has_light());
+                    // Draining again is empty.
+                    assert!(
+                        level
+                            .drain_chunk_requests(&mut game.at(lp))
+                            .unwrap()
+                            .is_empty()
+                    );
+                }
 
-            // 4. Spare-time budget: when deadline already passed, a burst of 5 ready chunks
-            // completes exactly 1 per tick (guaranteed forward progress without stalling).
-            for x in 20..25 {
-                insert_lit_stone_chunk(game, (x, 0));
-                let _g = mod_api::__private::enter("mod_a", "test");
-                level.request_chunk(game, [x, 0]).unwrap();
-            }
-            game.server.server_tick_deadline = Some(Instant::now() - Duration::from_millis(1));
-            game.process_async_chunk_requests();
-            {
-                let _g = mod_api::__private::enter("mod_a", "test");
-                assert_eq!(level.drain_chunk_requests(game).unwrap().len(), 1);
-            }
-            game.process_async_chunk_requests();
-            {
-                let _g = mod_api::__private::enter("mod_a", "test");
-                assert_eq!(level.drain_chunk_requests(game).unwrap().len(), 1);
-            }
-            // Restoring spare time completes the remaining 3 in one tick.
-            game.server.server_tick_deadline = None;
-            game.process_async_chunk_requests();
-            {
-                let _g = mod_api::__private::enter("mod_a", "test");
-                assert_eq!(level.drain_chunk_requests(game).unwrap().len(), 3);
-            }
-            assert!(!game.server.lv.streaming.has_async_requests());
+                // 4. Spare-time budget: when deadline already passed, a burst of 5 ready chunks
+                // completes exactly 1 per tick (guaranteed forward progress without stalling).
+                for x in 20..25 {
+                    insert_lit_stone_chunk(lp, (x, 0));
+                    let _g = mod_api::__private::enter("mod_a", "test");
+                    level.request_chunk(&mut game.at(lp), [x, 0]).unwrap();
+                }
+                game.server.server_tick_deadline = Some(Instant::now() - Duration::from_millis(1));
+                game.process_async_chunk_requests(lp);
+                {
+                    let _g = mod_api::__private::enter("mod_a", "test");
+                    assert_eq!(
+                        level.drain_chunk_requests(&mut game.at(lp)).unwrap().len(),
+                        1
+                    );
+                }
+                game.process_async_chunk_requests(lp);
+                {
+                    let _g = mod_api::__private::enter("mod_a", "test");
+                    assert_eq!(
+                        level.drain_chunk_requests(&mut game.at(lp)).unwrap().len(),
+                        1
+                    );
+                }
+                // Restoring spare time completes the remaining 3 in one tick.
+                game.server.server_tick_deadline = None;
+                game.process_async_chunk_requests(lp);
+                {
+                    let _g = mod_api::__private::enter("mod_a", "test");
+                    assert_eq!(
+                        level.drain_chunk_requests(&mut game.at(lp)).unwrap().len(),
+                        3
+                    );
+                }
+                assert!(!lp.lv.streaming.has_async_requests());
 
-            // 5. Out-of-bounds chunk position refused cleanly.
-            {
-                let _g = mod_api::__private::enter("mod_a", "test");
-                assert_eq!(
-                    level.request_chunk(game, [i32::MAX, 0]),
-                    Err(ChunkLoadError::Unloaded)
-                );
-            }
+                // 5. Out-of-bounds chunk position refused cleanly.
+                {
+                    let _g = mod_api::__private::enter("mod_a", "test");
+                    assert_eq!(
+                        level.request_chunk(&mut game.at(lp), [i32::MAX, 0]),
+                        Err(ChunkLoadError::Unloaded)
+                    );
+                }
+            });
         });
     }
 
@@ -635,73 +657,90 @@ mod tests {
     #[ignore = "daily"]
     fn cancel_isolation_mod_disable_and_level_close_release_tickets() {
         with_game(|game| {
-            game.server.lv.streaming.paused = false;
-            let level = game.level("minecraft:overworld").unwrap();
+            game.with_turn(|game, lp| {
+                lp.lv.streaming.paused = false;
+                let level = game.level(lp, "minecraft:overworld").unwrap();
 
-            // Per-mod isolation & overlapping chunk refcount: both mod_a and mod_b request [5, 5].
-            let req_a = {
-                let _g = mod_api::__private::enter("mod_a", "test");
-                level.request_chunk(game, [5, 5]).unwrap()
-            };
-            let req_b = {
-                let _g = mod_api::__private::enter("mod_b", "test");
-                level.request_chunk(game, [5, 5]).unwrap()
-            };
-            // mod_b cannot cancel mod_a's request.
-            {
-                let _g = mod_api::__private::enter("mod_b", "test");
-                assert!(!req_a.cancel(game));
-            }
-            // mod_a cancels its request: ticket stays alive for mod_b!
-            {
-                let _g = mod_api::__private::enter("mod_a", "test");
-                assert!(req_a.cancel(game));
-                assert!(!req_a.cancel(game));
-            }
-            assert!(game.server.lv.streaming.has_async_requests());
+                // Per-mod isolation & overlapping chunk refcount: both mod_a and mod_b request [5, 5].
+                let req_a = {
+                    let _g = mod_api::__private::enter("mod_a", "test");
+                    level.request_chunk(&mut game.at(lp), [5, 5]).unwrap()
+                };
+                let req_b = {
+                    let _g = mod_api::__private::enter("mod_b", "test");
+                    level.request_chunk(&mut game.at(lp), [5, 5]).unwrap()
+                };
+                // mod_b cannot cancel mod_a's request.
+                {
+                    let _g = mod_api::__private::enter("mod_b", "test");
+                    assert!(!req_a.cancel(&mut game.at(lp)));
+                }
+                // mod_a cancels its request: ticket stays alive for mod_b!
+                {
+                    let _g = mod_api::__private::enter("mod_a", "test");
+                    assert!(req_a.cancel(&mut game.at(lp)));
+                    assert!(!req_a.cancel(&mut game.at(lp)));
+                }
+                assert!(lp.lv.streaming.has_async_requests());
 
-            // Complete [5, 5]: only mod_b receives it, not mod_a.
-            insert_lit_stone_chunk(game, (5, 5));
-            game.process_async_chunk_requests();
-            assert!(!game.server.lv.streaming.has_async_requests());
-            {
-                let _g = mod_api::__private::enter("mod_a", "test");
-                assert!(level.drain_chunk_requests(game).unwrap().is_empty());
-            }
-            // Cancel an undrained completed request before draining: removes it from queue.
-            {
-                let _g = mod_api::__private::enter("mod_b", "test");
-                assert!(req_b.cancel(game));
-                assert!(level.drain_chunk_requests(game).unwrap().is_empty());
-            }
+                // Complete [5, 5]: only mod_b receives it, not mod_a.
+                insert_lit_stone_chunk(lp, (5, 5));
+                game.process_async_chunk_requests(lp);
+                assert!(!lp.lv.streaming.has_async_requests());
+                {
+                    let _g = mod_api::__private::enter("mod_a", "test");
+                    assert!(
+                        level
+                            .drain_chunk_requests(&mut game.at(lp))
+                            .unwrap()
+                            .is_empty()
+                    );
+                }
+                // Cancel an undrained completed request before draining: removes it from queue.
+                {
+                    let _g = mod_api::__private::enter("mod_b", "test");
+                    assert!(req_b.cancel(&mut game.at(lp)));
+                    assert!(
+                        level
+                            .drain_chunk_requests(&mut game.at(lp))
+                            .unwrap()
+                            .is_empty()
+                    );
+                }
 
-            // Mod disable drops both pending and undrained completed requests for that mod only
-            // and releases its streaming tickets immediately without touching mod_b.
-            {
-                let _g = mod_api::__private::enter("mod_a", "test");
-                level.request_chunk(game, [7, 7]).unwrap();
-                level.request_chunk(game, [8, 8]).unwrap();
-            }
-            {
-                let _g = mod_api::__private::enter("mod_b", "test");
-                level.request_chunk(game, [10, 10]).unwrap();
-            }
-            insert_lit_stone_chunk(game, (7, 7));
-            game.process_async_chunk_requests();
-            // mod_a now has 1 completed ([7, 7]) and 1 pending ([8, 8]); mod_b has 1 pending ([10, 10]).
-            game.prune_async_chunk_requests_where(|id| id == "mod_a");
-            {
-                let _g = mod_api::__private::enter("mod_a", "test");
-                assert!(level.drain_chunk_requests(game).unwrap().is_empty());
-            }
-            let remaining: Vec<_> = game.server.lv.streaming.async_requests().collect();
-            assert_eq!(remaining, vec![(10, 10)]);
+                // Mod disable drops both pending and undrained completed requests for that mod only
+                // and releases its streaming tickets immediately without touching mod_b.
+                {
+                    let _g = mod_api::__private::enter("mod_a", "test");
+                    level.request_chunk(&mut game.at(lp), [7, 7]).unwrap();
+                    level.request_chunk(&mut game.at(lp), [8, 8]).unwrap();
+                }
+                {
+                    let _g = mod_api::__private::enter("mod_b", "test");
+                    level.request_chunk(&mut game.at(lp), [10, 10]).unwrap();
+                }
+                insert_lit_stone_chunk(lp, (7, 7));
+                game.process_async_chunk_requests(lp);
+                // mod_a now has 1 completed ([7, 7]) and 1 pending ([8, 8]); mod_b has 1 pending ([10, 10]).
+                game.prune_async_chunk_requests_where(lp, |id| id == "mod_a");
+                {
+                    let _g = mod_api::__private::enter("mod_a", "test");
+                    assert!(
+                        level
+                            .drain_chunk_requests(&mut game.at(lp))
+                            .unwrap()
+                            .is_empty()
+                    );
+                }
+                let remaining: Vec<_> = lp.lv.streaming.async_requests().collect();
+                assert_eq!(remaining, vec![(10, 10)]);
 
-            // Level close drops pending requests and releases tickets.
-            let dim = game.common.lv.dim;
-            game.clear_async_chunk_requests_for_dim(dim);
-            assert!(!game.server.lv.streaming.has_async_requests());
-            assert!(!game.has_async_chunk_requests(Dim::Overworld));
+                // Level close drops pending requests and releases tickets.
+                let dim = lp.common.lv.dim;
+                game.clear_async_chunk_requests_for_dim(lp, dim);
+                assert!(!lp.lv.streaming.has_async_requests());
+                assert!(!game.has_async_chunk_requests(Dim::Overworld));
+            });
         });
     }
 
@@ -719,174 +758,172 @@ mod tests {
             return;
         }
         with_game(|game| {
-            game.common.options.headless = true;
-            game.server.lv.streaming.paused = false;
-            game.server.lv.streaming.radius = 0;
+            game.with_turn(|game, lp| {
+                game.common.options.headless = true;
+                lp.lv.streaming.paused = false;
+                lp.lv.streaming.radius = 0;
 
-            let overworld = game.level("minecraft:overworld").unwrap();
-            let target = [28, -19];
-            assert!(
-                !game
-                    .common
-                    .lv
-                    .world
-                    .chunks
-                    .contains_key(&(target[0], target[1]))
-            );
+                let overworld = game.level(lp, "minecraft:overworld").unwrap();
+                let target = [28, -19];
+                assert!(
+                    !lp.common
+                        .lv
+                        .world
+                        .chunks
+                        .contains_key(&(target[0], target[1]))
+                );
 
-            // 1. Queue an ungenerated chunk on the active level and drive real `ChunkStreamer` workers.
-            let req = {
-                let _g = mod_api::__private::enter("mod_a", "test");
-                overworld
-                    .request_chunk(game, target)
-                    .expect("request admitted")
-            };
-            let mut completed = Vec::new();
-            for _ in 0..400 {
-                game.tick_server(false).unwrap();
+                // 1. Queue an ungenerated chunk on the active level and drive real `ChunkStreamer` workers.
+                let req = {
+                    let _g = mod_api::__private::enter("mod_a", "test");
+                    overworld
+                        .request_chunk(&mut game.at(lp), target)
+                        .expect("request admitted")
+                };
+                let mut completed = Vec::new();
+                for _ in 0..400 {
+                    game.tick_server(lp, false).unwrap();
+                    {
+                        let _g = mod_api::__private::enter("mod_a", "test");
+                        completed.extend(overworld.drain_chunk_requests(&mut game.at(lp)).unwrap());
+                    }
+                    if !completed.is_empty() {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                assert_eq!(completed.len(), 1, "active-level async request completed");
+                assert_eq!(completed[0].request, req);
+                assert_eq!(completed[0].pos, target);
+                let snap = completed[0].result.as_ref().expect("snapshot ok");
+                assert!(snap.has_light(), "streamed chunk is lit");
+                assert_eq!(
+                    snap.light(8, 318, 8).map(|(sky, _)| sky),
+                    Some(15),
+                    "open sky light"
+                );
+                assert!(!lp.lv.streaming.has_async_requests());
+
+                // Once the transient level-33 ticket is released, an area change triggers the unload
+                // sweep and the chunk unloads cleanly.
+                lp.lv.streaming.radius = 1;
+                game.tick_server(lp, false).unwrap();
+                lp.lv.streaming.radius = 0;
+                game.tick_server(lp, false).unwrap();
+                assert!(
+                    !lp.common
+                        .lv
+                        .world
+                        .chunks
+                        .contains_key(&(target[0], target[1])),
+                    "streamed chunk unloads once its level-33 ticket is released"
+                );
+
+                // 2. Open and park the Nether, then request a chunk on the parked dimension without
+                // switching active levels.
+                let back = lp.common.lv.dim;
+                game.enter_level(lp, Dim::Nether).unwrap();
+                lp.lv.streaming.paused = false;
+                lp.lv.streaming.radius = 0;
+                game.enter_level(lp, back).unwrap();
+
+                let nether = game.level(lp, "minecraft:the_nether").unwrap();
+                let nether_target = [4, 4];
+                let nether_req = {
+                    let _g = mod_api::__private::enter("mod_a", "test");
+                    nether
+                        .request_chunk(&mut game.at(lp), nether_target)
+                        .expect("parked request admitted")
+                };
+                let mut nether_done = Vec::new();
+                for _ in 0..400 {
+                    game.tick_server(lp, false).unwrap();
+                    {
+                        let _g = mod_api::__private::enter("mod_a", "test");
+                        nether_done.extend(nether.drain_chunk_requests(&mut game.at(lp)).unwrap());
+                    }
+                    if !nether_done.is_empty() {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                assert_eq!(nether_done.len(), 1, "parked-level async request completed");
+                assert_eq!(nether_done[0].request, nether_req);
+                assert_eq!(nether_done[0].pos, nether_target);
+                let nether_snap = nether_done[0].result.as_ref().expect("nether snapshot ok");
+                assert_eq!(nether_snap.min_y(), 0);
+                assert_eq!(nether_snap.section_count(), 16);
+                assert!(nether_snap.has_light());
+                // Parked level must have released its level-33 ticket immediately so it is no longer
+                // stuck in `tickets` when parked.
+                assert!(!game.has_async_chunk_requests(Dim::Nether));
+                if let Some(parked) = game.server.levels.0.parked.get(&Dim::Nether) {
+                    assert!(!parked.server.streaming.has_async_requests());
+                }
+                game.enter_level(lp, Dim::Nether).unwrap();
+                assert!(
+                    !lp.lv
+                        .chunk_ticking
+                        .tickets
+                        .levels()
+                        .loaded_full(nether_target[0], nether_target[1]),
+                    "parked dimension cleared released level-33 ticket"
+                );
+                game.enter_level(lp, back).unwrap();
+
+                // 3. Paused level refuses even an already-resident lit chunk; aborted workers fail any
+                // in-flight pending request with `ChunkLoadError::Unloaded` and release its ticket.
+                insert_lit_stone_chunk(lp, (9, 9));
+                lp.lv.streaming.paused = true;
                 {
                     let _g = mod_api::__private::enter("mod_a", "test");
-                    completed.extend(overworld.drain_chunk_requests(game).unwrap());
+                    assert_eq!(
+                        overworld.request_chunk(&mut game.at(lp), [9, 9]),
+                        Err(ChunkLoadError::Unloaded),
+                        "paused level refuses admission even if resident"
+                    );
                 }
-                if !completed.is_empty() {
-                    break;
-                }
-                std::thread::sleep(Duration::from_millis(5));
-            }
-            assert_eq!(completed.len(), 1, "active-level async request completed");
-            assert_eq!(completed[0].request, req);
-            assert_eq!(completed[0].pos, target);
-            let snap = completed[0].result.as_ref().expect("snapshot ok");
-            assert!(snap.has_light(), "streamed chunk is lit");
-            assert_eq!(
-                snap.light(8, 318, 8).map(|(sky, _)| sky),
-                Some(15),
-                "open sky light"
-            );
-            assert!(!game.server.lv.streaming.has_async_requests());
+                lp.lv.streaming.paused = false;
 
-            // Once the transient level-33 ticket is released, an area change triggers the unload
-            // sweep and the chunk unloads cleanly.
-            game.server.lv.streaming.radius = 1;
-            game.tick_server(false).unwrap();
-            game.server.lv.streaming.radius = 0;
-            game.tick_server(false).unwrap();
-            assert!(
-                !game
-                    .common
-                    .lv
-                    .world
-                    .chunks
-                    .contains_key(&(target[0], target[1])),
-                "streamed chunk unloads once its level-33 ticket is released"
-            );
-
-            // 2. Open and park the Nether, then request a chunk on the parked dimension without
-            // switching active levels.
-            let back = game.common.lv.dim;
-            game.enter_level(Dim::Nether).unwrap();
-            game.server.lv.streaming.paused = false;
-            game.server.lv.streaming.radius = 0;
-            game.enter_level(back).unwrap();
-
-            let nether = game.level("minecraft:the_nether").unwrap();
-            let nether_target = [4, 4];
-            let nether_req = {
-                let _g = mod_api::__private::enter("mod_a", "test");
-                nether
-                    .request_chunk(game, nether_target)
-                    .expect("parked request admitted")
-            };
-            let mut nether_done = Vec::new();
-            for _ in 0..400 {
-                game.tick_server(false).unwrap();
+                // Client-side (`streaming.remote = true`) refuses admission.
+                lp.lv.streaming.remote = true;
                 {
                     let _g = mod_api::__private::enter("mod_a", "test");
-                    nether_done.extend(nether.drain_chunk_requests(game).unwrap());
+                    assert_eq!(
+                        overworld.request_chunk(&mut game.at(lp), [9, 9]),
+                        Err(ChunkLoadError::Unloaded),
+                        "remote/client streamer refuses admission"
+                    );
                 }
-                if !nether_done.is_empty() {
-                    break;
+                lp.lv.streaming.remote = false;
+
+                // Aborting generation while a request is pending completes it with `Unloaded` and
+                // releases its ticket so nothing stays stuck.
+                let aborted_req = {
+                    let _g = mod_api::__private::enter("mod_a", "test");
+                    overworld
+                        .request_chunk(&mut game.at(lp), [60, 60])
+                        .expect("pending request admitted")
+                };
+                lp.lv.streaming.abort_generation();
+                game.process_async_chunk_requests(lp);
+                assert!(!lp.lv.streaming.has_async_requests());
+                {
+                    let _g = mod_api::__private::enter("mod_a", "test");
+                    let done = overworld.drain_chunk_requests(&mut game.at(lp)).unwrap();
+                    assert_eq!(done.len(), 1);
+                    assert_eq!(done[0].request, aborted_req);
+                    assert_eq!(
+                        done[0].result.as_ref().err(),
+                        Some(&ChunkLoadError::Unloaded)
+                    );
+                    assert_eq!(
+                        overworld.request_chunk(&mut game.at(lp), [9, 9]),
+                        Err(ChunkLoadError::Unloaded),
+                        "aborted level refuses new admissions"
+                    );
                 }
-                std::thread::sleep(Duration::from_millis(5));
-            }
-            assert_eq!(nether_done.len(), 1, "parked-level async request completed");
-            assert_eq!(nether_done[0].request, nether_req);
-            assert_eq!(nether_done[0].pos, nether_target);
-            let nether_snap = nether_done[0].result.as_ref().expect("nether snapshot ok");
-            assert_eq!(nether_snap.min_y(), 0);
-            assert_eq!(nether_snap.section_count(), 16);
-            assert!(nether_snap.has_light());
-            // Parked level must have released its level-33 ticket immediately so it is no longer
-            // stuck in `tickets` when parked.
-            assert!(!game.has_async_chunk_requests(Dim::Nether));
-            if let Some(parked) = game.server.levels.0.parked.get(&Dim::Nether) {
-                assert!(!parked.server.streaming.has_async_requests());
-            }
-            game.enter_level(Dim::Nether).unwrap();
-            assert!(
-                !game
-                    .server
-                    .lv
-                    .chunk_ticking
-                    .tickets
-                    .levels()
-                    .loaded_full(nether_target[0], nether_target[1]),
-                "parked dimension cleared released level-33 ticket"
-            );
-            game.enter_level(back).unwrap();
-
-            // 3. Paused level refuses even an already-resident lit chunk; aborted workers fail any
-            // in-flight pending request with `ChunkLoadError::Unloaded` and release its ticket.
-            insert_lit_stone_chunk(game, (9, 9));
-            game.server.lv.streaming.paused = true;
-            {
-                let _g = mod_api::__private::enter("mod_a", "test");
-                assert_eq!(
-                    overworld.request_chunk(game, [9, 9]),
-                    Err(ChunkLoadError::Unloaded),
-                    "paused level refuses admission even if resident"
-                );
-            }
-            game.server.lv.streaming.paused = false;
-
-            // Client-side (`streaming.remote = true`) refuses admission.
-            game.server.lv.streaming.remote = true;
-            {
-                let _g = mod_api::__private::enter("mod_a", "test");
-                assert_eq!(
-                    overworld.request_chunk(game, [9, 9]),
-                    Err(ChunkLoadError::Unloaded),
-                    "remote/client streamer refuses admission"
-                );
-            }
-            game.server.lv.streaming.remote = false;
-
-            // Aborting generation while a request is pending completes it with `Unloaded` and
-            // releases its ticket so nothing stays stuck.
-            let aborted_req = {
-                let _g = mod_api::__private::enter("mod_a", "test");
-                overworld
-                    .request_chunk(game, [60, 60])
-                    .expect("pending request admitted")
-            };
-            game.server.lv.streaming.abort_generation();
-            game.process_async_chunk_requests();
-            assert!(!game.server.lv.streaming.has_async_requests());
-            {
-                let _g = mod_api::__private::enter("mod_a", "test");
-                let done = overworld.drain_chunk_requests(game).unwrap();
-                assert_eq!(done.len(), 1);
-                assert_eq!(done[0].request, aborted_req);
-                assert_eq!(
-                    done[0].result.as_ref().err(),
-                    Some(&ChunkLoadError::Unloaded)
-                );
-                assert_eq!(
-                    overworld.request_chunk(game, [9, 9]),
-                    Err(ChunkLoadError::Unloaded),
-                    "aborted level refuses new admissions"
-                );
-            }
+            });
         });
     }
 
@@ -945,44 +982,46 @@ mod tests {
         let mods: mod_api::Mods = vec![ModEntry::new("asyncfail", Box::new(Opener))].into();
         mod_platform::testing::with_mods(mods, || {
             with_game(|game| {
-                game.common.options.headless = true;
-                game.server.lv.streaming.paused = false;
-                game.server.lv.streaming.radius = 0;
-                let home = game.level("minecraft:overworld").unwrap();
-                game.native_level_tick_post(home);
-                game.apply_runtime_levels();
+                game.with_turn(|game, lp| {
+                    game.common.options.headless = true;
+                    lp.lv.streaming.paused = false;
+                    lp.lv.streaming.radius = 0;
+                    let home = game.level(lp, "minecraft:overworld").unwrap();
+                    game.native_level_tick_post(lp, home);
+                    game.apply_runtime_levels(lp);
 
-                let dim_level = game.level("asyncfail:dim").unwrap();
-                let req = {
-                    let _g = mod_api::__private::enter("asyncfail", "test");
-                    dim_level
-                        .request_chunk(game, [0, 0])
-                        .expect("queued before failure is known")
-                };
-                let mut done = Vec::new();
-                for _ in 0..400 {
-                    game.tick_server(false).unwrap();
+                    let dim_level = game.level(lp, "asyncfail:dim").unwrap();
+                    let req = {
+                        let _g = mod_api::__private::enter("asyncfail", "test");
+                        dim_level
+                            .request_chunk(&mut game.at(lp), [0, 0])
+                            .expect("queued before failure is known")
+                    };
+                    let mut done = Vec::new();
+                    for _ in 0..400 {
+                        game.tick_server(lp, false).unwrap();
+                        {
+                            let _g = mod_api::__private::enter("asyncfail", "test");
+                            done.extend(dim_level.drain_chunk_requests(&mut game.at(lp)).unwrap());
+                        }
+                        if !done.is_empty() {
+                            break;
+                        }
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    assert_eq!(done.len(), 1, "mid-flight generator panic reported");
+                    assert_eq!(done[0].request, req);
+                    assert_eq!(done[0].result.as_ref().err(), Some(&ChunkLoadError::Failed));
+
+                    // Subsequent admission on the failed chunk fails immediately at admission.
                     {
                         let _g = mod_api::__private::enter("asyncfail", "test");
-                        done.extend(dim_level.drain_chunk_requests(game).unwrap());
+                        assert_eq!(
+                            dim_level.request_chunk(&mut game.at(lp), [0, 0]),
+                            Err(ChunkLoadError::Failed)
+                        );
                     }
-                    if !done.is_empty() {
-                        break;
-                    }
-                    std::thread::sleep(Duration::from_millis(5));
-                }
-                assert_eq!(done.len(), 1, "mid-flight generator panic reported");
-                assert_eq!(done[0].request, req);
-                assert_eq!(done[0].result.as_ref().err(), Some(&ChunkLoadError::Failed));
-
-                // Subsequent admission on the failed chunk fails immediately at admission.
-                {
-                    let _g = mod_api::__private::enter("asyncfail", "test");
-                    assert_eq!(
-                        dim_level.request_chunk(game, [0, 0]),
-                        Err(ChunkLoadError::Failed)
-                    );
-                }
+                });
             });
         });
     }

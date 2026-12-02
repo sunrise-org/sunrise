@@ -774,75 +774,77 @@ mod tests {
             WORLDGEN_INPUTS,
         ]);
         with_game_role_client(root, ExecutionRole::Client, |game| {
-            let (client, _server) = Pipe::pair();
-            game.connect_local(client, "PaintingMetadata").unwrap();
-            let remote = game.client.remote.as_mut().unwrap();
-            remote.logged_in = true;
-            let kind = remote
-                .builtin
-                .get("minecraft:entity_type")
-                .unwrap()
-                .id("minecraft:painting")
-                .unwrap();
-            let id = 2001;
-            game.apply_add_entity_packet(AddEntity {
-                id,
-                uuid: 2001,
-                kind,
-                position: [2.0, 65.0, 2.0],
-                velocity: [0.0; 3],
-                pitch: 0,
-                yaw: 0,
-                head_yaw: 0,
-                data: 2,
-            });
+            game.with_here(|game, lp| {
+                let (client, _server) = Pipe::pair();
+                game.connect_local(lp, client, "PaintingMetadata").unwrap();
+                let remote = game.client.remote.as_mut().unwrap();
+                remote.logged_in = true;
+                let kind = remote
+                    .builtin
+                    .get("minecraft:entity_type")
+                    .unwrap()
+                    .id("minecraft:painting")
+                    .unwrap();
+                let id = 2001;
+                game.apply_add_entity_packet(lp, AddEntity {
+                    id,
+                    uuid: 2001,
+                    kind,
+                    position: [2.0, 65.0, 2.0],
+                    velocity: [0.0; 3],
+                    pitch: 0,
+                    yaw: 0,
+                    head_yaw: 0,
+                    data: 2,
+                });
 
-            let key = "test:registered_mural";
-            let reference = PaintingHolder::Reference {
-                id: 1,
-                name: key.into(),
-                variant: PaintingVariant {
-                    width: 2,
-                    height: 3,
-                    asset_id: "test:mural_texture".into(),
+                let key = "test:registered_mural";
+                let reference = PaintingHolder::Reference {
+                    id: 1,
+                    name: key.into(),
+                    variant: PaintingVariant {
+                        width: 2,
+                        height: 3,
+                        asset_id: "test:mural_texture".into(),
+                        title: None,
+                        author: None,
+                    },
+                };
+                let direct = PaintingHolder::Direct(PaintingVariant {
+                    width: 4,
+                    height: 1,
+                    asset_id: "minecraft:inline_texture".into(),
                     title: None,
                     author: None,
-                },
-            };
-            let direct = PaintingHolder::Direct(PaintingVariant {
-                width: 4,
-                height: 1,
-                asset_id: "minecraft:inline_texture".into(),
-                title: None,
-                author: None,
-            });
-            let mut saved = None;
-            for (holder, key, asset, size) in [
-                (reference, Some(key), "test:mural_texture", (2, 3)),
-                (direct, None, "inline_texture", (4, 1)),
-            ] {
-                game.apply_set_entity_data_packet(SetEntityData {
-                    id,
-                    values: vec![(
-                        9,
-                        serializer::PAINTING_VARIANT,
-                        Value::PaintingVariant(holder),
-                    )],
-                })
-                .unwrap();
-                let p = &game.common.lv.entities.paintings[0];
-                assert_eq!(p.variant.as_deref(), key);
-                assert_eq!(p.asset.as_deref(), Some(asset));
-                assert_eq!((p.width, p.height), size);
+                });
+                let mut saved = None;
+                for (holder, key, asset, size) in [
+                    (reference, Some(key), "test:mural_texture", (2, 3)),
+                    (direct, None, "inline_texture", (4, 1)),
+                ] {
+                    game.apply_set_entity_data_packet(lp, SetEntityData {
+                        id,
+                        values: vec![(
+                            9,
+                            serializer::PAINTING_VARIANT,
+                            Value::PaintingVariant(holder),
+                        )],
+                    })
+                    .unwrap();
+                    let p = &lp.common.lv.entities.paintings[0];
+                    assert_eq!(p.variant.as_deref(), key);
+                    assert_eq!(p.asset.as_deref(), Some(asset));
+                    assert_eq!((p.width, p.height), size);
 
-                // Pass the keyed save as raw NBT for the inline save, too.
-                let tag = painting_to_nbt(p, [0, 0, 0, 2001], saved.as_ref());
-                assert_eq!(
-                    tag.get("variant"),
-                    key.map(|key| Tag::String(key.into())).as_ref()
-                );
-                saved = Some(tag);
-            }
+                    // Pass the keyed save as raw NBT for the inline save, too.
+                    let tag = painting_to_nbt(p, [0, 0, 0, 2001], saved.as_ref());
+                    assert_eq!(
+                        tag.get("variant"),
+                        key.map(|key| Tag::String(key.into())).as_ref()
+                    );
+                    saved = Some(tag);
+                }
+            });
         });
     }
 
@@ -854,31 +856,33 @@ mod tests {
         use sunrise_gameplay_common::game::minecarts::{CartKind, Minecart};
         use sunrise_sim::motion::PlayerMotion;
         super::super::native_entity_refs::tests::with_client_game(|game| {
-            let at = Vec3::new(0.5, 64.0, 0.5);
-            game.common.pl.player = Some(Box::new(PlayerMotion::new(game.common.motion, at)));
-            let mut cart = Minecart::new(71, CartKind::Tnt, Vec3::new(2.5, 64.0, 0.5));
-            cart.fuse = 3;
-            game.common.lv.entities.carts.push(cart);
-            // Capture what the level is asked for, ahead of the camera-distance limiter.
-            game.client.particles.0.requested = Some(Vec::new());
-            let mut smoke = || {
-                game.tick_remote_objects(|_, p| p, |_, yaw| yaw, |_| false);
-                let asked = game
-                    .client
-                    .particles
-                    .0
-                    .requested
-                    .replace(Vec::new())
-                    .unwrap();
-                asked
-                    .iter()
-                    .filter(|(options, ..)| options.ty == ParticleType::Smoke)
-                    .count()
-            };
-            for tick in 0..3 {
-                assert_eq!(smoke(), 1, "smoke on tick {tick}");
-            }
-            assert_eq!(smoke(), 0, "no smoke once the fuse is out");
+            game.with_here(|game, lp| {
+                let at = Vec3::new(0.5, 64.0, 0.5);
+                lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.common.motion, at)));
+                let mut cart = Minecart::new(71, CartKind::Tnt, Vec3::new(2.5, 64.0, 0.5));
+                cart.fuse = 3;
+                lp.common.lv.entities.carts.push(cart);
+                // Capture what the level is asked for, ahead of the camera-distance limiter.
+                game.client.particles.0.requested = Some(Vec::new());
+                let mut smoke = || {
+                    game.tick_remote_objects(lp, |_, p| p, |_, yaw| yaw, |_| false);
+                    let asked = game
+                        .client
+                        .particles
+                        .0
+                        .requested
+                        .replace(Vec::new())
+                        .unwrap();
+                    asked
+                        .iter()
+                        .filter(|(options, ..)| options.ty == ParticleType::Smoke)
+                        .count()
+                };
+                for tick in 0..3 {
+                    assert_eq!(smoke(), 1, "smoke on tick {tick}");
+                }
+                assert_eq!(smoke(), 0, "no smoke once the fuse is out");
+            });
         });
     }
 

@@ -760,7 +760,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// `ServerPlayer.tick`: broadcast menu changes before checking `stillValid`.
     #[cfg(test)]
-    pub(in crate::game) fn lan_merchant_tick(&mut self) {
+    pub(in crate::game) fn lan_merchant_tick(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         let conns: Vec<u32> = self
             .server
             .lan
@@ -775,7 +775,7 @@ impl crate::game::ServerGame<'_> {
             .unwrap_or_default();
         for conn in conns {
             if !self.player_tick_canceled(conn) {
-                self.lan_merchant_tick_one(conn);
+                self.lan_merchant_tick_one(lp, conn);
             }
         }
     }
@@ -1058,6 +1058,7 @@ pub mod tests {
     /// at `level`; the guest's channel comes back with the villager.
     pub fn open_trade(
         game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
         level: i32,
     ) -> (
         mod_api::MerchantRef,
@@ -1081,7 +1082,7 @@ pub mod tests {
             hardcore: false,
             view_distance: 2,
             simulation_distance: 2,
-            dimension: game.lv.dim.id().to_owned(),
+            dimension: lp.common.lv.dim.id().to_owned(),
             allow_flight: true,
             seed: 0,
             max_players: 2,
@@ -1089,7 +1090,7 @@ pub mod tests {
             levels: game.server.level_shapes.clone(),
             level_seeds: game.server.levels.0.runtime.seeds(),
         };
-        game.lan_host(settings, net, config).unwrap();
+        game.lan_host(lp, settings, net, config).unwrap();
         let (tx, rx) = std::sync::mpsc::channel();
         let mut guest = Guest::new(
             Joined {
@@ -1113,15 +1114,15 @@ pub mod tests {
         game.server.lan.as_mut().unwrap().hub.guests.push(guest);
 
         let villager = spawn(game, 40, "minecraft:villager");
-        game.lv.entities.mobs[0].extra.profession =
+        lp.common.lv.entities.mobs[0].extra.profession =
             sunrise_sim::mobs::villager::ProfessionState::from_index(5);
         let profession = "minecraft:farmer".to_owned();
         let first = offer("minecraft:wheat", "minecraft:emerald");
-        game.lv.entities.mobs[0].extra.trade = Some(Box::new(Trader {
+        lp.common.lv.entities.mobs[0].extra.trade = Some(Box::new(Trader {
             offers: vec![first.clone()],
             ..Trader::default()
         }));
-        game.lv.entities.mobs[0].extra.flag2 = true;
+        lp.common.lv.entities.mobs[0].extra.flag2 = true;
         let mut session = merchant::Session::new(vec![first.clone()], true);
         session.level = level;
         session.profession = profession;

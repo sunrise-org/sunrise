@@ -107,46 +107,49 @@ use sunrise_gameplay_common::game::native_server::NativeServerGameExt1 as _;
 mod instabuild_tests {
     use super::*;
     use crate::game::native_guest_turn_tests::with_guests;
+    use sunrise_gameplay_common::game::SideGame;
 
     #[ignore = "daily"]
     #[test]
     fn survival_with_instabuild_and_creative_without_instabuild_follow_instabuild() {
         mod_platform::__private::test_platform::install();
         with_guests(|game| {
-            let (a, b) = (game.player(12).unwrap(), game.player(13).unwrap());
-            game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                g.game_mode = 0;
-                g.permission = 2;
-                g.abilities.update_for_mode(0);
-                g.abilities.instabuild = true;
-            });
-            assert_eq!(a.has_infinite_materials(&*game), Some(true));
-            assert_eq!(a.can_use_game_master_blocks(&*game), Some(true));
-            assert_eq!(
-                game.as_guest(12, |game, lp| (
-                    a.has_infinite_materials(&*game),
-                    a.can_use_game_master_blocks(&*game),
-                ))
-                .unwrap(),
-                (Some(true), Some(true))
-            );
+            game.with_turn(|game, lp| {
+                let (a, b) = (game.player(lp, 12).unwrap(), game.player(lp, 13).unwrap());
+                game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
+                    g.game_mode = 0;
+                    g.permission = 2;
+                    g.abilities.update_for_mode(0);
+                    g.abilities.instabuild = true;
+                });
+                assert_eq!(a.has_infinite_materials(&SideGame::at_ref(&*game, lp)), Some(true));
+                assert_eq!(a.can_use_game_master_blocks(&SideGame::at_ref(&*game, lp)), Some(true));
+                assert_eq!(
+                    game.as_guest(lp, 12, |game, lp| (
+                        a.has_infinite_materials(&SideGame::at_ref(&*game, lp)),
+                        a.can_use_game_master_blocks(&SideGame::at_ref(&*game, lp)),
+                    ))
+                    .unwrap(),
+                    (Some(true), Some(true))
+                );
 
-            game.server.lan.as_mut().unwrap().hub.guests.update(1, |g| {
-                g.game_mode = 1;
-                g.permission = 2;
-                g.abilities.update_for_mode(1);
-                g.abilities.instabuild = false;
+                game.server.lan.as_mut().unwrap().hub.guests.update(1, |g| {
+                    g.game_mode = 1;
+                    g.permission = 2;
+                    g.abilities.update_for_mode(1);
+                    g.abilities.instabuild = false;
+                });
+                assert_eq!(b.has_infinite_materials(&SideGame::at_ref(&*game, lp)), Some(false));
+                assert_eq!(b.can_use_game_master_blocks(&SideGame::at_ref(&*game, lp)), Some(false));
+                assert_eq!(
+                    game.as_guest(lp, 13, |game, lp| (
+                        b.has_infinite_materials(&SideGame::at_ref(&*game, lp)),
+                        b.can_use_game_master_blocks(&SideGame::at_ref(&*game, lp)),
+                    ))
+                    .unwrap(),
+                    (Some(false), Some(false))
+                );
             });
-            assert_eq!(b.has_infinite_materials(&*game), Some(false));
-            assert_eq!(b.can_use_game_master_blocks(&*game), Some(false));
-            assert_eq!(
-                game.as_guest(13, |game, lp| (
-                    b.has_infinite_materials(&*game),
-                    b.can_use_game_master_blocks(&*game),
-                ))
-                .unwrap(),
-                (Some(false), Some(false))
-            );
         });
     }
 }

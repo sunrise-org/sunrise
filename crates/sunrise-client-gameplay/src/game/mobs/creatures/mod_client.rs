@@ -845,11 +845,11 @@ impl crate::game::ClientGame<'_> {
             .is_some_and(|r| r.skins_entities() && r.skinned_models().is_some())
     }
     #[cfg(any(test, feature = "test-support"))]
-    pub fn mob_geometry(&self, camera: glam::DVec3, alpha: f64, out: &mut Vec<Vertex>) {
-        let frame = self.begin_mob_geometry(camera, alpha);
-        self.mob_run_geometry(&frame, 0..self.common.lv.entities.mobs.len(), out);
+    pub fn mob_geometry(&self, lp: &mut crate::game::ClientTurn, camera: glam::DVec3, alpha: f64, out: &mut Vec<Vertex>) {
+        let frame = self.begin_mob_geometry(lp, camera, alpha);
+        self.mob_run_geometry(lp, &frame, 0..lp.common.lv.entities.mobs.len(), out);
         self.mark_motion(out.len(), 0);
-        self.other_creature_geometry(camera, alpha, out);
+        self.other_creature_geometry(lp, camera, alpha, out);
     }
     pub(in crate::game) fn other_creature_geometry(
         &self, lp: &mut crate::game::ClientTurn,

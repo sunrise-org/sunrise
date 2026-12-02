@@ -248,6 +248,7 @@ impl crate::game::ClientGame<'_> {
     #[cfg(any(test, feature = "test-support"))]
     pub fn open_test_coincident_block_editor(
         &mut self,
+        lp: &mut crate::game::ClientTurn,
         pos: Pos,
     ) -> std::sync::Arc<std::sync::Mutex<Vec<String>>> {
         struct CoincidentEditor {
@@ -322,7 +323,7 @@ impl crate::game::ClientGame<'_> {
         use sunrise_level::structure_block::{StructureBlock, StructureMode};
 
         let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-        self.common
+        lp.common
             .lv
             .world
             .block_entities
@@ -330,6 +331,7 @@ impl crate::game::ClientGame<'_> {
                 BlockEntity::StructureBlock(Box::new(StructureBlock::new(StructureMode::Load)))
             });
         self.open_block_editor(
+            lp,
             pos,
             Box::new(CoincidentEditor {
                 log: std::sync::Arc::clone(&log),

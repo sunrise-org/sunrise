@@ -470,43 +470,53 @@ pub(in crate::game) mod tests {
             "game::server_side::deflect::tests::a_spectators_click_reaches_a_tagged_trident_and_rocket",
             || {
                 crate::game::native_guest_turn_tests::with_guests(|game| {
-                    use sunrise_protocol::packets::play::{Serverbound, SpectatorAction};
-                    let (trident, rocket) = (5001, 5002);
-                    // Beside the guest at (3, 64, 5), inside entity interaction range.
-                    let at = Vec3::new(3.0, 65.0, 6.5);
-                    game.server.next_entity = game.server.next_entity.max(rocket);
-                    game.common.lv.entities.tridents.push(
-                        sunrise_sim::thrown_trident::ThrownTrident::remote(trident, at, 0.0, 0.0),
-                    );
-                    game.common.lv.entities.rockets.push(
-                        sunrise_gameplay_common::game::fireworks::Rocket::remote(
-                            rocket,
-                            at,
-                            Vec3::ZERO,
-                        ),
-                    );
-                    game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                        g.loaded = true;
-                        g.game_mode = sunrise_sim::lan::guest::SPECTATOR;
-                    });
-                    let camera = |game: &ServerGame<'_>| {
-                        game.server.cmds.0.guest_cameras.get(&12).map(|c| c.id)
-                    };
-                    let click = |game: &mut ServerGame<'_>, id: i32| {
-                        game.guest_set_camera(0, None);
-                        game.lan_guest_packet(
-                            12,
-                            Serverbound::SpectatorAction(SpectatorAction { target: Some(id) }),
+                    game.with_turn(|game, lp| {
+                        use sunrise_protocol::packets::play::{Serverbound, SpectatorAction};
+                        let (trident, rocket) = (5001, 5002);
+                        // Beside the guest at (3, 64, 5), inside entity interaction range.
+                        let at = Vec3::new(3.0, 65.0, 6.5);
+                        game.server.next_entity = game.server.next_entity.max(rocket);
+                        lp.common.lv.entities.tridents.push(
+                            sunrise_sim::thrown_trident::ThrownTrident::remote(
+                                trident, at, 0.0, 0.0,
+                            ),
                         );
-                        camera(game)
-                    };
-                    // Vanilla's tag has neither.
-                    assert_eq!(click(game, trident as i32), None);
-                    assert_eq!(click(game, rocket as i32), None);
+                        lp.common.lv.entities.rockets.push(
+                            sunrise_gameplay_common::game::fireworks::Rocket::remote(
+                                rocket,
+                                at,
+                                Vec3::ZERO,
+                            ),
+                        );
+                        game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
+                            g.loaded = true;
+                            g.game_mode = sunrise_sim::lan::guest::SPECTATOR;
+                        });
+                        let camera = |game: &ServerGame<'_>| {
+                            game.server.cmds.0.guest_cameras.get(&12).map(|c| c.id)
+                        };
+                        let click = |game: &mut ServerGame<'_>,
+                                     lp: &mut crate::game::server_side::ServerTurn,
+                                     id: i32| {
+                            game.guest_set_camera(lp, 0, None);
+                            game.lan_guest_packet(
+                                lp,
+                                12,
+                                Serverbound::SpectatorAction(SpectatorAction { target: Some(id) }),
+                            );
+                            camera(game)
+                        };
+                        // Vanilla's tag has neither.
+                        assert_eq!(click(game, lp, trident as i32), None);
+                        assert_eq!(click(game, lp, rocket as i32), None);
 
-                    bind_redirectable(game, &["minecraft:trident", "minecraft:firework_rocket"]);
-                    assert_eq!(click(game, trident as i32), Some(trident as i32));
-                    assert_eq!(click(game, rocket as i32), Some(rocket as i32));
+                        bind_redirectable(
+                            game,
+                            &["minecraft:trident", "minecraft:firework_rocket"],
+                        );
+                        assert_eq!(click(game, lp, trident as i32), Some(trident as i32));
+                        assert_eq!(click(game, lp, rocket as i32), Some(rocket as i32));
+                    });
                 });
             },
         );

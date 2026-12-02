@@ -589,9 +589,9 @@ impl crate::game::ServerGame<'_> {
         Ok(())
     }
     #[cfg(any(test, feature = "test-support"))]
-    pub fn tick_guests_inner(&mut self) {
-        self.tick_level_guests_inner();
-        self.tick_guest_connections_inner(false).unwrap();
+    pub fn tick_guests_inner(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+        self.tick_level_guests_inner(lp);
+        self.tick_guest_connections_inner(lp, false).unwrap();
         self.server.pickup_columns = None;
     }
     /// The level path: `ServerLevel.tick` calls `ServerPlayer.tick` before the

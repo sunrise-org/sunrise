@@ -9,13 +9,13 @@ use sunrise_game_data::text::Text;
 
 impl crate::game::ClientGame<'_> {
     #[cfg(any(test, feature = "test-support"))]
-    pub fn test_open_gamemode_switcher(&mut self) {
-        self.open_gamemode_switcher();
+    pub fn test_open_gamemode_switcher(&mut self, lp: &mut crate::game::ClientTurn) {
+        self.open_gamemode_switcher(lp);
     }
 
     #[cfg(any(test, feature = "test-support"))]
-    pub fn test_close_gamemode_switcher(&mut self, apply: bool) {
-        self.close_gamemode_switcher(apply);
+    pub fn test_close_gamemode_switcher(&mut self, lp: &mut crate::game::ClientTurn, apply: bool) {
+        self.close_gamemode_switcher(lp, apply);
     }
 
     pub(in crate::game::client_side) fn open_gamemode_switcher(&mut self, lp: &mut crate::game::ClientTurn) {
@@ -126,7 +126,7 @@ impl crate::game::ClientGame<'_> {
                     y as f32,
                 );
             }
-            self.draw_item_model(lp, 
+            self.draw_item_model(lp,
                 batch,
                 &ItemStack::new(ICONS[index], 1),
                 (x + 5) as f32,

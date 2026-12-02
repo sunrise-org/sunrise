@@ -2878,7 +2878,10 @@ mod vehicle_contact_hurt_tests {
 
     /// A stone floor with a `step_on` Part that hurts the stepping body by
     /// `amount` (ten times the hull wear, as `VehicleEntity.hurtServer` does).
-    fn with_hull_heat(amount: f32, test: impl FnOnce(&mut ServerGame<'_>)) {
+    fn with_hull_heat(
+        amount: f32,
+        test: impl FnOnce(&mut ServerGame<'_>, &mut crate::game::server_side::ServerTurn),
+    ) {
         let mods: mod_api::Mods = vec![ModEntry::new(
             "hull_heat",
             Box::new(HullHeatBlocks { amount }),
@@ -2887,8 +2890,9 @@ mod vehicle_contact_hurt_tests {
         mod_platform::testing::with_mods(mods.clone(), || {
             sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
             sunrise_gameplay_common::game::native_hooks::bounce_restitution::install_block_contact_hooks();
-            with_game(|game| {
-                game.lv
+            with_game(|game| game.with_turn(|game, lp| {
+                lp.common
+                    .lv
                     .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
@@ -2898,9 +2902,9 @@ mod vehicle_contact_hurt_tests {
                     .registry
                     .default_state("minecraft:stone")
                     .unwrap();
-                game.lv.world.set(8, 63, 8, stone).unwrap();
-                test(game);
-            });
+                lp.common.lv.world.set(8, 63, 8, stone).unwrap();
+                test(game, lp);
+            }));
         });
     }
 
@@ -2909,17 +2913,17 @@ mod vehicle_contact_hurt_tests {
     #[test]
     #[ignore = "daily"]
     fn a_surviving_contact_hurt_reaches_a_boat_through_its_tick() {
-        with_hull_heat(1.0, |game| {
+        with_hull_heat(1.0, |game, lp| {
             let mut b = boat(1);
             b.ground.on_ground = true;
-            game.lv.entities.boats.push(b);
-            game.tick_boats();
-            assert_eq!(game.lv.entities.boats.len(), 1);
+            lp.common.lv.entities.boats.push(b);
+            game.tick_boats(lp);
+            assert_eq!(lp.common.lv.entities.boats.len(), 1);
             assert!(
-                game.lv.entities.boats[0].damage > 0.0,
+                lp.common.lv.entities.boats[0].damage > 0.0,
                 "the contact wears the stored hull"
             );
-            assert_eq!(game.lv.entities.boats[0].hurt_time, 10);
+            assert_eq!(lp.common.lv.entities.boats[0].hurt_time, 10);
         });
     }
 
@@ -2927,17 +2931,17 @@ mod vehicle_contact_hurt_tests {
     #[test]
     #[ignore = "daily"]
     fn a_surviving_contact_hurt_reaches_a_cart_through_its_tick() {
-        with_hull_heat(1.0, |game| {
+        with_hull_heat(1.0, |game, lp| {
             let mut c = cart(2);
             c.ground.on_ground = true;
-            game.lv.entities.carts.push(c);
-            game.tick_carts();
-            assert_eq!(game.lv.entities.carts.len(), 1);
+            lp.common.lv.entities.carts.push(c);
+            game.tick_carts(lp);
+            assert_eq!(lp.common.lv.entities.carts.len(), 1);
             assert!(
-                game.lv.entities.carts[0].damage > 0.0,
+                lp.common.lv.entities.carts[0].damage > 0.0,
                 "the contact wears the stored cart"
             );
-            assert_eq!(game.lv.entities.carts[0].hurt_time, 10);
+            assert_eq!(lp.common.lv.entities.carts[0].hurt_time, 10);
         });
     }
 
@@ -2946,12 +2950,12 @@ mod vehicle_contact_hurt_tests {
     #[test]
     #[ignore = "daily"]
     fn a_breaking_contact_hurt_removes_a_boat_through_its_tick() {
-        with_hull_heat(5.0, |game| {
+        with_hull_heat(5.0, |game, lp| {
             let mut b = boat(1);
             b.ground.on_ground = true;
-            game.lv.entities.boats.push(b);
-            game.tick_boats();
-            assert!(game.lv.entities.boats.is_empty());
+            lp.common.lv.entities.boats.push(b);
+            game.tick_boats(lp);
+            assert!(lp.common.lv.entities.boats.is_empty());
         });
     }
 
@@ -2961,24 +2965,24 @@ mod vehicle_contact_hurt_tests {
     #[test]
     #[ignore = "daily"]
     fn a_second_pass_breaking_hurt_removes_a_boat_without_a_later_pass() {
-        with_hull_heat(2.5, |game| {
+        with_hull_heat(2.5, |game, lp| {
             let mut b = boat(1);
             b.ground.on_ground = true;
-            game.lv.entities.boats.push(b);
-            game.tick_boats();
-            assert!(game.lv.entities.boats.is_empty());
+            lp.common.lv.entities.boats.push(b);
+            game.tick_boats(lp);
+            assert!(lp.common.lv.entities.boats.is_empty());
         });
     }
 
     #[test]
     #[ignore = "daily"]
     fn a_breaking_contact_hurt_removes_a_cart_through_its_tick() {
-        with_hull_heat(5.0, |game| {
+        with_hull_heat(5.0, |game, lp| {
             let mut c = cart(2);
             c.ground.on_ground = true;
-            game.lv.entities.carts.push(c);
-            game.tick_carts();
-            assert!(game.lv.entities.carts.is_empty());
+            lp.common.lv.entities.carts.push(c);
+            game.tick_carts(lp);
+            assert!(lp.common.lv.entities.carts.is_empty());
         });
     }
 
@@ -2987,20 +2991,20 @@ mod vehicle_contact_hurt_tests {
     #[test]
     #[ignore = "daily"]
     fn an_invulnerable_vehicle_refuses_a_contact_hurt() {
-        with_game(|game| {
-            game.lv.entities.boats.push(boat(1));
-            game.lv.entities.carts.push(cart(2));
+        with_game(|game| game.with_turn(|game, lp| {
+            lp.common.lv.entities.boats.push(boat(1));
+            lp.common.lv.entities.carts.push(cart(2));
             for id in [1, 2] {
                 let mut compound = Compound::new();
                 compound.insert("Invulnerable".into(), Tag::Byte(1));
-                game.lv.persist.raw.insert(id, Tag::Compound(compound));
+                lp.common.lv.persist.raw.insert(id, Tag::Compound(compound));
             }
-            assert!(!game.vehicle_contact_hurt(Target::Boat(1), "minecraft:cactus", 2.0));
-            assert!(!game.vehicle_contact_hurt(Target::Cart(2), "minecraft:cactus", 2.0));
-            assert_eq!(game.lv.entities.boats[0].damage, 0.0);
-            assert_eq!(game.lv.entities.carts[0].damage, 0.0);
-            assert_eq!(game.lv.entities.boats[0].hurt_time, 0);
-            assert_eq!(game.lv.entities.carts[0].hurt_time, 0);
-        });
+            assert!(!game.vehicle_contact_hurt(lp, Target::Boat(1), "minecraft:cactus", 2.0));
+            assert!(!game.vehicle_contact_hurt(lp, Target::Cart(2), "minecraft:cactus", 2.0));
+            assert_eq!(lp.common.lv.entities.boats[0].damage, 0.0);
+            assert_eq!(lp.common.lv.entities.carts[0].damage, 0.0);
+            assert_eq!(lp.common.lv.entities.boats[0].hurt_time, 0);
+            assert_eq!(lp.common.lv.entities.carts[0].hurt_time, 0);
+        }));
     }
 }

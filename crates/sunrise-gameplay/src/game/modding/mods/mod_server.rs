@@ -84,8 +84,8 @@ impl ServerGame<'_> {
 
 #[cfg(any(test, feature = "test-support"))]
 impl crate::game::ServerGame<'_> {
-    pub fn test_save_root(&self) -> std::path::PathBuf {
-        self.server.lv.save.0.root.clone()
+    pub fn test_save_root(&self, lp: &crate::game::server_side::ServerTurn) -> std::path::PathBuf {
+        lp.lv.save.0.root.clone()
     }
 
     pub fn test_acquire_session_lock(&mut self, root: &std::path::Path) {
@@ -100,20 +100,21 @@ impl crate::game::ServerGame<'_> {
         self.server.world_tables.0.as_mut().unwrap().recipes = recipes;
     }
 
-    pub fn test_update_tickets(&mut self, sources: Option<sunrise_sim::ticket_levels::Sources>) {
-        self.server.lv.chunk_ticking.tickets.update(sources);
+    pub fn test_update_tickets(
+        &mut self, lp: &mut crate::game::server_side::ServerTurn, sources: Option<sunrise_sim::ticket_levels::Sources>,
+    ) {
+        lp.lv.chunk_ticking.tickets.update(sources);
     }
 
-    pub fn test_block_ticking(&self, cx: i32, cz: i32) -> bool {
-        self.server
-            .lv
+    pub fn test_block_ticking(&self, lp: &crate::game::server_side::ServerTurn, cx: i32, cz: i32) -> bool {
+        lp.lv
             .chunk_ticking
             .tickets
             .levels()
             .block_ticking(cx, cz)
     }
 
-    pub fn test_last_other_id(&self) -> u32 {
-        self.server.lv.others.0.last().unwrap().id
+    pub fn test_last_other_id(&self, lp: &crate::game::server_side::ServerTurn) -> u32 {
+        lp.lv.others.0.last().unwrap().id
     }
 }

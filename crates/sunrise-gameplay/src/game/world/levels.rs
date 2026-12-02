@@ -2160,9 +2160,9 @@ impl crate::game::ServerGame<'_> {
     }
 
     #[cfg(any(test, feature = "test-support"))]
-    pub fn levels_to_tick(&self) -> Vec<Dim> {
+    pub fn levels_to_tick(&self, lp: &crate::game::server_side::ServerTurn) -> Vec<Dim> {
         let mut dims = Vec::new();
-        self.select_tick_levels(&mut dims);
+        self.select_tick_levels(lp, &mut dims);
         dims
     }
 
@@ -2771,10 +2771,10 @@ use sunrise_gameplay_common::game::piston_push::carrying::CarryingGameExt1 as _;
 mod tests {
     use super::*;
 
-    fn dirty_test_chunk(game: &mut crate::game::ServerGame<'_>) {
-        let chunk = sunrise_level::chunk::Chunk::with_layout(0, 0, game.lv.world.layout());
-        game.lv.world.chunks.insert((0, 0), Arc::new(chunk));
-        game.lv.world.modified.insert((0, 0));
+    fn dirty_test_chunk(lp: &mut crate::game::server_side::ServerTurn) {
+        let chunk = sunrise_level::chunk::Chunk::with_layout(0, 0, lp.common.lv.world.layout());
+        lp.common.lv.world.chunks.insert((0, 0), Arc::new(chunk));
+        lp.common.lv.world.modified.insert((0, 0));
     }
 
     fn queue_unencodable_entity_record(save: &SaveDir) {
@@ -2792,46 +2792,48 @@ mod tests {
         use sunrise_sim::save::{Level, LevelShape};
         mod_platform::testing::with_mods(Vec::new().into(), || {
             with_game(|game| {
-                let root = tempfile::tempdir().unwrap();
-                game.server.world_root = root.path().to_path_buf();
-                game.server.lv.save.0 = Arc::new(SaveDir::new(
-                    game.server.world_root.clone(),
-                    LevelShape::OVERWORLD,
-                    Some(Default::default()),
-                ));
-                game.level.name = "saved despite two refused records".into();
-                let mut folders = Vec::new();
-                for dim in [Dim::Nether, Dim::End, Dim::Overworld] {
-                    game.enter_level(dim).unwrap();
-                    dirty_test_chunk(game);
-                    folders.push((
-                        dim,
-                        game.server.lv.save.0.root.clone(),
-                        game.server.lv.save.0.shape,
+                game.with_turn(|game, lp| {
+                    let root = tempfile::tempdir().unwrap();
+                    game.server.world_root = root.path().to_path_buf();
+                    lp.lv.save.0 = Arc::new(SaveDir::new(
+                        game.server.world_root.clone(),
+                        LevelShape::OVERWORLD,
+                        Some(Default::default()),
                     ));
-                    if dim != Dim::End {
-                        queue_unencodable_entity_record(&game.server.lv.save.0);
+                    game.level.name = "saved despite two refused records".into();
+                    let mut folders = Vec::new();
+                    for dim in [Dim::Nether, Dim::End, Dim::Overworld] {
+                        game.enter_level(lp, dim).unwrap();
+                        dirty_test_chunk(lp);
+                        folders.push((
+                            dim,
+                            lp.lv.save.0.root.clone(),
+                            lp.lv.save.0.shape,
+                        ));
+                        if dim != Dim::End {
+                            queue_unencodable_entity_record(&lp.lv.save.0);
+                        }
                     }
-                }
-                assert_eq!(
-                    game.save_all_reply().translation_key(),
-                    Some("commands.save.success")
-                );
-                assert_eq!(game.server.lv.save.0.record_save_failures(), 2);
-                assert_eq!(game.lv.dim, Dim::Overworld);
-                assert_eq!(
-                    Level::read(root.path()).unwrap().name,
-                    "saved despite two refused records"
-                );
-                for (_, folder, shape) in folders {
-                    assert!(
-                        SaveDir::new(folder.clone(), shape, None)
-                            .raw_chunk(0, 0)
-                            .is_some(),
-                        "{} was not written",
-                        folder.display()
+                    assert_eq!(
+                        game.save_all_reply(lp).translation_key(),
+                        Some("commands.save.success")
                     );
-                }
+                    assert_eq!(lp.lv.save.0.record_save_failures(), 2);
+                    assert_eq!(lp.common.lv.dim, Dim::Overworld);
+                    assert_eq!(
+                        Level::read(root.path()).unwrap().name,
+                        "saved despite two refused records"
+                    );
+                    for (_, folder, shape) in folders {
+                        assert!(
+                            SaveDir::new(folder.clone(), shape, None)
+                                .raw_chunk(0, 0)
+                                .is_some(),
+                            "{} was not written",
+                            folder.display()
+                        );
+                    }
+                });
             });
         });
     }
@@ -2847,34 +2849,36 @@ mod tests {
             || {
                 mod_platform::testing::with_mods(Vec::new().into(), || {
                     with_game(|game| {
-                        let root = tempfile::tempdir().unwrap();
-                        game.server.world_root = root.path().to_path_buf();
-                        game.server.lv.save.0 = Arc::new(SaveDir::new(
-                            game.server.world_root.clone(),
-                            LevelShape::OVERWORLD,
-                            Some(Default::default()),
-                        ));
-                        let id = "test_idle:record_failure";
-                        let flat =
-                            RuntimeLevel::new("minecraft:overworld", RuntimeGenerator::Flat, 1);
-                        game.runtime_level_open(id, flat).unwrap();
-                        game.apply_runtime_levels();
-                        assert!(game.runtime_level_is_open(id));
-                        let custom = Dim::extra(id).unwrap();
-                        game.enter_level(custom).unwrap();
-                        dirty_test_chunk(game);
-                        queue_unencodable_entity_record(&game.server.lv.save.0);
-                        let disk = SaveDir::new(
-                            game.server.lv.save.0.root.clone(),
-                            game.server.lv.save.0.shape,
-                            None,
-                        );
-                        game.enter_level(Dim::Overworld).unwrap();
-                        game.close_parked_level(custom).unwrap();
-                        assert_eq!(game.lv.dim, Dim::Overworld);
-                        assert!(!game.server.levels.0.parked.contains_key(&custom));
-                        assert_eq!(game.server.lv.save.0.record_save_failures(), 1);
-                        assert!(disk.raw_chunk(0, 0).is_some());
+                        game.with_turn(|game, lp| {
+                            let root = tempfile::tempdir().unwrap();
+                            game.server.world_root = root.path().to_path_buf();
+                            lp.lv.save.0 = Arc::new(SaveDir::new(
+                                game.server.world_root.clone(),
+                                LevelShape::OVERWORLD,
+                                Some(Default::default()),
+                            ));
+                            let id = "test_idle:record_failure";
+                            let flat =
+                                RuntimeLevel::new("minecraft:overworld", RuntimeGenerator::Flat, 1);
+                            game.runtime_level_open(id, flat).unwrap();
+                            game.apply_runtime_levels(lp);
+                            assert!(game.runtime_level_is_open(id));
+                            let custom = Dim::extra(id).unwrap();
+                            game.enter_level(lp, custom).unwrap();
+                            dirty_test_chunk(lp);
+                            queue_unencodable_entity_record(&lp.lv.save.0);
+                            let disk = SaveDir::new(
+                                lp.lv.save.0.root.clone(),
+                                lp.lv.save.0.shape,
+                                None,
+                            );
+                            game.enter_level(lp, Dim::Overworld).unwrap();
+                            game.close_parked_level(lp, custom).unwrap();
+                            assert_eq!(lp.common.lv.dim, Dim::Overworld);
+                            assert!(!game.server.levels.0.parked.contains_key(&custom));
+                            assert_eq!(lp.lv.save.0.record_save_failures(), 1);
+                            assert!(disk.raw_chunk(0, 0).is_some());
+                        });
                     });
                 });
             },
@@ -2931,60 +2935,62 @@ mod tests {
             .into(),
             || {
                 with_game(|game| {
-                    let root = tempfile::tempdir().unwrap();
-                    game.server.world_root = root.path().to_owned();
-                    game.enter_level(Dim::Nether).unwrap();
-                    for (x, item) in [(0, "minecraft:diamond"), (1, "minecraft:gold_ingot")] {
-                        let chunk = Arc::new(Chunk::with_layout(x, 0, game.lv.world.layout()));
-                        game.lv.world.chunks.insert((x, 0), chunk);
-                        game.lv.world.modified.insert((x, 0));
-                        game.spawn_item(
-                            ItemStack {
-                                item: item.into(),
-                                count: 1,
-                                damage: 0,
-                                extra: None,
-                            },
-                            [f64::from(x * 16) + 0.5, 64.0, 0.5],
-                            [0.0; 3],
-                            0,
+                    game.with_turn(|game, lp| {
+                        let root = tempfile::tempdir().unwrap();
+                        game.server.world_root = root.path().to_owned();
+                        game.enter_level(lp, Dim::Nether).unwrap();
+                        for (x, item) in [(0, "minecraft:diamond"), (1, "minecraft:gold_ingot")] {
+                            let chunk = Arc::new(Chunk::with_layout(x, 0, lp.common.lv.world.layout()));
+                            lp.common.lv.world.chunks.insert((x, 0), chunk);
+                            lp.common.lv.world.modified.insert((x, 0));
+                            game.spawn_item(lp,
+                                ItemStack {
+                                    item: item.into(),
+                                    count: 1,
+                                    damage: 0,
+                                    extra: None,
+                                },
+                                [f64::from(x * 16) + 0.5, 64.0, 0.5],
+                                [0.0; 3],
+                                0,
+                            );
+                        }
+                        let previous = Tag::compound([("marker", Tag::Int(47))]);
+                        lp
+                            .lv
+                            .save
+                            .0
+                            .save_entities(vec![((0, 0), vec![previous.clone()])])
+                            .unwrap();
+                        let invalid = (0..=DISK_WRITE_NESTING_GUARD)
+                            .fold(Tag::Int(0), |nested, _| Tag::List(vec![nested]));
+                        game.spawn_loaded_entity((0, 0), invalid, None);
+                        let disk = SaveDir::new(
+                            lp.lv.save.0.root.clone(),
+                            lp.lv.save.0.shape,
+                            None,
                         );
-                    }
-                    let previous = Tag::compound([("marker", Tag::Int(47))]);
-                    game.server
-                        .lv
-                        .save
-                        .0
-                        .save_entities(vec![((0, 0), vec![previous.clone()])])
-                        .unwrap();
-                    let invalid = (0..=DISK_WRITE_NESTING_GUARD)
-                        .fold(Tag::Int(0), |nested, _| Tag::List(vec![nested]));
-                    game.spawn_loaded_entity((0, 0), invalid, None);
-                    let disk = SaveDir::new(
-                        game.server.lv.save.0.root.clone(),
-                        game.server.lv.save.0.shape,
-                        None,
-                    );
-                    game.enter_level(Dim::Overworld).unwrap();
-                    game.evict_idle_level_chunks(Dim::Nether).unwrap();
-                    game.enter_level(Dim::Nether).unwrap();
-                    assert!(game.lv.world.chunks.contains_key(&(0, 0)));
-                    assert!(game.lv.world.modified.contains(&(0, 0)));
-                    assert!(!game.lv.world.chunks.contains_key(&(1, 0)));
-                    assert!(!game.lv.world.modified.contains(&(1, 0)));
-                    assert_eq!(game.lv.entities.dropped.len(), 1);
-                    assert_eq!(
-                        game.lv.entities.dropped[0].stack.item.as_ref(),
-                        "minecraft:diamond"
-                    );
-                    assert_eq!(disk.load_entities(0, 0).unwrap(), [previous]);
-                    let neighbor = disk.load_entities(1, 0).unwrap();
-                    assert_eq!(neighbor.len(), 1);
-                    assert_eq!(
-                        neighbor[0].get("Item").and_then(|item| item.get("id")),
-                        Some(&Tag::String("minecraft:gold_ingot".into()))
-                    );
-                    assert!(disk.raw_chunk(1, 0).is_some());
+                        game.enter_level(lp, Dim::Overworld).unwrap();
+                        game.evict_idle_level_chunks(lp, Dim::Nether).unwrap();
+                        game.enter_level(lp, Dim::Nether).unwrap();
+                        assert!(lp.common.lv.world.chunks.contains_key(&(0, 0)));
+                        assert!(lp.common.lv.world.modified.contains(&(0, 0)));
+                        assert!(!lp.common.lv.world.chunks.contains_key(&(1, 0)));
+                        assert!(!lp.common.lv.world.modified.contains(&(1, 0)));
+                        assert_eq!(lp.common.lv.entities.dropped.len(), 1);
+                        assert_eq!(
+                            lp.common.lv.entities.dropped[0].stack.item.as_ref(),
+                            "minecraft:diamond"
+                        );
+                        assert_eq!(disk.load_entities(0, 0).unwrap(), [previous]);
+                        let neighbor = disk.load_entities(1, 0).unwrap();
+                        assert_eq!(neighbor.len(), 1);
+                        assert_eq!(
+                            neighbor[0].get("Item").and_then(|item| item.get("id")),
+                            Some(&Tag::String("minecraft:gold_ingot".into()))
+                        );
+                        assert!(disk.raw_chunk(1, 0).is_some());
+                    });
                 })
             },
         );
@@ -3002,22 +3008,24 @@ mod tests {
         use sunrise_items::items::ItemStack;
 
         with_resident_game(|game| {
-            game.spawn_item(
-                ItemStack::new("minecraft:diamond", 1),
-                [0.5, 64.0, 0.5],
-                [0.0; 3],
-                0,
-            );
-            let id = game.common.lv.entities.dropped[0].core.id;
-            let uuid = game.uuid_for(id);
-            let sections = game.entity_chunks(&HashSet::from([(0, 0)]), true);
-            assert_eq!(sections.len(), 1);
-            let (chunk, records) = &sections[0];
-            assert_eq!(*chunk, (0, 0));
-            assert_eq!(records.len(), 1);
-            assert_eq!(sunrise_sim::entity_nbt::uuid(&records[0]), Some(uuid));
-            assert!(game.common.lv.entities.dropped.is_empty());
-            assert!(!game.common.lv.persist.uuids.contains_key(&id));
+            game.with_turn(|game, lp| {
+                game.spawn_item(lp,
+                    ItemStack::new("minecraft:diamond", 1),
+                    [0.5, 64.0, 0.5],
+                    [0.0; 3],
+                    0,
+                );
+                let id = lp.common.lv.entities.dropped[0].core.id;
+                let uuid = game.uuid_for(lp, id);
+                let sections = game.entity_chunks(lp, &HashSet::from([(0, 0)]), true);
+                assert_eq!(sections.len(), 1);
+                let (chunk, records) = &sections[0];
+                assert_eq!(*chunk, (0, 0));
+                assert_eq!(records.len(), 1);
+                assert_eq!(sunrise_sim::entity_nbt::uuid(&records[0]), Some(uuid));
+                assert!(lp.common.lv.entities.dropped.is_empty());
+                assert!(!lp.common.lv.persist.uuids.contains_key(&id));
+            });
         });
     }
 
@@ -3098,64 +3106,66 @@ mod tests {
 
         mod_platform::testing::with_mods(Vec::new().into(), || {
             with_game(|game| {
-                let root = tempfile::tempdir().unwrap();
-                game.server.world_root = root.path().to_path_buf();
-                game.server.lv.save.0 = Arc::new(SaveDir::new(
-                    game.server.world_root.clone(),
-                    LevelShape::OVERWORLD,
-                    Some(Default::default()),
-                ));
-                game.server.lv.lectern_pulses.push(((1, 2, 3), 4));
-                game.server.lv.lid_openers.insert((1, 2, 3), 5);
-                game.server.lv.chunk_spawn_enemies = false;
-                game.common.lv.persist.transient.insert(7);
-                let overworld = (
-                    &*game.common.lv as *const CommonLevel,
-                    &*game.server.lv as *const ServerLevel,
-                );
+                game.with_turn(|game, lp| {
+                    let root = tempfile::tempdir().unwrap();
+                    game.server.world_root = root.path().to_path_buf();
+                    lp.lv.save.0 = Arc::new(SaveDir::new(
+                        game.server.world_root.clone(),
+                        LevelShape::OVERWORLD,
+                        Some(Default::default()),
+                    ));
+                    lp.lv.lectern_pulses.push(((1, 2, 3), 4));
+                    lp.lv.lid_openers.insert((1, 2, 3), 5);
+                    lp.lv.chunk_spawn_enemies = false;
+                    lp.common.lv.persist.transient.insert(7);
+                    let overworld = (
+                        &*lp.common.lv as *const CommonLevel,
+                        &*lp.lv as *const ServerLevel,
+                    );
 
-                game.enter_level(Dim::Nether).unwrap();
-                let nether = (
-                    &*game.common.lv as *const CommonLevel,
-                    &*game.server.lv as *const ServerLevel,
-                );
-                assert_ne!(nether, overworld);
-                assert_eq!(game.common.lv.dim, Dim::Nether);
-                let parked = &game.server.levels.0.parked[&Dim::Overworld];
-                assert_eq!(
-                    (
-                        &*parked.lv as *const CommonLevel,
-                        &*parked.server as *const ServerLevel
-                    ),
-                    overworld
-                );
-                assert_eq!(parked.lv.dim, Dim::Overworld);
-                assert!(game.server.lv.lectern_pulses.is_empty());
-                assert!(game.server.lv.lid_openers.is_empty());
-                assert!(game.server.lv.chunk_spawn_enemies);
-                assert!(game.common.lv.persist.transient.is_empty());
+                    game.enter_level(lp, Dim::Nether).unwrap();
+                    let nether = (
+                        &*lp.common.lv as *const CommonLevel,
+                        &*lp.lv as *const ServerLevel,
+                    );
+                    assert_ne!(nether, overworld);
+                    assert_eq!(lp.common.lv.dim, Dim::Nether);
+                    let parked = &game.server.levels.0.parked[&Dim::Overworld];
+                    assert_eq!(
+                        (
+                            &*parked.lv as *const CommonLevel,
+                            &*parked.server as *const ServerLevel
+                        ),
+                        overworld
+                    );
+                    assert_eq!(parked.lv.dim, Dim::Overworld);
+                    assert!(lp.lv.lectern_pulses.is_empty());
+                    assert!(lp.lv.lid_openers.is_empty());
+                    assert!(lp.lv.chunk_spawn_enemies);
+                    assert!(lp.common.lv.persist.transient.is_empty());
 
-                game.enter_level(Dim::Overworld).unwrap();
-                assert_eq!(
-                    (
-                        &*game.common.lv as *const CommonLevel,
-                        &*game.server.lv as *const ServerLevel
-                    ),
-                    overworld
-                );
-                let parked = &game.server.levels.0.parked[&Dim::Nether];
-                assert_eq!(
-                    (
-                        &*parked.lv as *const CommonLevel,
-                        &*parked.server as *const ServerLevel
-                    ),
-                    nether
-                );
-                assert_eq!(game.common.lv.dim, Dim::Overworld);
-                assert_eq!(game.server.lv.lectern_pulses.len(), 1);
-                assert_eq!(game.server.lv.lid_openers.get(&(1, 2, 3)), Some(&5));
-                assert!(!game.server.lv.chunk_spawn_enemies);
-                assert!(game.common.lv.persist.transient.contains(&7));
+                    game.enter_level(lp, Dim::Overworld).unwrap();
+                    assert_eq!(
+                        (
+                            &*lp.common.lv as *const CommonLevel,
+                            &*lp.lv as *const ServerLevel
+                        ),
+                        overworld
+                    );
+                    let parked = &game.server.levels.0.parked[&Dim::Nether];
+                    assert_eq!(
+                        (
+                            &*parked.lv as *const CommonLevel,
+                            &*parked.server as *const ServerLevel
+                        ),
+                        nether
+                    );
+                    assert_eq!(lp.common.lv.dim, Dim::Overworld);
+                    assert_eq!(lp.lv.lectern_pulses.len(), 1);
+                    assert_eq!(lp.lv.lid_openers.get(&(1, 2, 3)), Some(&5));
+                    assert!(!lp.lv.chunk_spawn_enemies);
+                    assert!(lp.common.lv.persist.transient.contains(&7));
+                });
             });
         });
     }
@@ -3218,552 +3228,656 @@ mod tests {
         }
         mod_platform::testing::with_mods(Vec::new().into(), || {
             with_game(|game| {
-                let root = tempfile::tempdir().unwrap();
-                game.server.world_root = root.path().to_path_buf();
-                game.server.lv.save.0 = Arc::new(SaveDir::new(
-                    game.server.world_root.clone(),
-                    LevelShape::OVERWORLD,
-                    Some(Default::default()),
-                ));
+                game.with_turn(|game, lp| {
+                    let root = tempfile::tempdir().unwrap();
+                    game.server.world_root = root.path().to_path_buf();
+                    lp.lv.save.0 = Arc::new(SaveDir::new(
+                        game.server.world_root.clone(),
+                        LevelShape::OVERWORLD,
+                        Some(Default::default()),
+                    ));
 
-                // Populate Overworld level bundles before lazy-opening Nether so we also
-                // verify a lazily opened level starts with the default empty bundle state.
-                let grass = game
-                    .common
-                    .pack
-                    .assets
-                    .registry
-                    .default_state("minecraft:grass_block")
-                    .unwrap()
-                    .0;
-                let mut chunk_ow = Chunk::with_layout(-7, -8, game.common.lv.world.layout());
-                chunk_ow.set(0, 64, 0, grass);
-                let chunk_ow = Arc::new(chunk_ow);
-                game.server.lv.chunk_ticking.tickets.add_portal((-2, -3));
-                game.server
-                    .lv
-                    .chunk_ticking
-                    .tickets
-                    .add_spawn((-4, -5), SpawnTicketKind::Player);
-                let mask_ow = built_mask(
-                    &mut game.server.lv.chunk_ticking.random_tick_sections,
-                    (-7, -8),
-                    &chunk_ow,
-                    game.common.res.facts(),
-                    game.common.res.behaviours(),
-                );
-                game.server.lv.knot_state.knot_ids = [([-1, 70, -2], 402)].into_iter().collect();
-                game.server.lv.knot_state.broken_knots = vec![[-3, 71, -4]];
-                let ow_broken_ptr = game.server.lv.knot_state.broken_knots.as_ptr();
-                game.server.lv.lan_queues.block_events = vec![([-5, 72, -6], 4, 5, 6)];
-                let ow_block_events_ptr = game.server.lv.lan_queues.block_events.as_ptr();
-                game.server.lv.lan_queues.entity_events = vec![(602, 7)];
-                let ow_entity_events_ptr = game.server.lv.lan_queues.entity_events.as_ptr();
-                game.server.lv.lan_queues.critical_hits = vec![(None, 602, false)];
-                let ow_crit_ptr = game.server.lv.lan_queues.critical_hits.as_ptr();
-
-                // Lazy-open Nether from Overworld and verify locator parking, raid load,
-                // and default bundle state on the newly opened level.
-                let terrain_ow = make_flat_terrain(game, 11111);
-                let terrain_nether = make_flat_terrain(game, 22222);
-                game.common.lv.end.set_locator(Some(terrain_ow.clone()));
-                game.enter_level(Dim::Nether).unwrap();
-                assert_eq!(game.lv.dim, Dim::Nether);
-                assert_eq!(game.server.lv.raiding.loaded, Some(Dim::Nether));
-                assert!(game.server.levels.0.order.contains(&Dim::Nether));
-                assert!(
-                    game.server
+                    // Populate Overworld level bundles before lazy-opening Nether so we also
+                    // verify a lazily opened level starts with the default empty bundle state.
+                    let grass = game
+                        .common
+                        .pack
+                        .assets
+                        .registry
+                        .default_state("minecraft:grass_block")
+                        .unwrap()
+                        .0;
+                    let mut chunk_ow = Chunk::with_layout(-7, -8, lp.common.lv.world.layout());
+                    chunk_ow.set(0, 64, 0, grass);
+                    let chunk_ow = Arc::new(chunk_ow);
+                    lp.lv.chunk_ticking.tickets.add_portal((-2, -3));
+                    lp
                         .lv
                         .chunk_ticking
                         .tickets
-                        .portal_tickets()
-                        .is_empty()
-                );
-                assert!(
-                    game.server
+                        .add_spawn((-4, -5), SpawnTicketKind::Player);
+                    let mask_ow = built_mask(
+                        &mut lp.lv.chunk_ticking.random_tick_sections,
+                        (-7, -8),
+                        &chunk_ow,
+                        game.common.res.facts(),
+                        game.common.res.behaviours(),
+                    );
+                    lp.lv.knot_state.knot_ids = [([-1, 70, -2], 402)].into_iter().collect();
+                    lp.lv.knot_state.broken_knots = vec![[-3, 71, -4]];
+                    let ow_broken_ptr = lp.lv.knot_state.broken_knots.as_ptr();
+                    lp.lv.lan_queues.block_events = vec![([-5, 72, -6], 4, 5, 6)];
+                    let ow_block_events_ptr = lp.lv.lan_queues.block_events.as_ptr();
+                    lp.lv.lan_queues.entity_events = vec![(602, 7)];
+                    let ow_entity_events_ptr = lp.lv.lan_queues.entity_events.as_ptr();
+                    lp.lv.lan_queues.critical_hits = vec![(None, 602, false)];
+                    let ow_crit_ptr = lp.lv.lan_queues.critical_hits.as_ptr();
+
+                    // Lazy-open Nether from Overworld and verify locator parking, raid load,
+                    // and default bundle state on the newly opened level.
+                    let terrain_ow = make_flat_terrain(game, 11111);
+                    let terrain_nether = make_flat_terrain(game, 22222);
+                    lp.common.lv.end.set_locator(Some(terrain_ow.clone()));
+                    game.enter_level(lp, Dim::Nether).unwrap();
+                    assert_eq!(lp.common.lv.dim, Dim::Nether);
+                    assert_eq!(lp.lv.raiding.loaded, Some(Dim::Nether));
+                    assert!(game.server.levels.0.order.contains(&Dim::Nether));
+                    assert!(
+                        lp
+                            .lv
+                            .chunk_ticking
+                            .tickets
+                            .portal_tickets()
+                            .is_empty()
+                    );
+                    assert!(
+                        lp
+                            .lv
+                            .chunk_ticking
+                            .tickets
+                            .spawn_areas()
+                            .next()
+                            .is_none()
+                    );
+                    assert!(
+                        lp
+                            .lv
+                            .chunk_ticking
+                            .tickets
+                            .levels()
+                            .random_tick_bounds()
+                            .is_none()
+                    );
+                    let fresh_nether_mask = built_mask(
+                        &mut lp.lv.chunk_ticking.random_tick_sections,
+                        (-7, -8),
+                        &chunk_ow,
+                        game.common.res.facts(),
+                        game.common.res.behaviours(),
+                    );
+                    assert!(!Rc::ptr_eq(&fresh_nether_mask, &mask_ow));
+                    lp
+                        .lv
+                        .chunk_ticking
+                        .random_tick_sections
+                        .remove(&(-7, -8));
+                    assert!(lp.lv.knot_state.knot_ids.is_empty());
+                    assert!(lp.lv.knot_state.broken_knots.is_empty());
+                    assert!(lp.lv.lan_queues.block_events.is_empty());
+                    assert!(lp.lv.lan_queues.entity_events.is_empty());
+                    assert!(lp.lv.lan_queues.critical_hits.is_empty());
+                    assert!(Arc::ptr_eq(
+                        &game
+                            .server
+                            .levels
+                            .0
+                            .parked_locator_of(Dim::Overworld.id())
+                            .unwrap(),
+                        &terrain_ow
+                    ));
+
+                    // Populate active (Nether) level bundles with distinct payloads.
+                    let mut chunk_n = Chunk::with_layout(3, 4, lp.common.lv.world.layout());
+                    chunk_n.set(0, 64, 0, grass);
+                    let chunk_n = Arc::new(chunk_n);
+                    lp.lv.chunk_ticking.tickets.add_portal((6, 7));
+                    lp
                         .lv
                         .chunk_ticking
                         .tickets
-                        .spawn_areas()
-                        .next()
-                        .is_none()
-                );
-                assert!(
-                    game.server
-                        .lv
-                        .chunk_ticking
-                        .tickets
-                        .levels()
-                        .random_tick_bounds()
-                        .is_none()
-                );
-                let fresh_nether_mask = built_mask(
-                    &mut game.server.lv.chunk_ticking.random_tick_sections,
-                    (-7, -8),
-                    &chunk_ow,
-                    game.common.res.facts(),
-                    game.common.res.behaviours(),
-                );
-                assert!(!Rc::ptr_eq(&fresh_nether_mask, &mask_ow));
-                game.server
-                    .lv
-                    .chunk_ticking
-                    .random_tick_sections
-                    .remove(&(-7, -8));
-                assert!(game.server.lv.knot_state.knot_ids.is_empty());
-                assert!(game.server.lv.knot_state.broken_knots.is_empty());
-                assert!(game.server.lv.lan_queues.block_events.is_empty());
-                assert!(game.server.lv.lan_queues.entity_events.is_empty());
-                assert!(game.server.lv.lan_queues.critical_hits.is_empty());
-                assert!(Arc::ptr_eq(
-                    &game
-                        .server
-                        .levels
-                        .0
-                        .parked_locator_of(Dim::Overworld.id())
-                        .unwrap(),
-                    &terrain_ow
-                ));
+                        .add_spawn((8, 9), SpawnTicketKind::Search);
+                    let mask_n = built_mask(
+                        &mut lp.lv.chunk_ticking.random_tick_sections,
+                        (3, 4),
+                        &chunk_n,
+                        game.common.res.facts(),
+                        game.common.res.behaviours(),
+                    );
+                    lp.lv.knot_state.knot_ids = [([1, 64, 2], 301)].into_iter().collect();
+                    lp.lv.knot_state.broken_knots = vec![[3, 65, 4]];
+                    let n_broken_ptr = lp.lv.knot_state.broken_knots.as_ptr();
+                    lp.lv.lan_queues.block_events = vec![([5, 66, 6], 1, 2, 3)];
+                    let n_block_events_ptr = lp.lv.lan_queues.block_events.as_ptr();
+                    lp.lv.lan_queues.entity_events = vec![(501, 2)];
+                    let n_entity_events_ptr = lp.lv.lan_queues.entity_events.as_ptr();
+                    lp.lv.lan_queues.critical_hits = vec![(Some(9), 501, true)];
+                    let n_crit_ptr = lp.lv.lan_queues.critical_hits.as_ptr();
 
-                // Populate active (Nether) level bundles with distinct payloads.
-                let mut chunk_n = Chunk::with_layout(3, 4, game.common.lv.world.layout());
-                chunk_n.set(0, 64, 0, grass);
-                let chunk_n = Arc::new(chunk_n);
-                game.server.lv.chunk_ticking.tickets.add_portal((6, 7));
-                game.server
-                    .lv
-                    .chunk_ticking
-                    .tickets
-                    .add_spawn((8, 9), SpawnTicketKind::Search);
-                let mask_n = built_mask(
-                    &mut game.server.lv.chunk_ticking.random_tick_sections,
-                    (3, 4),
-                    &chunk_n,
-                    game.common.res.facts(),
-                    game.common.res.behaviours(),
-                );
-                game.server.lv.knot_state.knot_ids = [([1, 64, 2], 301)].into_iter().collect();
-                game.server.lv.knot_state.broken_knots = vec![[3, 65, 4]];
-                let n_broken_ptr = game.server.lv.knot_state.broken_knots.as_ptr();
-                game.server.lv.lan_queues.block_events = vec![([5, 66, 6], 1, 2, 3)];
-                let n_block_events_ptr = game.server.lv.lan_queues.block_events.as_ptr();
-                game.server.lv.lan_queues.entity_events = vec![(501, 2)];
-                let n_entity_events_ptr = game.server.lv.lan_queues.entity_events.as_ptr();
-                game.server.lv.lan_queues.critical_hits = vec![(Some(9), 501, true)];
-                let n_crit_ptr = game.server.lv.lan_queues.critical_hits.as_ptr();
+                    // Populate active (Nether) per-level fields and unswapped siblings.
+                    lp.lv.creaking.scanned = [(10, 11)].into_iter().collect();
+                    lp.lv.creaking.unscanned = [(12, 13)].into_iter().collect();
+                    lp.lv.creaking.revision = Some(101);
+                    game.server.creaking.hearts = vec![false, true, true];
 
-                // Populate active (Nether) per-level fields and unswapped siblings.
-                game.server.lv.creaking.scanned = [(10, 11)].into_iter().collect();
-                game.server.lv.creaking.unscanned = [(12, 13)].into_iter().collect();
-                game.server.lv.creaking.revision = Some(101);
-                game.server.creaking.hearts = vec![false, true, true];
+                    lp.common.lv.end.set_locator(Some(terrain_nether.clone()));
+                    let mut traveller = sunrise_sim::end_gateway::Traveller::default();
+                    traveller.enter_with_delay(BlockPos::new(2, 64, 3), 23);
+                    game.common.end.gateway_cooldown = 19;
+                    game.common.end.gateways = [(9, traveller)].into_iter().collect();
+                    game.common.end.areas = vec![(7, 8)];
+                    game.common.end.tickets = vec![((9, 10), 40)];
+                    game.common.end.arrivals = vec![GatewayArrival {
+                        traveller: Arriving::Live(77),
+                        membership: Default::default(),
+                        job: GatewayJob::Known {
+                            exit: [1, 2, 3],
+                            exact: true,
+                        },
+                        target: Vec3::new(4.0, 5.0, 6.0),
+                    }];
+                    game.common.end.eyes = vec![EyeOfEnder {
+                        id: 55,
+                        position: glam::DVec3::new(1.0, 2.0, 3.0),
+                        previous: glam::DVec3::new(0.5, 1.5, 2.5),
+                        velocity: glam::DVec3::new(0.1, 0.2, 0.3),
+                        target: glam::DVec3::new(10.0, 20.0, 30.0),
+                        life: 12,
+                        survive: true,
+                    }];
+                    let mut flash = EndFlash::default();
+                    flash.tick(150);
+                    flash.x_angle = 11.0;
+                    flash.y_angle = 22.0;
+                    let expected_flash_intensity = flash.intensity(0.5);
+                    game.common.end.flash = flash;
 
-                game.common.lv.end.set_locator(Some(terrain_nether.clone()));
-                let mut traveller = sunrise_sim::end_gateway::Traveller::default();
-                traveller.enter_with_delay(BlockPos::new(2, 64, 3), 23);
-                game.common.end.gateway_cooldown = 19;
-                game.common.end.gateways = [(9, traveller)].into_iter().collect();
-                game.common.end.areas = vec![(7, 8)];
-                game.common.end.tickets = vec![((9, 10), 40)];
-                game.common.end.arrivals = vec![GatewayArrival {
-                    traveller: Arriving::Live(77),
-                    membership: Default::default(),
-                    job: GatewayJob::Known {
-                        exit: [1, 2, 3],
-                        exact: true,
-                    },
-                    target: Vec3::new(4.0, 5.0, 6.0),
-                }];
-                game.common.end.eyes = vec![EyeOfEnder {
-                    id: 55,
-                    position: glam::DVec3::new(1.0, 2.0, 3.0),
-                    previous: glam::DVec3::new(0.5, 1.5, 2.5),
-                    velocity: glam::DVec3::new(0.1, 0.2, 0.3),
-                    target: glam::DVec3::new(10.0, 20.0, 30.0),
-                    life: 12,
-                    survive: true,
-                }];
-                let mut flash = EndFlash::default();
-                flash.tick(150);
-                flash.x_angle = 11.0;
-                flash.y_angle = 22.0;
-                let expected_flash_intensity = flash.intensity(0.5);
-                game.common.end.flash = flash;
-
-                game.server.lv.portal_states.entities = [(
-                    101,
-                    PortalState {
-                        cooldown: 250,
-                        process: Some(Process {
-                            entry: BlockPos::new(1, 64, 2),
-                            time: 4,
-                            inside: true,
-                        }),
-                    },
-                )]
-                .into_iter()
-                .collect();
-                game.server.portals.before = [(11, Vec3::new(1.0, 2.0, 3.0))].into_iter().collect();
-                game.server.portals.carrying = vec![(Dim::Nether, 12, BlockPos::new(3, 65, 4))];
-                game.server.portals.carried_motion =
-                    [(12, Vec3::new(0.1, 0.2, 0.3))].into_iter().collect();
-                game.server.portals.carried_cooldown = [(12, 7)].into_iter().collect();
-                game.server.portals.carried_at =
-                    [(12, Vec3::new(3.5, 65.0, 4.5))].into_iter().collect();
-                game.server.portals.loaded = true;
-                game.server.portals.dirty = true;
-
-                let shulker_n = Shulker {
-                    open_count: 3,
-                    status: ShulkerStatus::Opening,
-                    progress: 0.5,
-                    progress_old: 0.25,
-                };
-                let bell_n = Bell {
-                    ticks: 12,
-                    shaking: true,
-                    click_direction: Some(2),
-                    last_ring_timestamp: 90,
-                    nearby: Some(vec![7]),
-                    resonating: true,
-                    resonation_ticks: 3,
-                };
-                let gateway_n = EndGateway {
-                    age: 300,
-                    teleport_cooldown: 20,
-                };
-                let mut conduit_n = ConduitServer::default();
-                conduit_n.target = Some(77);
-                game.server.lv.anims.shulkers =
-                    [([1, 2, 3], shulker_n.clone())].into_iter().collect();
-                game.server.lv.anims.bells = [([4, 5, 6], bell_n.clone())].into_iter().collect();
-                game.server.lv.anims.gateway_servers =
-                    [([7, 8, 9], gateway_n)].into_iter().collect();
-                game.server.lv.anims.conduit_servers =
-                    [([10, 11, 12], conduit_n)].into_iter().collect();
-                let expected_kinds = vec![None, Some(Ticker::Bell), Some(Ticker::Conduit)];
-                game.server.be_anims.kinds = expected_kinds.clone();
-
-                let mut raids_n = Raids::default();
-                let (id_n, _) = raids_n.create_or_extend([10, 64, 20], 2, Some(1), 11);
-                raids_n.tick = 111;
-                let nbt_n = raids_n.to_nbt();
-                game.server.lv.raiding.raids = raids_n;
-                game.server.lv.raiding.loaded = Some(Dim::Nether);
-                game.server.lv.raiding.unseeded = Some(vec![(id_n, 1)]);
-                game.server.lv.raiding.bar_hurts = [(id_n, 44)].into_iter().collect();
-                game.server.lv.raiding.homes = [(id_n, (111, Arc::new(vec![[1, 64, 2]])))]
-                    .into_iter()
-                    .collect();
-                game.server.raiding.0.patrol = PatrolSpawner { next_tick: 777 };
-                game.server.raiding.0.siege.tonight = true;
-                game.server.raiding.0.siege.zombies_to_spawn = 9;
-                game.server.raiding.0.omen_position = Some([5, 65, 6]);
-                game.server.raiding.0.omen_loaded = true;
-
-                game.server.lv.sculk.index = Default::default();
-                game.server.lv.sculk.index.insert((2, 64, 3));
-                game.server.lv.sculk.known = [(2, 3)].into_iter().collect();
-                game.server.sculk.tracker = WardenSpawnTracker {
-                    ticks_since_last_warning: 120,
-                    warning_level: 2,
-                    cooldown_ticks: 45,
-                };
-                game.server.sculk.tables.built = true;
-                game.server.sculk.known_revision = Some(99);
-                game.server.sculk.falling_items = [101].into_iter().collect();
-                game.server.sculk.damaged = [(14, 500)].into_iter().collect();
-                game.server.pl.sculk_last_health = Some(18.5);
-                game.server.sculk.actor = Some(Who::Player);
-                game.server.sculk.ticks = 77;
-                game.server.sculk.tracker_loaded = true;
-                game.server.sculk.listeners = vec![3, 5];
-
-                // Populate parked (Overworld) per-level bundles.
-                let shulker_ow = Shulker {
-                    open_count: 1,
-                    status: ShulkerStatus::Opened,
-                    progress: 1.0,
-                    progress_old: 1.0,
-                };
-                let bell_ow = Bell {
-                    ticks: 5,
-                    shaking: false,
-                    click_direction: None,
-                    last_ring_timestamp: 200,
-                    nearby: None,
-                    resonating: false,
-                    resonation_ticks: 0,
-                };
-                let gateway_ow = EndGateway {
-                    age: 40,
-                    teleport_cooldown: 8,
-                };
-                let mut conduit_ow = ConduitServer::default();
-                conduit_ow.target = Some(88);
-                let mut raids_ow = Raids::default();
-                raids_ow.next_id = 5;
-                let (id_ow, _) = raids_ow.create_or_extend([-30, 70, 40], 3, Some(2), 22);
-                raids_ow.tick = 222;
-                let nbt_ow = raids_ow.to_nbt();
-                {
-                    let parked = game.server.levels.0.parked_mut(Dim::Overworld).unwrap();
-                    parked.server.creaking.scanned = [(-1, -2)].into_iter().collect();
-                    parked.server.creaking.unscanned = [(-3, -4)].into_iter().collect();
-                    parked.server.creaking.revision = Some(202);
-                    parked.lv.end = EndLevelState::new(Some(terrain_ow.clone()));
-                    parked.server.portal_states.entities = [(
-                        202,
+                    lp.lv.portal_states.entities = [(
+                        101,
                         PortalState {
-                            cooldown: 33,
-                            process: None,
+                            cooldown: 250,
+                            process: Some(Process {
+                                entry: BlockPos::new(1, 64, 2),
+                                time: 4,
+                                inside: true,
+                            }),
                         },
                     )]
                     .into_iter()
                     .collect();
-                    parked.server.anims.shulkers =
-                        [([-1, -2, -3], shulker_ow.clone())].into_iter().collect();
-                    parked.server.anims.bells =
-                        [([-4, -5, -6], bell_ow.clone())].into_iter().collect();
-                    parked.server.anims.gateway_servers =
-                        [([-7, -8, -9], gateway_ow)].into_iter().collect();
-                    parked.server.anims.conduit_servers =
-                        [([-10, -11, -12], conduit_ow)].into_iter().collect();
-                    parked.server.raiding.raids = raids_ow;
-                    parked.server.raiding.loaded = Some(Dim::Overworld);
-                    parked.server.raiding.unseeded = Some(vec![(id_ow, 2)]);
-                    parked.server.raiding.bar_hurts = [(id_ow, 66)].into_iter().collect();
-                    parked.server.raiding.homes = [(id_ow, (222, Arc::new(vec![[-5, 64, -6]])))]
+                    game.server.portals.before = [(11, Vec3::new(1.0, 2.0, 3.0))].into_iter().collect();
+                    game.server.portals.carrying = vec![(Dim::Nether, 12, BlockPos::new(3, 65, 4))];
+                    game.server.portals.carried_motion =
+                        [(12, Vec3::new(0.1, 0.2, 0.3))].into_iter().collect();
+                    game.server.portals.carried_cooldown = [(12, 7)].into_iter().collect();
+                    game.server.portals.carried_at =
+                        [(12, Vec3::new(3.5, 65.0, 4.5))].into_iter().collect();
+                    game.server.portals.loaded = true;
+                    game.server.portals.dirty = true;
+
+                    let shulker_n = Shulker {
+                        open_count: 3,
+                        status: ShulkerStatus::Opening,
+                        progress: 0.5,
+                        progress_old: 0.25,
+                    };
+                    let bell_n = Bell {
+                        ticks: 12,
+                        shaking: true,
+                        click_direction: Some(2),
+                        last_ring_timestamp: 90,
+                        nearby: Some(vec![7]),
+                        resonating: true,
+                        resonation_ticks: 3,
+                    };
+                    let gateway_n = EndGateway {
+                        age: 300,
+                        teleport_cooldown: 20,
+                    };
+                    let mut conduit_n = ConduitServer::default();
+                    conduit_n.target = Some(77);
+                    lp.lv.anims.shulkers =
+                        [([1, 2, 3], shulker_n.clone())].into_iter().collect();
+                    lp.lv.anims.bells = [([4, 5, 6], bell_n.clone())].into_iter().collect();
+                    lp.lv.anims.gateway_servers =
+                        [([7, 8, 9], gateway_n)].into_iter().collect();
+                    lp.lv.anims.conduit_servers =
+                        [([10, 11, 12], conduit_n)].into_iter().collect();
+                    let expected_kinds = vec![None, Some(Ticker::Bell), Some(Ticker::Conduit)];
+                    game.server.be_anims.kinds = expected_kinds.clone();
+
+                    let mut raids_n = Raids::default();
+                    let (id_n, _) = raids_n.create_or_extend([10, 64, 20], 2, Some(1), 11);
+                    raids_n.tick = 111;
+                    let nbt_n = raids_n.to_nbt();
+                    lp.lv.raiding.raids = raids_n;
+                    lp.lv.raiding.loaded = Some(Dim::Nether);
+                    lp.lv.raiding.unseeded = Some(vec![(id_n, 1)]);
+                    lp.lv.raiding.bar_hurts = [(id_n, 44)].into_iter().collect();
+                    lp.lv.raiding.homes = [(id_n, (111, Arc::new(vec![[1, 64, 2]])))]
                         .into_iter()
                         .collect();
-                    parked.server.sculk.index = Default::default();
-                    parked.server.sculk.index.insert((-4, 70, -5));
-                    parked.server.sculk.known = [(-4, -5)].into_iter().collect();
-                }
+                    game.server.raiding.0.patrol = PatrolSpawner { next_tick: 777 };
+                    game.server.raiding.0.siege.tonight = true;
+                    game.server.raiding.0.siege.zombies_to_spawn = 9;
+                    game.server.raiding.0.omen_position = Some([5, 65, 6]);
+                    game.server.raiding.0.omen_loaded = true;
 
-                let check_siblings = |g: &crate::game::ServerGame<'_>| {
-                    assert_eq!(g.server.creaking.hearts, vec![false, true, true]);
-                    assert_eq!(g.common.end.gateway_cooldown, 19);
-                    assert_eq!(g.common.end.gateways.len(), 1);
-                    let mut gw = g.common.end.gateways[&9];
-                    assert_eq!(
-                        gw.travel_with_delay(true, 23),
-                        Some(BlockPos::new(2, 64, 3))
-                    );
-                    assert_eq!(g.common.end.areas, vec![(7, 8)]);
-                    assert_eq!(g.common.end.tickets, vec![((9, 10), 40)]);
-                    assert_eq!(g.common.end.arrivals.len(), 1);
-                    assert_eq!(g.common.end.eyes.len(), 1);
-                    assert_eq!(g.common.end.eyes[0].id, 55);
-                    assert_eq!(g.common.end.flash.x_angle, 11.0);
-                    assert_eq!(g.common.end.flash.y_angle, 22.0);
-                    assert_eq!(g.common.end.flash.intensity(0.5), expected_flash_intensity);
-                    assert_eq!(g.server.portals.before.len(), 1);
-                    assert_eq!(
-                        g.server.portals.before.get(&11),
-                        Some(&Vec3::new(1.0, 2.0, 3.0))
-                    );
-                    assert_eq!(
-                        g.server.portals.carrying,
-                        vec![(Dim::Nether, 12, BlockPos::new(3, 65, 4))]
-                    );
-                    assert_eq!(
-                        g.server.portals.carried_motion.get(&12),
-                        Some(&Vec3::new(0.1, 0.2, 0.3))
-                    );
-                    assert_eq!(g.server.portals.carried_cooldown.get(&12), Some(&7));
-                    assert_eq!(
-                        g.server.portals.carried_at.get(&12),
-                        Some(&Vec3::new(3.5, 65.0, 4.5))
-                    );
-                    assert!(g.server.portals.loaded && g.server.portals.dirty);
-                    assert_eq!(g.server.be_anims.kinds, expected_kinds);
-                    assert_eq!(g.server.raiding.0.patrol.next_tick, 777);
-                    assert!(g.server.raiding.0.siege.tonight);
-                    assert_eq!(g.server.raiding.0.siege.zombies_to_spawn, 9);
-                    assert_eq!(g.server.raiding.0.omen_position, Some([5, 65, 6]));
-                    assert!(g.server.raiding.0.omen_loaded);
-                    assert_eq!(g.server.sculk.tracker.warning_level, 2);
-                    assert!(g.server.sculk.tables.built);
-                    assert_eq!(g.server.sculk.known_revision, Some(99));
-                    assert!(g.server.sculk.falling_items.contains(&101));
-                    assert_eq!(g.server.sculk.damaged.get(&14), Some(&500));
-                    assert_eq!(g.server.pl.sculk_last_health, Some(18.5));
-                    assert_eq!(g.server.sculk.actor, Some(Who::Player));
-                    assert_eq!(g.server.sculk.ticks, 77);
-                    assert!(g.server.sculk.tracker_loaded);
-                    assert_eq!(g.server.sculk.listeners, vec![3, 5]);
-                };
+                    lp.lv.sculk.index = Default::default();
+                    lp.lv.sculk.index.insert((2, 64, 3));
+                    lp.lv.sculk.known = [(2, 3)].into_iter().collect();
+                    game.server.sculk.tracker = WardenSpawnTracker {
+                        ticks_since_last_warning: 120,
+                        warning_level: 2,
+                        cooldown_ticks: 45,
+                    };
+                    game.server.sculk.tables.built = true;
+                    game.server.sculk.known_revision = Some(99);
+                    game.server.sculk.falling_items = [101].into_iter().collect();
+                    game.server.sculk.damaged = [(14, 500)].into_iter().collect();
+                    lp.pl.sculk_last_health = Some(18.5);
+                    game.server.sculk.actor = Some(Who::Player);
+                    game.server.sculk.ticks = 77;
+                    game.server.sculk.tracker_loaded = true;
+                    game.server.sculk.listeners = vec![3, 5];
 
-                // First transition: Nether -> Overworld through production enter_level / swap_level.
-                game.enter_level(Dim::Overworld).unwrap();
-                assert_eq!(game.lv.dim, Dim::Overworld);
-                check_siblings(game);
+                    // Populate parked (Overworld) per-level bundles.
+                    let shulker_ow = Shulker {
+                        open_count: 1,
+                        status: ShulkerStatus::Opened,
+                        progress: 1.0,
+                        progress_old: 1.0,
+                    };
+                    let bell_ow = Bell {
+                        ticks: 5,
+                        shaking: false,
+                        click_direction: None,
+                        last_ring_timestamp: 200,
+                        nearby: None,
+                        resonating: false,
+                        resonation_ticks: 0,
+                    };
+                    let gateway_ow = EndGateway {
+                        age: 40,
+                        teleport_cooldown: 8,
+                    };
+                    let mut conduit_ow = ConduitServer::default();
+                    conduit_ow.target = Some(88);
+                    let mut raids_ow = Raids::default();
+                    raids_ow.next_id = 5;
+                    let (id_ow, _) = raids_ow.create_or_extend([-30, 70, 40], 3, Some(2), 22);
+                    raids_ow.tick = 222;
+                    let nbt_ow = raids_ow.to_nbt();
+                    {
+                        let parked = game.server.levels.0.parked_mut(Dim::Overworld).unwrap();
+                        parked.server.creaking.scanned = [(-1, -2)].into_iter().collect();
+                        parked.server.creaking.unscanned = [(-3, -4)].into_iter().collect();
+                        parked.server.creaking.revision = Some(202);
+                        parked.lv.end = EndLevelState::new(Some(terrain_ow.clone()));
+                        parked.server.portal_states.entities = [(
+                            202,
+                            PortalState {
+                                cooldown: 33,
+                                process: None,
+                            },
+                        )]
+                        .into_iter()
+                        .collect();
+                        parked.server.anims.shulkers =
+                            [([-1, -2, -3], shulker_ow.clone())].into_iter().collect();
+                        parked.server.anims.bells =
+                            [([-4, -5, -6], bell_ow.clone())].into_iter().collect();
+                        parked.server.anims.gateway_servers =
+                            [([-7, -8, -9], gateway_ow)].into_iter().collect();
+                        parked.server.anims.conduit_servers =
+                            [([-10, -11, -12], conduit_ow)].into_iter().collect();
+                        parked.server.raiding.raids = raids_ow;
+                        parked.server.raiding.loaded = Some(Dim::Overworld);
+                        parked.server.raiding.unseeded = Some(vec![(id_ow, 2)]);
+                        parked.server.raiding.bar_hurts = [(id_ow, 66)].into_iter().collect();
+                        parked.server.raiding.homes = [(id_ow, (222, Arc::new(vec![[-5, 64, -6]])))]
+                            .into_iter()
+                            .collect();
+                        parked.server.sculk.index = Default::default();
+                        parked.server.sculk.index.insert((-4, 70, -5));
+                        parked.server.sculk.known = [(-4, -5)].into_iter().collect();
+                    }
 
-                assert_eq!(game.server.lv.creaking.scanned.len(), 1);
-                assert!(game.server.lv.creaking.scanned.contains(&(-1, -2)));
-                assert_eq!(game.server.lv.creaking.unscanned.len(), 1);
-                assert!(game.server.lv.creaking.unscanned.contains(&(-3, -4)));
-                assert_eq!(game.server.lv.creaking.revision, Some(202));
-                assert!(Arc::ptr_eq(
-                    &game.common.lv.end.locator().unwrap(),
-                    &terrain_ow
-                ));
-                assert_eq!(game.server.lv.portal_states.entities.len(), 1);
-                assert_eq!(game.server.lv.portal_states.entities[&202].cooldown, 33);
-                assert!(
-                    game.server.lv.portal_states.entities[&202]
-                        .process
-                        .is_none()
-                );
-                assert_eq!(game.server.lv.anims.shulkers.len(), 1);
-                assert_eq!(game.server.lv.anims.shulkers[&[-1, -2, -3]], shulker_ow);
-                assert_eq!(game.server.lv.anims.bells.len(), 1);
-                assert_eq!(game.server.lv.anims.bells[&[-4, -5, -6]], bell_ow);
-                assert_eq!(game.server.lv.anims.gateway_servers.len(), 1);
-                assert_eq!(
-                    game.server.lv.anims.gateway_servers[&[-7, -8, -9]],
-                    gateway_ow
-                );
-                assert_eq!(game.server.lv.anims.conduit_servers.len(), 1);
-                assert_eq!(
-                    game.server.lv.anims.conduit_servers[&[-10, -11, -12]].target,
-                    Some(88)
-                );
-                assert_eq!(game.server.lv.raiding.raids.to_nbt(), nbt_ow);
-                assert_eq!(game.server.lv.raiding.loaded, Some(Dim::Overworld));
-                assert_eq!(
-                    game.server.lv.raiding.unseeded.as_deref(),
-                    Some(&[(id_ow, 2)][..])
-                );
-                assert_eq!(game.server.lv.raiding.bar_hurts.len(), 1);
-                assert_eq!(game.server.lv.raiding.bar_hurts.get(&id_ow), Some(&66));
-                assert_eq!(game.server.lv.raiding.homes.len(), 1);
-                assert_eq!(game.server.lv.raiding.homes[&id_ow].0, 222);
-                assert_eq!(
-                    game.server.lv.raiding.homes[&id_ow].1.as_slice(),
-                    &[[-5, 64, -6]]
-                );
-                assert_eq!(game.server.lv.sculk.index.order, vec![(-4, 70, -5)]);
-                assert_eq!(game.server.lv.sculk.known.len(), 1);
-                assert!(game.server.lv.sculk.known.contains(&(-4, -5)));
-                assert_eq!(
-                    game.server
-                        .lv
-                        .chunk_ticking
-                        .tickets
-                        .portal_tickets()
-                        .iter()
-                        .map(|t| t.chunk)
-                        .collect::<Vec<_>>(),
-                    vec![(-2, -3)]
-                );
-                assert_eq!(
-                    game.server
-                        .lv
-                        .chunk_ticking
-                        .tickets
-                        .spawn_areas()
-                        .map(|(c, _)| c)
-                        .collect::<Vec<_>>(),
-                    vec![(-4, -5)]
-                );
-                let ow_after_first = built_mask(
-                    &mut game.server.lv.chunk_ticking.random_tick_sections,
-                    (-7, -8),
-                    &chunk_ow,
-                    game.common.res.facts(),
-                    game.common.res.behaviours(),
-                );
-                assert!(Rc::ptr_eq(&ow_after_first, &mask_ow));
-                assert_eq!(
-                    game.server.lv.knot_state.knot_ids.get(&[-1, 70, -2]),
-                    Some(&402)
-                );
-                assert_eq!(game.server.lv.knot_state.knot_ids.len(), 1);
-                assert_eq!(game.server.lv.knot_state.broken_knots, vec![[-3, 71, -4]]);
-                assert_eq!(
-                    game.server.lv.knot_state.broken_knots.as_ptr(),
-                    ow_broken_ptr
-                );
-                assert_eq!(
-                    game.server.lv.lan_queues.block_events,
-                    vec![([-5, 72, -6], 4, 5, 6)]
-                );
-                assert_eq!(
-                    game.server.lv.lan_queues.block_events.as_ptr(),
-                    ow_block_events_ptr
-                );
-                assert_eq!(game.server.lv.lan_queues.entity_events, vec![(602, 7)]);
-                assert_eq!(
-                    game.server.lv.lan_queues.entity_events.as_ptr(),
-                    ow_entity_events_ptr
-                );
-                assert_eq!(
-                    game.server.lv.lan_queues.critical_hits,
-                    vec![(None, 602, false)]
-                );
-                assert_eq!(
-                    game.server.lv.lan_queues.critical_hits.as_ptr(),
-                    ow_crit_ptr
-                );
+                    let check_siblings = |g: &crate::game::ServerGame<'_>| {
+                        assert_eq!(g.server.creaking.hearts, vec![false, true, true]);
+                        assert_eq!(g.common.end.gateway_cooldown, 19);
+                        assert_eq!(g.common.end.gateways.len(), 1);
+                        let mut gw = g.common.end.gateways[&9];
+                        assert_eq!(
+                            gw.travel_with_delay(true, 23),
+                            Some(BlockPos::new(2, 64, 3))
+                        );
+                        assert_eq!(g.common.end.areas, vec![(7, 8)]);
+                        assert_eq!(g.common.end.tickets, vec![((9, 10), 40)]);
+                        assert_eq!(g.common.end.arrivals.len(), 1);
+                        assert_eq!(g.common.end.eyes.len(), 1);
+                        assert_eq!(g.common.end.eyes[0].id, 55);
+                        assert_eq!(g.common.end.flash.x_angle, 11.0);
+                        assert_eq!(g.common.end.flash.y_angle, 22.0);
+                        assert_eq!(g.common.end.flash.intensity(0.5), expected_flash_intensity);
+                        assert_eq!(g.server.portals.before.len(), 1);
+                        assert_eq!(
+                            g.server.portals.before.get(&11),
+                            Some(&Vec3::new(1.0, 2.0, 3.0))
+                        );
+                        assert_eq!(
+                            g.server.portals.carrying,
+                            vec![(Dim::Nether, 12, BlockPos::new(3, 65, 4))]
+                        );
+                        assert_eq!(
+                            g.server.portals.carried_motion.get(&12),
+                            Some(&Vec3::new(0.1, 0.2, 0.3))
+                        );
+                        assert_eq!(g.server.portals.carried_cooldown.get(&12), Some(&7));
+                        assert_eq!(
+                            g.server.portals.carried_at.get(&12),
+                            Some(&Vec3::new(3.5, 65.0, 4.5))
+                        );
+                        assert!(g.server.portals.loaded && g.server.portals.dirty);
+                        assert_eq!(g.server.be_anims.kinds, expected_kinds);
+                        assert_eq!(g.server.raiding.0.patrol.next_tick, 777);
+                        assert!(g.server.raiding.0.siege.tonight);
+                        assert_eq!(g.server.raiding.0.siege.zombies_to_spawn, 9);
+                        assert_eq!(g.server.raiding.0.omen_position, Some([5, 65, 6]));
+                        assert!(g.server.raiding.0.omen_loaded);
+                        assert_eq!(g.server.sculk.tracker.warning_level, 2);
+                        assert!(g.server.sculk.tables.built);
+                        assert_eq!(g.server.sculk.known_revision, Some(99));
+                        assert!(g.server.sculk.falling_items.contains(&101));
+                        assert_eq!(g.server.sculk.damaged.get(&14), Some(&500));
+                        assert_eq!(g.server.pl.sculk_last_health, Some(18.5));
+                        assert_eq!(g.server.sculk.actor, Some(Who::Player));
+                        assert_eq!(g.server.sculk.ticks, 77);
+                        assert!(g.server.sculk.tracker_loaded);
+                        assert_eq!(g.server.sculk.listeners, vec![3, 5]);
+                    };
 
-                {
-                    let parked_n = game.server.levels.0.parked.get(&Dim::Nether).unwrap();
-                    assert_eq!(parked_n.server.creaking.scanned.len(), 1);
-                    assert!(parked_n.server.creaking.scanned.contains(&(10, 11)));
-                    assert_eq!(parked_n.server.creaking.unscanned.len(), 1);
-                    assert!(parked_n.server.creaking.unscanned.contains(&(12, 13)));
-                    assert_eq!(parked_n.server.creaking.revision, Some(101));
+                    // First transition: Nether -> Overworld through production enter_level / swap_level.
+                    game.enter_level(lp, Dim::Overworld).unwrap();
+                    assert_eq!(lp.common.lv.dim, Dim::Overworld);
+                    check_siblings(game);
+
+                    assert_eq!(lp.lv.creaking.scanned.len(), 1);
+                    assert!(lp.lv.creaking.scanned.contains(&(-1, -2)));
+                    assert_eq!(lp.lv.creaking.unscanned.len(), 1);
+                    assert!(lp.lv.creaking.unscanned.contains(&(-3, -4)));
+                    assert_eq!(lp.lv.creaking.revision, Some(202));
                     assert!(Arc::ptr_eq(
-                        &parked_n.lv.end.locator().unwrap(),
+                        &lp.common.lv.end.locator().unwrap(),
+                        &terrain_ow
+                    ));
+                    assert_eq!(lp.lv.portal_states.entities.len(), 1);
+                    assert_eq!(lp.lv.portal_states.entities[&202].cooldown, 33);
+                    assert!(
+                        lp.lv.portal_states.entities[&202]
+                            .process
+                            .is_none()
+                    );
+                    assert_eq!(lp.lv.anims.shulkers.len(), 1);
+                    assert_eq!(lp.lv.anims.shulkers[&[-1, -2, -3]], shulker_ow);
+                    assert_eq!(lp.lv.anims.bells.len(), 1);
+                    assert_eq!(lp.lv.anims.bells[&[-4, -5, -6]], bell_ow);
+                    assert_eq!(lp.lv.anims.gateway_servers.len(), 1);
+                    assert_eq!(
+                        lp.lv.anims.gateway_servers[&[-7, -8, -9]],
+                        gateway_ow
+                    );
+                    assert_eq!(lp.lv.anims.conduit_servers.len(), 1);
+                    assert_eq!(
+                        lp.lv.anims.conduit_servers[&[-10, -11, -12]].target,
+                        Some(88)
+                    );
+                    assert_eq!(lp.lv.raiding.raids.to_nbt(), nbt_ow);
+                    assert_eq!(lp.lv.raiding.loaded, Some(Dim::Overworld));
+                    assert_eq!(
+                        lp.lv.raiding.unseeded.as_deref(),
+                        Some(&[(id_ow, 2)][..])
+                    );
+                    assert_eq!(lp.lv.raiding.bar_hurts.len(), 1);
+                    assert_eq!(lp.lv.raiding.bar_hurts.get(&id_ow), Some(&66));
+                    assert_eq!(lp.lv.raiding.homes.len(), 1);
+                    assert_eq!(lp.lv.raiding.homes[&id_ow].0, 222);
+                    assert_eq!(
+                        lp.lv.raiding.homes[&id_ow].1.as_slice(),
+                        &[[-5, 64, -6]]
+                    );
+                    assert_eq!(lp.lv.sculk.index.order, vec![(-4, 70, -5)]);
+                    assert_eq!(lp.lv.sculk.known.len(), 1);
+                    assert!(lp.lv.sculk.known.contains(&(-4, -5)));
+                    assert_eq!(
+                        lp
+                            .lv
+                            .chunk_ticking
+                            .tickets
+                            .portal_tickets()
+                            .iter()
+                            .map(|t| t.chunk)
+                            .collect::<Vec<_>>(),
+                        vec![(-2, -3)]
+                    );
+                    assert_eq!(
+                        lp
+                            .lv
+                            .chunk_ticking
+                            .tickets
+                            .spawn_areas()
+                            .map(|(c, _)| c)
+                            .collect::<Vec<_>>(),
+                        vec![(-4, -5)]
+                    );
+                    let ow_after_first = built_mask(
+                        &mut lp.lv.chunk_ticking.random_tick_sections,
+                        (-7, -8),
+                        &chunk_ow,
+                        game.common.res.facts(),
+                        game.common.res.behaviours(),
+                    );
+                    assert!(Rc::ptr_eq(&ow_after_first, &mask_ow));
+                    assert_eq!(
+                        lp.lv.knot_state.knot_ids.get(&[-1, 70, -2]),
+                        Some(&402)
+                    );
+                    assert_eq!(lp.lv.knot_state.knot_ids.len(), 1);
+                    assert_eq!(lp.lv.knot_state.broken_knots, vec![[-3, 71, -4]]);
+                    assert_eq!(
+                        lp.lv.knot_state.broken_knots.as_ptr(),
+                        ow_broken_ptr
+                    );
+                    assert_eq!(
+                        lp.lv.lan_queues.block_events,
+                        vec![([-5, 72, -6], 4, 5, 6)]
+                    );
+                    assert_eq!(
+                        lp.lv.lan_queues.block_events.as_ptr(),
+                        ow_block_events_ptr
+                    );
+                    assert_eq!(lp.lv.lan_queues.entity_events, vec![(602, 7)]);
+                    assert_eq!(
+                        lp.lv.lan_queues.entity_events.as_ptr(),
+                        ow_entity_events_ptr
+                    );
+                    assert_eq!(
+                        lp.lv.lan_queues.critical_hits,
+                        vec![(None, 602, false)]
+                    );
+                    assert_eq!(
+                        lp.lv.lan_queues.critical_hits.as_ptr(),
+                        ow_crit_ptr
+                    );
+
+                    {
+                        let parked_n = game.server.levels.0.parked.get(&Dim::Nether).unwrap();
+                        assert_eq!(parked_n.server.creaking.scanned.len(), 1);
+                        assert!(parked_n.server.creaking.scanned.contains(&(10, 11)));
+                        assert_eq!(parked_n.server.creaking.unscanned.len(), 1);
+                        assert!(parked_n.server.creaking.unscanned.contains(&(12, 13)));
+                        assert_eq!(parked_n.server.creaking.revision, Some(101));
+                        assert!(Arc::ptr_eq(
+                            &parked_n.lv.end.locator().unwrap(),
+                            &terrain_nether
+                        ));
+                        assert!(
+                            game.server
+                                .levels
+                                .0
+                                .parked_terrains()
+                                .any(|t| Arc::ptr_eq(&t, &terrain_nether))
+                        );
+                        assert_eq!(parked_n.server.portal_states.entities.len(), 1);
+                        let ps_n = &parked_n.server.portal_states.entities[&101];
+                        assert_eq!(ps_n.cooldown, 250);
+                        assert_eq!(
+                            ps_n.process.as_ref().map(|p| p.entry),
+                            Some(BlockPos::new(1, 64, 2))
+                        );
+                        assert_eq!(parked_n.server.anims.shulkers.len(), 1);
+                        assert_eq!(parked_n.server.anims.shulkers[&[1, 2, 3]], shulker_n);
+                        assert_eq!(parked_n.server.anims.bells.len(), 1);
+                        assert_eq!(parked_n.server.anims.bells[&[4, 5, 6]], bell_n);
+                        assert_eq!(parked_n.server.anims.gateway_servers.len(), 1);
+                        assert_eq!(parked_n.server.anims.gateway_servers[&[7, 8, 9]], gateway_n);
+                        assert_eq!(parked_n.server.anims.conduit_servers.len(), 1);
+                        assert_eq!(
+                            parked_n.server.anims.conduit_servers[&[10, 11, 12]].target,
+                            Some(77)
+                        );
+                        assert_eq!(parked_n.server.raiding.raids.to_nbt(), nbt_n);
+                        assert_eq!(parked_n.server.raiding.loaded, Some(Dim::Nether));
+                        assert_eq!(
+                            parked_n.server.raiding.unseeded.as_deref(),
+                            Some(&[(id_n, 1)][..])
+                        );
+                        assert_eq!(parked_n.server.raiding.bar_hurts.len(), 1);
+                        assert_eq!(parked_n.server.raiding.bar_hurts.get(&id_n), Some(&44));
+                        assert_eq!(parked_n.server.raiding.homes.len(), 1);
+                        assert_eq!(parked_n.server.raiding.homes[&id_n].0, 111);
+                        assert_eq!(
+                            parked_n.server.raiding.homes[&id_n].1.as_slice(),
+                            &[[1, 64, 2]]
+                        );
+                        assert_eq!(parked_n.server.sculk.index.order, vec![(2, 64, 3)]);
+                        assert_eq!(parked_n.server.sculk.known.len(), 1);
+                        assert!(parked_n.server.sculk.known.contains(&(2, 3)));
+                        assert_eq!(
+                            parked_n
+                                .server
+                                .chunk_ticking
+                                .tickets
+                                .portal_tickets()
+                                .iter()
+                                .map(|t| t.chunk)
+                                .collect::<Vec<_>>(),
+                            vec![(6, 7)]
+                        );
+                        assert_eq!(
+                            parked_n
+                                .server
+                                .chunk_ticking
+                                .tickets
+                                .spawn_areas()
+                                .map(|(c, _)| c)
+                                .collect::<Vec<_>>(),
+                            vec![(8, 9)]
+                        );
+                        assert_eq!(
+                            parked_n.server.knot_state.knot_ids.get(&[1, 64, 2]),
+                            Some(&301)
+                        );
+                        assert_eq!(parked_n.server.knot_state.knot_ids.len(), 1);
+                        assert_eq!(parked_n.server.knot_state.broken_knots, vec![[3, 65, 4]]);
+                        assert_eq!(
+                            parked_n.server.knot_state.broken_knots.as_ptr(),
+                            n_broken_ptr
+                        );
+                        assert_eq!(
+                            parked_n.server.lan_queues.block_events,
+                            vec![([5, 66, 6], 1, 2, 3)]
+                        );
+                        assert_eq!(
+                            parked_n.server.lan_queues.block_events.as_ptr(),
+                            n_block_events_ptr
+                        );
+                        assert_eq!(parked_n.server.lan_queues.entity_events, vec![(501, 2)]);
+                        assert_eq!(
+                            parked_n.server.lan_queues.entity_events.as_ptr(),
+                            n_entity_events_ptr
+                        );
+                        assert_eq!(
+                            parked_n.server.lan_queues.critical_hits,
+                            vec![(Some(9), 501, true)]
+                        );
+                        assert_eq!(
+                            parked_n.server.lan_queues.critical_hits.as_ptr(),
+                            n_crit_ptr
+                        );
+                    }
+
+                    // Return transition: Overworld -> Nether restores both sides completely.
+                    game.enter_level(lp, Dim::Nether).unwrap();
+                    assert_eq!(lp.common.lv.dim, Dim::Nether);
+                    check_siblings(game);
+
+                    assert_eq!(lp.lv.creaking.scanned.len(), 1);
+                    assert!(lp.lv.creaking.scanned.contains(&(10, 11)));
+                    assert_eq!(lp.lv.creaking.unscanned.len(), 1);
+                    assert!(lp.lv.creaking.unscanned.contains(&(12, 13)));
+                    assert_eq!(lp.lv.creaking.revision, Some(101));
+                    assert!(Arc::ptr_eq(
+                        &lp.common.lv.end.locator().unwrap(),
                         &terrain_nether
                     ));
-                    assert!(
-                        game.server
-                            .levels
-                            .0
-                            .parked_terrains()
-                            .any(|t| Arc::ptr_eq(&t, &terrain_nether))
-                    );
-                    assert_eq!(parked_n.server.portal_states.entities.len(), 1);
-                    let ps_n = &parked_n.server.portal_states.entities[&101];
+                    assert_eq!(lp.lv.portal_states.entities.len(), 1);
+                    let ps_n = &lp.lv.portal_states.entities[&101];
                     assert_eq!(ps_n.cooldown, 250);
                     assert_eq!(
                         ps_n.process.as_ref().map(|p| p.entry),
                         Some(BlockPos::new(1, 64, 2))
                     );
-                    assert_eq!(parked_n.server.anims.shulkers.len(), 1);
-                    assert_eq!(parked_n.server.anims.shulkers[&[1, 2, 3]], shulker_n);
-                    assert_eq!(parked_n.server.anims.bells.len(), 1);
-                    assert_eq!(parked_n.server.anims.bells[&[4, 5, 6]], bell_n);
-                    assert_eq!(parked_n.server.anims.gateway_servers.len(), 1);
-                    assert_eq!(parked_n.server.anims.gateway_servers[&[7, 8, 9]], gateway_n);
-                    assert_eq!(parked_n.server.anims.conduit_servers.len(), 1);
+                    assert_eq!(lp.lv.anims.shulkers.len(), 1);
+                    assert_eq!(lp.lv.anims.shulkers[&[1, 2, 3]], shulker_n);
+                    assert_eq!(lp.lv.anims.bells.len(), 1);
+                    assert_eq!(lp.lv.anims.bells[&[4, 5, 6]], bell_n);
+                    assert_eq!(lp.lv.anims.gateway_servers.len(), 1);
+                    assert_eq!(lp.lv.anims.gateway_servers[&[7, 8, 9]], gateway_n);
+                    assert_eq!(lp.lv.anims.conduit_servers.len(), 1);
                     assert_eq!(
-                        parked_n.server.anims.conduit_servers[&[10, 11, 12]].target,
+                        lp.lv.anims.conduit_servers[&[10, 11, 12]].target,
                         Some(77)
                     );
-                    assert_eq!(parked_n.server.raiding.raids.to_nbt(), nbt_n);
-                    assert_eq!(parked_n.server.raiding.loaded, Some(Dim::Nether));
+                    assert_eq!(lp.lv.raiding.raids.to_nbt(), nbt_n);
+                    assert_eq!(lp.lv.raiding.loaded, Some(Dim::Nether));
                     assert_eq!(
-                        parked_n.server.raiding.unseeded.as_deref(),
+                        lp.lv.raiding.unseeded.as_deref(),
                         Some(&[(id_n, 1)][..])
                     );
-                    assert_eq!(parked_n.server.raiding.bar_hurts.len(), 1);
-                    assert_eq!(parked_n.server.raiding.bar_hurts.get(&id_n), Some(&44));
-                    assert_eq!(parked_n.server.raiding.homes.len(), 1);
-                    assert_eq!(parked_n.server.raiding.homes[&id_n].0, 111);
+                    assert_eq!(lp.lv.raiding.bar_hurts.len(), 1);
+                    assert_eq!(lp.lv.raiding.bar_hurts.get(&id_n), Some(&44));
+                    assert_eq!(lp.lv.raiding.homes.len(), 1);
+                    assert_eq!(lp.lv.raiding.homes[&id_n].0, 111);
                     assert_eq!(
-                        parked_n.server.raiding.homes[&id_n].1.as_slice(),
+                        lp.lv.raiding.homes[&id_n].1.as_slice(),
                         &[[1, 64, 2]]
                     );
-                    assert_eq!(parked_n.server.sculk.index.order, vec![(2, 64, 3)]);
-                    assert_eq!(parked_n.server.sculk.known.len(), 1);
-                    assert!(parked_n.server.sculk.known.contains(&(2, 3)));
+                    assert_eq!(lp.lv.sculk.index.order, vec![(2, 64, 3)]);
+                    assert_eq!(lp.lv.sculk.known.len(), 1);
+                    assert!(lp.lv.sculk.known.contains(&(2, 3)));
                     assert_eq!(
-                        parked_n
-                            .server
+                        lp
+                            .lv
                             .chunk_ticking
                             .tickets
                             .portal_tickets()
@@ -3773,8 +3887,8 @@ mod tests {
                         vec![(6, 7)]
                     );
                     assert_eq!(
-                        parked_n
-                            .server
+                        lp
+                            .lv
                             .chunk_ticking
                             .tickets
                             .spawn_areas()
@@ -3782,246 +3896,144 @@ mod tests {
                             .collect::<Vec<_>>(),
                         vec![(8, 9)]
                     );
+                    let n_after_return = built_mask(
+                        &mut lp.lv.chunk_ticking.random_tick_sections,
+                        (3, 4),
+                        &chunk_n,
+                        game.common.res.facts(),
+                        game.common.res.behaviours(),
+                    );
+                    assert!(Rc::ptr_eq(&n_after_return, &mask_n));
                     assert_eq!(
-                        parked_n.server.knot_state.knot_ids.get(&[1, 64, 2]),
+                        lp.lv.knot_state.knot_ids.get(&[1, 64, 2]),
                         Some(&301)
                     );
-                    assert_eq!(parked_n.server.knot_state.knot_ids.len(), 1);
-                    assert_eq!(parked_n.server.knot_state.broken_knots, vec![[3, 65, 4]]);
+                    assert_eq!(lp.lv.knot_state.knot_ids.len(), 1);
+                    assert_eq!(lp.lv.knot_state.broken_knots, vec![[3, 65, 4]]);
                     assert_eq!(
-                        parked_n.server.knot_state.broken_knots.as_ptr(),
+                        lp.lv.knot_state.broken_knots.as_ptr(),
                         n_broken_ptr
                     );
                     assert_eq!(
-                        parked_n.server.lan_queues.block_events,
+                        lp.lv.lan_queues.block_events,
                         vec![([5, 66, 6], 1, 2, 3)]
                     );
                     assert_eq!(
-                        parked_n.server.lan_queues.block_events.as_ptr(),
+                        lp.lv.lan_queues.block_events.as_ptr(),
                         n_block_events_ptr
                     );
-                    assert_eq!(parked_n.server.lan_queues.entity_events, vec![(501, 2)]);
+                    assert_eq!(lp.lv.lan_queues.entity_events, vec![(501, 2)]);
                     assert_eq!(
-                        parked_n.server.lan_queues.entity_events.as_ptr(),
+                        lp.lv.lan_queues.entity_events.as_ptr(),
                         n_entity_events_ptr
                     );
                     assert_eq!(
-                        parked_n.server.lan_queues.critical_hits,
+                        lp.lv.lan_queues.critical_hits,
                         vec![(Some(9), 501, true)]
                     );
-                    assert_eq!(
-                        parked_n.server.lan_queues.critical_hits.as_ptr(),
-                        n_crit_ptr
+                    assert_eq!(lp.lv.lan_queues.critical_hits.as_ptr(), n_crit_ptr);
+
+                    let parked_ow = game.server.levels.0.parked.get(&Dim::Overworld).unwrap();
+                    assert_eq!(parked_ow.server.creaking.scanned.len(), 1);
+                    assert!(parked_ow.server.creaking.scanned.contains(&(-1, -2)));
+                    assert_eq!(parked_ow.server.creaking.unscanned.len(), 1);
+                    assert!(parked_ow.server.creaking.unscanned.contains(&(-3, -4)));
+                    assert_eq!(parked_ow.server.creaking.revision, Some(202));
+                    assert!(Arc::ptr_eq(
+                        &parked_ow.lv.end.locator().unwrap(),
+                        &terrain_ow
+                    ));
+                    assert_eq!(parked_ow.server.portal_states.entities.len(), 1);
+                    assert_eq!(parked_ow.server.portal_states.entities[&202].cooldown, 33);
+                    assert!(
+                        parked_ow.server.portal_states.entities[&202]
+                            .process
+                            .is_none()
                     );
-                }
-
-                // Return transition: Overworld -> Nether restores both sides completely.
-                game.enter_level(Dim::Nether).unwrap();
-                assert_eq!(game.lv.dim, Dim::Nether);
-                check_siblings(game);
-
-                assert_eq!(game.server.lv.creaking.scanned.len(), 1);
-                assert!(game.server.lv.creaking.scanned.contains(&(10, 11)));
-                assert_eq!(game.server.lv.creaking.unscanned.len(), 1);
-                assert!(game.server.lv.creaking.unscanned.contains(&(12, 13)));
-                assert_eq!(game.server.lv.creaking.revision, Some(101));
-                assert!(Arc::ptr_eq(
-                    &game.common.lv.end.locator().unwrap(),
-                    &terrain_nether
-                ));
-                assert_eq!(game.server.lv.portal_states.entities.len(), 1);
-                let ps_n = &game.server.lv.portal_states.entities[&101];
-                assert_eq!(ps_n.cooldown, 250);
-                assert_eq!(
-                    ps_n.process.as_ref().map(|p| p.entry),
-                    Some(BlockPos::new(1, 64, 2))
-                );
-                assert_eq!(game.server.lv.anims.shulkers.len(), 1);
-                assert_eq!(game.server.lv.anims.shulkers[&[1, 2, 3]], shulker_n);
-                assert_eq!(game.server.lv.anims.bells.len(), 1);
-                assert_eq!(game.server.lv.anims.bells[&[4, 5, 6]], bell_n);
-                assert_eq!(game.server.lv.anims.gateway_servers.len(), 1);
-                assert_eq!(game.server.lv.anims.gateway_servers[&[7, 8, 9]], gateway_n);
-                assert_eq!(game.server.lv.anims.conduit_servers.len(), 1);
-                assert_eq!(
-                    game.server.lv.anims.conduit_servers[&[10, 11, 12]].target,
-                    Some(77)
-                );
-                assert_eq!(game.server.lv.raiding.raids.to_nbt(), nbt_n);
-                assert_eq!(game.server.lv.raiding.loaded, Some(Dim::Nether));
-                assert_eq!(
-                    game.server.lv.raiding.unseeded.as_deref(),
-                    Some(&[(id_n, 1)][..])
-                );
-                assert_eq!(game.server.lv.raiding.bar_hurts.len(), 1);
-                assert_eq!(game.server.lv.raiding.bar_hurts.get(&id_n), Some(&44));
-                assert_eq!(game.server.lv.raiding.homes.len(), 1);
-                assert_eq!(game.server.lv.raiding.homes[&id_n].0, 111);
-                assert_eq!(
-                    game.server.lv.raiding.homes[&id_n].1.as_slice(),
-                    &[[1, 64, 2]]
-                );
-                assert_eq!(game.server.lv.sculk.index.order, vec![(2, 64, 3)]);
-                assert_eq!(game.server.lv.sculk.known.len(), 1);
-                assert!(game.server.lv.sculk.known.contains(&(2, 3)));
-                assert_eq!(
-                    game.server
-                        .lv
-                        .chunk_ticking
-                        .tickets
-                        .portal_tickets()
-                        .iter()
-                        .map(|t| t.chunk)
-                        .collect::<Vec<_>>(),
-                    vec![(6, 7)]
-                );
-                assert_eq!(
-                    game.server
-                        .lv
-                        .chunk_ticking
-                        .tickets
-                        .spawn_areas()
-                        .map(|(c, _)| c)
-                        .collect::<Vec<_>>(),
-                    vec![(8, 9)]
-                );
-                let n_after_return = built_mask(
-                    &mut game.server.lv.chunk_ticking.random_tick_sections,
-                    (3, 4),
-                    &chunk_n,
-                    game.common.res.facts(),
-                    game.common.res.behaviours(),
-                );
-                assert!(Rc::ptr_eq(&n_after_return, &mask_n));
-                assert_eq!(
-                    game.server.lv.knot_state.knot_ids.get(&[1, 64, 2]),
-                    Some(&301)
-                );
-                assert_eq!(game.server.lv.knot_state.knot_ids.len(), 1);
-                assert_eq!(game.server.lv.knot_state.broken_knots, vec![[3, 65, 4]]);
-                assert_eq!(
-                    game.server.lv.knot_state.broken_knots.as_ptr(),
-                    n_broken_ptr
-                );
-                assert_eq!(
-                    game.server.lv.lan_queues.block_events,
-                    vec![([5, 66, 6], 1, 2, 3)]
-                );
-                assert_eq!(
-                    game.server.lv.lan_queues.block_events.as_ptr(),
-                    n_block_events_ptr
-                );
-                assert_eq!(game.server.lv.lan_queues.entity_events, vec![(501, 2)]);
-                assert_eq!(
-                    game.server.lv.lan_queues.entity_events.as_ptr(),
-                    n_entity_events_ptr
-                );
-                assert_eq!(
-                    game.server.lv.lan_queues.critical_hits,
-                    vec![(Some(9), 501, true)]
-                );
-                assert_eq!(game.server.lv.lan_queues.critical_hits.as_ptr(), n_crit_ptr);
-
-                let parked_ow = game.server.levels.0.parked.get(&Dim::Overworld).unwrap();
-                assert_eq!(parked_ow.server.creaking.scanned.len(), 1);
-                assert!(parked_ow.server.creaking.scanned.contains(&(-1, -2)));
-                assert_eq!(parked_ow.server.creaking.unscanned.len(), 1);
-                assert!(parked_ow.server.creaking.unscanned.contains(&(-3, -4)));
-                assert_eq!(parked_ow.server.creaking.revision, Some(202));
-                assert!(Arc::ptr_eq(
-                    &parked_ow.lv.end.locator().unwrap(),
-                    &terrain_ow
-                ));
-                assert_eq!(parked_ow.server.portal_states.entities.len(), 1);
-                assert_eq!(parked_ow.server.portal_states.entities[&202].cooldown, 33);
-                assert!(
-                    parked_ow.server.portal_states.entities[&202]
-                        .process
-                        .is_none()
-                );
-                assert_eq!(parked_ow.server.anims.shulkers.len(), 1);
-                assert_eq!(parked_ow.server.anims.shulkers[&[-1, -2, -3]], shulker_ow);
-                assert_eq!(parked_ow.server.anims.bells.len(), 1);
-                assert_eq!(parked_ow.server.anims.bells[&[-4, -5, -6]], bell_ow);
-                assert_eq!(parked_ow.server.anims.gateway_servers.len(), 1);
-                assert_eq!(
-                    parked_ow.server.anims.gateway_servers[&[-7, -8, -9]],
-                    gateway_ow
-                );
-                assert_eq!(parked_ow.server.anims.conduit_servers.len(), 1);
-                assert_eq!(
-                    parked_ow.server.anims.conduit_servers[&[-10, -11, -12]].target,
-                    Some(88)
-                );
-                assert_eq!(parked_ow.server.raiding.raids.to_nbt(), nbt_ow);
-                assert_eq!(parked_ow.server.raiding.loaded, Some(Dim::Overworld));
-                assert_eq!(
-                    parked_ow.server.raiding.unseeded.as_deref(),
-                    Some(&[(id_ow, 2)][..])
-                );
-                assert_eq!(parked_ow.server.raiding.bar_hurts.len(), 1);
-                assert_eq!(parked_ow.server.raiding.bar_hurts.get(&id_ow), Some(&66));
-                assert_eq!(parked_ow.server.raiding.homes.len(), 1);
-                assert_eq!(parked_ow.server.raiding.homes[&id_ow].0, 222);
-                assert_eq!(
-                    parked_ow.server.raiding.homes[&id_ow].1.as_slice(),
-                    &[[-5, 64, -6]]
-                );
-                assert_eq!(parked_ow.server.sculk.index.order, vec![(-4, 70, -5)]);
-                assert_eq!(parked_ow.server.sculk.known.len(), 1);
-                assert!(parked_ow.server.sculk.known.contains(&(-4, -5)));
-                assert_eq!(
-                    parked_ow
-                        .server
-                        .chunk_ticking
-                        .tickets
-                        .portal_tickets()
-                        .iter()
-                        .map(|t| t.chunk)
-                        .collect::<Vec<_>>(),
-                    vec![(-2, -3)]
-                );
-                assert_eq!(
-                    parked_ow
-                        .server
-                        .chunk_ticking
-                        .tickets
-                        .spawn_areas()
-                        .map(|(c, _)| c)
-                        .collect::<Vec<_>>(),
-                    vec![(-4, -5)]
-                );
-                assert_eq!(
-                    parked_ow.server.knot_state.knot_ids.get(&[-1, 70, -2]),
-                    Some(&402)
-                );
-                assert_eq!(parked_ow.server.knot_state.knot_ids.len(), 1);
-                assert_eq!(parked_ow.server.knot_state.broken_knots, vec![[-3, 71, -4]]);
-                assert_eq!(
-                    parked_ow.server.knot_state.broken_knots.as_ptr(),
-                    ow_broken_ptr
-                );
-                assert_eq!(
-                    parked_ow.server.lan_queues.block_events,
-                    vec![([-5, 72, -6], 4, 5, 6)]
-                );
-                assert_eq!(
-                    parked_ow.server.lan_queues.block_events.as_ptr(),
-                    ow_block_events_ptr
-                );
-                assert_eq!(parked_ow.server.lan_queues.entity_events, vec![(602, 7)]);
-                assert_eq!(
-                    parked_ow.server.lan_queues.entity_events.as_ptr(),
-                    ow_entity_events_ptr
-                );
-                assert_eq!(
-                    parked_ow.server.lan_queues.critical_hits,
-                    vec![(None, 602, false)]
-                );
-                assert_eq!(
-                    parked_ow.server.lan_queues.critical_hits.as_ptr(),
-                    ow_crit_ptr
-                );
+                    assert_eq!(parked_ow.server.anims.shulkers.len(), 1);
+                    assert_eq!(parked_ow.server.anims.shulkers[&[-1, -2, -3]], shulker_ow);
+                    assert_eq!(parked_ow.server.anims.bells.len(), 1);
+                    assert_eq!(parked_ow.server.anims.bells[&[-4, -5, -6]], bell_ow);
+                    assert_eq!(parked_ow.server.anims.gateway_servers.len(), 1);
+                    assert_eq!(
+                        parked_ow.server.anims.gateway_servers[&[-7, -8, -9]],
+                        gateway_ow
+                    );
+                    assert_eq!(parked_ow.server.anims.conduit_servers.len(), 1);
+                    assert_eq!(
+                        parked_ow.server.anims.conduit_servers[&[-10, -11, -12]].target,
+                        Some(88)
+                    );
+                    assert_eq!(parked_ow.server.raiding.raids.to_nbt(), nbt_ow);
+                    assert_eq!(parked_ow.server.raiding.loaded, Some(Dim::Overworld));
+                    assert_eq!(
+                        parked_ow.server.raiding.unseeded.as_deref(),
+                        Some(&[(id_ow, 2)][..])
+                    );
+                    assert_eq!(parked_ow.server.raiding.bar_hurts.len(), 1);
+                    assert_eq!(parked_ow.server.raiding.bar_hurts.get(&id_ow), Some(&66));
+                    assert_eq!(parked_ow.server.raiding.homes.len(), 1);
+                    assert_eq!(parked_ow.server.raiding.homes[&id_ow].0, 222);
+                    assert_eq!(
+                        parked_ow.server.raiding.homes[&id_ow].1.as_slice(),
+                        &[[-5, 64, -6]]
+                    );
+                    assert_eq!(parked_ow.server.sculk.index.order, vec![(-4, 70, -5)]);
+                    assert_eq!(parked_ow.server.sculk.known.len(), 1);
+                    assert!(parked_ow.server.sculk.known.contains(&(-4, -5)));
+                    assert_eq!(
+                        parked_ow
+                            .server
+                            .chunk_ticking
+                            .tickets
+                            .portal_tickets()
+                            .iter()
+                            .map(|t| t.chunk)
+                            .collect::<Vec<_>>(),
+                        vec![(-2, -3)]
+                    );
+                    assert_eq!(
+                        parked_ow
+                            .server
+                            .chunk_ticking
+                            .tickets
+                            .spawn_areas()
+                            .map(|(c, _)| c)
+                            .collect::<Vec<_>>(),
+                        vec![(-4, -5)]
+                    );
+                    assert_eq!(
+                        parked_ow.server.knot_state.knot_ids.get(&[-1, 70, -2]),
+                        Some(&402)
+                    );
+                    assert_eq!(parked_ow.server.knot_state.knot_ids.len(), 1);
+                    assert_eq!(parked_ow.server.knot_state.broken_knots, vec![[-3, 71, -4]]);
+                    assert_eq!(
+                        parked_ow.server.knot_state.broken_knots.as_ptr(),
+                        ow_broken_ptr
+                    );
+                    assert_eq!(
+                        parked_ow.server.lan_queues.block_events,
+                        vec![([-5, 72, -6], 4, 5, 6)]
+                    );
+                    assert_eq!(
+                        parked_ow.server.lan_queues.block_events.as_ptr(),
+                        ow_block_events_ptr
+                    );
+                    assert_eq!(parked_ow.server.lan_queues.entity_events, vec![(602, 7)]);
+                    assert_eq!(
+                        parked_ow.server.lan_queues.entity_events.as_ptr(),
+                        ow_entity_events_ptr
+                    );
+                    assert_eq!(
+                        parked_ow.server.lan_queues.critical_hits,
+                        vec![(None, 602, false)]
+                    );
+                    assert_eq!(
+                        parked_ow.server.lan_queues.critical_hits.as_ptr(),
+                        ow_crit_ptr
+                    );
+                });
             });
         });
     }
@@ -4041,66 +4053,68 @@ mod departure_order_tests {
     #[ignore = "daily"]
     fn mounted_portal_arrival_lands_passenger_before_root_in_an_earlier_level() {
         with_resident_game(|game| {
-            let saves = tempfile::tempdir().unwrap();
-            game.server.world_root = saves.path().to_owned();
-            let earlier = game.common.lv.dim;
-            let layout = game.common.lv.world.layout();
-            for x in -1..=1 {
-                for z in -1..=1 {
-                    game.server
-                        .lv
-                        .streaming
-                        .insert_remote(&mut game.common.lv.world, Chunk::with_layout(x, z, layout));
+            game.with_turn(|game, lp| {
+                let saves = tempfile::tempdir().unwrap();
+                game.server.world_root = saves.path().to_owned();
+                let earlier = lp.common.lv.dim;
+                let layout = lp.common.lv.world.layout();
+                for x in -1..=1 {
+                    for z in -1..=1 {
+                        lp
+                            .lv
+                            .streaming
+                            .insert_remote(&mut lp.common.lv.world, Chunk::with_layout(x, z, layout));
+                    }
                 }
-            }
-            game.common
-                .lv
-                .world
-                .loaded_entities
-                .push(((5, 5), vec![Tag::Int(17).into()]));
-            game.enter_level(Dim::End).unwrap();
+                lp.common
+                    .lv
+                    .world
+                    .loaded_entities
+                    .push(((5, 5), vec![Tag::Int(17).into()]));
+                game.enter_level(lp, Dim::End).unwrap();
 
-            let boat = game.take_entity_id();
-            let rider = game.take_entity_id();
-            let at = Vec3::new(0.5, 64.0, 0.5);
-            game.common.lv.entities.boats.push(
-                sunrise_gameplay_common::game::boats_common::Boat::new(boat, "oak".into(), at, 0.0),
-            );
-            let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-            let mut mob = Mob::new(rider, kind, at, 0.0);
-            mob.extra.mount = Some(boat);
-            mob.extra.passenger = true;
-            game.common.lv.entities.mobs.push(mob);
-            let tag = game.vehicle_tree_nbt_for(boat, true).unwrap();
-            let state = game.capture_vehicle_tree_state(boat).unwrap();
-            game.remove_portal_vehicle_tree(boat);
-            game.server.portals.arrivals.push(Arrival {
-                plan: Plan::end_portal(Dim::End, earlier, BlockPos::new(0, 64, 0), 1.0, 1.0),
-                tag,
-                tnt_used_portal: false,
-                transferred: Some(TransferredArrivalState::VehicleTree(state)),
+                let boat = game.take_entity_id();
+                let rider = game.take_entity_id();
+                let at = Vec3::new(0.5, 64.0, 0.5);
+                lp.common.lv.entities.boats.push(
+                    sunrise_gameplay_common::game::boats_common::Boat::new(boat, "oak".into(), at, 0.0),
+                );
+                let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
+                let mut mob = Mob::new(rider, kind, at, 0.0);
+                mob.extra.mount = Some(boat);
+                mob.extra.passenger = true;
+                lp.common.lv.entities.mobs.push(mob);
+                let tag = game.vehicle_tree_nbt_for(lp, boat, true).unwrap();
+                let state = game.capture_vehicle_tree_state(lp, boat).unwrap();
+                game.remove_portal_vehicle_tree(lp, boat);
+                game.server.portals.arrivals.push(Arrival {
+                    plan: Plan::end_portal(Dim::End, earlier, BlockPos::new(0, 64, 0), 1.0, 1.0),
+                    tag,
+                    tnt_used_portal: false,
+                    transferred: Some(TransferredArrivalState::VehicleTree(state)),
+                });
+                assert!(!game.land_arrivals_in_earlier_levels(lp, &[]));
+                assert_eq!(game.server.portals.arrivals.len(), 1);
+
+                assert!(game.land_arrivals_in_earlier_levels(lp, &[earlier]));
+
+                assert_eq!(lp.common.lv.dim, earlier);
+                assert!(game.server.portals.arrivals.is_empty());
+                assert_eq!(lp.common.lv.world.loaded_entities.len(), 1);
+                assert_eq!(lp.common.lv.world.loaded_entities[0].0, (5, 5));
+                assert_eq!(
+                    (
+                        lp.common.lv.entities.boats.len(),
+                        lp.common.lv.entities.mobs.len()
+                    ),
+                    (1, 1)
+                );
+                let boat = &lp.common.lv.entities.boats[0];
+                let rider = &lp.common.lv.entities.mobs[0];
+                assert_eq!(rider.extra.mount, Some(boat.core.id));
+                assert!(rider.core.join < boat.core.join);
+                assert!(rider.core.id < boat.core.id);
             });
-            assert!(!game.land_arrivals_in_earlier_levels(&[]));
-            assert_eq!(game.server.portals.arrivals.len(), 1);
-
-            assert!(game.land_arrivals_in_earlier_levels(&[earlier]));
-
-            assert_eq!(game.common.lv.dim, earlier);
-            assert!(game.server.portals.arrivals.is_empty());
-            assert_eq!(game.common.lv.world.loaded_entities.len(), 1);
-            assert_eq!(game.common.lv.world.loaded_entities[0].0, (5, 5));
-            assert_eq!(
-                (
-                    game.common.lv.entities.boats.len(),
-                    game.common.lv.entities.mobs.len()
-                ),
-                (1, 1)
-            );
-            let boat = &game.common.lv.entities.boats[0];
-            let rider = &game.common.lv.entities.mobs[0];
-            assert_eq!(rider.extra.mount, Some(boat.core.id));
-            assert!(rider.core.join < boat.core.join);
-            assert!(rider.core.id < boat.core.id);
         });
     }
 }

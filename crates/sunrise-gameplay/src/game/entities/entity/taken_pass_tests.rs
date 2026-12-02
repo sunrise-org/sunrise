@@ -11,7 +11,7 @@ use sunrise_sim::join_seq::JoinList;
 
 use std::cell::Cell;
 
-type Spawn = fn(&mut crate::game::ServerGame<'_>);
+type Spawn = fn(&mut crate::game::ServerGame<'_>, &mut crate::game::server_side::ServerTurn);
 thread_local! {
     static AFTER_TAKE: Cell<Option<Spawn>> = const { Cell::new(None) };
 }
@@ -22,9 +22,9 @@ pub fn with_spawn(spawn: Spawn, tick: impl FnOnce()) {
     assert!(AFTER_TAKE.take().is_none(), "tick did not lift its batch");
 }
 
-pub fn after_take(game: &mut crate::game::ServerGame<'_>) {
+pub fn after_take(game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn) {
     if let Some(spawn) = AFTER_TAKE.take() {
-        spawn(game);
+        spawn(game, lp);
     }
 }
 
@@ -37,7 +37,13 @@ impl Drop for ScratchDirectory {
 }
 
 /// Run each fixture's complete setup and actual action in both dimensions.
-pub fn in_both_dimensions(mut test: impl FnMut(&mut crate::game::ServerGame<'_>, &PassBalance)) {
+pub fn in_both_dimensions(
+    mut test: impl FnMut(
+        &mut crate::game::ServerGame<'_>,
+        &mut crate::game::server_side::ServerTurn,
+        &PassBalance,
+    ),
+) {
     for dimension in [
         sunrise_gameplay_common::game::Dim::Overworld,
         sunrise_gameplay_common::game::Dim::Nether,
@@ -49,9 +55,9 @@ pub fn in_both_dimensions(mut test: impl FnMut(&mut crate::game::ServerGame<'_>,
             std::process::id(),
             std::thread::current().id()
         )));
-        crate::game::native_entity_refs::tests::with_game(|game| {
+        crate::game::native_entity_refs::tests::with_game(|game| game.with_turn(|game, lp| {
             game.server.world_root = root.0.clone();
-            game.enter_level(dimension).unwrap();
+            game.enter_level(lp, dimension).unwrap();
             use sunrise_sim::join_seq::residency::{Kind, Owner};
             let balance = PassBalance {
                 journal: game
@@ -61,17 +67,17 @@ pub fn in_both_dimensions(mut test: impl FnMut(&mut crate::game::ServerGame<'_>,
                     .producer()
                     .observe_structural_events(),
                 owner: Owner {
-                    dimension: game.lv.dim.key(),
+                    dimension: lp.common.lv.dim.key(),
                     kind: Kind::Mob,
                 },
             };
-            test(game, &balance);
-            balance.assert_parked(game);
+            test(game, lp, &balance);
+            balance.assert_parked(game, lp);
             assert_eq!(
-                game.lv.dim, dimension,
+                lp.common.lv.dim, dimension,
                 "fixture changed the selected dimension"
             );
-        });
+        }));
     }
 }
 
@@ -102,17 +108,17 @@ impl PassBalance {
         assert_eq!(depth, 0, "actual caller abandoned a lifted pass");
         lifts
     }
-    fn assert_parked(&self, game: &mut crate::game::ServerGame<'_>) {
-        let home = game.lv.dim;
+    fn assert_parked(&self, game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn) {
+        let home = lp.common.lv.dim;
         let away = match home {
             sunrise_gameplay_common::game::Dim::Overworld => {
                 sunrise_gameplay_common::game::Dim::Nether
             }
             _ => sunrise_gameplay_common::game::Dim::Overworld,
         };
-        game.enter_level(away).unwrap();
+        game.enter_level(lp, away).unwrap();
         self.drain_balanced();
-        game.enter_level(home).unwrap();
+        game.enter_level(lp, home).unwrap();
     }
 }
 
@@ -121,11 +127,12 @@ impl PassBalance {
 /// remains available for its own assertions.
 pub fn assert_mob_spawn_survives(
     game: &mut crate::game::ServerGame<'_>,
+    lp: &mut crate::game::server_side::ServerTurn,
     balance: &PassBalance,
-    action: impl FnOnce(&mut crate::game::ServerGame<'_>),
+    action: impl FnOnce(&mut crate::game::ServerGame<'_>, &mut crate::game::server_side::ServerTurn),
 ) {
     const SPAWNED: u32 = 1_900_000_000;
-    fn spawn(game: &mut crate::game::ServerGame<'_>) {
+    fn spawn(game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn) {
         let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
         let mut mob = sunrise_sim::mobs::Mob::new(
             SPAWNED,
@@ -134,22 +141,24 @@ pub fn assert_mob_spawn_survives(
             0.0,
         );
         mob.no_ai = true;
-        game.lv.entities.mobs.push(mob);
+        lp.common.lv.entities.mobs.push(mob);
     }
     balance.drain_balanced();
-    let mut expected: Vec<_> = game
+    let mut expected: Vec<_> = lp
+        .common
         .lv
         .entities
         .mobs
         .iter()
         .map(|mob| (mob.core.id, mob.core.join))
         .collect();
-    with_spawn(spawn, || action(game));
+    with_spawn(spawn, || action(game, lp));
     assert!(
         balance.drain_balanced() > 0,
         "actual caller did not emit its lift"
     );
-    let index = game
+    let index = lp
+        .common
         .lv
         .entities
         .mobs
@@ -157,13 +166,13 @@ pub fn assert_mob_spawn_survives(
         .position(|m| m.core.id == SPAWNED)
         .expect("nested spawn was dropped");
     assert_eq!(
-        game.lv.entities.mobs[index].age, 0,
+        lp.common.lv.entities.mobs[index].age, 0,
         "spawn ticked in the current pass"
     );
-    let join = game.lv.entities.mobs[index].core.join;
+    let join = lp.common.lv.entities.mobs[index].core.join;
     expected.push((SPAWNED, join));
     assert_eq!(
-        game.lv
+        lp.common.lv
             .entities
             .mobs
             .iter()
@@ -172,46 +181,48 @@ pub fn assert_mob_spawn_survives(
         expected,
         "caller changed survivor identity or spawn admission order"
     );
-    let mut original = game.lv.entities.mobs.lift();
+    let mut original = lp.common.lv.entities.mobs.lift();
     let spawned = original.extract(join).unwrap();
-    game.lv.entities.mobs.push(spawned);
-    if !game.lv.world.chunks.contains_key(&(0, 0)) {
-        game.lv.world.chunks.insert(
+    lp.common.lv.entities.mobs.push(spawned);
+    if !lp.common.lv.world.chunks.contains_key(&(0, 0)) {
+        lp.common.lv.world.chunks.insert(
             (0, 0),
             std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
         );
     }
-    game.tick_creature_entities().unwrap();
-    assert_eq!(game.lv.entities.mobs[0].core.id, SPAWNED);
-    assert_eq!(game.lv.entities.mobs[0].core.join, join);
+    game.tick_creature_entities(lp).unwrap();
+    assert_eq!(lp.common.lv.entities.mobs[0].core.id, SPAWNED);
+    assert_eq!(lp.common.lv.entities.mobs[0].core.join, join);
     assert_eq!(
-        game.lv.entities.mobs[0].age, 1,
+        lp.common.lv.entities.mobs[0].age, 1,
         "spawn missed the next entity pass"
     );
-    game.lv.entities.mobs.clear();
-    game.lv.entities.mobs.restore(
+    lp.common.lv.entities.mobs.clear();
+    lp.common.lv.entities.mobs.restore(
         original,
         sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst,
     );
-    balance.assert_parked(game);
+    balance.assert_parked(game, lp);
 }
 
 /// Check a real player/guest projectile pickup pass and the next server flight pass.
 pub fn assert_projectile_spawn_survives(
     game: &mut crate::game::ServerGame<'_>,
-    action: impl FnOnce(&mut crate::game::ServerGame<'_>),
+    lp: &mut crate::game::server_side::ServerTurn,
+    action: impl FnOnce(&mut crate::game::ServerGame<'_>, &mut crate::game::server_side::ServerTurn),
 ) {
     const ID: u32 = 1_900_000_002;
-    fn spawn(game: &mut crate::game::ServerGame<'_>) {
+    fn spawn(_game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn) {
         let mut p = sunrise_sim::projectiles::Projectile::new(
             sunrise_sim::projectiles::ProjectileKind::Egg,
             sunrise_core::geometry::Vec3::new(3.5, 80.0, 3.5),
             None,
         );
         p.core.id = ID;
-        game.lv.entities.projectiles.push(p);
+        lp.common.lv.entities.projectiles.push(p);
     }
-    let mut expected: Vec<_> = game
+    let mut expected: Vec<_> = lp
+        .common
         .lv
         .entities
         .projectiles
@@ -219,8 +230,9 @@ pub fn assert_projectile_spawn_survives(
         .filter(|p| p.core.id != 72)
         .map(|p| (p.core.id, p.core.join))
         .collect();
-    with_spawn(spawn, || action(game));
-    let p = game
+    with_spawn(spawn, || action(game, lp));
+    let p = lp
+        .common
         .lv
         .entities
         .projectiles
@@ -231,7 +243,7 @@ pub fn assert_projectile_spawn_survives(
     let join = p.core.join;
     expected.push((ID, join));
     assert_eq!(
-        game.lv
+        lp.common.lv
             .entities
             .projectiles
             .iter()
@@ -239,16 +251,16 @@ pub fn assert_projectile_spawn_survives(
             .collect::<Vec<_>>(),
         expected
     );
-    let mut original = game.lv.entities.projectiles.lift();
-    game.lv
+    let mut original = lp.common.lv.entities.projectiles.lift();
+    lp.common.lv
         .entities
         .projectiles
         .push(original.extract(join).unwrap());
-    game.tick_projectiles().unwrap();
-    assert_eq!(game.lv.entities.projectiles[0].age, 1);
-    assert_eq!(game.lv.entities.projectiles[0].core.join, join);
-    game.lv.entities.projectiles.clear();
-    game.lv.entities.projectiles.restore(
+    game.tick_projectiles(lp).unwrap();
+    assert_eq!(lp.common.lv.entities.projectiles[0].age, 1);
+    assert_eq!(lp.common.lv.entities.projectiles[0].core.join, join);
+    lp.common.lv.entities.projectiles.clear();
+    lp.common.lv.entities.projectiles.restore(
         original,
         sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst,
     );

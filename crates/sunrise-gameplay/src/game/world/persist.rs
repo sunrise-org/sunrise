@@ -3069,45 +3069,47 @@ mod departure_order_tests {
     #[ignore = "daily"]
     fn reconstruction_captures_natural_candidate_before_detaching_saved_tags() {
         with_resident_game(|game| {
-            let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-            let id = game.take_entity_id();
-            game.common
-                .lv
-                .entities
-                .mobs
-                .push(Mob::new(id, kind, Vec3::ZERO, 0.0));
-            game.server.natural_admission = Some(NaturalAdmission::Placed {
-                level: game.common.lv.dim,
-                id,
-                join: game.common.lv.entities.mobs[0].core.join,
+            game.with_turn(|game, lp| {
+                let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
+                let id = game.take_entity_id();
+                lp.common
+                    .lv
+                    .entities
+                    .mobs
+                    .push(Mob::new(id, kind, Vec3::ZERO, 0.0));
+                game.server.natural_admission = Some(NaturalAdmission::Placed {
+                    level: lp.common.lv.dim,
+                    id,
+                    join: lp.common.lv.entities.mobs[0].core.join,
+                });
+                lp.common.lv.persist.raw.insert(
+                    id,
+                    Tag::compound([("Tags", Tag::List(vec![Tag::String("travelling".into())]))]),
+                );
+                lp.common.lv.persist.transient.insert(id);
+                lp.common.lv.persist.uuids.insert(id, [0, 0, 0, 1]);
+
+                game.extract_vehicle_rows_for_reconstruction(lp, vec![id]);
+
+                let Some(NaturalAdmission::Detached(candidate)) = &game.server.natural_admission else {
+                    panic!("natural candidate should survive as a detached owner");
+                };
+                assert_eq!(candidate.extra.spawn_tags, ["travelling"]);
+                assert!(lp.common.lv.entities.mobs.is_empty());
+                assert!(!lp.common.lv.persist.raw.contains_key(&id));
+                assert!(!lp.common.lv.persist.uuids.contains_key(&id));
+                assert!(lp.common.lv.persist.transient.contains(&id));
+
+                game.server.natural_admission = None;
+                let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
+                lp.common
+                    .lv
+                    .entities
+                    .mobs
+                    .push(Mob::new(id, kind, Vec3::ZERO, 0.0));
+                game.remove_vehicle_tree(lp, id);
+                assert!(!lp.common.lv.persist.transient.contains(&id));
             });
-            game.common.lv.persist.raw.insert(
-                id,
-                Tag::compound([("Tags", Tag::List(vec![Tag::String("travelling".into())]))]),
-            );
-            game.common.lv.persist.transient.insert(id);
-            game.common.lv.persist.uuids.insert(id, [0, 0, 0, 1]);
-
-            game.extract_vehicle_rows_for_reconstruction(vec![id]);
-
-            let Some(NaturalAdmission::Detached(candidate)) = &game.server.natural_admission else {
-                panic!("natural candidate should survive as a detached owner");
-            };
-            assert_eq!(candidate.extra.spawn_tags, ["travelling"]);
-            assert!(game.common.lv.entities.mobs.is_empty());
-            assert!(!game.common.lv.persist.raw.contains_key(&id));
-            assert!(!game.common.lv.persist.uuids.contains_key(&id));
-            assert!(game.common.lv.persist.transient.contains(&id));
-
-            game.server.natural_admission = None;
-            let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-            game.common
-                .lv
-                .entities
-                .mobs
-                .push(Mob::new(id, kind, Vec3::ZERO, 0.0));
-            game.remove_vehicle_tree(id);
-            assert!(!game.common.lv.persist.transient.contains(&id));
         });
     }
 }

@@ -87,6 +87,7 @@ impl mod_api::Hooks for FrameMod {
 pub(in crate::game) fn with_frame_scene(
     test: impl FnOnce(
         &mut crate::game::ClientGame<'_>,
+        &mut crate::game::ClientTurn,
         &std::sync::Mutex<ClearAt>,
         &std::sync::atomic::AtomicUsize,
     ),
@@ -103,8 +104,10 @@ pub(in crate::game) fn with_frame_scene(
     .into();
     mod_platform::testing::with_mods(mods, || {
         super::super::native_entity_refs::tests::with_client_game(|game| {
-            let _event_loop = frame_scene(game);
-            test(game, &at, &calls);
+            game.with_here(|game, lp| {
+                let _event_loop = frame_scene(game, lp);
+                test(game, lp, &at, &calls);
+            })
         });
     });
 }
@@ -152,9 +155,9 @@ fn fog_clear_reaches_the_complete_frame_consumer() {
     } else {
         ClearAt::Fog
     };
-    with_frame_scene(|game, at, calls| {
+    with_frame_scene(|game, lp, at, calls| {
         let mut baseline = None;
-        game.render_with(|_, frame| {
+        game.render_with(lp, |_, frame| {
             baseline = Some(frame_geometry(frame));
             Ok(true)
         })
@@ -164,9 +167,9 @@ fn fog_clear_reaches_the_complete_frame_consumer() {
             !baseline.entities.is_empty() || baseline.gpu.2 > 0,
             "ordinary entity must actually draw"
         );
-        add_frame_particles(game);
+        add_frame_particles(game, lp);
         let mut consumed = false;
-        game.render_with(|_, frame| {
+        game.render_with(lp, |_, frame| {
             consumed = true;
             assert_ne!(
                 frame_geometry(frame),
@@ -178,7 +181,7 @@ fn fog_clear_reaches_the_complete_frame_consumer() {
         .unwrap();
         assert!(consumed);
         *at.lock().unwrap() = clear_at;
-        game.render_with(|_, frame| {
+        game.render_with(lp, |_, frame| {
             assert_eq!(
                 calls.load(std::sync::atomic::Ordering::Relaxed),
                 1,
@@ -193,12 +196,15 @@ fn fog_clear_reaches_the_complete_frame_consumer() {
         })
         .unwrap();
         assert_eq!(game.client_particle_count(), 0);
-        game.tick_particles();
+        game.tick_particles(lp);
         assert_eq!(game.client_particle_count(), 0);
     });
 }
 
-pub(in crate::game) fn host_clear(game: &crate::game::ClientGame<'_>) -> bool {
-    let host: &dyn ClientHost = game;
+pub(in crate::game) fn host_clear(
+    game: &crate::game::ClientGame<'_>,
+    lp: &crate::game::ClientTurn,
+) -> bool {
+    let host: &dyn ClientHost = &crate::game::client_side::ClientAtRef { g: game, lp };
     host.clear_particles()
 }

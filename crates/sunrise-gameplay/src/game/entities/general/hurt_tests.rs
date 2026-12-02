@@ -86,7 +86,7 @@ impl Hooks for Declare {
 
 /// A game with `mymod:dummy` and `mymod:ember` (fire immune) and their part, scoped as
 /// `tick_tests::with_counter` scopes its own.
-fn with_dummy(test: impl FnOnce(&mut ServerGame<'_>, Arc<Lever>)) {
+fn with_dummy(test: impl FnOnce(&mut ServerGame<'_>, &mut crate::game::server_side::ServerTurn, Arc<Lever>)) {
     let lever = Arc::new(Lever::default());
     mod_platform::__private::initialize().expect("test registration requires the mod API runtime");
     let _phase = mod_platform::__private::RegistrationGuard::open();
@@ -97,21 +97,28 @@ fn with_dummy(test: impl FnOnce(&mut ServerGame<'_>, Arc<Lever>)) {
     .into();
     mod_platform::testing::with_mods(mods, || {
         with_game(|game| {
-            game.options.dedicated = Some(Vec::new());
-            game.native_level_opened(Dim::Overworld);
-            game.build_registries();
-            game.reset_entity_residency();
-            crate::game::native_entity_refs::tests::fixture_resident_column(
-                &mut game.lv.world,
-                (0, 0),
-            );
-            test(game, lever)
+            game.with_turn(|game, lp| {
+                game.options.dedicated = Some(Vec::new());
+                game.native_level_opened(lp, Dim::Overworld);
+                game.build_registries();
+                game.reset_entity_residency(lp);
+                crate::game::native_entity_refs::tests::fixture_resident_column(
+                    &mut lp.common.lv.world,
+                    (0, 0),
+                );
+                test(game, lp, lever)
+            })
         })
     });
 }
 
 /// One row of `type_key` at `[0.5, 64, 0.5]`: its id.
-fn spawn(game: &mut ServerGame<'_>, type_key: &str, uuid: [i32; 4]) -> u32 {
+fn spawn(
+    game: &mut ServerGame<'_>,
+    lp: &mut crate::game::server_side::ServerTurn,
+    type_key: &str,
+    uuid: [i32; 4],
+) -> u32 {
     let tag = GeneralEntityRecord {
         position: [0.5, 64.0, 0.5],
         velocity: [0.0; 3],
@@ -131,8 +138,9 @@ fn spawn(game: &mut ServerGame<'_>, type_key: &str, uuid: [i32; 4]) -> u32 {
         passengers: Vec::new(),
     }
     .to_tag();
-    game.load_listed(type_key, None, None, tag).unwrap();
-    game.lv
+    game.load_listed(lp, type_key, None, None, tag).unwrap();
+    lp.common
+        .lv
         .entities
         .general
         .rows
@@ -144,8 +152,14 @@ fn spawn(game: &mut ServerGame<'_>, type_key: &str, uuid: [i32; 4]) -> u32 {
 }
 
 /// `EntityRef::hurt` and `/damage`'s entry, for a hit with no entities behind it.
-fn hurt(game: &mut ServerGame<'_>, id: u32, damage_type: &str, amount: f32) -> bool {
-    game.hurt_target(Target::General(id), amount, damage_type, None, None, None)
+fn hurt(
+    game: &mut ServerGame<'_>,
+    lp: &mut crate::game::server_side::ServerTurn,
+    id: u32,
+    damage_type: &str,
+    amount: f32,
+) -> bool {
+    game.hurt_target(lp, Target::General(id), amount, damage_type, None, None, None)
 }
 
 fn heard(lever: &Lever) -> Vec<(String, f32)> {
@@ -206,20 +220,20 @@ fn the_guards_refuse_in_vanillas_clauses() {
 #[test]
 #[ignore = "daily"]
 fn the_parts_accepted_is_the_hits_result() {
-    with_dummy(|game, lever| {
-        let id = spawn(game, "mymod:dummy", [1, 2, 3, 4]);
+    with_dummy(|game, lp, lever| {
+        let id = spawn(game, lp, "mymod:dummy", [1, 2, 3, 4]);
         *lever.answer.lock().unwrap() = Some(true);
-        assert!(hurt(game, id, "minecraft:generic", 3.0));
+        assert!(hurt(game, lp, id, "minecraft:generic", 3.0));
         assert_eq!(heard(&lever), [("minecraft:generic".to_owned(), 3.0)]);
         *lever.answer.lock().unwrap() = None;
-        assert!(!hurt(game, id, "minecraft:generic", 3.0));
+        assert!(!hurt(game, lp, id, "minecraft:generic", 3.0));
         *lever.answer.lock().unwrap() = Some(false);
-        assert!(!hurt(game, id, "minecraft:generic", 3.0));
+        assert!(!hurt(game, lp, id, "minecraft:generic", 3.0));
         assert_eq!(heard(&lever).len(), 2, "a refusal is still asked");
         // A hit that is not finite or negative never reaches the part.
         *lever.answer.lock().unwrap() = Some(true);
-        assert!(!hurt(game, id, "minecraft:generic", f32::NAN));
-        assert!(!hurt(game, id, "minecraft:generic", -1.0));
+        assert!(!hurt(game, lp, id, "minecraft:generic", f32::NAN));
+        assert!(!hurt(game, lp, id, "minecraft:generic", -1.0));
         assert!(heard(&lever).is_empty());
     });
 }
@@ -229,13 +243,13 @@ fn the_parts_accepted_is_the_hits_result() {
 #[test]
 #[ignore = "daily"]
 fn an_invulnerable_row_refuses_what_vanilla_refuses() {
-    with_dummy(|game, lever| {
-        let id = spawn(game, "mymod:dummy", [1, 2, 3, 5]);
+    with_dummy(|game, lp, lever| {
+        let id = spawn(game, lp, "mymod:dummy", [1, 2, 3, 5]);
         *lever.answer.lock().unwrap() = Some(true);
-        assert!(game.update_entity_base(Target::General(id), |b| b.invulnerable = true));
-        assert!(!hurt(game, id, "minecraft:generic", 1.0));
+        assert!(game.update_entity_base(lp, Target::General(id), |b| b.invulnerable = true));
+        assert!(!hurt(game, lp, id, "minecraft:generic", 1.0));
         assert!(heard(&lever).is_empty());
-        assert!(hurt(game, id, "minecraft:generic_kill", 1.0));
+        assert!(hurt(game, lp, id, "minecraft:generic_kill", 1.0));
         assert_eq!(heard(&lever).len(), 1);
         let source = HurtSource {
             damage_type: "minecraft:player_attack",
@@ -244,9 +258,9 @@ fn an_invulnerable_row_refuses_what_vanilla_refuses() {
             position: None,
             direct_type: None,
         };
-        assert!(!game.hurt_general_row_by(id, 1.0, source, false));
+        assert!(!game.hurt_general_row_by(lp, id, 1.0, source, false));
         assert!(heard(&lever).is_empty());
-        assert!(game.hurt_general_row_by(id, 1.0, source, true));
+        assert!(game.hurt_general_row_by(lp, id, 1.0, source, true));
         assert_eq!(heard(&lever).len(), 1);
     });
 }
@@ -255,14 +269,14 @@ fn an_invulnerable_row_refuses_what_vanilla_refuses() {
 #[test]
 #[ignore = "daily"]
 fn a_fire_immune_row_refuses_fire_damage() {
-    with_dummy(|game, lever| {
+    with_dummy(|game, lp, lever| {
         *lever.answer.lock().unwrap() = Some(true);
-        let ember = spawn(game, "mymod:ember", [1, 2, 3, 6]);
-        let dummy = spawn(game, "mymod:dummy", [1, 2, 3, 7]);
-        assert!(!hurt(game, ember, "minecraft:on_fire", 1.0));
+        let ember = spawn(game, lp, "mymod:ember", [1, 2, 3, 6]);
+        let dummy = spawn(game, lp, "mymod:dummy", [1, 2, 3, 7]);
+        assert!(!hurt(game, lp, ember, "minecraft:on_fire", 1.0));
         assert!(heard(&lever).is_empty());
-        assert!(hurt(game, ember, "minecraft:generic", 1.0));
-        assert!(hurt(game, dummy, "minecraft:on_fire", 1.0));
+        assert!(hurt(game, lp, ember, "minecraft:generic", 1.0));
+        assert!(hurt(game, lp, dummy, "minecraft:on_fire", 1.0));
         assert_eq!(heard(&lever).len(), 2);
     });
 }
@@ -271,14 +285,14 @@ fn a_fire_immune_row_refuses_fire_damage() {
 #[test]
 #[ignore = "daily"]
 fn an_invulnerability_check_veto_skips_the_part() {
-    with_dummy(|game, lever| {
-        let id = spawn(game, "mymod:dummy", [1, 2, 3, 8]);
+    with_dummy(|game, lp, lever| {
+        let id = spawn(game, lp, "mymod:dummy", [1, 2, 3, 8]);
         *lever.answer.lock().unwrap() = Some(true);
         lever.veto.store(true, Ordering::Relaxed);
-        assert!(!hurt(game, id, "minecraft:generic", 1.0));
+        assert!(!hurt(game, lp, id, "minecraft:generic", 1.0));
         assert!(heard(&lever).is_empty());
         lever.veto.store(false, Ordering::Relaxed);
-        assert!(hurt(game, id, "minecraft:generic", 1.0));
+        assert!(hurt(game, lp, id, "minecraft:generic", 1.0));
     });
 }
 
@@ -287,15 +301,15 @@ fn an_invulnerability_check_veto_skips_the_part() {
 #[test]
 #[ignore = "daily"]
 fn an_arrow_hits_a_pickable_row_and_calls_the_part() {
-    with_dummy(|game, lever| {
-        let id = spawn(game, "mymod:dummy", [1, 2, 3, 9]);
+    with_dummy(|game, lp, lever| {
+        let id = spawn(game, lp, "mymod:dummy", [1, 2, 3, 9]);
         let mut targets = Vec::new();
-        game.visit_projectile_targets(TargetQuery::default(), &[], |c| targets.push(c.who));
+        game.visit_projectile_targets(lp, TargetQuery::default(), &[], |c| targets.push(c.who));
         assert!(targets.contains(&Who::Mob(id)));
 
         *lever.answer.lock().unwrap() = Some(true);
         assert!(matches!(
-            game.projectile_hurts_non_mob(&arrow_hit(6.0), id),
+            game.projectile_hurts_non_mob(lp, &arrow_hit(6.0), id),
             NonMobHit::Hurt
         ));
         assert_eq!(heard(&lever), [("minecraft:arrow".to_owned(), 6.0)]);
@@ -304,10 +318,10 @@ fn an_arrow_hits_a_pickable_row_and_calls_the_part() {
         flaming.burning_arrow = true;
         flaming.ignite_seconds = Some(5.0);
         assert!(matches!(
-            game.projectile_hurts_non_mob(&flaming, id),
+            game.projectile_hurts_non_mob(lp, &flaming, id),
             NonMobHit::Refused
         ));
-        assert_eq!(game.general_row(id).unwrap().base.fire_ticks, 0);
+        assert_eq!(game.general_row(&lp.common, id).unwrap().base.fire_ticks, 0);
         assert_eq!(heard(&lever).len(), 1);
     });
 }
@@ -316,10 +330,11 @@ fn an_arrow_hits_a_pickable_row_and_calls_the_part() {
 #[test]
 #[ignore = "daily"]
 fn an_explosion_calls_the_part() {
-    with_dummy(|game, lever| {
-        let id = spawn(game, "mymod:dummy", [1, 2, 3, 10]);
+    with_dummy(|game, lp, lever| {
+        let id = spawn(game, lp, "mymod:dummy", [1, 2, 3, 10]);
         *lever.answer.lock().unwrap() = Some(true);
         game.server_explode(
+            lp,
             [0.5, 64.0, 0.5],
             3.0,
             crate::game::explosion::BlockInteraction::Keep,
@@ -330,7 +345,7 @@ fn an_explosion_calls_the_part() {
         assert_eq!(heard.len(), 1, "{heard:?}");
         assert!(heard[0].0.ends_with("explosion"), "{heard:?}");
         assert!(heard[0].1 > 0.0);
-        assert!(game.general_row(id).is_some(), "the engine removes nothing");
+        assert!(game.general_row(&lp.common, id).is_some(), "the engine removes nothing");
     });
 }
 
@@ -339,22 +354,22 @@ fn an_explosion_calls_the_part() {
 #[test]
 #[ignore = "daily"]
 fn a_burning_row_takes_fire_damage_through_its_part() {
-    with_dummy(|game, lever| {
+    with_dummy(|game, lp, lever| {
         *lever.answer.lock().unwrap() = Some(true);
-        let id = spawn(game, "mymod:dummy", [1, 2, 3, 11]);
-        assert!(game.update_entity_base(Target::General(id), |b| b.fire_ticks = 21));
-        let tick = |game: &mut ServerGame<'_>| {
-            game.server.lv.chunk_ticking.tickets.update(None);
-            game.begin_ordered_ticks();
-            game.tick_general().unwrap();
+        let id = spawn(game, lp, "mymod:dummy", [1, 2, 3, 11]);
+        assert!(game.update_entity_base(lp, Target::General(id), |b| b.fire_ticks = 21));
+        let tick = |game: &mut ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn| {
+            lp.lv.chunk_ticking.tickets.update(None);
+            game.begin_ordered_ticks(lp);
+            game.tick_general(lp).unwrap();
         };
         // 21 ticks left: no hurt; then 20: one hurt of 1.0.
-        tick(game);
+        tick(game, lp);
         assert!(heard(&lever).is_empty());
-        tick(game);
+        tick(game, lp);
         assert_eq!(heard(&lever), [("minecraft:on_fire".to_owned(), 1.0)]);
-        assert_eq!(game.general_row(id).unwrap().base.fire_ticks, 19);
-        tick(game);
+        assert_eq!(game.general_row(&lp.common, id).unwrap().base.fire_ticks, 19);
+        tick(game, lp);
         assert!(heard(&lever).is_empty());
     });
 }

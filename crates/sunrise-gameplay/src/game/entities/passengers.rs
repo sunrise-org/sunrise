@@ -763,11 +763,13 @@ pub(in crate::game) mod player_seat_tests {
 pub mod nested_vehicle_discard_tests {
     pub fn set_vehicle_test_attachment(
         game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
         key: &mod_api::AttachmentKey<i32>,
     ) {
+        use sunrise_gameplay_common::game::SideGame as _;
         // The real store path binds the resident owner's registration. Rebinding
         // it manually would replace that lifetime before removal is exercised.
-        key.set(game, mod_api::Holder::Entity(71), 37).unwrap();
+        key.set(&mut game.at(lp), mod_api::Holder::Entity(71), 37).unwrap();
     }
 }
 

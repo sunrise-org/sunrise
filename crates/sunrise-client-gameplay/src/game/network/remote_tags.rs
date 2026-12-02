@@ -348,46 +348,48 @@ mod update_tags_rebind_tests {
             return;
         }
         with_client_game(|game| {
-            let (client, _server) = Pipe::pair();
-            game.connect_local(client, "UpdateTagsRollback").unwrap();
-            let remote = game.client.remote.as_mut().unwrap();
-            let sword = remote
-                .builtin
-                .get("minecraft:item")
-                .unwrap()
-                .names
-                .iter()
-                .position(|name| name == "minecraft:diamond_sword")
-                .unwrap() as i32;
-            Arc::make_mut(&mut remote.registries).registries.insert(
-                "minecraft:enchantment".into(),
-                sharpness(serde_json::json!({
-                    "type": "neoforge:or",
-                    "values": ["#minecraft:swords"]
-                })),
-            );
+            game.with_here(|game, lp| {
+                let (client, _server) = Pipe::pair();
+                game.connect_local(lp, client, "UpdateTagsRollback").unwrap();
+                let remote = game.client.remote.as_mut().unwrap();
+                let sword = remote
+                    .builtin
+                    .get("minecraft:item")
+                    .unwrap()
+                    .names
+                    .iter()
+                    .position(|name| name == "minecraft:diamond_sword")
+                    .unwrap() as i32;
+                Arc::make_mut(&mut remote.registries).registries.insert(
+                    "minecraft:enchantment".into(),
+                    sharpness(serde_json::json!({
+                        "type": "neoforge:or",
+                        "values": ["#minecraft:swords"]
+                    })),
+                );
 
-            game.remote_update_tags(&item_tags("minecraft:swords", sword));
-            let remote = game.client.remote.as_ref().unwrap();
-            assert!(remote.registries.tags["minecraft:item"].contains_key("minecraft:swords"));
-            let bound = remote.enchantments.clone();
-            assert!(bound.is_some(), "the first update bound the enchantments");
+                game.remote_update_tags(lp, &item_tags("minecraft:swords", sword));
+                let remote = game.client.remote.as_ref().unwrap();
+                assert!(remote.registries.tags["minecraft:item"].contains_key("minecraft:swords"));
+                let bound = remote.enchantments.clone();
+                assert!(bound.is_some(), "the first update bound the enchantments");
 
-            // The enchantment now names an unresolvable kind, so the next update cannot rebind.
-            let remote = game.client.remote.as_mut().unwrap();
-            Arc::make_mut(&mut remote.registries).registries.insert(
-                "minecraft:enchantment".into(),
-                sharpness(serde_json::json!({ "type": "unknown:missing_kind" })),
-            );
-            game.remote_update_tags(&item_tags("minecraft:axes", sword));
-            let remote = game.client.remote.as_ref().unwrap();
-            let tags = &remote.registries.tags["minecraft:item"];
-            assert!(tags.contains_key("minecraft:swords"));
-            assert!(!tags.contains_key("minecraft:axes"));
-            assert!(match (&remote.enchantments, &bound) {
-                (Some(now), Some(before)) => Arc::ptr_eq(now, before),
-                (None, None) => true,
-                _ => false,
+                // The enchantment now names an unresolvable kind, so the next update cannot rebind.
+                let remote = game.client.remote.as_mut().unwrap();
+                Arc::make_mut(&mut remote.registries).registries.insert(
+                    "minecraft:enchantment".into(),
+                    sharpness(serde_json::json!({ "type": "unknown:missing_kind" })),
+                );
+                game.remote_update_tags(lp, &item_tags("minecraft:axes", sword));
+                let remote = game.client.remote.as_ref().unwrap();
+                let tags = &remote.registries.tags["minecraft:item"];
+                assert!(tags.contains_key("minecraft:swords"));
+                assert!(!tags.contains_key("minecraft:axes"));
+                assert!(match (&remote.enchantments, &bound) {
+                    (Some(now), Some(before)) => Arc::ptr_eq(now, before),
+                    (None, None) => true,
+                    _ => false,
+                });
             });
         });
     }

@@ -478,6 +478,7 @@ use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCo
 
 #[cfg(test)]
 pub(in crate::game) mod tests {
+    use sunrise_gameplay_common::game::SideGame as _;
     use sunrise_gameplay_common::game::commands_common::CommandsCommonGameExt2 as _;
     use sunrise_gameplay_common::game::native_entity_motion_values::NativeEntityMotionValuesGameExt1 as _;
     use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
@@ -560,126 +561,128 @@ pub(in crate::game) mod tests {
         use sunrise_level::chunk::Chunk;
         use sunrise_sim::mobs::Mob;
         with_game(|game| {
-            game.lv
-                .world
-                .chunks
-                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            let stone = game
-                .pack
-                .assets
-                .registry
-                .default_state("minecraft:stone")
-                .unwrap();
-            let kind = game
-                .res
-                .mob_types()
-                .get("minecraft:zombie")
-                .unwrap()
-                .clone();
-            // A zombie 0.6 wide straddling x = 1: its box is over blocks 0 and 1.
-            game.lv
-                .entities
-                .mobs
-                .push(Mob::new(40, kind, Vec3::new(0.9, 65.0, 0.5), 0.0));
-            let entity = game.entity(40).unwrap();
-            // Only block 1 is under the box: it supports, not the block of the feet's own column.
-            game.lv.world.set(1, 64, 0, stone).unwrap();
-            let _ = game.common.lv.entities.mobs[0].update_retained_ground(
-                &game.common.lv.world,
-                game.common.collision,
-                &world_items!(game).entity_type_tags,
-                true,
-                None,
-            );
-            assert_eq!(game.entity_on_block(entity), Some([1, 64, 0]));
-            // Adding a nearer block doesn't change the support until the next check.
-            game.lv.world.set(0, 64, 0, stone).unwrap();
-            assert_eq!(game.entity_on_block(entity), Some([1, 64, 0]));
-            let _ = game.common.lv.entities.mobs[0].update_retained_ground(
-                &game.common.lv.world,
-                game.common.collision,
-                &world_items!(game).entity_type_tags,
-                true,
-                None,
-            );
-            assert_eq!(game.entity_on_block(entity), Some([0, 64, 0]));
-            game.lv.entities.mobs[0].core.position = Vec3::new(1.1, 65.0, 0.5);
-            let _ = game.common.lv.entities.mobs[0].update_retained_ground(
-                &game.common.lv.world,
-                game.common.collision,
-                &world_items!(game).entity_type_tags,
-                true,
-                None,
-            );
-            assert_eq!(game.entity_on_block(entity), Some([1, 64, 0]));
-            // Off the ground there is no support: the cell under the feet.
-            game.lv.entities.mobs[0].core.position = Vec3::new(0.9, 65.0, 0.5);
-            let _ = game.common.lv.entities.mobs[0].update_retained_ground(
-                &game.common.lv.world,
-                game.common.collision,
-                &world_items!(game).entity_type_tags,
-                false,
-                None,
-            );
-            assert_eq!(game.entity_on_block(entity), Some([0, 64, 0]));
-            let air = game
-                .pack
-                .assets
-                .registry
-                .default_state("minecraft:air")
-                .unwrap();
-            game.lv.world.set(0, 64, 0, air).unwrap();
-            let _ = game.common.lv.entities.mobs[0].update_retained_ground(
-                &game.common.lv.world,
-                game.common.collision,
-                &world_items!(game).entity_type_tags,
-                true,
-                None,
-            );
-            assert_eq!(game.entity_on_block(entity), Some([1, 64, 0]));
+            game.with_turn(|game, lp| {
+                lp.common.lv
+                    .world
+                    .chunks
+                    .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+                let stone = game
+                    .pack
+                    .assets
+                    .registry
+                    .default_state("minecraft:stone")
+                    .unwrap();
+                let kind = game
+                    .res
+                    .mob_types()
+                    .get("minecraft:zombie")
+                    .unwrap()
+                    .clone();
+                // A zombie 0.6 wide straddling x = 1: its box is over blocks 0 and 1.
+                lp.common.lv
+                    .entities
+                    .mobs
+                    .push(Mob::new(40, kind, Vec3::new(0.9, 65.0, 0.5), 0.0));
+                let entity = game.entity(lp, 40).unwrap();
+                // Only block 1 is under the box: it supports, not the block of the feet's own column.
+                lp.common.lv.world.set(1, 64, 0, stone).unwrap();
+                let _ = lp.common.lv.entities.mobs[0].update_retained_ground(
+                    &lp.common.lv.world,
+                    game.common.collision,
+                    &world_items!(game).entity_type_tags,
+                    true,
+                    None,
+                );
+                assert_eq!(game.entity_on_block(lp, entity), Some([1, 64, 0]));
+                // Adding a nearer block doesn't change the support until the next check.
+                lp.common.lv.world.set(0, 64, 0, stone).unwrap();
+                assert_eq!(game.entity_on_block(lp, entity), Some([1, 64, 0]));
+                let _ = lp.common.lv.entities.mobs[0].update_retained_ground(
+                    &lp.common.lv.world,
+                    game.common.collision,
+                    &world_items!(game).entity_type_tags,
+                    true,
+                    None,
+                );
+                assert_eq!(game.entity_on_block(lp, entity), Some([0, 64, 0]));
+                lp.common.lv.entities.mobs[0].core.position = Vec3::new(1.1, 65.0, 0.5);
+                let _ = lp.common.lv.entities.mobs[0].update_retained_ground(
+                    &lp.common.lv.world,
+                    game.common.collision,
+                    &world_items!(game).entity_type_tags,
+                    true,
+                    None,
+                );
+                assert_eq!(game.entity_on_block(lp, entity), Some([1, 64, 0]));
+                // Off the ground there is no support: the cell under the feet.
+                lp.common.lv.entities.mobs[0].core.position = Vec3::new(0.9, 65.0, 0.5);
+                let _ = lp.common.lv.entities.mobs[0].update_retained_ground(
+                    &lp.common.lv.world,
+                    game.common.collision,
+                    &world_items!(game).entity_type_tags,
+                    false,
+                    None,
+                );
+                assert_eq!(game.entity_on_block(lp, entity), Some([0, 64, 0]));
+                let air = game
+                    .pack
+                    .assets
+                    .registry
+                    .default_state("minecraft:air")
+                    .unwrap();
+                lp.common.lv.world.set(0, 64, 0, air).unwrap();
+                let _ = lp.common.lv.entities.mobs[0].update_retained_ground(
+                    &lp.common.lv.world,
+                    game.common.collision,
+                    &world_items!(game).entity_type_tags,
+                    true,
+                    None,
+                );
+                assert_eq!(game.entity_on_block(lp, entity), Some([1, 64, 0]));
 
-            // Facing south (yaw 0) level, the eyes see a block two cells ahead.
-            game.lv.entities.mobs[0].core.position = Vec3::new(0.5, 65.0, 0.5);
-            let eyes = game.entity_eye_position(entity).unwrap();
-            let wall = [0, eyes[1].floor() as i32, 2];
-            game.lv.world.set(wall[0], wall[1], wall[2], stone).unwrap();
-            let hit = game.entity_pick(entity, 3.0, false).unwrap();
-            assert!(!hit.miss);
-            assert_eq!(hit.block, wall);
-            assert_eq!(hit.face, BlockFace::North);
-            assert_near(hit.location, [0.5, eyes[1], 2.0]);
-            // Too short a ray misses, as does one over an empty column.
-            assert!(game.entity_pick(entity, 1.0, false).unwrap().miss);
-            game.lv.entities.mobs[0].core.position = Vec3::new(5.5, 65.0, 0.5);
-            assert!(game.entity_pick(entity, 3.0, false).unwrap().miss);
-            // A ray into a column that is not loaded has no answer, neither a miss nor a hit.
-            game.lv.entities.mobs[0].core.position = Vec3::new(5.5, 65.0, 14.5);
-            assert!(game.entity_pick(entity, 3.0, false).is_none());
-            game.lv.entities.mobs[0].core.position = Vec3::new(5.5, 65.0, 0.5);
-            // Looking straight down from the stand hits the top of its support.
-            game.lv.entities.mobs[0].core.position = Vec3::new(1.5, 65.0, 0.5);
-            game.lv.entities.mobs[0].head_pitch = 90.0;
-            let down = game.entity_pick(entity, 3.0, false).unwrap();
-            assert_eq!((down.block, down.face), ([1, 64, 0], BlockFace::Up));
-            assert_near(down.location, [1.5, 65.0, 0.5]);
-            // Looking down 45 degrees tilts the up vector forward.
-            game.lv.entities.mobs[0].head_pitch = 45.0;
-            assert_near(
-                game.entity_up_vector(entity).unwrap(),
-                [
-                    0.0,
-                    std::f64::consts::FRAC_1_SQRT_2,
-                    std::f64::consts::FRAC_1_SQRT_2,
-                ],
-            );
-            // Non-finite distances and stale handles return None.
-            assert!(game.entity_pick(entity, f64::NAN, false).is_none());
-            assert!(game.entity_pick(entity, f64::INFINITY, true).is_none());
-            let stale = EntityRef::new(mod_api::WorldEpoch::new(entity.epoch().get() + 1), 40);
-            assert!(game.entity_pick(stale, 3.0, false).is_none());
-            assert!(game.entity_pick(stale, 3.0, true).is_none());
-            assert!(game.entity_on_block(stale).is_none());
-            assert!(game.entity_up_vector(stale).is_none());
+                // Facing south (yaw 0) level, the eyes see a block two cells ahead.
+                lp.common.lv.entities.mobs[0].core.position = Vec3::new(0.5, 65.0, 0.5);
+                let eyes = game.entity_eye_position(lp, entity).unwrap();
+                let wall = [0, eyes[1].floor() as i32, 2];
+                lp.common.lv.world.set(wall[0], wall[1], wall[2], stone).unwrap();
+                let hit = game.entity_pick(lp, entity, 3.0, false).unwrap();
+                assert!(!hit.miss);
+                assert_eq!(hit.block, wall);
+                assert_eq!(hit.face, BlockFace::North);
+                assert_near(hit.location, [0.5, eyes[1], 2.0]);
+                // Too short a ray misses, as does one over an empty column.
+                assert!(game.entity_pick(lp, entity, 1.0, false).unwrap().miss);
+                lp.common.lv.entities.mobs[0].core.position = Vec3::new(5.5, 65.0, 0.5);
+                assert!(game.entity_pick(lp, entity, 3.0, false).unwrap().miss);
+                // A ray into a column that is not loaded has no answer, neither a miss nor a hit.
+                lp.common.lv.entities.mobs[0].core.position = Vec3::new(5.5, 65.0, 14.5);
+                assert!(game.entity_pick(lp, entity, 3.0, false).is_none());
+                lp.common.lv.entities.mobs[0].core.position = Vec3::new(5.5, 65.0, 0.5);
+                // Looking straight down from the stand hits the top of its support.
+                lp.common.lv.entities.mobs[0].core.position = Vec3::new(1.5, 65.0, 0.5);
+                lp.common.lv.entities.mobs[0].head_pitch = 90.0;
+                let down = game.entity_pick(lp, entity, 3.0, false).unwrap();
+                assert_eq!((down.block, down.face), ([1, 64, 0], BlockFace::Up));
+                assert_near(down.location, [1.5, 65.0, 0.5]);
+                // Looking down 45 degrees tilts the up vector forward.
+                lp.common.lv.entities.mobs[0].head_pitch = 45.0;
+                assert_near(
+                    game.entity_up_vector(lp, entity).unwrap(),
+                    [
+                        0.0,
+                        std::f64::consts::FRAC_1_SQRT_2,
+                        std::f64::consts::FRAC_1_SQRT_2,
+                    ],
+                );
+                // Non-finite distances and stale handles return None.
+                assert!(game.entity_pick(lp, entity, f64::NAN, false).is_none());
+                assert!(game.entity_pick(lp, entity, f64::INFINITY, true).is_none());
+                let stale = EntityRef::new(mod_api::WorldEpoch::new(entity.epoch().get() + 1), 40);
+                assert!(game.entity_pick(lp, stale, 3.0, false).is_none());
+                assert!(game.entity_pick(lp, stale, 3.0, true).is_none());
+                assert!(game.entity_on_block(lp, stale).is_none());
+                assert!(game.entity_up_vector(lp, stale).is_none());
+            });
         });
     }
 
@@ -693,119 +696,123 @@ pub(in crate::game) mod tests {
         use sunrise_level::chunk::Chunk;
         use sunrise_sim::mobs::Mob;
         with_game(|game| {
-            // Fluid clips read the tag tables once the world has built them (`native_tag_items`).
-            let root = tempfile::tempdir().unwrap();
-            game.server.session_lock.0 =
-                Some(sunrise_sim::save::SessionLock::acquire(root.path()).unwrap());
-            game.lv
-                .world
-                .chunks
-                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            let stone = game.block_state_id("minecraft:stone").unwrap();
-            let flowing = game.block_state_id("minecraft:water[level=1]").unwrap();
-            let shallow = game.block_state_id("minecraft:water[level=5]").unwrap();
-            let kind = game
-                .res
-                .mob_types()
-                .get("minecraft:zombie")
-                .unwrap()
-                .clone();
-            let mut mob = Mob::new(41, kind.clone(), Vec3::new(4.5, 65.0, 4.5), 90.0);
-            mob.head_yaw = 0.0;
-            mob.head_pitch = 0.0;
-            game.lv.entities.mobs.push(mob);
-            let entity = game.entity(41).unwrap();
-            let eye_y = game.entity_eye_position(entity).unwrap()[1];
-            let y = eye_y.floor() as i32;
-            // Decoy along body yaw (west) must not intercept a head-yaw (south) pick.
-            game.lv.world.set(2, y, 4, stone).unwrap();
-            // Zombie eyes sit at +0.74 inside cell y: above shallow water (3/9) and below level=1 (7/9).
-            game.lv.world.set(4, y, 5, shallow).unwrap();
-            game.lv.world.set(4, y, 6, flowing).unwrap();
-            game.lv.world.set(4, y, 7, stone).unwrap();
-            game.lv.world.set(4, y, 2, stone).unwrap();
+            game.with_turn(|game, lp| {
+                // Fluid clips read the tag tables once the world has built them (`native_tag_items`).
+                let root = tempfile::tempdir().unwrap();
+                game.server.session_lock.0 =
+                    Some(sunrise_sim::save::SessionLock::acquire(root.path()).unwrap());
+                lp.common.lv
+                    .world
+                    .chunks
+                    .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+                let stone = game.block_state_id("minecraft:stone").unwrap();
+                let flowing = game.block_state_id("minecraft:water[level=1]").unwrap();
+                let shallow = game.block_state_id("minecraft:water[level=5]").unwrap();
+                let kind = game
+                    .res
+                    .mob_types()
+                    .get("minecraft:zombie")
+                    .unwrap()
+                    .clone();
+                let mut mob = Mob::new(41, kind.clone(), Vec3::new(4.5, 65.0, 4.5), 90.0);
+                mob.head_yaw = 0.0;
+                mob.head_pitch = 0.0;
+                lp.common.lv.entities.mobs.push(mob);
+                let entity = game.entity(lp, 41).unwrap();
+                let eye_y = game.entity_eye_position(lp, entity).unwrap()[1];
+                let y = eye_y.floor() as i32;
+                // Decoy along body yaw (west) must not intercept a head-yaw (south) pick.
+                lp.common.lv.world.set(2, y, 4, stone).unwrap();
+                // Zombie eyes sit at +0.74 inside cell y: above shallow water (3/9) and below level=1 (7/9).
+                lp.common.lv.world.set(4, y, 5, shallow).unwrap();
+                lp.common.lv.world.set(4, y, 6, flowing).unwrap();
+                lp.common.lv.world.set(4, y, 7, stone).unwrap();
+                lp.common.lv.world.set(4, y, 2, stone).unwrap();
 
-            let block_only = entity.pick(game, 5.0, false).unwrap();
-            assert!(!block_only.miss);
-            assert_eq!(
-                (block_only.block, block_only.face),
-                ([4, y, 7], BlockFace::North)
-            );
+                let block_only = entity.pick(&game.at_ref(lp), 5.0, false).unwrap();
+                assert!(!block_only.miss);
+                assert_eq!(
+                    (block_only.block, block_only.face),
+                    ([4, y, 7], BlockFace::North)
+                );
 
-            let with_fluids = entity.pick(game, 5.0, true).unwrap();
-            assert!(!with_fluids.miss);
-            assert_eq!(
-                (with_fluids.block, with_fluids.face),
-                ([4, y, 6], BlockFace::North)
-            );
+                let with_fluids = entity.pick(&game.at_ref(lp), 5.0, true).unwrap();
+                assert!(!with_fluids.miss);
+                assert_eq!(
+                    (with_fluids.block, with_fluids.face),
+                    ([4, y, 6], BlockFace::North)
+                );
 
-            // Signed negative distance casts backward along -head view vector.
-            let backward = entity.pick(game, -3.0, false).unwrap();
-            assert!(!backward.miss);
-            assert_eq!(
-                (backward.block, backward.face),
-                ([4, y, 2], BlockFace::South)
-            );
+                // Signed negative distance casts backward along -head view vector.
+                let backward = entity.pick(&game.at_ref(lp), -3.0, false).unwrap();
+                assert!(!backward.miss);
+                assert_eq!(
+                    (backward.block, backward.face),
+                    ([4, y, 2], BlockFace::South)
+                );
 
-            // GoalCx::r_entity_pick follows head_yaw rather than body yaw too.
-            let mut goal_mob = Mob::new(42, kind, Vec3::new(4.5, 65.0, 4.5), 90.0);
-            goal_mob.head_yaw = 0.0;
-            goal_mob.head_pitch = 0.0;
-            let goal_entity = EntityRef::new(entity.epoch(), 42);
-            let goal_block = super::super::native_goal_ticks::test_goal_pick(
-                game,
-                &mut goal_mob,
-                goal_entity,
-                5.0,
-                false,
-            )
-            .unwrap();
-            assert_eq!(
-                (goal_block.block, goal_block.face),
-                ([4, y, 7], BlockFace::North)
-            );
-            let goal_fluid = super::super::native_goal_ticks::test_goal_pick(
-                game,
-                &mut goal_mob,
-                goal_entity,
-                5.0,
-                true,
-            )
-            .unwrap();
-            assert_eq!(
-                (goal_fluid.block, goal_fluid.face),
-                ([4, y, 6], BlockFace::North)
-            );
+                // GoalCx::r_entity_pick follows head_yaw rather than body yaw too.
+                let mut goal_mob = Mob::new(42, kind, Vec3::new(4.5, 65.0, 4.5), 90.0);
+                goal_mob.head_yaw = 0.0;
+                goal_mob.head_pitch = 0.0;
+                let goal_entity = EntityRef::new(entity.epoch(), 42);
+                let goal_block = super::super::native_goal_ticks::test_goal_pick(
+                    game,
+                    lp,
+                    &mut goal_mob,
+                    goal_entity,
+                    5.0,
+                    false,
+                )
+                .unwrap();
+                assert_eq!(
+                    (goal_block.block, goal_block.face),
+                    ([4, y, 7], BlockFace::North)
+                );
+                let goal_fluid = super::super::native_goal_ticks::test_goal_pick(
+                    game,
+                    lp,
+                    &mut goal_mob,
+                    goal_entity,
+                    5.0,
+                    true,
+                )
+                .unwrap();
+                assert_eq!(
+                    (goal_fluid.block, goal_fluid.face),
+                    ([4, y, 6], BlockFace::North)
+                );
 
-            // Non-living entities keep entity yaw (west -> decoy stone at x=2).
-            game.server.lv.others.0.push(OtherEntity {
-                size_answer: None,
-                attachment_lifetime: Default::default(),
-                knot_check: None,
-                eye: None,
-                join: Default::default(),
-                display: None,
-                interaction: None,
-                id: 43,
-                kind: "minecraft:marker".into(),
-                position: Vec3::new(4.5, eye_y, 4.5),
-                yaw: 90.0,
-                pitch: 0.0,
+                // Non-living entities keep entity yaw (west -> decoy stone at x=2).
+                lp.lv.others.0.push(OtherEntity {
+                    size_answer: None,
+                    attachment_lifetime: Default::default(),
+                    knot_check: None,
+                    eye: None,
+                    join: Default::default(),
+                    display: None,
+                    interaction: None,
+                    id: 43,
+                    kind: "minecraft:marker".into(),
+                    position: Vec3::new(4.5, eye_y, 4.5),
+                    yaw: 90.0,
+                    pitch: 0.0,
+                });
+                let marker = game.entity(lp, 43).unwrap();
+                let marker_hit = marker.pick(&game.at_ref(lp), 5.0, false).unwrap();
+                assert!(!marker_hit.miss);
+                assert_eq!(
+                    (marker_hit.block, marker_hit.face),
+                    ([2, y, 4], BlockFace::East)
+                );
+
+                assert!(entity.pick(&game.at_ref(lp), f64::NAN, true).is_none());
+                assert!(entity.pick(&game.at_ref(lp), f64::NEG_INFINITY, false).is_none());
+                let stale = EntityRef::new(mod_api::WorldEpoch::new(entity.epoch().get() + 1), 41);
+                assert!(stale.pick(&game.at_ref(lp), 5.0, false).is_none());
+                assert!(stale.pick(&game.at_ref(lp), 5.0, true).is_none());
+                game.server.session_lock.0 = None;
             });
-            let marker = game.entity(43).unwrap();
-            let marker_hit = marker.pick(game, 5.0, false).unwrap();
-            assert!(!marker_hit.miss);
-            assert_eq!(
-                (marker_hit.block, marker_hit.face),
-                ([2, y, 4], BlockFace::East)
-            );
-
-            assert!(entity.pick(game, f64::NAN, true).is_none());
-            assert!(entity.pick(game, f64::NEG_INFINITY, false).is_none());
-            let stale = EntityRef::new(mod_api::WorldEpoch::new(entity.epoch().get() + 1), 41);
-            assert!(stale.pick(game, 5.0, false).is_none());
-            assert!(stale.pick(game, 5.0, true).is_none());
-            game.server.session_lock.0 = None;
         });
     }
 
@@ -836,104 +843,106 @@ pub(in crate::game) mod tests {
             return;
         }
         with_game(|game| {
-            game.lv
-                .world
-                .chunks
-                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            let registry = game.pack.assets.registry;
-            let snow = registry.default_state("minecraft:powder_snow").unwrap();
-            let air = registry.default_state("minecraft:air").unwrap();
-            let supported = [1, 64, 0];
-            let under_feet = [0, 64, 0];
-            game.lv.world.set(1, 64, 0, snow).unwrap();
-            // The feet are over air. Only the edge of this stand is over the snow.
-            let position = Vec3::new(0.9, 65.0, 0.5);
-            let velocity = Vec3::new(0.25, -0.125, 0.5);
-            let mut stand = ArmorStand::new(40, position, 25.0);
-            stand.core.velocity = velocity;
-            stand.enchantment_fall_distance = 1.5;
-            stand.ground.horizontal_collision = true;
-            game.lv.entities.armor_stands.push(stand);
-            let entity = game.entity(40).unwrap();
-            assert_eq!(entity.set_on_ground(game, true), Ok(()));
-            assert_eq!(entity.on_ground(game), Some(true));
-            assert_eq!(entity.on_block(game), Some(under_feet));
-            assert_eq!(entity.set_on_ground(game, false), Ok(()));
-            game.lv.entities.armor_stands[0].equipment[2] =
-                Some(ItemStack::new("minecraft:leather_boots", 1));
-            assert_eq!(entity.set_on_ground(game, true), Ok(()));
-            assert_eq!(entity.on_block(game), Some(supported));
-            game.lv.world.set(1, 64, 0, air).unwrap();
-            assert_eq!(entity.set_on_ground(game, true), Ok(()));
-            assert_eq!(entity.on_block(game), Some(supported));
-            assert_eq!(entity.set_on_ground(game, true), Ok(()));
-            assert_eq!(entity.on_block(game), Some(under_feet));
-            assert_eq!(entity.on_ground(game), Some(true));
-            game.lv.world.set(1, 64, 0, snow).unwrap();
-            assert_eq!(entity.set_on_ground(game, true), Ok(()));
-            assert_eq!(entity.on_block(game), Some(supported));
-            assert_eq!(entity.set_on_ground(game, false), Ok(()));
-            assert_eq!(entity.on_block(game), Some(under_feet));
-            let stand = &game.lv.entities.armor_stands[0];
-            assert_eq!(stand.ground.supporting_block, None::<BlockPos>);
-            assert!(!stand.ground.on_ground_no_blocks);
-            assert!(stand.ground.horizontal_collision);
-            assert_eq!(stand.enchantment_fall_distance, 1.5);
-            assert_eq!(
-                (stand.core.position, stand.core.velocity, stand.yaw),
-                (position, velocity, 25.0)
-            );
-            let stale = EntityRef::new(mod_api::WorldEpoch::new(entity.epoch().get() + 1), 40);
-            assert_eq!(
-                stale.set_on_ground(game, true),
-                Err(mod_api::MoveWriteError::Stale)
-            );
-            assert_eq!(entity.on_ground(game), Some(false));
+            game.with_turn(|game, lp| {
+                lp.common.lv
+                    .world
+                    .chunks
+                    .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+                let registry = game.pack.assets.registry;
+                let snow = registry.default_state("minecraft:powder_snow").unwrap();
+                let air = registry.default_state("minecraft:air").unwrap();
+                let supported = [1, 64, 0];
+                let under_feet = [0, 64, 0];
+                lp.common.lv.world.set(1, 64, 0, snow).unwrap();
+                // The feet are over air. Only the edge of this stand is over the snow.
+                let position = Vec3::new(0.9, 65.0, 0.5);
+                let velocity = Vec3::new(0.25, -0.125, 0.5);
+                let mut stand = ArmorStand::new(40, position, 25.0);
+                stand.core.velocity = velocity;
+                stand.enchantment_fall_distance = 1.5;
+                stand.ground.horizontal_collision = true;
+                lp.common.lv.entities.armor_stands.push(stand);
+                let entity = game.entity(lp, 40).unwrap();
+                assert_eq!(entity.set_on_ground(&mut game.at(lp), true), Ok(()));
+                assert_eq!(entity.on_ground(&game.at_ref(lp)), Some(true));
+                assert_eq!(entity.on_block(&game.at_ref(lp)), Some(under_feet));
+                assert_eq!(entity.set_on_ground(&mut game.at(lp), false), Ok(()));
+                lp.common.lv.entities.armor_stands[0].equipment[2] =
+                    Some(ItemStack::new("minecraft:leather_boots", 1));
+                assert_eq!(entity.set_on_ground(&mut game.at(lp), true), Ok(()));
+                assert_eq!(entity.on_block(&game.at_ref(lp)), Some(supported));
+                lp.common.lv.world.set(1, 64, 0, air).unwrap();
+                assert_eq!(entity.set_on_ground(&mut game.at(lp), true), Ok(()));
+                assert_eq!(entity.on_block(&game.at_ref(lp)), Some(supported));
+                assert_eq!(entity.set_on_ground(&mut game.at(lp), true), Ok(()));
+                assert_eq!(entity.on_block(&game.at_ref(lp)), Some(under_feet));
+                assert_eq!(entity.on_ground(&game.at_ref(lp)), Some(true));
+                lp.common.lv.world.set(1, 64, 0, snow).unwrap();
+                assert_eq!(entity.set_on_ground(&mut game.at(lp), true), Ok(()));
+                assert_eq!(entity.on_block(&game.at_ref(lp)), Some(supported));
+                assert_eq!(entity.set_on_ground(&mut game.at(lp), false), Ok(()));
+                assert_eq!(entity.on_block(&game.at_ref(lp)), Some(under_feet));
+                let stand = &lp.common.lv.entities.armor_stands[0];
+                assert_eq!(stand.ground.supporting_block, None::<BlockPos>);
+                assert!(!stand.ground.on_ground_no_blocks);
+                assert!(stand.ground.horizontal_collision);
+                assert_eq!(stand.enchantment_fall_distance, 1.5);
+                assert_eq!(
+                    (stand.core.position, stand.core.velocity, stand.yaw),
+                    (position, velocity, 25.0)
+                );
+                let stale = EntityRef::new(mod_api::WorldEpoch::new(entity.epoch().get() + 1), 40);
+                assert_eq!(
+                    stale.set_on_ground(&mut game.at(lp), true),
+                    Err(mod_api::MoveWriteError::Stale)
+                );
+                assert_eq!(entity.on_ground(&game.at_ref(lp)), Some(false));
 
-            // A scan with invalid bounds fails, but vanilla sets the flag before the query.
-            game.lv.entities.armor_stands[0].core.position.y = f64::INFINITY;
-            assert_eq!(
-                entity.set_on_ground(game, true),
-                Err(mod_api::MoveWriteError::Unavailable)
-            );
-            assert_eq!(entity.on_ground(game), Some(true));
+                // A scan with invalid bounds fails, but vanilla sets the flag before the query.
+                lp.common.lv.entities.armor_stands[0].core.position.y = f64::INFINITY;
+                assert_eq!(
+                    entity.set_on_ground(&mut game.at(lp), true),
+                    Err(mod_api::MoveWriteError::Unavailable)
+                );
+                assert_eq!(entity.on_ground(&game.at_ref(lp)), Some(true));
 
-            // A fall over 2.5 blocks selects PowderSnowBlock's 0.9f-high shape.
-            // Only the edge of either body overlaps the snow.
-            let feet = Vec3::new(0.95, 64.0 + f64::from(0.9_f32), 0.5);
-            let mut shot = Projectile::new(
-                ProjectileKind::Arrow {
-                    base_damage: 2.0,
-                    critical: false,
-                    effect: None,
-                },
-                feet,
-                None,
-            );
-            shot.core.id = 41;
-            shot.arrow.as_mut().unwrap().fall_distance = 3.0;
-            game.lv.entities.projectiles.push(shot);
-            let projectile = game.entity(41).unwrap();
-            assert_eq!(projectile.on_ground(game), Some(false));
-            assert_eq!(projectile.set_on_ground(game, true), Ok(()));
-            assert_eq!(projectile.on_ground(game), Some(true));
-            assert_eq!(projectile.on_block(game), Some(supported));
-            assert_eq!(projectile.set_on_ground(game, false), Ok(()));
-            assert_eq!(projectile.on_ground(game), Some(false));
-            assert_eq!(projectile.on_block(game), Some(under_feet));
+                // A fall over 2.5 blocks selects PowderSnowBlock's 0.9f-high shape.
+                // Only the edge of either body overlaps the snow.
+                let feet = Vec3::new(0.95, 64.0 + f64::from(0.9_f32), 0.5);
+                let mut shot = Projectile::new(
+                    ProjectileKind::Arrow {
+                        base_damage: 2.0,
+                        critical: false,
+                        effect: None,
+                    },
+                    feet,
+                    None,
+                );
+                shot.core.id = 41;
+                shot.arrow.as_mut().unwrap().fall_distance = 3.0;
+                lp.common.lv.entities.projectiles.push(shot);
+                let projectile = game.entity(lp, 41).unwrap();
+                assert_eq!(projectile.on_ground(&game.at_ref(lp)), Some(false));
+                assert_eq!(projectile.set_on_ground(&mut game.at(lp), true), Ok(()));
+                assert_eq!(projectile.on_ground(&game.at_ref(lp)), Some(true));
+                assert_eq!(projectile.on_block(&game.at_ref(lp)), Some(supported));
+                assert_eq!(projectile.set_on_ground(&mut game.at(lp), false), Ok(()));
+                assert_eq!(projectile.on_ground(&game.at_ref(lp)), Some(false));
+                assert_eq!(projectile.on_block(&game.at_ref(lp)), Some(under_feet));
 
-            let mut drop = ItemEntity::new(
-                42,
-                ItemStack::new("minecraft:stone", 1),
-                feet,
-                Vec3::ZERO,
-                0.0,
-            );
-            drop.fall_distance = 3.0;
-            game.lv.entities.dropped.push(drop);
-            let item = game.entity(42).unwrap();
-            assert_eq!(item.set_on_ground(game, true), Ok(()));
-            assert_eq!(item.on_block(game), Some(supported));
+                let mut drop = ItemEntity::new(
+                    42,
+                    ItemStack::new("minecraft:stone", 1),
+                    feet,
+                    Vec3::ZERO,
+                    0.0,
+                );
+                drop.fall_distance = 3.0;
+                lp.common.lv.entities.dropped.push(drop);
+                let item = game.entity(lp, 42).unwrap();
+                assert_eq!(item.set_on_ground(&mut game.at(lp), true), Ok(()));
+                assert_eq!(item.on_block(&game.at_ref(lp)), Some(supported));
+            });
         });
     }
 
@@ -954,94 +963,96 @@ pub(in crate::game) mod tests {
             return;
         }
         with_guests(|game| {
-            game.lv
-                .world
-                .chunks
-                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            let registry = game.pack.assets.registry;
-            let stone = registry.default_state("minecraft:stone").unwrap();
-            let scaffolding = registry.default_state("minecraft:scaffolding").unwrap();
-            let entity = game.entity(12).unwrap();
-            assert_eq!(
-                entity.set_on_ground(game, true),
-                Err(mod_api::MoveWriteError::Unavailable),
-                "no body yet"
-            );
-            game.as_guest(12, |_, lp| {}).unwrap();
-            // The hub has the latest position; the parked motion still sits elsewhere.
-            game.server
-                .lan
-                .as_mut()
-                .unwrap()
-                .hub
-                .update_guest(12, |guest| guest.position = [0.9, 65.0, 0.5])
-                .unwrap();
-            game.lv.world.set(1, 64, 0, stone).unwrap();
-            game.enter_level(Dim::Nether).unwrap();
-            // This level has no support at the guest's coordinates. The parked
-            // Overworld under their footprint does.
-            game.lv
-                .world
-                .chunks
-                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            assert_eq!(entity.set_on_ground(game, true), Ok(()));
-            assert_eq!(entity.on_ground(game), Some(true));
-            assert_eq!(entity.on_block(game), Some([1, 64, 0]));
-            game.enter_level(Dim::Overworld).unwrap();
-            let hook = game
-                .as_guest(12, |game, lp| {
-                    assert_eq!(entity.on_ground(game), Some(true));
-                    assert_eq!(entity.on_block(game), Some([1, 64, 0]));
-                    assert_eq!(entity.set_on_ground(game, false), Ok(()));
-                    assert_eq!(entity.on_ground(game), Some(false));
-                    // The sneak callback runs after assigning the hub flag, before the body tick.
-                    game.lv.world.set(1, 64, 0, scaffolding).unwrap();
-                    assert!(!game.pl.player.as_ref().unwrap().shift_key_down);
-                    game.server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .hub
-                        .update_guest(12, |guest| guest.sneaking = true)
-                        .unwrap();
-                    assert_eq!(entity.set_on_ground(game, true), Ok(()));
-                    assert_eq!(entity.on_block(game), Some([0, 64, 0]));
-                    game.server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .hub
-                        .update_guest(12, |guest| guest.sneaking = false)
-                        .unwrap();
-                    assert_eq!(entity.set_on_ground(game, true), Ok(()));
-                    assert_eq!(entity.on_block(game), Some([1, 64, 0]));
-                    assert_eq!(entity.set_on_ground(game, false), Ok(()));
-                    game.lv.world.set(1, 64, 0, stone).unwrap();
+            game.with_turn(|game, lp| {
+                lp.common.lv
+                    .world
+                    .chunks
+                    .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+                let registry = game.pack.assets.registry;
+                let stone = registry.default_state("minecraft:stone").unwrap();
+                let scaffolding = registry.default_state("minecraft:scaffolding").unwrap();
+                let entity = game.entity(lp, 12).unwrap();
+                assert_eq!(
+                    entity.set_on_ground(&mut game.at(lp), true),
+                    Err(mod_api::MoveWriteError::Unavailable),
+                    "no body yet"
+                );
+                game.as_guest(lp, 12, |_, _| {}).unwrap();
+                // The hub has the latest position; the parked motion still sits elsewhere.
+                game.server
+                    .lan
+                    .as_mut()
+                    .unwrap()
+                    .hub
+                    .update_guest(12, |guest| guest.position = [0.9, 65.0, 0.5])
+                    .unwrap();
+                lp.common.lv.world.set(1, 64, 0, stone).unwrap();
+                game.enter_level(lp, Dim::Nether).unwrap();
+                // This level has no support at the guest's coordinates. The parked
+                // Overworld under their footprint does.
+                lp.common.lv
+                    .world
+                    .chunks
+                    .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+                assert_eq!(entity.set_on_ground(&mut game.at(lp), true), Ok(()));
+                assert_eq!(entity.on_ground(&game.at_ref(lp)), Some(true));
+                assert_eq!(entity.on_block(&game.at_ref(lp)), Some([1, 64, 0]));
+                game.enter_level(lp, Dim::Overworld).unwrap();
+                let hook = game
+                    .as_guest(lp, 12, |game, lp| {
+                        assert_eq!(entity.on_ground(&game.at_ref(lp)), Some(true));
+                        assert_eq!(entity.on_block(&game.at_ref(lp)), Some([1, 64, 0]));
+                        assert_eq!(entity.set_on_ground(&mut game.at(lp), false), Ok(()));
+                        assert_eq!(entity.on_ground(&game.at_ref(lp)), Some(false));
+                        // The sneak callback runs after assigning the hub flag, before the body tick.
+                        lp.common.lv.world.set(1, 64, 0, scaffolding).unwrap();
+                        assert!(!lp.common.pl.player.as_ref().unwrap().shift_key_down);
+                        game.server
+                            .lan
+                            .as_mut()
+                            .unwrap()
+                            .hub
+                            .update_guest(12, |guest| guest.sneaking = true)
+                            .unwrap();
+                        assert_eq!(entity.set_on_ground(&mut game.at(lp), true), Ok(()));
+                        assert_eq!(entity.on_block(&game.at_ref(lp)), Some([0, 64, 0]));
+                        game.server
+                            .lan
+                            .as_mut()
+                            .unwrap()
+                            .hub
+                            .update_guest(12, |guest| guest.sneaking = false)
+                            .unwrap();
+                        assert_eq!(entity.set_on_ground(&mut game.at(lp), true), Ok(()));
+                        assert_eq!(entity.on_block(&game.at_ref(lp)), Some([1, 64, 0]));
+                        assert_eq!(entity.set_on_ground(&mut game.at(lp), false), Ok(()));
+                        lp.common.lv.world.set(1, 64, 0, stone).unwrap();
 
-                    // The caster's live hook moves between the acting slot and the hub.
-                    game.install_fishing_hook(
-                        sunrise_gameplay_common::game::fishing_common::Hook::remote(
-                            900,
-                            Vec3::new(0.95, 65.0, 0.5),
-                            [101, 102, 103, 104],
-                        ),
-                    );
-                    let hook = game.entity(900).unwrap();
-                    assert_eq!(hook.set_on_ground(game, true), Ok(()));
-                    assert_eq!(hook.on_block(game), Some([1, 64, 0]));
-                    hook
-                })
-                .unwrap();
-            assert_eq!(hook.on_ground(game), Some(true));
-            assert_eq!(hook.on_block(game), Some([1, 64, 0]));
-            assert_eq!(hook.set_on_ground(game, false), Ok(()));
-            assert_eq!(hook.on_block(game), Some([0, 64, 0]));
-            assert_eq!(entity.on_ground(game), Some(false));
-            assert_eq!(entity.on_block(game), Some([0, 64, 0]));
-            let guest = game.command_guest(12).unwrap();
-            assert!(!guest.on_ground);
-            assert!(!guest.motion.as_ref().unwrap().ground.on_ground);
-            assert_eq!(guest.motion.as_ref().unwrap().ground.supporting_block, None);
+                        // The caster's live hook moves between the acting slot and the hub.
+                        game.install_fishing_hook(lp, 
+                            sunrise_gameplay_common::game::fishing_common::Hook::remote(
+                                900,
+                                Vec3::new(0.95, 65.0, 0.5),
+                                [101, 102, 103, 104],
+                            ),
+                        );
+                        let hook = game.entity(lp, 900).unwrap();
+                        assert_eq!(hook.set_on_ground(&mut game.at(lp), true), Ok(()));
+                        assert_eq!(hook.on_block(&game.at_ref(lp)), Some([1, 64, 0]));
+                        hook
+                    })
+                    .unwrap();
+                assert_eq!(hook.on_ground(&game.at_ref(lp)), Some(true));
+                assert_eq!(hook.on_block(&game.at_ref(lp)), Some([1, 64, 0]));
+                assert_eq!(hook.set_on_ground(&mut game.at(lp), false), Ok(()));
+                assert_eq!(hook.on_block(&game.at_ref(lp)), Some([0, 64, 0]));
+                assert_eq!(entity.on_ground(&game.at_ref(lp)), Some(false));
+                assert_eq!(entity.on_block(&game.at_ref(lp)), Some([0, 64, 0]));
+                let guest = game.command_guest(12).unwrap();
+                assert!(!guest.on_ground);
+                assert!(!guest.motion.as_ref().unwrap().ground.on_ground);
+                assert_eq!(guest.motion.as_ref().unwrap().ground.supporting_block, None);
+            });
         });
     }
 }

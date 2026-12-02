@@ -753,7 +753,7 @@ mod tests {
         use sunrise_gameplay_common::game::creatures::living_draw::LivingFrame;
         use sunrise_gameplay_common::game::execution_role::ExecutionRole;
 
-        super::super::native_entity_refs::tests::with_client_game(|game| {
+        super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
             let kind = game
                 .res
                 .mob_types()
@@ -911,13 +911,13 @@ mod tests {
                         || {
                             register_entity_renderers(ExecutionRole::Client);
                             register_render_state_modifiers(ExecutionRole::Client);
-                            game.resolve_entity_renderers();
+                            game.resolve_entity_renderers(lp);
 
                             let zombie_a = make_mob(11);
                             let zombie_b = make_mob(22);
                             let mut out = Vec::new();
-                            game.living_geometry::<false>(&zombie_a, &frame, &mut out);
-                            game.living_geometry::<false>(&zombie_b, &frame, &mut out);
+                            game.living_geometry::<false>(lp, &zombie_a, &frame, &mut out);
+                            game.living_geometry::<false>(lp, &zombie_b, &frame, &mut out);
 
                             assert_eq!(modifier_calls.load(Ordering::Relaxed), 2);
                             assert_eq!(
@@ -931,7 +931,7 @@ mod tests {
 
                             // Next frame: modifier omits the key -> neither consumer sees stale data.
                             emit.store(false, Ordering::Relaxed);
-                            game.living_geometry::<false>(&zombie_a, &frame, &mut out);
+                            game.living_geometry::<false>(lp, &zombie_a, &frame, &mut out);
                             assert_eq!(modifier_calls.load(Ordering::Relaxed), 3);
                             assert_eq!(renderer_seen.lock().unwrap().last(), Some(&(11, None)));
                             assert_eq!(layer_seen.lock().unwrap().last(), Some(&(11, None)));
@@ -1023,11 +1023,11 @@ mod tests {
                         || {
                             register_entity_renderers(ExecutionRole::Client);
                             register_render_state_modifiers(ExecutionRole::Client);
-                            game.resolve_entity_renderers();
+                            game.resolve_entity_renderers(lp);
 
                             let zombie = make_mob(33);
                             let mut out = Vec::new();
-                            game.living_geometry::<false>(&zombie, &frame, &mut out);
+                            game.living_geometry::<false>(lp, &zombie, &frame, &mut out);
                             assert_eq!(modifier_calls.load(Ordering::Relaxed), 1);
                             assert_eq!(layer_calls.load(Ordering::Relaxed), 0);
                         },
@@ -1083,12 +1083,12 @@ mod tests {
                         || {
                             register_entity_renderers(ExecutionRole::Client);
                             register_render_state_modifiers(ExecutionRole::Client);
-                            game.resolve_entity_renderers();
+                            game.resolve_entity_renderers(lp);
 
                             // No replacement renderer and no entity layer: modifier still runs.
                             let zombie = make_mob(44);
                             let mut out = Vec::new();
-                            game.living_geometry::<false>(&zombie, &frame, &mut out);
+                            game.living_geometry::<false>(lp, &zombie, &frame, &mut out);
                             assert_eq!(calls.load(Ordering::Relaxed), 1);
                         },
                     );
@@ -1172,15 +1172,15 @@ mod tests {
                         || {
                             register_entity_renderers(ExecutionRole::Client);
                             register_render_state_modifiers(ExecutionRole::Client);
-                            game.resolve_entity_renderers();
+                            game.resolve_entity_renderers(lp);
 
                             let stand = sunrise_sim::entities::ArmorStand::new(
                                 55,
                                 sunrise_core::geometry::Vec3::new(0.0, 64.0, 4.0),
                                 0.0,
                             );
-                            game.common.lv.entities.armor_stands.clear();
-                            game.common.lv.entities.armor_stands.push(stand);
+                            lp.common.lv.entities.armor_stands.clear();
+                            lp.common.lv.entities.armor_stands.push(stand);
 
                             let item_frame = sunrise_sim::entities::ItemFrame {
                                 attachment_lifetime: Default::default(),
@@ -1199,17 +1199,18 @@ mod tests {
                                 custom_name: None,
                                 random: sunrise_level::random_source::entity(),
                             };
-                            game.common.lv.entities.item_frames.clear();
-                            game.common.lv.entities.item_frames.push(item_frame);
+                            lp.common.lv.entities.item_frames.clear();
+                            lp.common.lv.entities.item_frames.push(item_frame);
 
                             let mut out = Vec::new();
                             game.armor_stand_geometry(
+                                lp,
                                 DVec3::new(0.0, 65.62, 0.0),
                                 0.5,
                                 &mut out,
                                 0..1,
                             );
-                            game.frame_geometry(DVec3::new(0.5, 64.5, 4.5), 0.5, &mut out);
+                            game.frame_geometry(lp, DVec3::new(0.5, 64.5, 4.5), 0.5, &mut out);
 
                             assert_eq!(*stand_seen.lock().unwrap(), vec![55]);
                             assert_eq!(*frame_seen.lock().unwrap(), vec![(66, true)]);
@@ -1218,6 +1219,6 @@ mod tests {
                 }
                 other => panic!("unexpected case: {other}"),
             }
-        });
+        }));
     }
 }

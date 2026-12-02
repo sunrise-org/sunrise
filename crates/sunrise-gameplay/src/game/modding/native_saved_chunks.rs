@@ -173,6 +173,7 @@ impl ServerGame<'_> {
 #[cfg(test)]
 mod tests {
     use crate::game::native_entity_refs::tests::with_game;
+    use crate::game::server_side::ServerAtRef;
     use mod_api::SavedChunkError;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -206,6 +207,7 @@ mod tests {
     #[ignore = "daily"]
     fn saved_chunk_reader_reads_off_thread_last_saved_vs_dirty_and_closes_cleanly() {
         with_game(|game| {
+          game.with_turn(|game, lp| {
             let world_root = temp_world_dir("basic");
             let dim_root = dimension_dir(&world_root, "minecraft:overworld");
             std::fs::create_dir_all(&dim_root).unwrap();
@@ -214,7 +216,7 @@ mod tests {
                 LevelShape::OVERWORLD,
                 Some(game.common.res.shared_items()),
             ));
-            game.server.lv.save.0 = save.clone();
+            lp.lv.save.0 = save.clone();
 
             let stone_key = mod_api::__private::block_key("minecraft:stone").unwrap();
             let dirt_key = mod_api::__private::block_key("minecraft:dirt").unwrap();
@@ -240,7 +242,7 @@ mod tests {
                 &biomes,
             )
             .expect("save unloaded chunk");
-            assert!(!game.common.lv.world.chunks.contains_key(&(4, -2)));
+            assert!(!lp.common.lv.world.chunks.contains_key(&(4, -2)));
 
             // Save chunk (1, 1) to disk as stone, then load it into game.common.world and dirty it
             // to dirt WITHOUT saving: SavedChunkReader must see stone (last saved),
@@ -255,15 +257,15 @@ mod tests {
             )
             .expect("save chunk (1, 1)");
             Arc::make_mut(&mut dirty_col.sections[4]).set(0, dirt_id);
-            game.common
+            lp.common
                 .lv
                 .world
                 .chunks
                 .insert((1, 1), Arc::new(dirty_col));
 
-            let level = game.level("minecraft:overworld").unwrap();
+            let level = game.level(lp, "minecraft:overworld").unwrap();
             let reader = level
-                .saved_chunk_reader(game)
+                .saved_chunk_reader(&ServerAtRef { g: &*game, lp: &*lp })
                 .expect("server level provides SavedChunkReader");
 
             // Background thread reads saved unloaded chunk without loading it into world.
@@ -305,14 +307,18 @@ mod tests {
             worker.join().expect("background reader succeeded");
 
             // Unloaded chunk (4, -2) was never loaded into game.common.world.
-            assert!(!game.common.lv.world.chunks.contains_key(&(4, -2)));
+            assert!(!lp.common.lv.world.chunks.contains_key(&(4, -2)));
 
             // Live ChunkRef::snapshot sees the unsaved dirty edit (dirt).
-            let live_11 = game.chunk(level, [1, 1]).unwrap().snapshot(game).unwrap();
+            let live_11 = game
+                .chunk(lp, level, [1, 1])
+                .unwrap()
+                .snapshot(&ServerAtRef { g: &*game, lp: &*lp })
+                .unwrap();
             assert_eq!(live_11.block_state(0, 0, 0).unwrap().block(), dirt_key);
 
             // Closing the level immediately invalidates the reader without retaining SaveDir.
-            let dim = game.common.lv.dim;
+            let dim = lp.common.lv.dim;
             game.close_saved_chunk_readers_for_dim(dim);
             assert_eq!(
                 reader.read([4, -2]).err(),
@@ -325,6 +331,7 @@ mod tests {
 
             drop(save);
             let _ = std::fs::remove_dir_all(&world_root);
+          });
         });
     }
 
@@ -332,6 +339,7 @@ mod tests {
     #[ignore = "daily"]
     fn saved_chunk_reader_concurrent_pending_writes_and_multithread_datafix_upgrade() {
         with_game(|game| {
+          game.with_turn(|game, lp| {
             let world_root = temp_world_dir("concurrent");
             let dim_root = dimension_dir(&world_root, "minecraft:overworld");
             std::fs::create_dir_all(dim_root.join("region")).unwrap();
@@ -340,7 +348,7 @@ mod tests {
                 LevelShape::OVERWORLD,
                 Some(game.common.res.shared_items()),
             ));
-            game.server.lv.save.0 = save.clone();
+            lp.lv.save.0 = save.clone();
 
             let stone_key = mod_api::__private::block_key("minecraft:stone").unwrap();
             let dirt_key = mod_api::__private::block_key("minecraft:dirt").unwrap();
@@ -375,8 +383,8 @@ mod tests {
                 region.sync().expect("sync region");
             }
 
-            let level = game.level("minecraft:overworld").unwrap();
-            let reader = level.saved_chunk_reader(game).unwrap();
+            let level = game.level(lp, "minecraft:overworld").unwrap();
+            let reader = level.saved_chunk_reader(&ServerAtRef { g: &*game, lp: &*lp }).unwrap();
 
             let upgrade_threads: Vec<_> = (0..4)
                 .map(|_| {
@@ -463,10 +471,11 @@ mod tests {
                 .join()
                 .expect("concurrent writer/reader thread succeeded");
 
-            let dim = game.common.lv.dim;
+            let dim = lp.common.lv.dim;
             game.close_saved_chunk_readers_for_dim(dim);
             drop(save);
             let _ = std::fs::remove_dir_all(&world_root);
+          });
         });
     }
 
@@ -474,6 +483,7 @@ mod tests {
     #[ignore = "daily"]
     fn saved_chunk_reader_respects_nether_level_shape_and_rejects_malformed_nbt() {
         with_game(|game| {
+          game.with_turn(|game, lp| {
             let world_root = temp_world_dir("shape_and_malformed");
             let nether_root = dimension_dir(&world_root, "minecraft:the_nether");
             std::fs::create_dir_all(nether_root.join("region")).unwrap();
@@ -482,9 +492,9 @@ mod tests {
                 LevelShape::NETHER,
                 Some(game.common.res.shared_items()),
             ));
-            let back = game.common.lv.dim;
-            game.enter_level(Dim::Nether).unwrap();
-            game.server.lv.save.0 = save.clone();
+            let back = lp.common.lv.dim;
+            game.enter_level(lp, Dim::Nether).unwrap();
+            lp.lv.save.0 = save.clone();
 
             let netherrack_key = mod_api::__private::block_key("minecraft:netherrack").unwrap();
             let netherrack_id = api_values::default_state(netherrack_key).unwrap().0;
@@ -503,8 +513,8 @@ mod tests {
             )
             .expect("save nether chunk");
 
-            let nether = game.level("minecraft:the_nether").unwrap();
-            let reader = nether.saved_chunk_reader(game).expect("nether reader");
+            let nether = game.level(lp, "minecraft:the_nether").unwrap();
+            let reader = nether.saved_chunk_reader(&ServerAtRef { g: &*game, lp: &*lp }).expect("nether reader");
             let snap = reader
                 .read([1, 1])
                 .expect("read nether ok")
@@ -599,9 +609,10 @@ mod tests {
             assert_eq!(safe_snap.section_count(), 16);
 
             game.close_saved_chunk_readers_for_dim(Dim::Nether);
-            game.enter_level(back).unwrap();
+            game.enter_level(lp, back).unwrap();
             drop(save);
             let _ = std::fs::remove_dir_all(&world_root);
+          });
         });
     }
 }

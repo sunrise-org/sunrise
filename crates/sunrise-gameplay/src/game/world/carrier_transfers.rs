@@ -246,7 +246,7 @@ impl ServerGame<'_> {
         // The store exists only from the first actual transfer. The
         // capacity override is the tests' retention seam.
         #[cfg(any(test, feature = "test-support"))]
-        let capacity = self
+        let capacity = lp
             .common
             .lv
             .world
@@ -546,7 +546,7 @@ impl ServerGame<'_> {
         envelope_preflight(registry).map_err(|_| TransferError::Envelope)?;
 
         #[cfg(any(test, feature = "test-support"))]
-        let capacity = self
+        let capacity = lp
             .common
             .lv
             .world
@@ -778,7 +778,7 @@ impl ServerGame<'_> {
         self.save_affected(lp, cells)
             .map_err(|e| TransferError::Io(e.to_string()))?;
         #[cfg(any(test, feature = "test-support"))]
-        if self.common.lv.world.carrier_fences.fail_flush {
+        if lp.common.lv.world.carrier_fences.fail_flush {
             return Err(TransferError::Io(
                 "injected: the flush barrier failed after prepared".into(),
             ));
@@ -845,7 +845,7 @@ impl ServerGame<'_> {
         self.save_affected(lp, cells)
             .map_err(|e| TransferError::Io(e.to_string()))?;
         #[cfg(any(test, feature = "test-support"))]
-        if self.common.lv.world.carrier_fences.fail_flush {
+        if lp.common.lv.world.carrier_fences.fail_flush {
             return Err(TransferError::Io(
                 "injected: the flush barrier failed after prepared".into(),
             ));

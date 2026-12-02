@@ -264,7 +264,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn add_item_drop(&mut self, lp: &mut crate::game::server_side::ServerTurn, drop: BlockItemDrop) {
         let random = drop.random_with_state();
         let velocity = Some(drop.velocity);
-        self.add_item_entity_prepared(lp, 
+        self.add_item_entity_prepared(lp,
             drop.stack,
             drop.position,
             velocity,
@@ -279,7 +279,7 @@ impl crate::game::ServerGame<'_> {
     ) {
         let _save_lease = sunrise_sim::join_seq::visibility::PassLease::enter();
         for spawn in spawns {
-            self.push_item_entity(lp, 
+            self.push_item_entity(lp,
                 spawn.stack,
                 spawn.pos,
                 spawn.motion,
@@ -322,7 +322,7 @@ impl crate::game::ServerGame<'_> {
         let player = Some(self.native_acting_id(lp));
         retell_runs(&mut spill.spawns, &used, |used, origin, drops| {
             let block = Some((used.pos, used.state));
-            self.native_use_drops(lp, 
+            self.native_use_drops(lp,
                 used.table,
                 origin,
                 block,
@@ -389,7 +389,7 @@ mod tests {
         )]
         .into();
         mod_platform::testing::with_mods(mods, || {
-            with_game(|game| {
+            with_game(|game| game.with_turn(|game, lp| {
                 game.options.dedicated = Some(Vec::new());
                 assert!(game.ui.rules.set(
                     "block_drops",
@@ -401,9 +401,9 @@ mod tests {
                     .registry
                     .default_state("minecraft:dirt")
                     .unwrap();
-                game.lv.world.random.set_seed(7);
+                lp.common.lv.world.random.set_seed(7);
                 let (dropped, seeds) = record_seeds(|| {
-                    game.with_level(|_, level, _| {
+                    game.with_level(lp, |_, level, _| {
                         level.block_dropped(
                             BlockPos::new(2, 64, 1),
                             dirt,
@@ -419,8 +419,8 @@ mod tests {
                 assert_eq!(dropped.experience, 0);
                 assert!(seeds.complete(), "no entity RNG seed is drawn");
                 // Java Random(7) after three nextDouble calls for the offsets.
-                assert_eq!(game.lv.world.random.next_int(), -441_191_359);
-            });
+                assert_eq!(lp.common.lv.world.random.next_int(), -441_191_359);
+            }));
         });
         assert_eq!(*seen.lock().unwrap(), [0]);
     }

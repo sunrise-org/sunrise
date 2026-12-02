@@ -646,45 +646,50 @@ impl ServerGame<'_> {
 #[cfg(any(test, feature = "test-support"))]
 pub mod tests {
     use sunrise_core::geometry::Vec3;
+    use sunrise_gameplay_common::game::SideGame as _;
     use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
     use sunrise_sim::{entities::ArmorStand, mobs::Mob};
 
     /// A zombie, an armor stand and the dragon, ids 12, 13 and 14.
-    pub fn spawn(game: &mut crate::game::ServerGame<'_>) {
+    pub fn spawn(game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn) {
         let zombie = game
             .res
             .mob_types()
             .get("minecraft:zombie")
             .unwrap()
             .clone();
-        game.lv
+        lp.common.lv
             .entities
             .mobs
             .push(Mob::new(12, zombie, Vec3::ZERO, 0.0));
-        game.lv
+        lp.common.lv
             .entities
             .armor_stands
             .push(ArmorStand::new(13, Vec3::ZERO, 0.0));
         let mut dragon =
             sunrise_gameplay_common::game::dragon_common::Dragon::new(Vec3::ZERO, 0.0, 0);
         dragon.id = 14;
-        game.lv.entities.dragon.replace(dragon);
+        lp.common.lv.entities.dragon.replace(dragon);
     }
 
     pub fn read(
         game: &crate::game::ServerGame<'_>,
+        lp: &crate::game::server_side::ServerTurn,
         id: u32,
         name: &str,
     ) -> (Option<f64>, Option<f64>) {
-        let living = game.living(game.entity(id).unwrap()).unwrap();
+        let living = game.living(lp, game.entity(lp, id).unwrap()).unwrap();
+        let at = game.at_ref(lp);
         (
-            living.attribute_value(game, name),
-            living.attribute_base(game, name),
+            living.attribute_value(&at, name),
+            living.attribute_base(&at, name),
         )
     }
 
-    pub fn living(game: &crate::game::ServerGame<'_>, id: u32) -> mod_api::LivingRef {
-        game.living(game.entity(id).unwrap()).unwrap()
+    pub fn living(
+        game: &crate::game::ServerGame<'_>, lp: &crate::game::server_side::ServerTurn, id: u32,
+    ) -> mod_api::LivingRef {
+        game.living(lp, game.entity(lp, id).unwrap()).unwrap()
     }
 }
 

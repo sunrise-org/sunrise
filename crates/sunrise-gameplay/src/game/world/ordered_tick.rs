@@ -600,13 +600,13 @@ impl crate::game::ServerGame<'_> {
 
 impl crate::game::ServerGame<'_> {
     #[cfg(any(test, feature = "test-support"))]
-    pub fn orb_moved(&mut self, i: usize, step: sunrise_sim::entities::OrbMove) {
-        let o = &self.common.lv.entities.orbs[i];
+    pub fn orb_moved(&mut self, lp: &mut crate::game::server_side::ServerTurn, i: usize, step: sunrise_sim::entities::OrbMove) {
+        let o = &lp.common.lv.entities.orbs[i];
         let effect = self
             .common
-            .body_motion(&game_side!(lp; self))
+            .body_motion(&lp.common, &game_side!(lp; self))
             .legacy_contact(o.core.position, &o.ground);
-        self.orb_fall(i, step, effect);
+        self.orb_fall(lp, i, step, effect);
     }
 
     /// The authoritative impact is part of the move, before the captured state's restitution.

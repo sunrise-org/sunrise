@@ -438,7 +438,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// Direct test entry for `PhantomSpawner.tick` with the chunk pass's eligibility check.
     #[cfg(any(test, feature = "test-support"))]
-    pub fn spawn_phantoms(&mut self) {
+    pub fn spawn_phantoms(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         if !self.server.world_debug
             && self
                 .common
@@ -446,7 +446,8 @@ impl crate::game::ServerGame<'_> {
                 .rules
                 .bool_at(sunrise_game_data::gamerules::vanilla::SPAWN_MOBS)
         {
-            self.tick_phantom_spawner(self.server.lv.chunk_spawn_enemies);
+            let spawn_enemies = lp.lv.chunk_spawn_enemies;
+            self.tick_phantom_spawner(lp, spawn_enemies);
         }
     }
     /// One player's turn of `PhantomSpawner.tick`.

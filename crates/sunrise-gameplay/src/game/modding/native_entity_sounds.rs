@@ -272,18 +272,20 @@ mod issue_6335_tests {
             .into();
             mod_platform::testing::with_mods(mods, || {
                 crate::game::native_guest_turn_tests::with_guests(|game| {
+                  game.with_turn(|game, lp| {
                     game.options.dedicated = Some(Vec::new());
                     let (tx, rx) = mpsc::channel();
                     game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
                         g.sender = PlayerSender::new(tx, Arc::default());
                     });
-                    game.lv
+                    lp.common.lv
                         .world
                         .chunks
                         .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
                     game.server.next_entity = 0x8000_0001 - 1;
                     let id = game
                         .spawn_mob(
+                            lp,
                             "minecraft:zombie",
                             [3.5, 64.0, 5.5],
                             true,
@@ -298,6 +300,7 @@ mod issue_6335_tests {
                     // The queued bound sound keeps the bits and the flush delivers a
                     // SoundEntity packet for the same id.
                     assert!(game.entity_play_bound_sound(
+                        lp,
                         entity,
                         "minecraft:entity.player.burp",
                         mod_api::SoundSource::Players,
@@ -311,7 +314,7 @@ mod issue_6335_tests {
                             .and_then(|s| s.entity),
                         Some(wire)
                     );
-                    game.flush_native_sounds();
+                    game.flush_native_sounds(lp);
                     assert!(game.server.pending_native_sounds.is_empty());
                     let packets = decode_packets(&rx);
                     assert!(
@@ -328,12 +331,13 @@ mod issue_6335_tests {
                     assert_eq!(seen.lock().unwrap().as_slice(), [0x8000_0001]);
 
                     // Both entity-event paths accept the live entity and keep the bits.
-                    assert!(game.entity_broadcast_event(entity, 2));
-                    assert!(game.broadcast_entity_event_immediate(entity, 2));
+                    assert!(game.entity_broadcast_event(lp, entity, 2));
+                    assert!(game.broadcast_entity_event_immediate(lp, entity, 2));
                     assert_eq!(
-                        game.server.lv.lan_queues.entity_events,
+                        lp.lv.lan_queues.entity_events,
                         vec![(wire, 2), (wire, 2)]
                     );
+                  });
                 });
             });
         });

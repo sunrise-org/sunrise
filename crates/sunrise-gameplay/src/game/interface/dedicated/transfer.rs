@@ -542,10 +542,11 @@ mod tests {
         assert_eq!(vanilla.first(), Some(&"center 7 0"));
 
         crate::game::native_guest_turn_tests::with_guests(|game| {
+          game.with_turn(|game, lp| {
             // The Nether parked, the Overworld in place.
-            game.enter_level(Dim::Nether).unwrap();
-            game.enter_level(Dim::Overworld).unwrap();
-            assert_eq!(game.lv.dim, Dim::Overworld);
+            game.enter_level(lp, Dim::Nether).unwrap();
+            game.enter_level(lp, Dim::Overworld).unwrap();
+            assert_eq!(lp.common.lv.dim, Dim::Overworld);
             let hub = &mut game.server.lan.as_mut().unwrap().hub;
             assert_eq!(hub.config.dimension, "minecraft:overworld");
             hub.transfers = Some(arrivals::Transfers::new(arrivals::Settings::default()));
@@ -618,7 +619,7 @@ mod tests {
             lit(nether, (2, 0));
 
             let request = json!({ "record": record, "place": false });
-            let reply = game.run_player_request("player-import", &format!("{args} {request}"));
+            let reply = game.run_player_request(lp, "player-import", &format!("{args} {request}"));
             assert_eq!(reply["ok"], true, "{reply}");
             assert_eq!(reply["recentered"], true, "{reply}");
             assert_eq!(
@@ -628,6 +629,7 @@ mod tests {
             );
             let hub = &game.server.lan.as_ref().unwrap().hub;
             assert_eq!(hub.config.dimension, "minecraft:overworld");
+          });
         });
     }
 
@@ -645,8 +647,8 @@ mod tests {
         rotation: [40.0, 10.0],
     };
 
-    fn write_saved_player(game: &mut ServerGame<'_>, player: u128) {
-        game.server.world_root = game.server.lv.save.0.root.clone();
+    fn write_saved_player(game: &mut ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, player: u128) {
+        game.server.world_root = lp.lv.save.0.root.clone();
         let tag = Tag::compound([
             (
                 "Pos",
@@ -671,8 +673,8 @@ mod tests {
             .unwrap();
     }
 
-    fn join_held_player(game: &mut ServerGame<'_>) {
-        write_saved_player(game, UUID);
+    fn join_held_player(game: &mut ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn) {
+        write_saved_player(game, lp, UUID);
         game.server
             .lan
             .as_mut()
@@ -684,7 +686,7 @@ mod tests {
                 guest.expected = true;
             })
             .unwrap();
-        game.lan_guest_joined(CONN, &[], PREPARED, Some(PREPARED_SPAWN));
+        game.lan_guest_joined(lp, CONN, &[], PREPARED, Some(PREPARED_SPAWN));
     }
 
     /// Drive a configured join through the packet handler and check that each observed hook
@@ -816,8 +818,9 @@ mod tests {
         ]);
         mod_platform::testing::with_mods(mods, || {
             with_game_at(root, |game| {
-                write_saved_player(game, player);
-                game.lv.world.loaded_entities.push((
+              game.with_turn(|game, lp| {
+                write_saved_player(game, lp, player);
+                lp.common.lv.world.loaded_entities.push((
                     (0, 0),
                     vec![
                         Tag::compound([
@@ -831,7 +834,7 @@ mod tests {
                         .into(),
                     ],
                 ));
-                open_fixture_hub(game);
+                open_fixture_hub(game, lp);
                 let lan = &mut game.server.lan.as_mut().unwrap().hub.lan;
                 let mut client = Connection::local(lan.connect_local().unwrap());
                 client.reader.set_read_timeout(Some(WAIT)).unwrap();
@@ -898,7 +901,7 @@ mod tests {
                 let deadline = Instant::now() + WAIT;
                 loop {
                     game.server.level_pass = Default::default();
-                    game.tick_lan_packets();
+                    game.tick_lan_packets(lp);
                     if let Some(guest) = game
                         .server
                         .lan
@@ -932,6 +935,7 @@ mod tests {
                         Stage::Announced,
                     ]
                 );
+              });
             });
         });
     }
@@ -940,7 +944,8 @@ mod tests {
     #[ignore = "daily"]
     fn held_partial_import_confirms_the_merged_save_without_reseeding_the_body() {
         with_guests(|game| {
-            join_held_player(game);
+          game.with_turn(|game, lp| {
+            join_held_player(game, lp);
             let hub = &mut game.server.lan.as_mut().unwrap().hub;
             hub.transfers = Some(arrivals::Transfers::new(Default::default()));
             let mut expected = LegacyRandom::new(816);
@@ -978,10 +983,10 @@ mod tests {
                 "parts": ["experience"],
                 "place": false,
             });
-            let imported = game.player_request("player-import", &format!("{uuid} {request}"));
+            let imported = game.player_request(lp, "player-import", &format!("{uuid} {request}"));
             assert_eq!(imported["ok"], true, "{imported}");
             assert_eq!(imported["placed"], false);
-            let confirmed = game.player_request("player-confirm", &format!("{uuid} {handover}"));
+            let confirmed = game.player_request(lp, "player-confirm", &format!("{uuid} {handover}"));
             assert_eq!(confirmed["ok"], true, "{confirmed}");
             assert_eq!(confirmed["placed"], true);
             let saved =
@@ -1016,6 +1021,7 @@ mod tests {
                     assert_eq!(body.random.next_long(), expected.next_long());
                 })
                 .unwrap();
+          });
         });
     }
 }

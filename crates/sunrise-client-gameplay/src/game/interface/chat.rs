@@ -448,13 +448,13 @@ impl crate::game::ClientGame<'_> {
         }
     }
     #[cfg(any(test, feature = "test-support"))]
-    pub fn test_close_chat_intentionally(&mut self) {
-        self.close_chat(ChatExit::Intentional);
+    pub fn test_close_chat_intentionally(&mut self, lp: &mut crate::game::ClientTurn) {
+        self.close_chat(lp, ChatExit::Intentional);
     }
 
     #[cfg(any(test, feature = "test-support"))]
-    pub fn test_close_chat_done(&mut self) {
-        self.close_chat(ChatExit::Done);
+    pub fn test_close_chat_done(&mut self, lp: &mut crate::game::ClientTurn) {
+        self.close_chat(lp, ChatExit::Done);
     }
 
     /// `ChatScreen.removed`, called only after the screen transition is accepted.
@@ -2314,7 +2314,7 @@ mod link_and_path_tests {
     fn ask(
         uri: &'static str,
         trusted: bool,
-        check: impl FnOnce(&mut ClientGame<'_>, Result<(), OpenLinkError>),
+        check: impl FnOnce(&mut ClientGame<'_>, &mut crate::game::ClientTurn, Result<(), OpenLinkError>),
     ) {
         let answer = Arc::new(Mutex::new(None));
         let mods: mod_api::Mods = vec![ModEntry::new(
@@ -2328,10 +2328,12 @@ mod link_and_path_tests {
         .into();
         with_mods(mods, || {
             with_client_game(|game| {
-                game.common.options.headless = true;
-                game.native_client_tick_pre();
-                let result = answer.lock().unwrap().take().unwrap();
-                check(game, result);
+                game.with_here(|game, lp| {
+                    game.common.options.headless = true;
+                    game.native_client_tick_pre(lp);
+                    let result = answer.lock().unwrap().take().unwrap();
+                    check(game, lp, result);
+                })
             });
         });
     }
@@ -2340,7 +2342,7 @@ mod link_and_path_tests {
     #[test]
     #[ignore = "daily"]
     fn a_mod_asks_to_open_a_web_link() {
-        ask("https://example.com/a?b=c", false, |game, result| {
+        ask("https://example.com/a?b=c", false, |game, lp, result| {
             assert_eq!(result, Ok(()));
             let prompt = game.client.link_prompt.clone().expect("the prompt opens");
             assert_eq!(prompt.url, "https://example.com/a?b=c");
@@ -2348,11 +2350,11 @@ mod link_and_path_tests {
             assert_eq!(prompt.title_key(), "chat.link.confirm");
             assert_eq!(prompt.button_keys(), ["gui.yes", "chat.copy", "gui.no"]);
             let was_playing = game.client.screen == Screen::Playing;
-            game.answer_link_prompt(false);
+            game.answer_link_prompt(lp, false);
             assert!(game.client.link_prompt.is_none());
             assert_eq!(game.client.screen == Screen::Playing, was_playing);
         });
-        ask("https://example.com/a?b=c", true, |game, result| {
+        ask("https://example.com/a?b=c", true, |game, lp, result| {
             assert_eq!(result, Ok(()));
             let prompt = game.client.link_prompt.clone().expect("the prompt opens");
             assert!(prompt.trusted);
@@ -2361,7 +2363,7 @@ mod link_and_path_tests {
                 prompt.button_keys(),
                 ["chat.link.open", "chat.copy", "gui.cancel"]
             );
-            game.answer_link_prompt(false);
+            game.answer_link_prompt(lp, false);
             assert!(game.client.link_prompt.is_none());
         });
     }
@@ -2370,15 +2372,15 @@ mod link_and_path_tests {
     #[test]
     #[ignore = "daily"]
     fn a_mod_link_must_be_http_or_https() {
-        with_client_game(|game| {
+        with_client_game(|game| game.with_here(|game, lp| {
             game.common.options.headless = true;
             (
                 game.client.settings.chat_links,
                 game.client.settings.chat_links_prompt,
             ) = (false, false);
-            assert_eq!(game.confirm_link("HTTPS://Example.com", false), Ok(()));
+            assert_eq!(game.confirm_link(lp, "HTTPS://Example.com", false), Ok(()));
             assert!(game.client.link_prompt.is_some());
-            game.answer_link_prompt(false);
+            game.answer_link_prompt(lp, false);
             for bad in [
                 "file:///etc/passwd",
                 "javascript:alert(1)",
@@ -2387,13 +2389,13 @@ mod link_and_path_tests {
                 "http://a b",
             ] {
                 assert_eq!(
-                    game.confirm_link(bad, false),
+                    game.confirm_link(lp, bad, false),
                     Err(OpenLinkError::Invalid),
                     "{bad}"
                 );
                 assert!(game.client.link_prompt.is_none(), "{bad}");
             }
-        });
+        }));
     }
 
     /// A path that does not exist is refused before any process starts.
@@ -2415,10 +2417,10 @@ mod link_and_path_tests {
             ExecutionRole::IntegratedServer,
             ExecutionRole::DedicatedServer,
         ] {
-            with_client_game(|game| {
+            with_client_game(|game| game.with_here(|game, lp| {
                 game.common.options.execution_role = role;
                 assert_eq!(
-                    game.confirm_link("https://example.com", false),
+                    game.confirm_link(lp, "https://example.com", false),
                     Err(OpenLinkError::Unavailable)
                 );
                 assert!(game.client.link_prompt.is_none());
@@ -2426,7 +2428,7 @@ mod link_and_path_tests {
                     game.open_path(Path::new(".")),
                     Err(OpenPathError::Unavailable)
                 );
-            });
+            }));
         }
     }
 }

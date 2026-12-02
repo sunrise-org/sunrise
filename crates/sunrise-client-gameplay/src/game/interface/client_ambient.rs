@@ -197,7 +197,7 @@ impl ClientGame<'_> {
             Target::Mob(id) => Some(id),
             _ => None,
         };
-        self.sprint_particle(lp, 
+        self.sprint_particle(lp,
             Vec3::new(x, y, z),
             Vec3::new(vx, vy, vz),
             support,
@@ -402,18 +402,19 @@ mod sprint_handle_tests {
     #[test]
     #[ignore = "daily"]
     fn client_entity_sprint_particles_use_the_local_block_and_reject_stale_handles() {
-        super::super::native_entity_refs::tests::with_client_game(|game| {
+        super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
             let (client, _server) = Pipe::pair();
-            game.connect_local(client, "SprintParticleTest").unwrap();
+            game.connect_local(lp, client, "SprintParticleTest").unwrap();
             let remote = game.client.remote.as_mut().unwrap();
             remote.logged_in = true;
             remote.entity_id = 7;
             remote.profile = 42;
-            game.pl.player = Some(Box::new(PlayerMotion::new(
+            lp.common.pl.player = Some(Box::new(PlayerMotion::new(
                 game.motion,
                 Vec3::new(0.5, 64.0, 0.5),
             )));
-            game.lv
+            lp.common
+                .lv
                 .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
@@ -423,25 +424,25 @@ mod sprint_handle_tests {
                 .registry
                 .default_state("minecraft:stone")
                 .unwrap();
-            game.lv.world.set(0, 63, 0, stone).unwrap();
-            assert_eq!(game.lv.world.block(0, 63, 0), stone);
+            lp.common.lv.world.set(0, 63, 0, stone).unwrap();
+            assert_eq!(lp.common.lv.world.block(0, 63, 0), stone);
             assert!(
-                game.particle_sprite(stone, [0, 63, 0]).is_some(),
+                game.particle_sprite(lp, stone, [0, 63, 0]).is_some(),
                 "stone sprite missing"
             );
             game.client.particles.0.requested = Some(Vec::new());
             use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
-            let entity = game.entity(7).unwrap();
-            let host: &mut dyn ClientHost = game;
+            let entity = game.entity(lp, 7).unwrap();
+            let host: &mut dyn ClientHost = &mut crate::game::client_side::ClientAt { g: &mut *game, lp: &mut *lp };
             assert!(entity.sprint_particles(host));
             let requests = game.client.particles.0.requested.as_ref().unwrap();
             assert_eq!(requests.len(), 1);
             assert_eq!(requests[0].1[1], 64.1);
             let stale = EntityRef::new(WorldEpoch::new(0), 7);
-            assert!(!stale.sprint_particles(game));
+            assert!(!stale.sprint_particles(&mut crate::game::client_side::ClientAt { g: &mut *game, lp: &mut *lp }));
             game.client.remote.as_mut().unwrap().logged_in = false;
-            assert!(!entity.sprint_particles(game));
+            assert!(!entity.sprint_particles(&mut crate::game::client_side::ClientAt { g: &mut *game, lp: &mut *lp }));
             assert_eq!(game.client.particles.0.requested.as_ref().unwrap().len(), 1);
-        });
+        }));
     }
 }

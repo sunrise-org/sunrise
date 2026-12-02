@@ -10,7 +10,7 @@ use sunrise_gameplay_common::game::native_hooks::slot_icon_tests::IconMod;
 #[ignore = "daily"]
 fn empty_slot_draws_icon_but_a_filled_slot_does_not() {
     mod_platform::testing::with_mods(mod_api::Mods::default(), || {
-        crate::game::native_entity_refs::tests::with_client_game(|game| {
+        crate::game::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
             let icon = "minecraft:container/slot/shield";
             let Some(sunrise_client::hud::GuiSprite::Present { rect, .. }) =
                 game.client.gui.atlas.gui_lookup(icon)
@@ -19,7 +19,7 @@ fn empty_slot_draws_icon_but_a_filled_slot_does_not() {
             };
             let generation = seed_native_menu(game, 1, "test:menu");
             game.client.screen = Screen::Inventory;
-            game.pl.container = Some((1, 2, 3));
+            lp.common.pl.container = Some((1, 2, 3));
             game.client.mod_screen.0 = Some(OpenNativeScreen {
                 menu: OpenNativeMenu {
                     key: (1, 2, 3),
@@ -51,7 +51,7 @@ fn empty_slot_draws_icon_but_a_filled_slot_does_not() {
                 ),
             });
             let mut actual = HudBatch::scratch([128, 128]);
-            game.draw_slot_item(&mut actual, None, 300, &None, 8.0, 18.0);
+            game.draw_slot_item(lp, &mut actual, None, 300, &None, 8.0, 18.0);
             let mut expected = HudBatch::scratch([128, 128]);
             expected.rect_uv(8.0, 18.0, 16.0, 16.0, rect, 0xFFFF_FFFF);
             let geometry = |batch: &HudBatch| {
@@ -69,7 +69,7 @@ fn empty_slot_draws_icon_but_a_filled_slot_does_not() {
                 extra: None,
             });
             let mut with_icon = HudBatch::scratch([128, 128]);
-            game.draw_slot_item(&mut with_icon, None, 300, &filled, 8.0, 18.0);
+            game.draw_slot_item(lp, &mut with_icon, None, 300, &filled, 8.0, 18.0);
             game.client
                 .mod_screen
                 .0
@@ -81,9 +81,9 @@ fn empty_slot_draws_icon_but_a_filled_slot_does_not() {
                 .unwrap()
                 .no_item_icon = None;
             let mut without_icon = HudBatch::scratch([128, 128]);
-            game.draw_slot_item(&mut without_icon, None, 300, &filled, 8.0, 18.0);
+            game.draw_slot_item(lp, &mut without_icon, None, 300, &filled, 8.0, 18.0);
             assert_eq!(geometry(&with_icon), geometry(&without_icon));
-        });
+        }));
     });
 }
 
@@ -127,10 +127,10 @@ fn unknown_slot_icon_opens_screen_and_draws_missing_sprite() {
                 crate::game::native_entity_refs::tests::with_game_role_client(
                     root.prepared().to_owned(),
                     sunrise_gameplay_common::game::execution_role::ExecutionRole::Client,
-                    |game| {
+                    |game| game.with_here(|game, lp| {
                         seed_native_menu(game, 1, ICON_MENU);
                         let pos = (1, 64, 2);
-                        game.lv
+                        lp.common.lv
                             .world
                             .chunks
                             .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
@@ -140,8 +140,8 @@ fn unknown_slot_icon_opens_screen_and_draws_missing_sprite() {
                             .registry
                             .default_state("icon_open:machine")
                             .unwrap();
-                        game.lv.world.set(pos.0, pos.1, pos.2, block).unwrap();
-                        assert!(game.open_native_screen(pos, Some(pos), 9, None));
+                        lp.common.lv.world.set(pos.0, pos.1, pos.2, block).unwrap();
+                        assert!(game.open_native_screen(lp, pos, Some(pos), 9, None));
                         assert!(
                             game.client.mod_screen.0.is_some(),
                             "valid icon must open the screen"
@@ -149,13 +149,13 @@ fn unknown_slot_icon_opens_screen_and_draws_missing_sprite() {
                         unknown.store(true, Ordering::Relaxed);
                         seed_native_menu(game, 2, ICON_MENU);
                         assert!(
-                            game.open_native_screen(pos, Some(pos), 9, None),
+                            game.open_native_screen(lp, pos, Some(pos), 9, None),
                             "unknown icon must open and fall back to the missing sprite"
                         );
-                        game.pl.container = Some(pos);
-                        game.set_screen(Screen::Inventory);
+                        lp.common.pl.container = Some(pos);
+                        game.set_screen(lp, Screen::Inventory);
                         let mut actual = HudBatch::scratch([128, 128]);
-                        game.draw_slot_item(&mut actual, None, 300, &None, 8.0, 18.0);
+                        game.draw_slot_item(lp, &mut actual, None, 300, &None, 8.0, 18.0);
                         let missing = game
                             .client
                             .gui
@@ -177,7 +177,7 @@ fn unknown_slot_icon_opens_screen_and_draws_missing_sprite() {
                         };
                         assert!(!expected.vertices.is_empty());
                         assert_eq!(geometry(&actual), geometry(&expected));
-                    },
+                    }),
                 );
             },
         );

@@ -264,8 +264,8 @@ impl ClientGame<'_> {
     }
     /// Returns the wire entity id under the crosshair before any block.
     #[cfg(any(test, feature = "test-support"))]
-    pub fn crosshair_entity_id(&self) -> Option<i32> {
-        self.crosshair_entity_hit().map(|hit| hit.id)
+    pub fn crosshair_entity_id(&self, lp: &mut crate::game::ClientTurn) -> Option<i32> {
+        self.crosshair_entity_hit(lp).map(|hit| hit.id)
     }
 
     /// `ClientSuggestionProvider.getSelectedEntities`: UUID of the crosshair entity hit.

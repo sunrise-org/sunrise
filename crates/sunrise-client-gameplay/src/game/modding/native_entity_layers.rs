@@ -910,11 +910,12 @@ impl ClientGame<'_> {
     #[cfg(test)]
     pub(in crate::game) fn with_resolved_entity_layers<R>(
         &self,
+        lp: &crate::game::ClientTurn,
         rows: &EntityTypeRows,
         mod_renderers: &BTreeMap<String, RegisteredEntityRenderer>,
         f: impl FnOnce() -> R,
     ) -> R {
-        let table = self.build_entity_layer_table(rows, mod_renderers);
+        let table = self.build_entity_layer_table(lp, rows, mod_renderers);
         let prev = TEST_TABLE.with(|slot| slot.borrow_mut().replace(table));
         struct Restore(Option<LayerTable>);
         impl Drop for Restore {
@@ -990,10 +991,11 @@ impl ClientGame<'_> {
     #[cfg(test)]
     pub(in crate::game) fn registered_layer_geometry_with_view(
         &self,
+        lp: &crate::game::ClientTurn,
         draw: RegisteredLayerDraw<'_>,
         out: &mut Vec<Vertex>,
     ) -> Option<Range<usize>> {
-        self.registered_layer_geometry_with_state(draw, out)
+        self.registered_layer_geometry_with_state(lp, draw, out)
     }
 
     /// [`Self::registered_layer_geometry_with_view`] reading an already-extracted

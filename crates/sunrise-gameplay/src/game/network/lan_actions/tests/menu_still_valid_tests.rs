@@ -74,8 +74,8 @@ fn a_mod_menu_part_decides_whether_its_menu_stays_open() {
         links: None,
     }));
     mod_platform::testing::with_mods(mods, || {
-        super::super::native_guest_turn_tests::with_guests(|game| {
-            game.lv
+        super::super::native_guest_turn_tests::with_guests(|game| game.with_turn(|game, lp| {
+            lp.common.lv
                 .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
@@ -86,19 +86,22 @@ fn a_mod_menu_part_decides_whether_its_menu_stays_open() {
             // 3 blocks away: in reach.
             let near = (eye[0] as i32, eye[1] as i32, eye[2] as i32 + 3);
             for k in [far, beside, near] {
-                game.lv
+                lp.common.lv
                     .world
                     .block_entities
                     .insert(k, BlockEntity::Chest(vec![None; 27]));
             }
-            let open = |game: &mut crate::game::ServerGame<'_>, slots: Slots, modded: bool| {
+            let open = |game: &mut crate::game::ServerGame<'_>,
+                        lp: &mut crate::game::server_side::ServerTurn,
+                        slots: Slots,
+                        modded: bool| {
                 let pos = match slots {
                     Slots::Block(k) | Slots::Double(k, _) => k,
                     _ => far,
                 };
                 let host = game.server.lan.as_mut().unwrap();
                 host.hub.open_container(
-                    &game.common.lv.world,
+                    &lp.common.lv.world,
                     12,
                     "minecraft:generic_9x3",
                     sunrise_core::nbt::Tag::String("test".into()),
@@ -121,13 +124,15 @@ fn a_mod_menu_part_decides_whether_its_menu_stays_open() {
                     .menu
                     .is_some()
             };
-            let click = |game: &mut crate::game::ServerGame<'_>| {
+            let click = |game: &mut crate::game::ServerGame<'_>,
+                         lp: &mut crate::game::server_side::ServerTurn| {
                 let window = game.server.lan.as_ref().unwrap().hub.guests[0]
                     .menu
                     .as_ref()
                     .unwrap()
                     .window;
                 game.lan_guest_packet(
+                    lp,
                     12,
                     Serverbound::ContainerClick(ContainerClick {
                         container: window,
@@ -148,36 +153,36 @@ fn a_mod_menu_part_decides_whether_its_menu_stays_open() {
                 mod_api::HookId::MenuStillValid,
                 "minecraft:generic_9x3"
             ));
-            open(game, Slots::Block(near), false);
-            game.lan_containers_tick();
+            open(game, lp, Slots::Block(near), false);
+            game.lan_containers_tick(lp);
             assert!(is_open(game));
-            game.guest_close_all(12);
-            open(game, Slots::Block(far), false);
-            game.lan_containers_tick();
+            game.guest_close_all(lp, 12);
+            open(game, lp, Slots::Block(far), false);
+            game.lan_containers_tick(lp);
             assert!(!is_open(game));
             assert_eq!(asked(), 0);
             assert_eq!(VANILLA_ASKED.load(Ordering::Relaxed), 0);
 
             // The mod's part keeps its far menu open through ticks and clicks.
             KEEP.store(true, Ordering::Relaxed);
-            open(game, Slots::Block(far), true);
-            game.lan_containers_tick();
-            click(game);
-            game.lan_containers_tick();
+            open(game, lp, Slots::Block(far), true);
+            game.lan_containers_tick(lp);
+            click(game, lp);
+            game.lan_containers_tick(lp);
             assert!(is_open(game));
             assert!(asked() >= 3);
 
             // And closes it: on the tick, and on a click before any tick.
             KEEP.store(false, Ordering::Relaxed);
-            game.lan_containers_tick();
+            game.lan_containers_tick(lp);
             assert!(!is_open(game));
-            open(game, Slots::Block(far), true);
-            click(game);
+            open(game, lp, Slots::Block(far), true);
+            click(game, lp);
             assert!(!is_open(game));
 
             // Only a button click for the open window asks: a stale window's click leaves the
             // menu be, and the open window's closes it.
-            open(game, Slots::Block(far), true);
+            open(game, lp, Slots::Block(far), true);
             let window = game.server.lan.as_ref().unwrap().hub.guests[0]
                 .menu
                 .as_ref()
@@ -189,16 +194,16 @@ fn a_mod_menu_part_decides_whether_its_menu_stays_open() {
                     button: 0,
                 })
             };
-            game.lan_guest_packet(12, button(window + 1));
+            game.lan_guest_packet(lp, 12, button(window + 1));
             assert!(is_open(game));
-            game.lan_guest_packet(12, button(window));
+            game.lan_guest_packet(lp, 12, button(window));
             assert!(!is_open(game));
 
             // A double chest's menu asks too.
             KEEP.store(true, Ordering::Relaxed);
             let before = asked();
-            open(game, Slots::Double(far, beside), true);
-            game.lan_containers_tick();
+            open(game, lp, Slots::Double(far, beside), true);
+            game.lan_containers_tick(lp);
             assert!(is_open(game));
             assert!(asked() > before);
 
@@ -210,15 +215,15 @@ fn a_mod_menu_part_decides_whether_its_menu_stays_open() {
                 .hub
                 .guests
                 .update(0, |guest| guest.dead = true);
-            game.guest_respawn(12);
+            game.guest_respawn(lp, 12);
             assert!(!is_open(game));
-            open(game, Slots::Block(far), true);
-            game.guest_disconnected(12);
+            open(game, lp, Slots::Block(far), true);
+            game.guest_disconnected(lp, 12);
             assert!(!is_open(game));
 
             // A chest vehicle's container is kept under a key, not a block: never asked.
             let vehicle = (7, VEHICLE_KEY_Y, 0);
-            game.lv
+            lp.common.lv
                 .world
                 .block_entities
                 .insert(vehicle, BlockEntity::Chest(vec![None; 27]));
@@ -243,7 +248,7 @@ fn a_mod_menu_part_decides_whether_its_menu_stays_open() {
                 asks_still_valid: asks_still_valid(Some(shell), "test:shell"),
                 opening_item: None,
                 block_openers: sunrise_sim::lan::menu::Slots::Block(vehicle)
-                    .block_openers(&game.lv.world, Some(vehicle)),
+                    .block_openers(&lp.common.lv.world, Some(vehicle)),
                 opener_block: None,
                 removed: false,
                 slot_changed_seen: None,
@@ -251,9 +256,9 @@ fn a_mod_menu_part_decides_whether_its_menu_stays_open() {
             assert!(menu.asks_still_valid);
             let before = asked();
             let host = game.server.lan.as_ref().unwrap();
-            assert!(menu.still_valid(&host.hub.loop_context, &game.lv.world, &host.hub.guests[0]));
+            assert!(menu.still_valid(&host.hub.loop_context, &lp.common.lv.world, &host.hub.guests[0]));
             assert_eq!(asked(), before);
-        });
+        }));
     });
 }
 
@@ -318,17 +323,18 @@ fn a_blockless_mod_menu_closes_when_its_part_answers_false() {
                 None,
             )],
             || {
-                super::super::native_guest_turn_tests::with_guests(|game| {
+                super::super::native_guest_turn_tests::with_guests(|game| game.with_turn(|game, lp| {
                     // A screen position is not a vehicle key, even at this reserved Y.
                     let pos = Some((0, sunrise_gameplay_common::game::minecarts::CART_KEY_Y, 100));
-                    let open = |game: &mut crate::game::ServerGame<'_>| {
+                    let open = |game: &mut crate::game::ServerGame<'_>,
+                                lp: &mut crate::game::server_side::ServerTurn| {
                         game.server
                             .lan
                             .as_mut()
                             .unwrap()
                             .hub
                             .open_menu_window(
-                                &game.common.lv.world,
+                                &lp.common.lv.world,
                                 12,
                                 MENU,
                                 sunrise_core::nbt::Tag::String("test".into()),
@@ -345,16 +351,19 @@ fn a_blockless_mod_menu_closes_when_its_part_answers_false() {
                             .as_ref()
                             .map(|menu| menu.window)
                     };
-                    let old_window = open(game);
-                    game.lan_containers_tick();
+                    let old_window = open(game, lp);
+                    game.lan_containers_tick(lp);
                     assert_eq!(window_of_guest(game), Some(old_window));
 
                     answer.keep.store(false, Ordering::Relaxed);
-                    game.lan_containers_tick();
+                    game.lan_containers_tick(lp);
                     assert_eq!(window_of_guest(game), None);
 
-                    let click = |game: &mut crate::game::ServerGame<'_>, container| {
+                    let click = |game: &mut crate::game::ServerGame<'_>,
+                                 lp: &mut crate::game::server_side::ServerTurn,
+                                 container| {
                         game.lan_guest_packet(
+                            lp,
                             12,
                             Serverbound::ContainerClick(ContainerClick {
                                 container,
@@ -367,10 +376,10 @@ fn a_blockless_mod_menu_closes_when_its_part_answers_false() {
                             }),
                         );
                     };
-                    let window = open(game);
+                    let window = open(game, lp);
                     let before = answer.asks.load(Ordering::Relaxed);
                     for stale in [0, old_window] {
-                        click(game, stale);
+                        click(game, lp, stale);
                         assert_eq!(window_of_guest(game), Some(window));
                         assert_eq!(answer.asks.load(Ordering::Relaxed), before);
                     }
@@ -390,7 +399,7 @@ fn a_blockless_mod_menu_closes_when_its_part_answers_false() {
                         .guests
                         .update(0, |g| g.game_mode = 3);
                     let old_state = state_of_guest(game);
-                    click(game, window);
+                    click(game, lp, window);
                     assert_eq!(window_of_guest(game), Some(window));
                     assert_eq!(state_of_guest(game), (old_state + 1) & 0x7FFF);
                     assert_eq!(answer.asks.load(Ordering::Relaxed), before);
@@ -402,7 +411,7 @@ fn a_blockless_mod_menu_closes_when_its_part_answers_false() {
                         .hub
                         .guests
                         .update(0, |g| g.game_mode = 0);
-                    click(game, window);
+                    click(game, lp, window);
                     assert_eq!(window_of_guest(game), None);
                     assert_eq!(answer.asks.load(Ordering::Relaxed), before + 1);
                     assert!(
@@ -414,7 +423,7 @@ fn a_blockless_mod_menu_closes_when_its_part_answers_false() {
                             .native_menu_events
                             .is_empty()
                     );
-                });
+                }));
             },
         );
     });
@@ -423,11 +432,11 @@ fn a_blockless_mod_menu_closes_when_its_part_answers_false() {
 #[test]
 #[ignore = "daily"]
 fn acting_guest_container_validity_uses_the_loaned_block_reach() {
-    super::super::native_guest_turn_tests::with_guests(|game| {
+    super::super::native_guest_turn_tests::with_guests(|game| game.with_turn(|game, lp| {
         // The guest stands at x=3: both chests distinguish the live reach + 4
         // from the default survival reach + 4, in opposite directions.
         for (pos, reach, valid) in [((9, 65, 5), 1.0, false), ((15, 65, 5), 12.0, true)] {
-            game.lv
+            lp.common.lv
                 .world
                 .block_entities
                 .insert(pos, BlockEntity::Chest(vec![None; 27]));
@@ -437,7 +446,7 @@ fn acting_guest_container_validity_uses_the_loaned_block_reach() {
                 .unwrap()
                 .hub
                 .open_menu_window(
-                    &game.common.lv.world,
+                    &lp.common.lv.world,
                     12,
                     "minecraft:generic_9x3",
                     sunrise_core::nbt::Tag::String("test".into()),
@@ -447,8 +456,8 @@ fn acting_guest_container_validity_uses_the_loaned_block_reach() {
                     None,
                 )
                 .unwrap();
-            game.as_guest(12, |game, lp| {
-                let body = game.common.pl.player.as_mut().unwrap();
+            game.as_guest(lp, 12, |game, lp| {
+                let body = lp.common.pl.player.as_mut().unwrap();
                 let key = body
                     .attributes
                     .key("minecraft:block_interaction_range")
@@ -460,11 +469,11 @@ fn acting_guest_container_validity_uses_the_loaned_block_reach() {
 
                 let guest = game.server.lan.as_ref().unwrap().hub.guest(12).unwrap();
                 assert!(guest.motion.is_none());
-                assert_eq!(game.container_menu_valid(guest), valid, "reach {reach}");
+                assert_eq!(game.container_menu_valid(lp, guest), valid, "reach {reach}");
             })
             .expect("guest turn entered");
         }
-    });
+    }));
 }
 
 #[test]
@@ -515,15 +524,15 @@ fn acting_guest_mod_menu_validity_uses_the_live_opening_hand_and_eye() {
                 None,
             )],
             || {
-                super::super::native_guest_turn_tests::with_guests(|game| {
+                super::super::native_guest_turn_tests::with_guests(|game| game.with_turn(|game, lp| {
                     let opener = ItemStack::new("minecraft:stone", 1);
                     let outer = ItemStack::new("minecraft:dirt", 1);
-                    game.common.pl.inventory[0] = Some(outer.clone());
-                    game.common.pl.offhand = Some(outer.clone());
+                    lp.common.pl.inventory[0] = Some(outer.clone());
+                    lp.common.pl.offhand = Some(outer.clone());
                     for hand in [Hand::Main, Hand::Off] {
                         let hub = &mut game.server.lan.as_mut().unwrap().hub;
                         hub.open_menu_window(
-                            &game.common.lv.world,
+                            &lp.common.lv.world,
                             12,
                             MENU,
                             sunrise_core::nbt::Tag::String("test".into()),
@@ -537,32 +546,32 @@ fn acting_guest_mod_menu_validity_uses_the_live_opening_hand_and_eye() {
                             g.menu.as_mut().unwrap().opening_item =
                                 Some((hand, Some(opener.clone())));
                         });
-                        game.as_guest(12, |game, lp| {
-                            let body = game.common.pl.player.as_mut().unwrap();
+                        game.as_guest(lp, 12, |game, lp| {
+                            let body = lp.common.pl.player.as_mut().unwrap();
                             body.position = Vec3::new(4.0, 65.0, 6.0);
                             body.set_pose(Pose::Crouching).unwrap();
-                            game.common.pl.selected = 5;
-                            game.common.pl.inventory[5] = Some(opener.clone());
-                            game.common.pl.offhand = Some(opener.clone());
+                            lp.common.pl.selected = 5;
+                            lp.common.pl.inventory[5] = Some(opener.clone());
+                            lp.common.pl.offhand = Some(opener.clone());
 
                             let guest = game.server.lan.as_ref().unwrap().hub.guest(12).unwrap();
                             assert!(guest.motion.is_none());
                             assert_eq!(guest.inventory[0].as_ref(), Some(&outer));
                             assert_eq!(guest.offhand.as_ref(), Some(&outer));
                             assert!(
-                                game.container_menu_valid(guest),
+                                game.container_menu_valid(lp, guest),
                                 "{hand:?} holds the opener"
                             );
                             match hand {
-                                Hand::Main => game.common.pl.inventory[5] = None,
-                                Hand::Off => game.common.pl.offhand = None,
+                                Hand::Main => lp.common.pl.inventory[5] = None,
+                                Hand::Off => lp.common.pl.offhand = None,
                             }
                             let guest = game.server.lan.as_ref().unwrap().hub.guest(12).unwrap();
-                            assert!(!game.container_menu_valid(guest), "{hand:?} is now empty");
+                            assert!(!game.container_menu_valid(lp, guest), "{hand:?} is now empty");
                         })
                         .expect("guest turn entered");
                     }
-                })
+                }))
             },
         );
     });
@@ -587,9 +596,9 @@ fn an_ender_chest_replaced_in_place_retires_its_menu_without_close_effects() {
         .unwrap()
         .1,
         || {
-            super::super::native_guest_turn_tests::with_guests(|game| {
+            super::super::native_guest_turn_tests::with_guests(|game| game.with_turn(|game, lp| {
                 game.options.dedicated = Some(Vec::new());
-                game.lv
+                lp.common.lv
                     .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
@@ -605,8 +614,8 @@ fn an_ender_chest_replaced_in_place_retires_its_menu_without_close_effects() {
                     .registry
                     .default_state("minecraft:ender_chest")
                     .unwrap();
-                game.lv.world.set(pos.0, pos.1, pos.2, chest).unwrap();
-                game.lv
+                lp.common.lv.world.set(pos.0, pos.1, pos.2, chest).unwrap();
+                lp.common.lv
                     .world
                     .block_entities
                     .insert(pos, BlockEntity::Chest(vec![None; 27]));
@@ -619,7 +628,7 @@ fn an_ender_chest_replaced_in_place_retires_its_menu_without_close_effects() {
 
                 game.start_audio_capture();
                 assert_eq!(
-                    game.lan_open_container(12, pos),
+                    game.lan_open_container(lp, 12, pos),
                     sunrise_gameplay_common::game::lan_actions::MenuOpen::Opened
                 );
                 let old = {
@@ -631,7 +640,7 @@ fn an_ender_chest_replaced_in_place_retires_its_menu_without_close_effects() {
                 };
                 // Drain the opening effects from where they are queued.
                 game.server.pending_sounds.clear();
-                game.server.lv.lan_queues.block_events.clear();
+                lp.lv.lan_queues.block_events.clear();
                 let drain = |rx: &std::sync::mpsc::Receiver<Out>| {
                     rx.try_iter().for_each(|_| {});
                 };
@@ -639,9 +648,9 @@ fn an_ender_chest_replaced_in_place_retires_its_menu_without_close_effects() {
 
                 // A physical ender chest with no live block entity refuses the open, and
                 // the refusal keeps the menu the guest already has.
-                game.lv.world.block_entities.remove(&pos);
+                lp.common.lv.world.block_entities.remove(&pos);
                 assert_eq!(
-                    game.lan_open_container(12, pos),
+                    game.lan_open_container(lp, 12, pos),
                     sunrise_gameplay_common::game::lan_actions::MenuOpen::Stale
                 );
                 assert_eq!(
@@ -654,11 +663,11 @@ fn an_ender_chest_replaced_in_place_retires_its_menu_without_close_effects() {
                 );
 
                 // Replace the block entity at the same position while the guest stays in reach.
-                game.lv
+                lp.common.lv
                     .world
                     .block_entities
                     .insert(pos, BlockEntity::Chest(vec![None; 27]));
-                game.lan_containers_tick();
+                game.lan_containers_tick(lp);
                 assert!(
                     game.server.lan.as_ref().unwrap().hub.guests[0]
                         .menu
@@ -671,13 +680,14 @@ fn an_ender_chest_replaced_in_place_retires_its_menu_without_close_effects() {
                     game.server.pending_sounds
                 );
                 assert!(
-                    game.server.lv.lan_queues.block_events.is_empty(),
+                    lp.lv.lan_queues.block_events.is_empty(),
                     "the replacement's opener event is never queued: {:?}",
-                    game.server.lv.lan_queues.block_events
+                    lp.lv.lan_queues.block_events
                 );
 
                 // A stale click on the old window moves nothing.
                 game.lan_guest_packet(
+                    lp,
                     12,
                     Serverbound::ContainerClick(ContainerClick {
                         container: old,
@@ -700,11 +710,11 @@ fn an_ender_chest_replaced_in_place_retires_its_menu_without_close_effects() {
                 // one that plays the open sound and posts the count-1 block event
                 // (`ContainerOpenersCounter.onOpen`), not the second.
                 assert_eq!(
-                    game.lan_open_container(12, pos),
+                    game.lan_open_container(lp, 12, pos),
                     sunrise_gameplay_common::game::lan_actions::MenuOpen::Opened
                 );
                 assert_eq!(
-                    game.server.lv.lid_openers.get(&pos).copied(),
+                    lp.lv.lid_openers.get(&pos).copied(),
                     Some(1),
                     "the replacement's first opener starts the count at one"
                 );
@@ -717,8 +727,7 @@ fn an_ender_chest_replaced_in_place_retires_its_menu_without_close_effects() {
                     game.server.pending_sounds
                 );
                 assert!(
-                    game.server
-                        .lv
+                    lp.lv
                         .lan_queues
                         .block_events
                         .iter()
@@ -726,9 +735,9 @@ fn an_ender_chest_replaced_in_place_retires_its_menu_without_close_effects() {
                             *at == [pos.0, pos.1, pos.2] && (*a, *b) == (1, 1)
                         }),
                     "the replacement's first open posts the count-1 event: {:?}",
-                    game.server.lv.lan_queues.block_events
+                    lp.lv.lan_queues.block_events
                 );
-            });
+            }));
         },
     );
 }

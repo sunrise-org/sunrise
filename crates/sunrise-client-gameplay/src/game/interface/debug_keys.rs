@@ -1716,9 +1716,9 @@ mod tests {
         ];
         mod_platform::testing::with_mods(mods.into(), || {
             crate::game::native_entity_refs::tests::with_client_game(|game| {
-                let line = |game: &crate::game::ClientGame<'_>| {
+                let line = |game: &mut crate::game::ClientGame<'_>| {
                     let mut d = debug_overlay::Displayer::default();
-                    game.debug_fps_line(&mut d);
+                    game.with_here(|game, lp| game.debug_fps_line(lp, &mut d));
                     let (left, _) = d.columns(&[]);
                     left.into_iter().next().unwrap()
                 };

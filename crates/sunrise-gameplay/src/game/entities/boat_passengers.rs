@@ -617,7 +617,7 @@ impl crate::game::ServerGame<'_> {
             Target::Boat(id) | Target::Cart(id) => id,
             _ => unreachable!("only boat and cart removals use this helper"),
         };
-        self.with_vehicle_removal_effects(lp, 
+        self.with_vehicle_removal_effects(lp,
             target,
             |game, lp| game.prepare_vehicle_removal(lp, target, id),
             |game, lp| game.take_destroyed_vehicle_row(lp, target, id),
@@ -757,7 +757,7 @@ impl crate::game::ServerGame<'_> {
             {
                 self.boat_dismount_target(lp, boat, f64::from(m.width()), m.yaw)
             } else {
-                self.common.removed_vehicle_dismount_point(&lp.common, 
+                self.common.removed_vehicle_dismount_point(&lp.common,
                     m.core.position,
                     f64::from(m.width()),
                     f64::from(m.height()),
@@ -911,28 +911,31 @@ mod tests {
         impl mod_api::Hooks for Resize {}
 
         with_game(|game| {
-            super::super::native_entity_refs::tests::fixture_resident_column(
-                &mut game.lv.world,
-                (0, 0),
-            );
-            let kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
-            let mut cow = Mob::new(77, kind, Vec3::ZERO, 0.0);
-            sunrise_sim::mobs::finalize::set_baby(&mut cow, true);
-            game.lv.entities.mobs.push(cow);
-            let mob = game.mob(game.entity(77).unwrap()).unwrap();
-            let area = Aabb::new(Vec3::new(0.3, 0.0, 0.0), Vec3::new(0.4, 1.0, 0.1));
-            assert!(!game.lv.entities.mobs[0].bounds().intersects(area));
-            let mods = vec![mod_api::ModEntry::new("resize-test", Box::new(Resize))].into();
-            mod_platform::testing::with_mods(mods, || {
-                game.vehicles_ticking(true);
-                assert!(mob.set_baby(game, false));
-                let cow = &game.lv.entities.mobs[0];
-                assert!(cow.bounds().intersects(area));
-                assert!(
-                    game.vehicle_mob_reach()
-                        .is_none_or(|reach| reach.may_meet(cow, area))
+            game.with_turn(|game, lp| {
+                use sunrise_gameplay_common::game::SideGame as _;
+                super::super::native_entity_refs::tests::fixture_resident_column(
+                    &mut lp.common.lv.world,
+                    (0, 0),
                 );
-                game.vehicles_ticking(false);
+                let kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
+                let mut cow = Mob::new(77, kind, Vec3::ZERO, 0.0);
+                sunrise_sim::mobs::finalize::set_baby(&mut cow, true);
+                lp.common.lv.entities.mobs.push(cow);
+                let mob = game.mob(lp, game.entity(lp, 77).unwrap()).unwrap();
+                let area = Aabb::new(Vec3::new(0.3, 0.0, 0.0), Vec3::new(0.4, 1.0, 0.1));
+                assert!(!lp.common.lv.entities.mobs[0].bounds().intersects(area));
+                let mods = vec![mod_api::ModEntry::new("resize-test", Box::new(Resize))].into();
+                mod_platform::testing::with_mods(mods, || {
+                    game.vehicles_ticking(lp, true);
+                    assert!(mob.set_baby(&mut game.at(lp), false));
+                    let cow = &lp.common.lv.entities.mobs[0];
+                    assert!(cow.bounds().intersects(area));
+                    assert!(
+                        game.vehicle_mob_reach(lp)
+                            .is_none_or(|reach| reach.may_meet(cow, area))
+                    );
+                    game.vehicles_ticking(lp, false);
+                });
             });
         });
     }

@@ -89,11 +89,13 @@ impl crate::game::ServerGame<'_> {
     #[cfg(any(test, feature = "test-support"))]
     pub fn spawn_loaded_entity(
         &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         key: ChunkKey,
         tag: Tag,
         transferred: Option<crate::game::entity_initialization::TransferredEntityState>,
     ) {
         self.spawn_loaded_entity_reason(
+            lp,
             key,
             tag,
             transferred,

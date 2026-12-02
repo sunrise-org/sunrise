@@ -23,10 +23,14 @@ const TABLE: &str = r#"{"pools":[
 ]}"#;
 
 /// The item entities a real death spawns, by item id.
-fn death_drops(game: &mut ServerGame<'_>, victim: &Mob) -> Vec<String> {
-    game.common.lv.entities.dropped.clear();
-    game.mob_die(victim);
-    game.common
+fn death_drops(
+    game: &mut ServerGame<'_>,
+    lp: &mut crate::game::server_side::ServerTurn,
+    victim: &Mob,
+) -> Vec<String> {
+    lp.common.lv.entities.dropped.clear();
+    game.mob_die(lp, victim);
+    lp.common
         .lv
         .entities
         .dropped
@@ -67,7 +71,7 @@ fn a_boat_mount_reaches_the_death_loot_vehicle_predicate() {
     let defaults = sunrise_world::item_defaults::read(root.path()).unwrap();
     let loot = LootData::load(root.path(), &PackOverlay::new(&files), &defaults).unwrap();
 
-    with_game(|game| {
+    with_game(|game| game.with_turn(|game, lp| {
         let zombie = game
             .res
             .mob_types()
@@ -78,51 +82,54 @@ fn a_boat_mount_reaches_the_death_loot_vehicle_predicate() {
             .server_loot
             .0
             .set(Some(std::sync::Arc::new(loot)));
-        game.lv
+        lp.common
+            .lv
             .entities
             .boats
             .push(Boat::new(70, "oak".into(), Vec3::ZERO, 0.0));
-        game.lv
+        lp.common
+            .lv
             .entities
             .boats
             .push(Boat::new(72, "birch".into(), Vec3::ZERO, 0.0));
         let mut victim = Mob::new(71, zombie, Vec3::ZERO, 0.0);
         victim.extra.mount = Some(70);
         victim.last_damage = Some((sunrise_sim::mobs::Damage::fall(), 0));
-        game.lv.entities.mobs.push(victim.clone());
+        lp.common.lv.entities.mobs.push(victim.clone());
 
-        let projected = game.target_loot_entity(crate::game::commands::Target::Mob(71));
+        let projected = game.target_loot_entity(lp, crate::game::commands::Target::Mob(71));
         let vehicle = projected.vehicle.as_deref().expect("the boat mount");
         assert_eq!(vehicle.kind, "minecraft:oak_boat");
         assert!(!vehicle.living, "a boat is not a living entity");
         assert!(!vehicle.on_fire);
-        assert_eq!(death_drops(game, &victim), ["minecraft:diamond"]);
+        assert_eq!(death_drops(game, lp, &victim), ["minecraft:diamond"]);
 
-        game.lv.entities.boats.update(0, |boat| boat.fire_ticks = 1);
-        let projected = game.target_loot_entity(crate::game::commands::Target::Mob(71));
+        lp.common.lv.entities.boats.update(0, |boat| boat.fire_ticks = 1);
+        let projected = game.target_loot_entity(lp, crate::game::commands::Target::Mob(71));
         assert!(projected.vehicle.as_deref().unwrap().on_fire);
         assert_eq!(
-            death_drops(game, &victim),
+            death_drops(game, lp, &victim),
             ["minecraft:diamond", "minecraft:emerald"],
             "the fire fact reaches the vehicle predicate"
         );
 
         victim.extra.mount = Some(72);
-        game.lv
+        lp.common
+            .lv
             .entities
             .mobs
             .update(0, |mob| mob.extra.mount = Some(72));
-        let projected = game.target_loot_entity(crate::game::commands::Target::Mob(71));
+        let projected = game.target_loot_entity(lp, crate::game::commands::Target::Mob(71));
         assert_eq!(
             projected.vehicle.as_deref().unwrap().kind,
             "minecraft:birch_boat"
         );
         assert_eq!(
-            death_drops(game, &victim),
+            death_drops(game, lp, &victim),
             ["minecraft:gold_ingot"],
             "the oak predicates do not match a birch boat"
         );
-    });
+    }));
 }
 
 /// The projection is what `EntityPredicate` reads, so a boat mount also answers a plain
@@ -149,22 +156,23 @@ fn the_target_projection_is_the_entity_the_roll_reads() {
     let defaults = sunrise_world::item_defaults::read(root.path()).unwrap();
     let loot = LootData::load(root.path(), &PackOverlay::new(&files), &defaults).unwrap();
 
-    with_game(|game| {
+    with_game(|game| game.with_turn(|game, lp| {
         let zombie = game
             .res
             .mob_types()
             .get("minecraft:zombie")
             .unwrap()
             .clone();
-        game.lv
+        lp.common
+            .lv
             .entities
             .boats
             .push(Boat::new(70, "oak".into(), Vec3::ZERO, 0.0));
         let mut victim = Mob::new(71, zombie, Vec3::ZERO, 0.0);
         victim.extra.mount = Some(70);
-        game.lv.entities.mobs.push(victim);
+        lp.common.lv.entities.mobs.push(victim);
 
-        let this = game.target_loot_entity(crate::game::commands::Target::Mob(71));
+        let this = game.target_loot_entity(lp, crate::game::commands::Target::Mob(71));
         let params = EntityLootParams {
             this,
             ..EntityLootParams::default()
@@ -176,5 +184,5 @@ fn the_target_projection_is_the_entity_the_roll_reads() {
             .map(|stack| stack.item.to_string())
             .collect();
         assert_eq!(items, ["minecraft:diamond"]);
-    });
+    }));
 }

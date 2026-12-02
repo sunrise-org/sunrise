@@ -60,6 +60,7 @@ mod tests {
     use super::*;
 
     use std::sync::{Arc, Mutex};
+    use sunrise_gameplay_common::game::SideGame as _;
     use sunrise_mod_runtime::attachments::{
         AttachmentType, Attachments, HasAttachmentLifetime, Holder, index::AttachmentIndex,
     };
@@ -76,30 +77,30 @@ mod tests {
     #[test]
     #[ignore = "daily"]
     fn falling_tick_preserves_its_owner_on_success_and_collision_error() {
-        bound_falling_server(|game, _| {
+        bound_falling_server(|game, lp, _| {
             let at = Vec3::new(4.5, 70.0, 0.5);
             let second = FallingBlock {
                 attachment_lifetime: Default::default(),
                 core: sunrise_sim::entity_core::EntityCore::new(
                     72,
                     at,
-                    game.lv.entities.falling[0].core.velocity,
+                    lp.common.lv.entities.falling[0].core.velocity,
                 ),
                 start_pos: BlockPos::new(4, 70, 0),
                 previous: at,
-                ..game.lv.entities.falling[0].clone()
+                ..lp.common.lv.entities.falling[0].clone()
             };
-            game.lv.entities.falling.push(second);
-            let expected: Vec<_> = game
+            lp.common.lv.entities.falling.push(second);
+            let expected: Vec<_> = lp.common
                 .lv
                 .entities
                 .falling
                 .iter()
                 .map(|f| (f.core.id, f.core.join))
                 .collect();
-            game.tick_one_falling(0, &[]).unwrap();
+            game.tick_one_falling(lp, 0, &[]).unwrap();
             assert_eq!(
-                game.lv
+                lp.common.lv
                     .entities
                     .falling
                     .iter()
@@ -107,11 +108,11 @@ mod tests {
                     .collect::<Vec<_>>(),
                 expected
             );
-            assert_eq!(game.lv.entities.falling[0].age, 1);
-            assert!(game.lv.entities.falling[0].core.position.y < 70.0);
-            game.tick_one_falling(1, &[]).unwrap();
+            assert_eq!(lp.common.lv.entities.falling[0].age, 1);
+            assert!(lp.common.lv.entities.falling[0].core.position.y < 70.0);
+            game.tick_one_falling(lp, 1, &[]).unwrap();
             assert_eq!(
-                game.lv
+                lp.common.lv
                     .entities
                     .falling
                     .iter()
@@ -121,17 +122,17 @@ mod tests {
             );
             assert_eq!(
                 [
-                    game.lv.entities.falling[0].age,
-                    game.lv.entities.falling[1].age
+                    lp.common.lv.entities.falling[0].age,
+                    lp.common.lv.entities.falling[1].age
                 ],
                 [1, 1]
             );
             // A corrupt resident palette makes the real collision lookup fail.
-            Arc::make_mut(game.lv.world.chunks.get_mut(&(0, 0)).unwrap()).set(0, 69, 0, 65_535);
-            let position = game.lv.entities.falling[0].core.position;
-            assert!(game.tick_one_falling(0, &[]).is_err());
+            Arc::make_mut(lp.common.lv.world.chunks.get_mut(&(0, 0)).unwrap()).set(0, 69, 0, 65_535);
+            let position = lp.common.lv.entities.falling[0].core.position;
+            assert!(game.tick_one_falling(lp, 0, &[]).is_err());
             assert_eq!(
-                game.lv
+                lp.common.lv
                     .entities
                     .falling
                     .iter()
@@ -139,8 +140,8 @@ mod tests {
                     .collect::<Vec<_>>(),
                 expected
             );
-            assert_eq!(game.lv.entities.falling[0].core.position, position);
-            assert_eq!(game.lv.entities.falling[0].age, 1);
+            assert_eq!(lp.common.lv.entities.falling[0].core.position, position);
+            assert_eq!(lp.common.lv.entities.falling[0].age, 1);
         });
     }
 
@@ -172,12 +173,12 @@ mod tests {
     #[test]
     #[ignore = "daily"]
     fn falling_parked_swap_preserves_state_and_owner_until_discard() {
-        bound_falling_server(|game, index| {
-            let home = game.lv.dim;
-            game.tick_one_falling(0, &[]).unwrap();
-            let position = game.lv.entities.falling[0].core.position;
-            game.enter_level(super::super::Dim::Nether).unwrap();
-            assert!(game.lv.entities.falling.is_empty());
+        bound_falling_server(|game, lp, index| {
+            let home = lp.common.lv.dim;
+            game.tick_one_falling(lp, 0, &[]).unwrap();
+            let position = lp.common.lv.entities.falling[0].core.position;
+            game.enter_level(lp, super::super::Dim::Nether).unwrap();
+            assert!(lp.common.lv.entities.falling.is_empty());
             assert_eq!(
                 index
                     .lock()
@@ -186,11 +187,11 @@ mod tests {
                     .len(),
                 1
             );
-            game.enter_level(home).unwrap();
-            assert_eq!(game.lv.entities.falling.len(), 1);
-            assert_eq!(game.lv.entities.falling[0].core.id, 71);
-            assert_eq!(game.lv.entities.falling[0].age, 1);
-            assert_eq!(game.lv.entities.falling[0].core.position, position);
+            game.enter_level(lp, home).unwrap();
+            assert_eq!(lp.common.lv.entities.falling.len(), 1);
+            assert_eq!(lp.common.lv.entities.falling[0].core.id, 71);
+            assert_eq!(lp.common.lv.entities.falling[0].age, 1);
+            assert_eq!(lp.common.lv.entities.falling[0].core.position, position);
         });
     }
 
@@ -262,13 +263,15 @@ mod tests {
 
     fn run_bound_falling(
         game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
         exercise: impl FnOnce(
             &mut crate::game::ServerGame<'_>,
+            &mut crate::game::server_side::ServerTurn,
             &Arc<Mutex<AttachmentIndex<mod_api::EntityRef>>>,
         ),
-        clear: impl FnOnce(&mut crate::game::ServerGame<'_>),
+        clear: impl FnOnce(&mut crate::game::ServerGame<'_>, &mut crate::game::server_side::ServerTurn),
     ) {
-        game.lv
+        lp.common.lv
             .world
             .chunks
             .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
@@ -279,7 +282,7 @@ mod tests {
             .default_state("minecraft:sand")
             .unwrap();
         let at = Vec3::new(0.5, 70.0, 0.5);
-        game.lv.entities.falling.push(FallingBlock {
+        lp.common.lv.entities.falling.push(FallingBlock {
             size_answer: None,
             ground: Default::default(),
             fire_ticks: 0,
@@ -300,20 +303,20 @@ mod tests {
             damage: Default::default(),
             saved: None,
         });
-        let id = game.lv.entities.falling[0].core.id;
+        let id = lp.common.lv.entities.falling[0].core.id;
         let holder = mod_api::EntityRef::new(game.native_lifecycle.epoch().unwrap(), id);
         let index = Arc::new(Mutex::new(AttachmentIndex::default()));
         let mut values = Attachments::default();
         VALUE.set(&mut values, Holder::Entity(id), 10).unwrap();
-        let original = game.lv.entities.falling.update(0, |f| {
+        let original = lp.common.lv.entities.falling.update(0, |f| {
             f.attachment_lifetime().bind(&mut values, &index, holder);
             f.attachment_lifetime().registration().unwrap()
         });
         let key = ("test".into(), "falling_lifetime".into());
         let before = index.lock().unwrap().snapshot(&key);
         assert_eq!(before.len(), 1);
-        exercise(game, &index);
-        let current = game
+        exercise(game, lp, &index);
+        let current = lp.common
             .lv
             .entities
             .falling
@@ -322,8 +325,8 @@ mod tests {
         assert_eq!(index.lock().unwrap().snapshot(&key).len(), 1);
         assert_eq!(VALUE.get(&mut values, Holder::Entity(id)), Ok(10));
         // Exercise the production clear before any fixture cleanup can mask it.
-        clear(game);
-        assert!(game.lv.entities.falling.is_empty());
+        clear(game, lp);
+        assert!(lp.common.lv.entities.falling.is_empty());
         assert!(index.lock().unwrap().snapshot(&key).is_empty());
         assert_eq!(before[0].entry.read(&VALUE), Ok(&10));
     }
@@ -343,11 +346,14 @@ mod tests {
     fn bound_falling_server(
         exercise: impl FnOnce(
             &mut crate::game::ServerGame<'_>,
+            &mut crate::game::server_side::ServerTurn,
             &Arc<Mutex<AttachmentIndex<mod_api::EntityRef>>>,
         ),
     ) {
         super::super::native_entity_refs::tests::with_game(|game| {
-            run_bound_falling(game, exercise, |game| game.lv.entities.falling.clear());
+            game.with_turn(|game, lp| {
+                run_bound_falling(game, lp, exercise, |_, lp| lp.common.lv.entities.falling.clear());
+            });
         });
     }
 
@@ -367,12 +373,12 @@ mod tests {
                 };
                 use sunrise_gameplay_common::game::api_values::TryIntoApi;
 
-                super::super::native_entity_refs::tests::with_game(|game| {
-                    game.lv
+                super::super::native_entity_refs::tests::with_game(|game| game.with_turn(|game, lp| {
+                    lp.common.lv
                         .world
                         .chunks
                         .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-                    let level = game.level(game.lv.dim.id()).unwrap();
+                    let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
                     let sand = game
                         .pack
                         .assets
@@ -400,7 +406,7 @@ mod tests {
                     // The typed handle boundary rejects unknown states without unwinding.
                     assert_eq!(
                         level.spawn_falling_block(
-                            game,
+                            &mut game.at(lp),
                             invalid,
                             [1.5, 70.0, 2.5],
                             [0.0; 3],
@@ -415,7 +421,7 @@ mod tests {
                     flags.hurts = true;
                     let thrown = level
                         .spawn_falling_block(
-                            game,
+                            &mut game.at(lp),
                             api_sand,
                             [1.5, 70.0, 2.5],
                             [0.5, 9.0, -9.0],
@@ -424,14 +430,15 @@ mod tests {
                         .unwrap()
                         .unwrap();
                     assert_eq!(
-                        game.entity_kind(thrown)
-                            .and_then(|kind| kind.id(game))
+                        game.entity_kind(lp, thrown)
+                            .and_then(|kind| kind.id(&game.at_ref(lp)))
                             .as_deref(),
                         Some("minecraft:falling_block")
                     );
-                    assert_eq!(game.entity_position(thrown), Some([1.5, 70.0, 2.5]));
-                    assert_eq!(game.entity_delta_movement(thrown), Some([0.5, 9.0, -9.0]));
-                    let block = game
+                    assert_eq!(game.entity_position(lp, thrown), Some([1.5, 70.0, 2.5]));
+                    assert_eq!(game.entity_delta_movement(lp, thrown), Some([0.5, 9.0, -9.0]));
+                    let block = lp
+                        .common
                         .lv
                         .entities
                         .falling
@@ -449,7 +456,7 @@ mod tests {
                     // Anvil keeps its vanilla hurt defaults even with `hurts: false`.
                     let anvil_ref = level
                         .spawn_falling_block(
-                            game,
+                            &mut game.at(lp),
                             api_anvil,
                             [2.5, 70.0, 2.5],
                             [0.0; 3],
@@ -457,7 +464,8 @@ mod tests {
                         )
                         .unwrap()
                         .unwrap();
-                    let anvil_row = game
+                    let anvil_row = lp
+                        .common
                         .lv
                         .entities
                         .falling
@@ -472,7 +480,7 @@ mod tests {
                     // Air spawns and is discarded on its first tick (FallingBlockEntity.tick).
                     let air_ref = level
                         .spawn_falling_block(
-                            game,
+                            &mut game.at(lp),
                             api_air,
                             [3.5, 70.0, 2.5],
                             [0.0; 3],
@@ -480,17 +488,19 @@ mod tests {
                         )
                         .unwrap()
                         .unwrap();
-                    let air_index = game
+                    let air_index = lp
+                        .common
                         .lv
                         .entities
                         .falling
                         .iter()
                         .position(|f| f.core.id == air_ref.id())
                         .unwrap();
-                    assert_eq!(game.lv.entities.falling[air_index].state, air);
-                    game.tick_one_falling(air_index, &[]).unwrap();
+                    assert_eq!(lp.common.lv.entities.falling[air_index].state, air);
+                    game.tick_one_falling(lp, air_index, &[]).unwrap();
                     assert!(
-                        !game
+                        !lp
+                            .common
                             .lv
                             .entities
                             .falling
@@ -502,6 +512,7 @@ mod tests {
                     for i in 0..1030 {
                         let spawned = game
                             .level_spawn_falling_block(
+                                lp,
                                 level,
                                 sand,
                                 [0.5 + f64::from((i % 16) as u8), 70.0, 0.5],
@@ -511,14 +522,14 @@ mod tests {
                             .unwrap();
                         assert!(spawned.is_some(), "falling block {i} should spawn");
                     }
-                    assert!(game.lv.entities.falling.len() >= 1030);
+                    assert!(lp.common.lv.entities.falling.len() >= 1030);
 
                     // Stale handles and non-finite coordinates or velocity leave no new entity.
-                    let count = game.lv.entities.falling.len();
-                    let stale = LevelRef::new(WorldEpoch::new(0), game.lv.dim.key());
+                    let count = lp.common.lv.entities.falling.len();
+                    let stale = LevelRef::new(WorldEpoch::new(0), lp.common.lv.dim.key());
                     assert_eq!(
                         stale.spawn_falling_block(
-                            game,
+                            &mut game.at(lp),
                             api_sand,
                             [1.5, 70.0, 1.5],
                             [0.0; 3],
@@ -533,13 +544,13 @@ mod tests {
                         ([1.5, 70.0, 1.5], [f64::INFINITY, 0.0, 0.0]),
                     ] {
                         assert_eq!(
-                            level.spawn_falling_block(game, api_sand, pos, vel, Falling::default()),
+                            level.spawn_falling_block(&mut game.at(lp), api_sand, pos, vel, Falling::default()),
                             Ok(None),
                             "pos={pos:?} vel={vel:?}"
                         );
                     }
-                    assert_eq!(game.lv.entities.falling.len(), count);
-                });
+                    assert_eq!(lp.common.lv.entities.falling.len(), count);
+                }));
                 // Client side refuses statically: ClientGame has no level_spawn_falling_block.
             },
         );
@@ -557,45 +568,48 @@ mod tests {
                 use mod_api::{EntityUuid, Falling};
                 use sunrise_sim::join_seq::JoinSeq;
 
-                super::super::native_guest_turn_tests::with_guests(|game| {
-                    game.server.world_root = game.server.lv.save.0.root.clone();
-                    game.enter_level(Dim::Nether).unwrap();
-                    let level = game.level(game.lv.dim.id()).unwrap();
-                    let host: &dyn mod_api::Host = game;
-                    let sand = host.block_state_id("minecraft:sand").unwrap();
-                    assert!(game.lv.world.chunks.is_empty());
+                super::super::native_guest_turn_tests::with_guests(|game| game.with_turn(|game, lp| {
+                    game.server.world_root = lp.lv.save.0.root.clone();
+                    game.enter_level(lp, Dim::Nether).unwrap();
+                    let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                    let sand = (&game.at_ref(lp) as &dyn mod_api::Host)
+                        .block_state_id("minecraft:sand")
+                        .unwrap();
+                    assert!(lp.common.lv.world.chunks.is_empty());
 
                     let unloaded = [1000.5, 70.0, 0.5];
                     let unloaded_chunk = (1000 >> 4, 0);
-                    assert!(!game.lv.world.loaded(1000, 0));
+                    assert!(!lp.common.lv.world.loaded(1000, 0));
                     let hidden = level
-                        .spawn_falling_block(game, sand, unloaded, [0.0; 3], Falling::default())
+                        .spawn_falling_block(&mut game.at(lp), sand, unloaded, [0.0; 3], Falling::default())
                         .unwrap()
                         .unwrap();
                     // The returned handle stays valid while the section is hidden, and
                     // does not force-load the column.
-                    assert_eq!(game.entity_position(hidden), Some(unloaded));
-                    let hidden_uuid = EntityUuid(game.entity_uuid(hidden).unwrap());
-                    assert!(!game.lv.world.loaded(1000, 0));
+                    assert_eq!(game.entity_position(lp, hidden), Some(unloaded));
+                    let hidden_uuid = EntityUuid(game.entity_uuid(lp, hidden).unwrap());
+                    assert!(!lp.common.lv.world.loaded(1000, 0));
 
                     // Hidden sections are excluded from level lookup, spatial queries,
                     // ray traces, tracking, and ticking.
-                    assert_eq!(game.entity(hidden.id()), None);
+                    assert_eq!(game.entity(lp, hidden.id()), None);
                     assert_eq!(
                         game.level_entity_by_uuid(
-                            game.native_current_level().unwrap(),
+                            lp,
+                            game.native_current_level(lp).unwrap(),
                             hidden_uuid
                         ),
                         None
                     );
                     assert!(
-                        !collect_game_all_entities(game, level)
+                        !collect_game_all_entities(game, lp, level)
                             .unwrap()
                             .contains(&hidden)
                     );
                     assert!(
                         collect_game_entities_in(
                             game,
+                            lp,
                             level,
                             [999.0, 69.0, -1.0],
                             [1002.0, 72.0, 2.0]
@@ -605,6 +619,7 @@ mod tests {
                     );
                     assert!(
                         game.level_ray_trace_entities(
+                            lp,
                             level,
                             [998.0, 70.5, 0.5],
                             [1003.0, 70.5, 0.5],
@@ -615,16 +630,17 @@ mod tests {
                         .is_empty()
                     );
                     let mut tracked = sunrise_sim::lan::entity::States::default();
-                    game.lan_entities(&mut tracked, false, 0, None);
+                    game.lan_entities(lp, &mut tracked, false, 0, None);
                     assert!(
                         !tracked
                             .as_slice()
                             .iter()
                             .any(|e| e.id == hidden.id() as i32)
                     );
-                    game.begin_ordered_ticks();
-                    game.run_ordered_ticks(JoinSeq::MAX, true).unwrap();
-                    let row = game
+                    game.begin_ordered_ticks(lp);
+                    game.run_ordered_ticks(lp, JoinSeq::MAX, true).unwrap();
+                    let row = lp
+                        .common
                         .lv
                         .entities
                         .falling
@@ -636,7 +652,7 @@ mod tests {
                         "an admitted entity in a non-ticking section does not tick"
                     );
 
-                    game.lv
+                    lp.common.lv
                         .world
                         .chunks
                         .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
@@ -644,7 +660,7 @@ mod tests {
                     let above_summon_bounds = [0.5, 20_000_000.0, 0.5];
                     let high = level
                         .spawn_falling_block(
-                            game,
+                            &mut game.at(lp),
                             sand,
                             above_summon_bounds,
                             [0.0; 3],
@@ -652,34 +668,36 @@ mod tests {
                         )
                         .unwrap()
                         .unwrap();
-                    assert_eq!(game.entity_position(high), Some(above_summon_bounds));
-                    assert_eq!(game.entity(high.id()), Some(high));
+                    assert_eq!(game.entity_position(lp, high), Some(above_summon_bounds));
+                    assert_eq!(game.entity(lp, high.id()), Some(high));
 
                     // Once the column becomes accessible, the same admitted entity is
                     // discoverable through every lookup, query, and tracking pass.
-                    game.lv.world.chunks.insert(
+                    lp.common.lv.world.chunks.insert(
                         unloaded_chunk,
                         Arc::new(sunrise_level::chunk::Chunk::empty(
                             unloaded_chunk.0,
                             unloaded_chunk.1,
                         )),
                     );
-                    assert_eq!(game.entity(hidden.id()), Some(hidden));
+                    assert_eq!(game.entity(lp, hidden.id()), Some(hidden));
                     assert_eq!(
                         game.level_entity_by_uuid(
-                            game.native_current_level().unwrap(),
+                            lp,
+                            game.native_current_level(lp).unwrap(),
                             hidden_uuid
                         ),
                         Some(hidden)
                     );
                     assert!(
-                        collect_game_all_entities(game, level)
+                        collect_game_all_entities(game, lp, level)
                             .unwrap()
                             .contains(&hidden)
                     );
                     assert_eq!(
                         collect_game_entities_in(
                             game,
+                            lp,
                             level,
                             [999.0, 69.0, -1.0],
                             [1002.0, 72.0, 2.0]
@@ -689,6 +707,7 @@ mod tests {
                     );
                     assert_eq!(
                         game.level_ray_trace_entities(
+                            lp,
                             level,
                             [998.0, 70.5, 0.5],
                             [1003.0, 70.5, 0.5],
@@ -699,7 +718,7 @@ mod tests {
                         .len(),
                         1
                     );
-                    game.lan_entities(&mut tracked, false, 0, None);
+                    game.lan_entities(lp, &mut tracked, false, 0, None);
                     assert!(
                         tracked
                             .as_slice()
@@ -707,7 +726,7 @@ mod tests {
                             .any(|e| e.id == hidden.id() as i32)
                     );
                     assert!(tracked.as_slice().iter().any(|e| e.id == high.id() as i32));
-                });
+                }));
             },
         );
     }
@@ -750,37 +769,38 @@ mod tests {
 
                 let mut saved_fall_uuid = None;
                 let mut saved_shape = None;
-                super::super::native_entity_refs::tests::with_game(|game| {
-                    let shape = game.server.lv.save.0.shape;
+                super::super::native_entity_refs::tests::with_game(|game| game.with_turn(|game, lp| {
+                    let shape = lp.lv.save.0.shape;
                     saved_shape = Some(shape);
-                    game.server.lv.save.0 = Arc::new(SaveDir::new(
+                    lp.lv.save.0 = Arc::new(SaveDir::new(
                         dir.path().to_path_buf(),
                         shape,
                         Some(Default::default()),
                     ));
-                    game.server
+                    lp
                         .lv
                         .save
                         .0
                         .save_entities(vec![(unloaded_chunk, vec![existing_tag.clone()])])
                         .unwrap();
-                    assert!(game.lv.world.chunks.is_empty());
-                    let level = game.level(game.lv.dim.id()).unwrap();
-                    let host: &dyn mod_api::Host = game;
-                    let sand = host.block_state_id("minecraft:sand").unwrap();
+                    assert!(lp.common.lv.world.chunks.is_empty());
+                    let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                    let sand = (&game.at_ref(lp) as &dyn mod_api::Host)
+                        .block_state_id("minecraft:sand")
+                        .unwrap();
 
                     let mut flags = Falling::default();
                     flags.drop_item = false;
                     flags.hurts = true;
                     let hidden = level
-                        .spawn_falling_block(game, sand, unloaded_pos, velocity, flags)
+                        .spawn_falling_block(&mut game.at(lp), sand, unloaded_pos, velocity, flags)
                         .unwrap()
                         .unwrap();
-                    assert!(!game.lv.world.loaded(1000, 0));
+                    assert!(!lp.common.lv.world.loaded(1000, 0));
 
                     let discarded = level
                         .spawn_falling_block(
-                            game,
+                            &mut game.at(lp),
                             sand,
                             discarded_pos,
                             [0.0; 3],
@@ -788,39 +808,39 @@ mod tests {
                         )
                         .unwrap()
                         .unwrap();
-                    game.save_entities(true).unwrap();
+                    game.save_entities(lp, true).unwrap();
                     assert_eq!(
-                        game.lv.entities.mobs.len(),
+                        lp.common.lv.entities.mobs.len(),
                         1,
                         "saving admitted the prior section records"
                     );
                     saved_fall_uuid = Some(sunrise_sim::lan::playerdata::uuid_ints(
-                        game.entity_uuid(hidden).unwrap(),
+                        game.entity_uuid(lp, hidden).unwrap(),
                     ));
 
                     // Hold the worker's first snapshots while both sections are still hidden.
                     let old = [unloaded_chunk, discarded_chunk].map(|key| {
-                        let records = game.server.lv.save.0.load_entities(key.0, key.1).unwrap();
+                        let records = lp.lv.save.0.load_entities(key.0, key.1).unwrap();
                         (key, records)
                     });
                     assert_eq!(old[0].1.len(), 2);
                     assert_eq!(old[1].1.len(), 1);
-                    assert!(game.entity_teleport_to(hidden, moved_pos, None));
+                    assert!(game.entity_teleport_to(lp, hidden, moved_pos, None));
                     // Teleport follows /tp and can replace velocity; set the expected live
                     // motion through the same handle before saving the moved entity.
-                    assert!(hidden.set_delta_movement(game, velocity).is_ok());
-                    assert!(discarded.discard(game));
-                    game.save_entities(false).unwrap();
-                    game.server.lv.save.0.flush().unwrap();
+                    assert!(hidden.set_delta_movement(&mut game.at(lp), velocity).is_ok());
+                    assert!(discarded.discard(&mut game.at(lp)));
+                    game.save_entities(lp, false).unwrap();
+                    lp.lv.save.0.flush().unwrap();
 
                     // Worker snapshots read before the second save must not re-admit
                     // the discarded block, move its neighbour back, or duplicate the pig.
                     for (key, records) in old {
-                        game.lv.world.chunks.insert(
+                        lp.common.lv.world.chunks.insert(
                             key,
                             Arc::new(sunrise_level::chunk::Chunk::empty(key.0, key.1)),
                         );
-                        game.lv.world.loaded_entities.push((
+                        lp.common.lv.world.loaded_entities.push((
                             key,
                             records
                                 .into_iter()
@@ -828,31 +848,31 @@ mod tests {
                                 .collect(),
                         ));
                     }
-                    game.spawn_loaded_entities();
-                    game.native_removals_flush();
-                    assert_eq!(game.lv.entities.falling.len(), 1);
-                    assert_eq!(game.entity_position(hidden), Some(moved_pos));
-                    assert_eq!(game.lv.entities.mobs.len(), 1);
-                });
+                    game.spawn_loaded_entities(lp);
+                    game.native_removals_flush(lp);
+                    assert_eq!(lp.common.lv.entities.falling.len(), 1);
+                    assert_eq!(game.entity_position(lp, hidden), Some(moved_pos));
+                    assert_eq!(lp.common.lv.entities.mobs.len(), 1);
+                }));
 
                 // Reopen and admit the old columns first: neither may resurrect a fall.
                 let reopened = SaveDir::new(dir.path().to_path_buf(), saved_shape.unwrap(), None);
                 let records = [unloaded_chunk, discarded_chunk, moved_chunk]
                     .map(|key| (key, reopened.load_entities(key.0, key.1).unwrap()));
                 assert_eq!(records.each_ref().map(|(_, tags)| tags.len()), [1, 0, 1]);
-                super::super::native_entity_refs::tests::with_game(|game| {
+                super::super::native_entity_refs::tests::with_game(|game| game.with_turn(|game, lp| {
                     for (key, tags) in records {
-                        game.lv.world.chunks.insert(
+                        lp.common.lv.world.chunks.insert(
                             key,
                             Arc::new(sunrise_level::chunk::Chunk::empty(key.0, key.1)),
                         );
-                        game.lv.world.queue_entity_nbt(key, tags);
+                        lp.common.lv.world.queue_entity_nbt(key, tags);
                     }
-                    game.spawn_loaded_entities();
-                    assert_eq!(game.lv.entities.mobs.len(), 1);
-                    let mob_id = game.lv.entities.mobs[0].core.id;
-                    assert_eq!(game.uuid_for(mob_id), existing_uuid);
-                    assert_eq!(game.lv.entities.falling.len(), 1);
+                    game.spawn_loaded_entities(lp);
+                    assert_eq!(lp.common.lv.entities.mobs.len(), 1);
+                    let mob_id = lp.common.lv.entities.mobs[0].core.id;
+                    assert_eq!(game.uuid_for(lp, mob_id), existing_uuid);
+                    assert_eq!(lp.common.lv.entities.falling.len(), 1);
                     let sand = game
                         .pack
                         .assets
@@ -860,7 +880,7 @@ mod tests {
                         .default_state("minecraft:sand")
                         .unwrap();
                     let restored_id = {
-                        let restored = &game.lv.entities.falling[0];
+                        let restored = &lp.common.lv.entities.falling[0];
                         assert_eq!(restored.state, sand);
                         assert_eq!(
                             [
@@ -882,8 +902,8 @@ mod tests {
                         assert!(restored.damage.hurt_entities);
                         restored.core.id
                     };
-                    assert_eq!(game.uuid_for(restored_id), saved_fall_uuid.unwrap());
-                });
+                    assert_eq!(game.uuid_for(lp, restored_id), saved_fall_uuid.unwrap());
+                }));
             },
         );
     }
@@ -936,19 +956,20 @@ mod tests {
                 )]
                 .into();
 
-                super::super::native_entity_refs::tests::with_game(|game| {
+                super::super::native_entity_refs::tests::with_game(|game| game.with_turn(|game, lp| {
                     mod_platform::testing::with_mods(mods, || {
-                        game.lv
+                        lp.common.lv
                             .world
                             .chunks
                             .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-                        let level = game.level(game.lv.dim.id()).unwrap();
-                        let host: &dyn mod_api::Host = game;
-                        let sand = host.block_state_id("minecraft:sand").unwrap();
+                        let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                        let sand = (&game.at_ref(lp) as &dyn mod_api::Host)
+                            .block_state_id("minecraft:sand")
+                            .unwrap();
 
                         let first = level
                             .spawn_falling_block(
-                                game,
+                                &mut game.at(lp),
                                 sand,
                                 [1.5, 70.0, 1.5],
                                 [0.0; 3],
@@ -956,21 +977,21 @@ mod tests {
                             )
                             .unwrap()
                             .unwrap();
-                        assert!(first.discard(game));
+                        assert!(first.discard(&mut game.at(lp)));
                         // Deferred removal keeps the row in `self.entities.falling` until the
                         // sweep; a join flush or another spawn before that sweep must
                         // never re-announce the discarded entity.
                         assert!(
-                            game.lv
+                            lp.common.lv
                                 .entities
                                 .falling
                                 .iter()
                                 .any(|f| f.core.id == first.id())
                         );
-                        game.native_joins_flush(false, 0);
+                        game.native_joins_flush(lp, false, 0);
                         let second = level
                             .spawn_falling_block(
-                                game,
+                                &mut game.at(lp),
                                 sand,
                                 [2.5, 70.0, 1.5],
                                 [0.0; 3],
@@ -978,16 +999,16 @@ mod tests {
                             )
                             .unwrap()
                             .unwrap();
-                        game.native_joins_flush(false, 0);
-                        game.native_joins_skip();
-                        game.native_leaves_flush();
+                        game.native_joins_flush(lp, false, 0);
+                        game.native_joins_skip(lp);
+                        game.native_leaves_flush(lp);
 
                         assert_eq!(*joins.lock().unwrap(), vec![first.id(), second.id()]);
                         assert_eq!(*leaves.lock().unwrap(), vec![first.id()]);
-                        assert_eq!(game.lv.entities.falling.len(), 1);
-                        assert_eq!(game.lv.entities.falling[0].core.id, second.id());
+                        assert_eq!(lp.common.lv.entities.falling.len(), 1);
+                        assert_eq!(lp.common.lv.entities.falling[0].core.id, second.id());
                     });
-                });
+                }));
             },
         );
     }
@@ -1021,45 +1042,46 @@ mod tests {
                     Box::new(Listener(heard.clone())),
                 )]
                 .into();
-                super::super::native_entity_refs::tests::with_game(|game| {
+                super::super::native_entity_refs::tests::with_game(|game| game.with_turn(|game, lp| {
                     mod_platform::testing::with_mods(mods, || {
-                        game.server.world_root = game.server.lv.save.0.root.clone();
-                        let home = game.lv.dim;
-                        let level = game.level(home.id()).unwrap();
-                        let host: &dyn mod_api::Host = game;
-                        let sand = host.block_state_id("minecraft:sand").unwrap();
+                        game.server.world_root = lp.lv.save.0.root.clone();
+                        let home = lp.common.lv.dim;
+                        let level = game.level(lp, home.id()).unwrap();
+                        let sand = (&game.at_ref(lp) as &dyn mod_api::Host)
+                            .block_state_id("minecraft:sand")
+                            .unwrap();
                         let at = [1.5, 70.0, 1.5];
-                        game.storage_scope(|game, lp, _| {
-                            game.enter_level(Dim::Nether).unwrap();
+                        game.storage_scope(lp, |game, lp, _| {
+                            game.enter_level(lp, Dim::Nether).unwrap();
                             let pending = level
-                                .spawn_falling_block(game, sand, at, [0.0; 3], Falling::default())
+                                .spawn_falling_block(&mut game.at(lp), sand, at, [0.0; 3], Falling::default())
                                 .unwrap()
                                 .unwrap();
-                            assert_eq!(game.lv.dim, Dim::Nether);
-                            assert!(game.lv.entities.falling.is_empty());
+                            assert_eq!(lp.common.lv.dim, Dim::Nether);
+                            assert!(lp.common.lv.entities.falling.is_empty());
                             assert!(heard.lock().unwrap().is_empty());
-                            game.enter_level(home).unwrap();
-                            assert_eq!(game.entity_position(pending), Some(at));
+                            game.enter_level(lp, home).unwrap();
+                            assert_eq!(game.entity_position(lp, pending), Some(at));
                             ((), false)
                         });
-                        assert!(game.lv.entities.falling.is_empty());
+                        assert!(lp.common.lv.entities.falling.is_empty());
 
-                        game.enter_level(Dim::Nether).unwrap();
-                        let joined = game.storage_scope(|game, lp, _| {
+                        game.enter_level(lp, Dim::Nether).unwrap();
+                        let joined = game.storage_scope(lp, |game, lp, _| {
                             let joined = level
-                                .spawn_falling_block(game, sand, at, [0.0; 3], Falling::default())
+                                .spawn_falling_block(&mut game.at(lp), sand, at, [0.0; 3], Falling::default())
                                 .unwrap()
                                 .unwrap();
-                            assert_eq!(game.lv.dim, Dim::Nether);
-                            assert!(game.lv.entities.falling.is_empty());
+                            assert_eq!(lp.common.lv.dim, Dim::Nether);
+                            assert!(lp.common.lv.entities.falling.is_empty());
                             assert_eq!(*heard.lock().unwrap(), [home.id()]);
                             (joined, false)
                         });
-                        game.enter_level(home).unwrap();
-                        assert_eq!(game.entity_position(joined), Some(at));
-                        assert_eq!(game.lv.entities.falling.len(), 1);
+                        game.enter_level(lp, home).unwrap();
+                        assert_eq!(game.entity_position(lp, joined), Some(at));
+                        assert_eq!(lp.common.lv.entities.falling.len(), 1);
                     });
-                });
+                }));
             },
         );
     }
@@ -1099,19 +1121,20 @@ mod tests {
                     Box::new(Listener(heard.clone())),
                 )]
                 .into();
-                super::super::native_entity_refs::tests::with_game(|game| {
+                super::super::native_entity_refs::tests::with_game(|game| game.with_turn(|game, lp| {
                     mod_platform::testing::with_mods(mods, || {
-                        game.server.world_root = game.server.lv.save.0.root.clone();
+                        game.server.world_root = lp.lv.save.0.root.clone();
                         let at = [1000.5, 70.0, 0.5];
-                        let level = game.level(game.lv.dim.id()).unwrap();
-                        let host: &dyn mod_api::Host = game;
-                        let sand = host.block_state_id("minecraft:sand").unwrap();
+                        let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                        let sand = (&game.at_ref(lp) as &dyn mod_api::Host)
+                            .block_state_id("minecraft:sand")
+                            .unwrap();
                         level
-                            .spawn_falling_block(game, sand, at, [0.0; 3], Falling::default())
+                            .spawn_falling_block(&mut game.at(lp), sand, at, [0.0; 3], Falling::default())
                             .unwrap()
                             .unwrap();
                     });
-                });
+                }));
                 assert_eq!(*heard.lock().unwrap(), [(false, Some([1000.5, 70.0, 0.5]))]);
             },
         );
@@ -1126,15 +1149,16 @@ mod tests {
             "game::server_side::native_falling::tests::a_save_with_an_unreadable_old_entity_record_reports_the_incomplete_column",
             || {
                 use mod_api::{Falling, Host};
-                super::super::native_entity_refs::tests::with_game(|game| {
+                super::super::native_entity_refs::tests::with_game(|game| game.with_turn(|game, lp| {
                     let root = tempfile::tempdir().unwrap();
                     game.server.world_root = root.path().to_path_buf();
-                    let level = game.level(game.lv.dim.id()).unwrap();
-                    let host: &dyn Host = game;
-                    let sand = host.block_state_id("minecraft:sand").unwrap();
+                    let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                    let sand = (&game.at_ref(lp) as &dyn mod_api::Host)
+                        .block_state_id("minecraft:sand")
+                        .unwrap();
                     // Column (62, 0), outside the kept terrain; its region file's entry for it
                     // holds a record that cannot be decoded.
-                    let region = game.server.lv.save.0.root.join("entities");
+                    let region = lp.lv.save.0.root.join("entities");
                     std::fs::create_dir_all(&region).unwrap();
                     // One sector at offset 2: a length, an unknown compression type, garbage.
                     let mut file = vec![0u8; 8192 + 4096];
@@ -1143,7 +1167,7 @@ mod tests {
                     std::fs::write(region.join("r.1.0.mca"), file).unwrap();
                     level
                         .spawn_falling_block(
-                            game,
+                            &mut game.at(lp),
                             sand,
                             [1000.5, 70.0, 0.5],
                             [0.0; 3],
@@ -1151,10 +1175,10 @@ mod tests {
                         )
                         .unwrap()
                         .unwrap();
-                    let error = game.save_entities(true).unwrap_err();
+                    let error = game.save_entities(lp, true).unwrap_err();
                     assert!(error.to_string().contains("1 column"), "{error}");
-                    assert!(game.entity_save_complete().is_err());
-                });
+                    assert!(game.entity_save_complete(lp).is_err());
+                }));
             },
         );
     }
@@ -1205,16 +1229,16 @@ mod tests {
                     Box::new(Listener(joins.clone())),
                 )]
                 .into();
-                super::super::native_entity_refs::tests::with_game(|game| {
+                super::super::native_entity_refs::tests::with_game(|game| game.with_turn(|game, lp| {
                     mod_platform::testing::with_mods(mods, || {
                         for x in -1..=1 {
                             for z in -1..=1 {
                                 let mut chunk = sunrise_level::chunk::Chunk::empty(x, z);
                                 chunk.lit = true;
-                                game.lv.world.chunks.insert((x, z), Arc::new(chunk));
+                                lp.common.lv.world.chunks.insert((x, z), Arc::new(chunk));
                             }
                         }
-                        game.server.lv.chunk_ticking.tickets.update(Some(
+                        lp.lv.chunk_ticking.tickets.update(Some(
                             sunrise_sim::ticket_levels::Sources {
                                 forced: vec![(0, 0)],
                                 ..Default::default()
@@ -1225,9 +1249,9 @@ mod tests {
                         let air = registry.default_state("minecraft:air").unwrap();
                         let stone = registry.default_state("minecraft:stone").unwrap();
                         for pos in [FIRST, SECOND] {
-                            game.lv.world.set(pos.x, pos.y, pos.z, sand).unwrap();
+                            lp.common.lv.world.set(pos.x, pos.y, pos.z, sand).unwrap();
                         }
-                        game.with_level(|b, level, ticks| {
+                        game.with_level(lp, |b, level, ticks| {
                             ticks
                                 .add_chunk(FIRST.chunk(), Default::default(), Default::default())
                                 .unwrap();
@@ -1244,15 +1268,15 @@ mod tests {
                             }
                         });
 
-                        game.tick_scheduled().unwrap();
-                        assert_eq!(game.lv.world.block(FIRST.x, FIRST.y, FIRST.z), air);
-                        assert_eq!(game.lv.world.block(SECOND.x, SECOND.y, SECOND.z), sand);
-                        assert_eq!(game.lv.world.block(SECOND.x, SECOND.y - 1, SECOND.z), stone);
-                        assert!(game.lv.entities.falling.is_empty());
-                        game.native_joins_flush(false, 0);
+                        game.tick_scheduled(lp).unwrap();
+                        assert_eq!(lp.common.lv.world.block(FIRST.x, FIRST.y, FIRST.z), air);
+                        assert_eq!(lp.common.lv.world.block(SECOND.x, SECOND.y, SECOND.z), sand);
+                        assert_eq!(lp.common.lv.world.block(SECOND.x, SECOND.y - 1, SECOND.z), stone);
+                        assert!(lp.common.lv.entities.falling.is_empty());
+                        game.native_joins_flush(lp, false, 0);
                         assert_eq!(*joins.lock().unwrap(), [[1.5, 70.0, 1.5]]);
                     });
-                });
+                }));
             },
         );
     }
@@ -1311,19 +1335,19 @@ mod tests {
                     Box::new(Listener(order.clone())),
                 )]
                 .into();
-                super::super::native_entity_refs::tests::with_game(|game| {
+                super::super::native_entity_refs::tests::with_game(|game| game.with_turn(|game, lp| {
                     mod_platform::testing::with_mods(mods, || {
                         let item = sunrise_items::items::ItemStack::new("minecraft:dirt", 1);
-                        let tossed = game.toss_item(item, [0.5, 70.0, 0.5], [0.0; 3], None);
+                        let tossed = game.toss_item(lp, item, [0.5, 70.0, 0.5], [0.0; 3], None);
                         assert!(tossed.is_some());
-                        assert!(game.lv.entities.falling.is_empty());
-                        game.native_joins_flush(false, 0);
+                        assert!(lp.common.lv.entities.falling.is_empty());
+                        game.native_joins_flush(lp, false, 0);
                         assert_eq!(
                             *order.lock().unwrap(),
                             ["falling join", "spawn returned", "item join"]
                         );
                     });
-                });
+                }));
             },
         );
     }
@@ -1386,13 +1410,13 @@ mod tests {
                 )]
                 .into();
 
-                super::super::native_entity_refs::tests::with_game(|game| {
+                super::super::native_entity_refs::tests::with_game(|game| game.with_turn(|game, lp| {
                     mod_platform::testing::with_mods(mods, || {
-                        game.lv
+                        lp.common.lv
                             .world
                             .chunks
                             .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-                        let level = game.level(game.lv.dim.id()).unwrap();
+                        let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
                         let sand = game
                             .pack
                             .assets
@@ -1403,6 +1427,7 @@ mod tests {
                         // Normal spawn runs construct + join and keeps the falling block.
                         let kept = game
                             .level_spawn_falling_block(
+                                lp,
                                 level,
                                 sand,
                                 [1.5, 70.0, 1.5],
@@ -1412,13 +1437,13 @@ mod tests {
                             .unwrap()
                             .unwrap();
                         assert!(
-                            game.lv
+                            lp.common.lv
                                 .entities
                                 .falling
                                 .iter()
                                 .any(|f| f.core.id == kept.id())
                         );
-                        game.native_joins_flush(false, 0);
+                        game.native_joins_flush(lp, false, 0);
                         assert_eq!(
                             *heard.lock().unwrap(),
                             [
@@ -1430,9 +1455,10 @@ mod tests {
 
                         // Cancelled join removes the falling block and returns Ok(None).
                         cancel.store(true, Ordering::Relaxed);
-                        let count = game.lv.entities.falling.len();
+                        let count = lp.common.lv.entities.falling.len();
                         assert_eq!(
                             game.level_spawn_falling_block(
+                                lp,
                                 level,
                                 sand,
                                 [2.5, 70.0, 1.5],
@@ -1441,7 +1467,7 @@ mod tests {
                             ),
                             Ok(None)
                         );
-                        assert_eq!(game.lv.entities.falling.len(), count);
+                        assert_eq!(lp.common.lv.entities.falling.len(), count);
                         assert_eq!(
                             *heard.lock().unwrap(),
                             [
@@ -1453,9 +1479,10 @@ mod tests {
                         cancel.store(false, Ordering::Relaxed);
 
                         // Aborted transaction removes the falling block and never announces join.
-                        let aborted = game.storage_scope(|game, lp, _| {
+                        let aborted = game.storage_scope(lp, |game, lp, _| {
                             let aborted = game
                                 .level_spawn_falling_block(
+                                    lp,
                                     level,
                                     sand,
                                     [3.5, 70.0, 1.5],
@@ -1465,7 +1492,7 @@ mod tests {
                                 .unwrap()
                                 .unwrap();
                             assert!(
-                                game.lv
+                                lp.common.lv
                                     .entities
                                     .falling
                                     .iter()
@@ -1478,7 +1505,8 @@ mod tests {
                             (aborted, false)
                         });
                         assert!(
-                            !game
+                            !lp
+                                .common
                                 .lv
                                 .entities
                                 .falling
@@ -1492,9 +1520,10 @@ mod tests {
                         heard.lock().unwrap().clear();
 
                         // Committed transaction announces join at commit and keeps the falling block.
-                        let committed = game.storage_scope(|game, lp, _| {
+                        let committed = game.storage_scope(lp, |game, lp, _| {
                             let committed = game
                                 .level_spawn_falling_block(
+                                    lp,
                                     level,
                                     sand,
                                     [4.5, 70.0, 1.5],
@@ -1510,7 +1539,7 @@ mod tests {
                             (committed, true)
                         });
                         assert!(
-                            game.lv
+                            lp.common.lv
                                 .entities
                                 .falling
                                 .iter()
@@ -1524,7 +1553,7 @@ mod tests {
                             ]
                         );
                     });
-                });
+                }));
             },
         );
     }

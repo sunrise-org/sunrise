@@ -152,7 +152,9 @@ impl ServerGame<'_> {
 #[cfg(test)]
 mod tests {
     use super::ServerGame;
+    use crate::game::server_side::ServerTurn;
     use mod_api::{AttackRefused, EntityRef};
+    use sunrise_gameplay_common::game::SideGame as _;
     use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt6 as _;
     use sunrise_gameplay_common::game::native_server::NativeServerGameExt1 as _;
     use sunrise_world::food::Difficulty;
@@ -173,63 +175,64 @@ mod tests {
             return;
         }
         with_game(|game| {
-            let (_, _, conn) = fake(game, None, 0);
-            // A player whose client hasn't loaded the world takes no hurt
-            // (`ServerPlayer.isInvulnerableTo`'s `hasClientLoaded`).
-            let host = game.server.lan.as_mut().unwrap();
-            host.hub.update_guest(conn, |g| g.load_timeout = 0);
-            game.common.lv.world.health_rules.difficulty = Difficulty::Normal;
-            let epoch = game.common.native_lifecycle.epoch().unwrap();
-            let spawn = |game: &mut ServerGame<'_>, kind: &str, id: u32, x: f64| {
-                let kind = game.common.res.mob_types().get(kind).unwrap().clone();
-                game.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(sunrise_sim::mobs::Mob::new(
-                        id,
-                        kind,
-                        sunrise_core::geometry::Vec3::new(x, 64.0, 0.5),
-                        0.0,
-                    ));
-                EntityRef::new(epoch, id)
-            };
-            let zombie = spawn(game, "minecraft:zombie", 5000, 1.5);
-            let pig = spawn(game, "minecraft:pig", 5001, 2.5);
-            let creeper = spawn(game, "minecraft:creeper", 5002, 3.5);
-            let player = game.player(1).unwrap().entity();
-            let mob = |game: &ServerGame<'_>, entity| game.mob(entity).unwrap();
-            let health = |game: &ServerGame<'_>, id| {
-                game.common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == id)
-                    .unwrap()
-                    .health
-            };
-            let striker = mob(game, zombie);
-            assert_eq!(striker.do_hurt_target(game, player), Ok(true));
-            assert_eq!(
-                game.as_guest(conn, |g, lp| g
-                    .common
-                    .pl
-                    .player
-                    .as_ref()
-                    .unwrap()
-                    .health
-                    .health()),
-                Some(17.0)
-            );
-            assert_eq!(striker.do_hurt_target(game, pig), Ok(true));
-            assert_eq!(health(game, 5001), 7.0);
-            assert_eq!(mob(game, creeper).do_hurt_target(game, pig), Ok(true));
-            assert_eq!(health(game, 5001), 7.0);
-            assert_eq!(
-                striker.do_hurt_target(game, zombie),
-                Err(AttackRefused::Unsupported)
-            );
+            game.with_turn(|game, lp| {
+                let (_, _, conn) = fake(game, lp, None, 0);
+                // A player whose client hasn't loaded the world takes no hurt
+                // (`ServerPlayer.isInvulnerableTo`'s `hasClientLoaded`).
+                let host = game.server.lan.as_mut().unwrap();
+                host.hub.update_guest(conn, |g| g.load_timeout = 0);
+                lp.common.lv.world.health_rules.difficulty = Difficulty::Normal;
+                let epoch = game.common.native_lifecycle.epoch().unwrap();
+                let spawn =
+                    |game: &ServerGame<'_>, lp: &mut ServerTurn, kind: &str, id: u32, x: f64| {
+                        let kind = game.common.res.mob_types().get(kind).unwrap().clone();
+                        lp.common.lv.entities.mobs.push(sunrise_sim::mobs::Mob::new(
+                            id,
+                            kind,
+                            sunrise_core::geometry::Vec3::new(x, 64.0, 0.5),
+                            0.0,
+                        ));
+                        EntityRef::new(epoch, id)
+                    };
+                let zombie = spawn(game, lp, "minecraft:zombie", 5000, 1.5);
+                let pig = spawn(game, lp, "minecraft:pig", 5001, 2.5);
+                let creeper = spawn(game, lp, "minecraft:creeper", 5002, 3.5);
+                let player = game.player(lp, 1).unwrap().entity();
+                let mob =
+                    |game: &ServerGame<'_>, lp: &ServerTurn, entity| game.mob(lp, entity).unwrap();
+                let health = |lp: &ServerTurn, id| {
+                    lp.common
+                        .lv
+                        .entities
+                        .mobs
+                        .iter()
+                        .find(|m| m.core.id == id)
+                        .unwrap()
+                        .health
+                };
+                let striker = mob(game, lp, zombie);
+                assert_eq!(striker.do_hurt_target(&mut game.at(lp), player), Ok(true));
+                assert_eq!(
+                    game.as_guest(lp, conn, |_, lp| lp
+                        .common
+                        .pl
+                        .player
+                        .as_ref()
+                        .unwrap()
+                        .health
+                        .health()),
+                    Some(17.0)
+                );
+                assert_eq!(striker.do_hurt_target(&mut game.at(lp), pig), Ok(true));
+                assert_eq!(health(lp, 5001), 7.0);
+                let creeper = mob(game, lp, creeper);
+                assert_eq!(creeper.do_hurt_target(&mut game.at(lp), pig), Ok(true));
+                assert_eq!(health(lp, 5001), 7.0);
+                assert_eq!(
+                    striker.do_hurt_target(&mut game.at(lp), zombie),
+                    Err(AttackRefused::Unsupported)
+                );
+            });
         });
     }
 }

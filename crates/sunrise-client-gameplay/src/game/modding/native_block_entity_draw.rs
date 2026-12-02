@@ -3785,9 +3785,9 @@ pub mod tests {
         use mod_api::__private::game::Fields;
         let _fixture =
             sunrise_client::models::standalone_fixture(vec!["minecraft:block/grass_block".into()]);
-        super::super::native_entity_refs::tests::with_client_game(|game| {
+        super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
             let model = game
-                .render_assets()
+                .at_ref(lp).render_assets()
                 .model(&Identifier::parse("minecraft:block/grass_block").unwrap())
                 .unwrap();
             let prepared = game.client.standalone_geometry.slots[model.fields().slot as usize]
@@ -3853,7 +3853,7 @@ pub mod tests {
             assert_eq!(pixel(32, 32), [48, 107, 47, 255]);
             assert_eq!(pixel(0, 0), [0, 0, 0, 255]);
             assert!((950..1050).contains(&coverage), "coverage was {coverage}");
-        });
+        }));
     }
 
     #[cfg(test)]
@@ -3979,9 +3979,9 @@ pub mod tests {
         use sunrise_client::gfx::fail_next_prepared_upload;
         let _fixture =
             sunrise_client::models::standalone_fixture(vec!["minecraft:block/grass_block".into()]);
-        super::super::native_entity_refs::tests::with_client_game(|game| {
+        super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
             let model = game
-                .render_assets()
+                .at_ref(lp).render_assets()
                 .model(&Identifier::parse("minecraft:block/grass_block").unwrap())
                 .unwrap();
             let slot = model.fields().slot;
@@ -4107,7 +4107,7 @@ pub mod tests {
                 .is_err(),
                 "a stale generation must not draw"
             );
-        });
+        }));
     }
 
     #[cfg(test)]
@@ -4119,12 +4119,12 @@ pub mod tests {
 
         let _fixture =
             sunrise_client::models::standalone_fixture(vec!["minecraft:block/grass_block".into()]);
-        super::super::native_entity_refs::tests::with_client_game(|game| {
+        super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
             let id = Identifier::parse("minecraft:block/grass_block").unwrap();
-            let model = game.render_assets().model(&id).unwrap();
-            assert_eq!(game.render_assets().model(&id), Ok(model));
+            let model = mod_api::prelude::ServicesClientHost::render_assets(&crate::game::client_side::ClientAtRef { g: &*game, lp: &*lp }).model(&id).unwrap();
+            assert_eq!(mod_api::prelude::ServicesClientHost::render_assets(&crate::game::client_side::ClientAtRef { g: &*game, lp: &*lp }).model(&id), Ok(model));
             assert_eq!(
-                game.render_assets()
+                mod_api::prelude::ServicesClientHost::render_assets(&crate::game::client_side::ClientAtRef { g: &*game, lp: &*lp })
                     .model(&Identifier::parse("mymod:block/absent").unwrap()),
                 Err(ModelError::UnknownModel)
             );
@@ -4156,6 +4156,7 @@ pub mod tests {
             let mut drawn = GameBlockEntityDrawContext {
                 game,
                 surface: &mut surface,
+                lp,
             };
             assert_eq!(drawn.model(model, 0xFF12_3456), Ok(()));
             let bytes = |vertices: &[Vertex]| bytemuck::cast_slice::<_, u8>(vertices).to_vec();
@@ -4265,7 +4266,8 @@ pub mod tests {
             ] {
                 std::fs::write(&path, document).unwrap();
                 let listeners = game.register_client_reload_listeners(
-                    &game
+                lp,
+                &game
                         .capture_candidate_settings(&game.options.resources)
                         .unwrap(),
                 );
@@ -4306,6 +4308,7 @@ pub mod tests {
             // Identical texture bytes still produce a new model generation.
             let old_generation = game.client.client_pack.render.generation;
             let listeners = game.register_client_reload_listeners(
+                lp,
                 &game
                     .capture_candidate_settings(&game.options.resources)
                     .unwrap(),
@@ -4326,20 +4329,20 @@ pub mod tests {
                 &super::super::Progress::new(),
             )
             .unwrap();
-            game.apply_staged_pack(staged).unwrap();
+            game.apply_staged_pack(lp, staged).unwrap();
             assert_ne!(game.client.client_pack.render.generation, old_generation);
             assert_eq!(
                 game.native_draw_model(&mut surface, model, 0xFF12_3456),
                 Err(ModelError::StaleModel)
             );
             assert_eq!(bytes(&surface.vertices), before);
-            let fresh = game.render_assets().model(&id).unwrap();
+            let fresh = mod_api::prelude::ServicesClientHost::render_assets(&crate::game::client_side::ClientAtRef { g: &*game, lp: &*lp }).model(&id).unwrap();
             assert_ne!(fresh, model);
             assert_eq!(
                 game.native_draw_model(&mut surface, fresh, 0xFF12_3456),
                 Ok(())
             );
-        });
+        }));
     }
 
     #[cfg(test)]
@@ -4361,10 +4364,10 @@ pub mod tests {
         }
         let _fixture =
             sunrise_client::models::standalone_fixture(vec!["minecraft:block/grass_block".into()]);
-        super::super::native_entity_refs::tests::with_client_game(|game| {
+        super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
             let _restore = Restore;
             let id = Identifier::parse("minecraft:block/grass_block").unwrap();
-            let model = game.render_assets().model(&id).unwrap();
+            let model = mod_api::prelude::ServicesClientHost::render_assets(&crate::game::client_side::ClientAtRef { g: &*game, lp: &*lp }).model(&id).unwrap();
             let generation = mod_api::__private::game::Fields::fields(&model).generation;
             sunrise_client::gfx::set_test_prepared_generation(Some(generation));
             sunrise_client::gfx::cap_prepared_instance_slots(8);
@@ -4384,6 +4387,7 @@ pub mod tests {
                 let mut ctx = GameBlockEntityDrawContext {
                     game,
                     surface: &mut cpu_draw,
+                    lp,
                 };
                 ctx.model(model, tint).unwrap();
             }
@@ -4396,6 +4400,7 @@ pub mod tests {
                 let mut ctx = GameBlockEntityDrawContext {
                     game,
                     surface: &mut spun,
+                    lp,
                 };
                 ctx.model(model, tint).unwrap();
             }
@@ -4414,6 +4419,7 @@ pub mod tests {
                 let mut ctx = GameBlockEntityDrawContext {
                     game,
                     surface: &mut kept,
+                    lp,
                 };
                 ctx.model(model, tint).unwrap();
                 ctx.keep();
@@ -4460,6 +4466,7 @@ pub mod tests {
                 let mut ctx = GameBlockEntityDrawContext {
                     game,
                     surface: &mut deferred,
+                    lp,
                 };
                 ctx.model(model, tint).unwrap();
             }
@@ -4480,6 +4487,7 @@ pub mod tests {
                 let mut ctx = GameWorldDrawContext {
                     game,
                     surface: &mut batch,
+                    lp,
                 };
                 ctx.draw_model_instances(model, &[copy]).unwrap();
             }
@@ -4532,7 +4540,7 @@ pub mod tests {
             };
             assert_eq!(worst(&cpu, &deferred_pixels), 0, "keep and deferred differ");
             assert_eq!(worst(&cpu, &batch_pixels), 0, "keep and batch differ");
-        });
+        }));
     }
 
     #[cfg(test)]
@@ -4548,9 +4556,9 @@ pub mod tests {
         use sunrise_client::gfx::entity_pixel_test::{self, PACK_COLOURS};
         let _fixture =
             sunrise_client::models::standalone_fixture(vec!["minecraft:block/grass_block".into()]);
-        super::super::native_entity_refs::tests::with_client_game(|game| {
+        super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
             let id = Identifier::parse("minecraft:block/grass_block").unwrap();
-            let model = game.render_assets().model(&id).unwrap();
+            let model = mod_api::prelude::ServicesClientHost::render_assets(&crate::game::client_side::ClientAtRef { g: &*game, lp: &*lp }).model(&id).unwrap();
             let local = Mat4::from_scale_rotation_translation(
                 Vec3::new(0.85, 1.15, 0.7),
                 Quat::from_rotation_y(0.6),
@@ -4571,6 +4579,7 @@ pub mod tests {
                 GameWorldDrawContext {
                     game,
                     surface: &mut draw,
+                    lp,
                 }
                 .draw_model_instances(model, &[copy])
                 .unwrap();
@@ -4594,6 +4603,7 @@ pub mod tests {
             GameBlockEntityDrawContext {
                 game,
                 surface: &mut per_copy,
+                lp,
             }
             .model(model, tint)
             .unwrap();
@@ -4624,6 +4634,7 @@ pub mod tests {
                 GameWorldDrawContext {
                     game,
                     surface: &mut surface,
+                    lp,
                 }
                 .draw_model_instances(model, &instances)
                 .unwrap();
@@ -4662,7 +4673,7 @@ pub mod tests {
             let batch = pixels(&copies, &copy_spans);
             let differing = batch.iter().zip(&reference).filter(|(a, b)| a != b).count();
             assert_eq!(differing, 0, "batch pixels differ from per-copy ones");
-        });
+        }));
     }
 
     #[cfg(test)]
@@ -4738,13 +4749,14 @@ pub mod tests {
         use mod_api::{BlockEntityDrawContext, BlockState, HostBlockStates as _, StateConstraint};
         use sunrise_gameplay_common::game::api_values::TryIntoEngine as _;
 
-        super::super::native_entity_refs::tests::with_client_game(|game| {
+        super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
             let mut surface = draw();
             assert!(!game.native_draw_block(&mut surface, BlockStateId(u32::MAX)));
             assert!(surface.vertices.is_empty());
 
             let log_key = game.block_key("minecraft:oak_log").expect("oak_log key");
-            let states = game.block_states();
+            let view = &crate::game::client_side::ClientAtRef { g: &*game, lp: &*lp };
+            let states = view.block_states();
             let log_x = BlockState::of(&states, log_key, &[StateConstraint::new("axis", "x")])
                 .expect("oak_log[axis=x]");
             let log_y = BlockState::of(&states, log_key, &[StateConstraint::new("axis", "y")])
@@ -4761,6 +4773,7 @@ pub mod tests {
                 let mut drawn = GameBlockEntityDrawContext {
                     game,
                     surface: &mut surface,
+                    lp,
                 };
                 assert!(!drawn.block(invalid_ordinal));
                 assert!(!drawn.block(unknown_block));
@@ -4783,6 +4796,7 @@ pub mod tests {
                     let mut drawn = GameBlockEntityDrawContext {
                         game,
                         surface: &mut surface,
+                        lp,
                     };
                     assert!(drawn.block(state));
                 }
@@ -4800,7 +4814,8 @@ pub mod tests {
             let drawn_x = render(game, log_x);
 
             let air_key = game.block_key("minecraft:air").unwrap();
-            let air = BlockState::of(&game.block_states(), air_key, &[]).unwrap();
+            let view = &crate::game::client_side::ClientAtRef { g: &*game, lp: &*lp };
+            let air = BlockState::of(&view.block_states(), air_key, &[]).unwrap();
             assert!(
                 render(game, air).vertices.is_empty(),
                 "valid empty states draw nothing"
@@ -4856,7 +4871,7 @@ pub mod tests {
                 );
                 assert_eq!(bytes(&drawn.vertices), bytes(&expected));
             }
-        });
+        }));
     }
 
     #[cfg(test)]
@@ -4870,7 +4885,7 @@ pub mod tests {
         use crate::game::host::draw::GameBlockEntityDrawContext;
         use mod_api::BlockEntityDrawContext;
 
-        super::super::native_entity_refs::tests::with_client_game(|game| {
+        super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
             // The server fixture only measures fonts; this test needs drawable glyphs.
             game.client.gui.atlas = sunrise_client::hud::HudAtlas::build(
                 &sunrise_assets::resource_source::ResourceSource::directory(
@@ -4886,6 +4901,7 @@ pub mod tests {
             let mut drawn = GameBlockEntityDrawContext {
                 game,
                 surface: &mut surface,
+                lp,
             };
             assert_eq!(drawn.text_width(&mod_api::Text::literal("A")), 6.0);
             assert_eq!(drawn.text_width(&plain), 12.0);
@@ -4927,6 +4943,7 @@ pub mod tests {
             let mut drawn = GameBlockEntityDrawContext {
                 game,
                 surface: &mut surface,
+                lp,
             };
             assert_eq!(drawn.text(&bold, [0.0, 0.0], 0xFFFFFF, true, None), Ok(7.0));
             assert_eq!(surface.vertices.len(), 8, "the glyph twice");
@@ -4941,6 +4958,7 @@ pub mod tests {
             let mut drawn = GameBlockEntityDrawContext {
                 game,
                 surface: &mut surface,
+                lp,
             };
             assert_eq!(drawn.text_width(&deep), 6.0);
             assert_eq!(drawn.text(&deep, [0.0, 0.0], 0xFFFFFF, true, None), Ok(6.0));
@@ -4951,6 +4969,7 @@ pub mod tests {
             let mut drawn = GameBlockEntityDrawContext {
                 game,
                 surface: &mut surface,
+                lp,
             };
             drawn
                 .text(
@@ -4973,7 +4992,7 @@ pub mod tests {
                     .iter()
                     .all(|v| v.color == u32::MAX && v.pos[2] == TEXT_OVER_OUTLINE)
             );
-        });
+        }));
     }
 
     #[cfg(test)]
@@ -4983,7 +5002,7 @@ pub mod tests {
         use crate::game::host::draw::GameBlockEntityDrawContext;
         use mod_api::BlockEntityDrawContext;
         use sunrise_assets::resource_source::{Resource, ResourceSource};
-        super::super::native_entity_refs::tests::with_client_game(|game| {
+        super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
             let source = ResourceSource::indexed(std::collections::BTreeMap::from([(
                 "assets/minecraft/font/default.json".into(),
                 Resource::bytes(
@@ -4995,6 +5014,7 @@ pub mod tests {
             let mut drawn = GameBlockEntityDrawContext {
                 game,
                 surface: &mut surface,
+                lp,
             };
             let text = mod_api::Text::literal("XX");
             assert_eq!(drawn.text_width(&text), 5.0);
@@ -5003,7 +5023,7 @@ pub mod tests {
                 drawn.text(&text, [0.0; 2], 0xFFFFFF, true, Some(0)),
                 Ok(5.0)
             );
-        });
+        }));
     }
 
     #[cfg(test)]
@@ -5012,11 +5032,11 @@ pub mod tests {
     fn animation_clock_survives_pause_freeze_resume_and_time_updates() {
         use std::time::Duration;
         use sunrise_protocol::packets::play;
-        super::super::native_entity_refs::tests::with_client_game(|game| {
+        super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
             game.clock = sunrise_sim::clock::FixedStep::client();
             game.client.texture_ticks = 0;
             // Run just the fixture's visual work, then the real frame's phase sampling.
-            let frame = |game: &mut crate::game::ClientGame<'_>, ms, target, pause| {
+            let frame = |game: &mut crate::game::ClientGame<'_>, lp: &mut crate::game::ClientTurn, ms, target, pause| {
                 let steps = game.clock.advance(Duration::from_millis(ms), target);
                 if !game.clock.paused() {
                     for _ in 0..steps {
@@ -5024,38 +5044,38 @@ pub mod tests {
                         game.tick_frame_visuals(running);
                     }
                 }
-                game.client_tick_steps(0, None).unwrap();
+                game.client_tick_steps(lp, 0, None).unwrap();
                 game.clock.end_frame(pause);
             };
-            frame(game, 75, 50.0, true);
+            frame(game, lp, 75, 50.0, true);
             assert_eq!(game.animation_time(), 1.5);
-            frame(game, 25, 50.0, false);
+            frame(game, lp, 25, 50.0, false);
             assert_eq!(game.animation_time(), 1.5);
             game.clock.set_frozen(true);
-            frame(game, 25, 50.0, false);
+            frame(game, lp, 25, 50.0, false);
             assert_eq!(game.animation_time(), 1.5);
-            game.lv.world.game_time = 40;
-            game.handle_packet(play::Clientbound::SetTime(play::SetTime {
+            lp.common.lv.world.game_time = 40;
+            game.handle_packet(lp, play::Clientbound::SetTime(play::SetTime {
                 game_time: 0,
                 clocks: vec![],
             }))
             .unwrap();
-            assert_eq!(game.lv.world.game_time, 0);
+            assert_eq!(lp.common.lv.world.game_time, 0);
             assert_eq!(game.animation_time(), 1.5);
 
             assert!(game.clock.start_step(1));
-            frame(game, 50, 50.0, false);
+            frame(game, lp, 50, 50.0, false);
             assert_eq!(game.animation_time(), 2.5);
 
             game.clock.set_frozen(false);
-            frame(game, 50, 50.0, false);
+            frame(game, lp, 50, 50.0, false);
             assert_eq!(game.client.texture_ticks, 3);
             assert_eq!(game.animation_time(), 2.5);
-            frame(game, 25, 100.0, false);
+            frame(game, lp, 25, 100.0, false);
             assert_eq!(game.animation_time(), 2.75);
-            frame(game, 75, 100.0, false);
+            frame(game, lp, 75, 100.0, false);
             assert_eq!(game.animation_time(), 3.5);
-        });
+        }));
     }
 
     #[cfg(test)]
@@ -5088,7 +5108,7 @@ pub mod tests {
         use crate::game::host::draw::GameBlockEntityDrawContext;
         use mod_api::BlockEntityDrawContext;
 
-        super::super::native_entity_refs::tests::with_client_game(|game| {
+        super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
             // A server-side game holds only the font, so the sprite is given its place.
             game.client
                 .gui
@@ -5100,6 +5120,7 @@ pub mod tests {
             let mut drawn = GameBlockEntityDrawContext {
                 game,
                 surface: &mut surface,
+                lp,
             };
             let mut faces = [None; 6];
             // Up, the casing's top-left quarter.
@@ -5118,11 +5139,12 @@ pub mod tests {
             let mut drawn = GameBlockEntityDrawContext {
                 game,
                 surface: &mut surface,
+                lp,
             };
             faces[0] = Some(mod_api::CubeFace::new("mymod:block/missing"));
             assert!(!drawn.cube([0.0; 3], [16.0; 3], faces, 0xFFFFFF));
             assert_eq!(surface.vertices.len(), 4, "the casing face alone");
-        });
+        }));
     }
 
     #[cfg(test)]
@@ -5481,7 +5503,7 @@ pub mod tests {
     #[test]
     #[ignore = "daily"]
     fn an_unlit_item_draws_the_same_in_the_dark_as_at_full_light() {
-        super::super::native_entity_refs::tests::with_client_game(|game| {
+        super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
             game.client
                 .gui
                 .atlas
@@ -5492,7 +5514,7 @@ pub mod tests {
                 let mut d = draw();
                 d.set_light(light);
                 d.unlit(unlit);
-                assert!(game.native_draw_item(&mut d, &stack, DisplayContext::Fixed, None, 0));
+                assert!(game.native_draw_item(lp, &mut d, &stack, DisplayContext::Fixed, None, 0));
                 d.vertices
                     .iter()
                     .map(|v| (v.color, v.light, v.normal))
@@ -5514,7 +5536,7 @@ pub mod tests {
                 "lit faces are shaded"
             );
             assert!(item(game, 0, false).iter().all(|&(_, light, _)| light == 0));
-        });
+        }));
     }
 
     #[cfg(test)]
@@ -5539,7 +5561,7 @@ pub mod tests {
         sunrise_gameplay_common::game::in_own_process(
             "game::client_side::native_block_entity_draw::tests::a_tinted_item_fades_in_the_entity_pass_with_its_glint_drawn_after_it",
             || {
-                super::super::native_entity_refs::tests::with_client_game(|game| {
+                super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
                     use crate::game::host::draw::GameBlockEntityDrawContext;
                     use mod_api::{BlockEntityDrawContext as _, ItemDisplayContext};
                     use sunrise_client::gfx::{BANNER_PATTERN_OVERLAY, GLINT_ONLY_OVERLAY};
@@ -5582,7 +5604,7 @@ pub mod tests {
                                 argb: Option<u32>| {
                         let mut world = draw();
                         let drawn = {
-                            let mut context = GameBlockEntityDrawContext::new(game, &mut world);
+                            let mut context = GameBlockEntityDrawContext::new(lp, game, &mut world);
                             context.unlit(true);
                             let display = ItemDisplayContext::Fixed;
                             match argb {
@@ -5633,7 +5655,7 @@ pub mod tests {
                             assert_eq!(colour >> 24, (before >> 24) * 0x80 / 255);
                         }
                     }
-                });
+                }));
             },
         );
     }
@@ -6462,7 +6484,7 @@ pub mod tests {
     #[ignore = "daily"]
     fn block_state_bindings_cover_weighted_multipart_tinted_special_and_empty_states() {
         use mod_api::__private::game::Fields;
-        crate::game::client_side::native_entity_refs::tests::with_client_game(|game| {
+        crate::game::client_side::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
             let registry = &game.common.pack.assets.registry;
             let catalog = &game.client.client_pack.render.model_catalog;
             let parse = |text| sunrise_client::block_sprites::parse_state(registry, text).unwrap();
@@ -6585,6 +6607,7 @@ pub mod tests {
                 Vec::new(),
             );
             game.native_draw_terrain_model(
+                lp,
                 &mut terrain_draw,
                 chest_ref,
                 mod_api::TerrainModelOptions::default(),
@@ -6606,7 +6629,7 @@ pub mod tests {
             // 5. Empty and invalid states: both return `UnknownModel` from `block_state_model`;
             // `draw.block` returns `true` with 0 vertices for valid empty `air` and `false` for
             // an invalid out-of-range state.
-            let air = game.common.lv.world.air;
+            let air = lp.common.lv.world.air;
             assert_eq!(
                 game.native_block_state_model(air),
                 Err(ModelError::UnknownModel)
@@ -6627,13 +6650,13 @@ pub mod tests {
             assert!(game.native_draw_block(&mut empty_draw, air));
             assert!(empty_draw.vertices.is_empty());
             assert!(!game.native_draw_block(&mut empty_draw, BlockStateId(u32::MAX)));
-        });
+        }));
     }
 
     #[test]
     #[ignore = "daily"]
     fn block_state_handles_handle_reload_stale_and_restitch() {
-        crate::game::client_side::native_entity_refs::tests::with_client_game(|game| {
+        crate::game::client_side::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
             let stone = game
                 .common
                 .pack
@@ -6712,6 +6735,7 @@ pub mod tests {
                 Vec::new(),
             );
             game.native_draw_terrain_model(
+                lp,
                 &mut terrain_missing_gui,
                 handle,
                 mod_api::TerrainModelOptions::default(),
@@ -6731,6 +6755,7 @@ pub mod tests {
             // Resource reload advances the generation: the old handle reports `StaleModel`,
             // while a freshly resolved handle draws cleanly.
             let listeners = game.register_client_reload_listeners(
+                lp,
                 &game
                     .capture_candidate_settings(&game.options.resources)
                     .unwrap(),
@@ -6751,7 +6776,7 @@ pub mod tests {
                 &super::super::Progress::new(),
             )
             .unwrap();
-            game.apply_staged_pack(staged).unwrap();
+            game.apply_staged_pack(lp, staged).unwrap();
             assert_ne!(game.client.standalone_geometry.generation(), old_gen);
 
             let mut draw = BlockEntityDraw::posed(
@@ -6765,6 +6790,7 @@ pub mod tests {
             );
             assert_eq!(
                 game.native_draw_terrain_model(
+                lp,
                     &mut draw,
                     handle,
                     mod_api::TerrainModelOptions::default(),
@@ -6774,13 +6800,14 @@ pub mod tests {
             let fresh = game.native_block_state_model(stone).unwrap();
             assert_ne!(fresh, handle);
             game.native_draw_terrain_model(
+                lp,
                 &mut draw,
                 fresh,
                 mod_api::TerrainModelOptions::default(),
             )
             .unwrap();
             assert!(!draw.vertices.is_empty());
-        });
+        }));
     }
     #[cfg(test)]
     #[test]
@@ -7147,12 +7174,14 @@ impl BlockEntityDraw<'_> {
 impl crate::game::ClientGame<'_> {
     pub fn test_with_draw_context<R>(
         &self,
+        lp: &crate::game::ClientTurn,
         surface: &mut BlockEntityDraw<'_>,
         f: impl FnOnce(&mut dyn mod_api::BlockEntityDrawContext) -> R,
     ) -> R {
         let mut drawn = crate::game::host::draw::GameBlockEntityDrawContext {
             game: self,
             surface,
+            lp,
         };
         f(&mut drawn)
     }

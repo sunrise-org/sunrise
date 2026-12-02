@@ -681,7 +681,7 @@ fn structure_transform_survives_real_datapack_reload_with_its_registry() {
     )]
     .into();
     mod_platform::testing::with_mods(mods, || {
-        with_game(|game| {
+        with_game(|game| game.with_turn(|game, lp| {
             let dir = tempfile::tempdir().unwrap();
             let mut request = WorldRequest::new(
                 "transform_reload",
@@ -694,7 +694,7 @@ fn structure_transform_survives_real_datapack_reload_with_its_registry() {
             .unwrap();
             request.save_root = dir.path().to_owned();
             let prepared = game.prepare_world_and_rules(request).unwrap();
-            game.finish_open_world(prepared).unwrap();
+            game.finish_open_world(lp, prepared).unwrap();
             let registry = game.pack.assets.registry;
             let frozen = registry
                 .structure_block_entity_transform
@@ -737,7 +737,7 @@ fn structure_transform_survives_real_datapack_reload_with_its_registry() {
                 );
             };
             check_placement();
-            assert!(game.run_command("reload"));
+            assert!(game.run_command(lp, "reload"));
             assert!(std::ptr::eq(registry, game.pack.assets.registry));
             assert!(Arc::ptr_eq(
                 &frozen,
@@ -759,6 +759,6 @@ fn structure_transform_survives_real_datapack_reload_with_its_registry() {
                     2
                 ]
             );
-        })
+        }))
     });
 }

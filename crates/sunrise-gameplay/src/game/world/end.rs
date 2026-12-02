@@ -1291,6 +1291,7 @@ use sunrise_gameplay_common::game::pick_ray::PickRayGameExt1 as _;
 #[cfg(test)]
 pub(in crate::game) mod tests {
     use super::*;
+    use sunrise_gameplay_common::game::SideGame as _;
     use sunrise_gameplay_common::game::end_state::{exact_teleport, flash_pose};
     use sunrise_level::containers::EndGateway;
 
@@ -1325,24 +1326,26 @@ pub(in crate::game) mod tests {
         use std::sync::Arc;
 
         with_game(|game| {
-            game.enter_level(Dim::End).unwrap();
+            game.with_turn(|game, lp| {
+            game.enter_level(lp, Dim::End).unwrap();
             let platform = [END_SPAWN[0], END_SPAWN[1] - 2, END_SPAWN[2]];
             let chunk = (platform[0] >> 4, platform[2] >> 4);
-            game.lv.world.chunks.insert(
+            lp.common.lv.world.chunks.insert(
                 chunk,
                 Arc::new(sunrise_level::chunk::Chunk::empty(chunk.0, chunk.1)),
             );
-            game.server.pl.respawn_config = None;
-            game.pl.spawn = None;
+            lp.pl.respawn_config = None;
+            lp.common.pl.spawn = None;
             game.level.world_spawn = None;
             game.level.world_spawn_angle = [45.0, -10.0];
             let target = Vec3::new(9.5, 70.0, -3.5);
-            let exit = game.end_arrival(false, target, &mut None).unwrap();
+            let exit = game.end_arrival(lp, false, target, &mut None).unwrap();
             assert_eq!(exit, Some((target, [Some(45.0), Some(-10.0)])));
-            assert_eq!(&*game.block_name(platform), "minecraft:air");
-            let entry = game.end_arrival(true, target, &mut None).unwrap();
+            assert_eq!(&*game.block_name(lp, platform), "minecraft:air");
+            let entry = game.end_arrival(lp, true, target, &mut None).unwrap();
             assert_eq!(entry, Some((target, [Some(90.0), None])));
-            assert_eq!(&*game.block_name(platform), "minecraft:obsidian");
+            assert_eq!(&*game.block_name(lp, platform), "minecraft:obsidian");
+            });
         });
     }
 
@@ -1352,24 +1355,25 @@ pub(in crate::game) mod tests {
         use crate::game::native_entity_refs::tests::with_resident_game;
 
         with_resident_game(|game| {
-            game.add_projectile(Projectile::new(
-                ProjectileKind::EnderPearl,
-                Vec3::ZERO,
-                None,
-            ));
-            let id = game.lv.entities.projectiles[0].core.id;
-            let pearl = game.entity(id).unwrap();
-            assert_eq!(pearl.portal_cooldown(game), Some(0));
+            game.with_turn(|game, lp| {
+            game.add_projectile(
+                lp,
+                Projectile::new(ProjectileKind::EnderPearl, Vec3::ZERO, None),
+            );
+            let id = lp.common.lv.entities.projectiles[0].core.id;
+            let pearl = game.entity(lp, id).unwrap();
+            assert_eq!(pearl.portal_cooldown(&game.at_ref(lp)), Some(0));
             // The write refuses a pearl by name: its cooldown is the End
             // gateway traveller's, not the level's portal state.
-            assert!(!pearl.set_portal_cooldown(game, 40));
-            assert_eq!(pearl.portal_cooldown(game), Some(0));
+            assert!(!pearl.set_portal_cooldown(&mut game.at(lp), 40));
+            assert_eq!(pearl.portal_cooldown(&game.at_ref(lp)), Some(0));
             let traveller = game.end.gateways.entry(id).or_default();
             traveller.enter(BlockPos::new(0, 64, 0));
             assert!(traveller.travel(true).is_some());
-            assert_eq!(pearl.portal_cooldown(game), Some(300));
-            assert!(!pearl.set_portal_cooldown(game, 40));
-            assert_eq!(pearl.portal_cooldown(game), Some(300));
+            assert_eq!(pearl.portal_cooldown(&game.at_ref(lp)), Some(300));
+            assert!(!pearl.set_portal_cooldown(&mut game.at(lp), 40));
+            assert_eq!(pearl.portal_cooldown(&game.at_ref(lp)), Some(300));
+            });
         });
     }
 

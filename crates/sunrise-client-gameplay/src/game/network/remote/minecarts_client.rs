@@ -188,12 +188,12 @@ mod tests {
             }),
         )];
         mod_platform::testing::with_mods(mods.into(), || {
-            with_client_game(|game| {
+            with_client_game(|game| game.with_here(|game, lp| {
                 let (client, _server) = Pipe::pair();
-                game.connect_local(client, "CartCameraTest").unwrap();
+                game.connect_local(lp, client, "CartCameraTest").unwrap();
                 game.client.remote.as_mut().unwrap().features =
                     Arc::from(["minecraft:minecart_improvements".to_owned()]);
-                game.common.pl.player =
+                lp.common.pl.player =
                     Some(Box::new(PlayerMotion::new(game.common.motion, Vec3::ZERO)));
                 game.client.title.0 = None;
                 game.client.screen = Screen::Playing;
@@ -212,14 +212,14 @@ mod tests {
                     weight: 1.0,
                 });
                 assert!(lerp.tick(&mut cart));
-                game.common.lv.entities.carts.push(cart);
+                lp.common.lv.entities.carts.push(cart);
                 game.client
                     .remote
                     .as_mut()
                     .unwrap()
                     .cart_lerps
                     .insert(id as i32, lerp);
-                game.common.pl.riding = Some(id);
+                lp.common.pl.riding = Some(id);
 
                 // A quarter of the way from the old cart position to its first queued step,
                 // plus the seat and the local player's interpolated eye height.
@@ -228,12 +228,12 @@ mod tests {
                     player_cart_seat(Vec3::new(18.0, 65.0, 28.0)).y + 1.0,
                     28.0,
                 ];
-                let (position, _, _, roll) = game.frame_camera(0.75).unwrap();
+                let (position, _, _, roll) = game.frame_camera(lp, 0.75).unwrap();
                 assert_eq!(position.to_array(), expected);
                 assert_eq!(roll, 0.0);
                 assert_eq!(angles.load(Ordering::Relaxed), 0);
                 assert_eq!(*positions.lock().unwrap(), [expected]);
-            });
+            }));
         });
     }
 }

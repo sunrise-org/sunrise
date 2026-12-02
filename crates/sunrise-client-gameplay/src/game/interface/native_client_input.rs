@@ -338,30 +338,32 @@ mod tests {
             }),
         )];
         mod_platform::testing::with_mods(mods.into(), || {
-            with_client_game(|game| {
+            with_client_game(|game| game.with_here(|game, lp| {
                 // Synthetic key & wheel injection must bypass all device-input hooks.
                 assert!(game.inject_key(
+                    lp,
                     "key.keyboard.e",
                     KeyAction::Press,
                     ClientModifiers::new(0)
                 ));
-                assert!(game.inject_scroll(0.0, 0.0, 0.0, 1.0));
+                assert!(game.inject_scroll(lp, 0.0, 0.0, 0.0, 1.0));
                 assert_eq!(input_keys.load(Ordering::Relaxed), 0);
                 assert_eq!(screen_keys.load(Ordering::Relaxed), 0);
                 assert_eq!(scrolls.load(Ordering::Relaxed), 0);
 
                 // Direct non-synthetic device dispatch still fires the hooks.
                 game.key_input(
+                    lp,
                     Some("key.keyboard.e"),
                     Some("key.keyboard.e"),
                     0,
                     KeyAction::Press,
                     0,
                 );
-                let _ = game.hotbar_scroll_canceled([0.0, 1.0], [0, 1]);
+                let _ = game.hotbar_scroll_canceled(lp, [0.0, 1.0], [0, 1]);
                 assert_eq!(input_keys.load(Ordering::Relaxed), 1);
                 assert_eq!(scrolls.load(Ordering::Relaxed), 1);
-            });
+            }));
         });
     }
 }

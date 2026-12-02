@@ -466,103 +466,107 @@ mod golem_heads_tests {
 
     const HEAD: &str = "minecraft:gold_block";
 
-    fn set_tag(game: &mut ServerGame<'_>, members: &[&str]) {
+    fn set_tag(game: &mut ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, members: &[&str]) {
         Arc::make_mut(game.server_items.as_mut().unwrap())
             .block_tags
             .insert(
                 "sunrise:golem_heads".into(),
                 members.iter().map(|m| (*m).to_owned()).collect(),
             );
-        game.refresh_infiniburn();
+        game.refresh_infiniburn(lp);
     }
 
     /// A game with one empty chunk and `members` as the tag.
-    fn with_heads(members: &[&str], test: impl FnOnce(&mut ServerGame<'_>)) {
+    fn with_heads(members: &[&str], test: impl FnOnce(&mut ServerGame<'_>, &mut crate::game::server_side::ServerTurn)) {
         with_game(|game| {
-            game.lv
-                .world
-                .chunks
-                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            game.server_items = Some(Arc::new(game.items().clone()));
-            set_tag(game, members);
-            test(game);
+            game.with_turn(|game, lp| {
+                lp.common
+                    .lv
+                    .world
+                    .chunks
+                    .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+                game.server_items = Some(Arc::new(game.items().clone()));
+                set_tag(game, lp, members);
+                test(game, lp);
+            });
         });
     }
 
-    fn put(game: &mut ServerGame<'_>, at: [i32; 3], name: &str) {
+    fn put(game: &mut ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, at: [i32; 3], name: &str) {
         let state = game.pack.assets.registry.default_state(name).unwrap();
-        game.level_set(at, state).unwrap();
+        game.level_set(lp, at, state).unwrap();
     }
 
-    fn built(game: &ServerGame<'_>, kind: &str) -> bool {
-        game.lv
+    fn built(lp: &crate::game::server_side::ServerTurn, kind: &str) -> bool {
+        lp.common
+            .lv
             .entities
             .mobs
             .iter()
             .any(|m| m.kind.id == kind && !m.removed)
     }
 
-    fn head_stands(game: &ServerGame<'_>, at: [i32; 3]) -> bool {
-        game.golem_block(at) == HEAD
+    fn head_stands(game: &ServerGame<'_>, lp: &crate::game::server_side::ServerTurn, at: [i32; 3]) -> bool {
+        game.golem_block(lp, at) == HEAD
     }
 
     /// The snow column, the iron T and the copper block, each completed by the head at `top`.
-    fn build_all(game: &mut ServerGame<'_>) {
-        put(game, [2, 64, 2], "minecraft:snow_block");
-        put(game, [2, 65, 2], "minecraft:snow_block");
-        put(game, [2, 66, 2], HEAD);
+    fn build_all(game: &mut ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn) {
+        put(game, lp, [2, 64, 2], "minecraft:snow_block");
+        put(game, lp, [2, 65, 2], "minecraft:snow_block");
+        put(game, lp, [2, 66, 2], HEAD);
         for at in [[8, 64, 8], [8, 65, 8], [7, 65, 8], [9, 65, 8]] {
-            put(game, at, "minecraft:iron_block");
+            put(game, lp, at, "minecraft:iron_block");
         }
-        put(game, [8, 66, 8], HEAD);
-        put(game, [13, 64, 13], "minecraft:copper_block");
-        put(game, [13, 65, 13], HEAD);
+        put(game, lp, [8, 66, 8], HEAD);
+        put(game, lp, [13, 64, 13], "minecraft:copper_block");
+        put(game, lp, [13, 65, 13], HEAD);
     }
 
     #[test]
     #[ignore = "daily"]
     fn a_tagged_block_on_snow_iron_and_copper_builds_each_golem() {
-        with_heads(&[HEAD], |game| {
-            build_all(game);
-            assert!(built(game, "minecraft:snow_golem"));
-            assert!(built(game, "minecraft:iron_golem"));
-            assert!(built(game, "minecraft:copper_golem"));
-            assert!(!head_stands(game, [2, 66, 2]));
-            assert!(!head_stands(game, [8, 66, 8]));
-            assert!(!head_stands(game, [13, 65, 13]));
+        with_heads(&[HEAD], |game, lp| {
+            build_all(game, lp);
+            assert!(built(lp, "minecraft:snow_golem"));
+            assert!(built(lp, "minecraft:iron_golem"));
+            assert!(built(lp, "minecraft:copper_golem"));
+            assert!(!head_stands(game, lp, [2, 66, 2]));
+            assert!(!head_stands(game, lp, [8, 66, 8]));
+            assert!(!head_stands(game, lp, [13, 65, 13]));
         });
     }
 
     #[test]
     #[ignore = "daily"]
     fn an_empty_tag_builds_nothing() {
-        with_heads(&[], |game| {
-            build_all(game);
+        with_heads(&[], |game, lp| {
+            build_all(game, lp);
             for kind in ["snow_golem", "iron_golem", "copper_golem"] {
-                assert!(!built(game, &format!("minecraft:{kind}")));
+                assert!(!built(lp, &format!("minecraft:{kind}")));
             }
-            assert!(head_stands(game, [2, 66, 2]));
-            assert!(head_stands(game, [8, 66, 8]));
-            assert!(head_stands(game, [13, 65, 13]));
+            assert!(head_stands(game, lp, [2, 66, 2]));
+            assert!(head_stands(game, lp, [8, 66, 8]));
+            assert!(head_stands(game, lp, [13, 65, 13]));
         });
     }
 
     #[test]
     #[ignore = "daily"]
     fn a_reload_that_removes_the_block_from_the_tag_stops_it_building() {
-        with_heads(&[HEAD], |game| {
-            put(game, [2, 64, 2], "minecraft:snow_block");
-            put(game, [2, 65, 2], "minecraft:snow_block");
-            put(game, [2, 66, 2], HEAD);
-            assert!(built(game, "minecraft:snow_golem"));
-            game.lv.entities.mobs.clear();
+        with_heads(&[HEAD], |game, lp| {
+            put(game, lp, [2, 64, 2], "minecraft:snow_block");
+            put(game, lp, [2, 65, 2], "minecraft:snow_block");
+            put(game, lp, [2, 66, 2], HEAD);
+            assert!(built(lp, "minecraft:snow_golem"));
+            lp.common.lv.entities.mobs.clear();
 
-            set_tag(game, &[]);
-            put(game, [2, 64, 2], "minecraft:snow_block");
-            put(game, [2, 65, 2], "minecraft:snow_block");
-            put(game, [2, 66, 2], HEAD);
-            assert!(!built(game, "minecraft:snow_golem"));
-            assert!(head_stands(game, [2, 66, 2]));
+            set_tag(game, lp, &[]);
+            put(game, lp, [2, 64, 2], "minecraft:snow_block");
+            put(game, lp, [2, 65, 2], "minecraft:snow_block");
+            put(game, lp, [2, 66, 2], HEAD);
+            assert!(!built(lp, "minecraft:snow_golem"));
+            assert!(head_stands(game, lp, [2, 66, 2]));
         });
     }
 }

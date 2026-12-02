@@ -729,11 +729,12 @@ pub mod terminal_fork_tests {
 
     pub fn capture(
         game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
         command: &str,
     ) -> (Vec<String>, Vec<(bool, i32)>) {
         game.server.chat_capture = Some(Vec::new());
         game.server.cmds.0.results = Some(Vec::new());
-        game.as_console(|g, lp| g.run_command(command));
+        game.as_console(lp, |g, lp| g.run_command(lp, command));
         let messages = game
             .server
             .chat_capture
@@ -749,9 +750,13 @@ pub mod terminal_fork_tests {
 #[cfg(any(test, feature = "test-support"))]
 pub mod score_condition_tests {
 
-    pub fn say(game: &mut crate::game::ServerGame<'_>, command: &str) -> (bool, Vec<String>) {
+    pub fn say(
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+        command: &str,
+    ) -> (bool, Vec<String>) {
         game.server.chat_capture = Some(Vec::new());
-        let ok = game.run_command(command);
+        let ok = game.run_command(lp, command);
         let said = game.server.chat_capture.take().unwrap_or_default();
         (
             ok,

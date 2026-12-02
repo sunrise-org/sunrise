@@ -380,7 +380,7 @@ impl crate::game::ClientGame<'_> {
         let camera = world_origin
             .map(|origin| origin - at)
             .unwrap_or_else(|| DVec3::from_array(entity.position) - at);
-        self.mod_entity_renderer_geometry_with_view(lp, 
+        self.mod_entity_renderer_geometry_with_view(lp,
             resolved,
             entity,
             entity_type,
@@ -412,7 +412,7 @@ impl crate::game::ClientGame<'_> {
     ) -> bool {
         let entity_id = (world_origin.is_some() && entity.id != 0).then_some(entity.id);
         let entity = self.project_render_state(lp, entity_type, None, entity_id, entity);
-        self.mod_entity_renderer_geometry_prepared(lp, 
+        self.mod_entity_renderer_geometry_prepared(lp,
             resolved,
             &entity,
             entity_type,
@@ -444,7 +444,7 @@ impl crate::game::ClientGame<'_> {
         out: &mut Vec<Vertex>,
     ) -> bool {
         let pose = Mat4::from_translation(at.as_vec3());
-        self.guarded_entity_draw(lp, 
+        self.guarded_entity_draw(lp,
             resolved.owner.as_ref(),
             "entity renderer",
             "EntityRenderer::submit",
@@ -588,13 +588,13 @@ mod tests {
             }
         }
 
-        super::super::native_entity_refs::tests::with_client_game(|game| {
+        super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
             let mut chunk = Chunk::empty(0, 1);
             let mut cells = Box::new([0u8; 4096]);
             cells[index(11, 64, 4)] = 0x37;
             let section = chunk.section_index(64).unwrap();
             Arc::make_mut(&mut chunk.sections[section]).light = Light::packed(cells);
-            game.lv.world.chunks.insert((0, 1), Arc::new(chunk));
+            lp.common.lv.world.chunks.insert((0, 1), Arc::new(chunk));
 
             let renderer = RegisteredEntityRenderer::new(Arc::new(LitQuad), None);
             let at = DVec3::new(10.875, 64.25, 20.375);
@@ -621,6 +621,7 @@ mod tests {
             for (world_origin, expected) in [(Some(at), 0x7030), (None, 0x50A0)] {
                 let mut out = Vec::new();
                 assert!(game.mod_entity_renderer_geometry(
+                    lp,
                     &renderer,
                     &entity,
                     "test:lit_quad",
@@ -635,6 +636,6 @@ mod tests {
                     [expected; 4]
                 );
             }
-        });
+        }));
     }
 }

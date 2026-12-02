@@ -182,12 +182,14 @@ fn draw_decorated_paper(bar_width: i32) -> HudBatch {
     let mut batch = HudBatch::scratch([320, 240]);
     with_mods(mods, || {
         with_client_game(|game| {
-            let stack =
-                mod_api::ItemStack::new(mod_api::__private::item_key(ITEM).unwrap(), 1).unwrap();
-            game.draw_gui_canvas(&mut batch, None, &mut |canvas| {
-                canvas.item_decorations(&stack, [8.0, 16.0], None)
+            game.with_here(|game, lp| {
+                let stack = mod_api::ItemStack::new(mod_api::__private::item_key(ITEM).unwrap(), 1)
+                    .unwrap();
+                game.draw_gui_canvas(lp, &mut batch, None, &mut |canvas| {
+                    canvas.item_decorations(&stack, [8.0, 16.0], None)
+                })
+                .unwrap();
             })
-            .unwrap();
         });
     });
     batch
@@ -234,13 +236,13 @@ fn scoped_items_keep_the_seed_and_draw_decorations_outside_the_squeeze() {
         .unwrap()
         .unwrap()
         .model;
-        with_client_game(|game| {
-            let _server = logged_client(game);
+        with_client_game(|game| game.with_here(|game, lp| {
+            let _server = logged_client(game, lp);
             game.client.gui.atlas.font = crate::game::host::draw::canvas_test_font();
             game.clock.reset();
-            game.pl.cooldowns.add(Arc::from(ITEM), 4);
-            assert!(game.pl.cooldowns.tick().is_empty());
-            assert!(game.pl.cooldowns.tick().is_empty());
+            lp.common.pl.cooldowns.add(Arc::from(ITEM), 4);
+            assert!(lp.common.pl.cooldowns.tick().is_empty());
+            assert!(lp.common.pl.cooldowns.tick().is_empty());
             let renderer = Arc::get_mut(&mut game.client.client_pack.item_renderer)
                 .expect("the game's item renderer is shared");
             let definition = Arc::make_mut(&mut renderer.models)
@@ -254,15 +256,15 @@ fn scoped_items_keep_the_seed_and_draw_decorations_outside_the_squeeze() {
                 models: vec![("paper".into(), paper)],
             };
             // This count is legal to draw, but exceeds paper's resident stack limit.
-            game.pl.inventory[0] = Some(ItemStack::new(ITEM, 65));
+            lp.common.pl.inventory[0] = Some(ItemStack::new(ITEM, 65));
             let hover = Text::from(serde_json::json!({
                 "text": "x", "hover_event": { "action": "show_text", "value": "hi" }
             }));
             let style = &hover.spans[0].style;
             let mut canvas = HudBatch::scratch([320, 240]);
-            game.component_hover_effect(&mut canvas, style, (40.0, 30.0));
+            game.component_hover_effect(lp, &mut canvas, style, (40.0, 30.0));
             let committed = bytemuck::cast_slice::<_, u8>(&canvas.vertices).to_vec();
-            game.component_hover_effect(&mut canvas, style, (50.0, 30.0));
+            game.component_hover_effect(lp, &mut canvas, style, (50.0, 30.0));
             assert_eq!(
                 bytemuck::cast_slice::<_, u8>(&canvas.vertices),
                 committed.as_slice()
@@ -319,24 +321,24 @@ fn scoped_items_keep_the_seed_and_draw_decorations_outside_the_squeeze() {
                 }
             }
 
-            game.pl.inventory[0] = None;
-            game.component_hover_effect(&mut canvas, style, (40.0, 30.0));
+            lp.common.pl.inventory[0] = None;
+            game.component_hover_effect(lp, &mut canvas, style, (40.0, 30.0));
             assert_eq!(
                 bytemuck::cast_slice::<_, u8>(&canvas.vertices),
                 committed.as_slice()
             );
 
             // The ordinary hotbar resolves real sparse slots, then the off hand.
-            game.pl.inventory[..9].fill(None);
-            game.pl.inventory[2] = Some(ItemStack::new(ITEM, 2));
-            game.pl.inventory[7] = Some(ItemStack::new(ITEM, 7));
-            game.pl.offhand = Some(ItemStack::new(ITEM, 10));
+            lp.common.pl.inventory[..9].fill(None);
+            lp.common.pl.inventory[2] = Some(ItemStack::new(ITEM, 2));
+            lp.common.pl.inventory[7] = Some(ItemStack::new(ITEM, 7));
+            lp.common.pl.offhand = Some(ItemStack::new(ITEM, 10));
             let mut hotbar = HudBatch::scratch([320, 240]);
             let (inputs, source) = game
-                .camera_hotbar(crate::game::remote_camera::CameraPlayer::Own)
+                .camera_hotbar(lp, crate::game::remote_camera::CameraPlayer::Own)
                 .expect("local player hotbar inputs");
-            game.draw_item_hotbar(&mut hotbar, [320, 240], &inputs, source);
-        });
+            game.draw_item_hotbar(lp, &mut hotbar, [320, 240], &inputs, source);
+        }));
     });
     assert_eq!(
         *answers.lock().unwrap(),

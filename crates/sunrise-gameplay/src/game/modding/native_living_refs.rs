@@ -1415,13 +1415,19 @@ impl ServerGame<'_> {
 
 #[cfg(any(test, feature = "test-support"))]
 pub mod tests {
+    use sunrise_gameplay_common::game::SideGame as _;
     use sunrise_gameplay_common::game::server_side::native_living_refs::tests::ZOMBIE_NBT;
 
     use super::*;
 
-    pub fn summon_mob(game: &mut crate::game::ServerGame<'_>, kind: &str, nbt: &str) -> u32 {
+    pub fn summon_mob(
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+        kind: &str,
+        nbt: &str,
+    ) -> u32 {
         match game
-            .summon_with_nbt(kind, [0.5, 70.0, 0.5], nbt)
+            .summon_with_nbt(lp, kind, [0.5, 70.0, 0.5], nbt)
             .unwrap()
             .unwrap()
         {
@@ -1432,38 +1438,51 @@ pub mod tests {
 
     /// A pig hurt by a zombie of [`ZOMBIE_UUID`] in the Overworld, with the
     /// Nether's spawn chunk forced loaded so it stays parked beside it.
-    pub fn hurt_pig(game: &mut crate::game::ServerGame<'_>) -> (u32, u32) {
+    pub fn hurt_pig(
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> (u32, u32) {
         use std::sync::Arc;
         use sunrise_gameplay_common::game::Dim;
         use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;
         use sunrise_gameplay_common::game::test_fixtures::fixture_resident_column;
-        game.server.world_root = game.server.lv.save.0.root.clone();
-        game.enter_level(Dim::Nether).unwrap();
-        game.lv
+        game.server.world_root = lp.lv.save.0.root.clone();
+        game.enter_level(lp, Dim::Nether).unwrap();
+        lp.common
+            .lv
             .world
             .chunks
             .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-        game.lv
+        lp.common
+            .lv
             .block_ticks
             .add_empty_chunk(sunrise_core::position::ChunkPos::new(0, 0))
             .unwrap();
         game.build_registries();
-        assert!(game.as_console(|game, lp| game.run_command("forceload add 0 0")));
-        game.enter_level(Dim::Overworld).unwrap();
-        fixture_resident_column(&mut game.lv.world, (0, 0));
-        let pig = summon_mob(game, "minecraft:pig", "{NoAI:1b}");
-        let zombie = summon_mob(game, "minecraft:zombie", ZOMBIE_NBT);
+        assert!(game.as_console(lp, |game, lp| game.run_command(lp, "forceload add 0 0")));
+        game.enter_level(lp, Dim::Overworld).unwrap();
+        fixture_resident_column(&mut lp.common.lv.world, (0, 0));
+        let pig = summon_mob(game, lp, "minecraft:pig", "{NoAI:1b}");
+        let zombie = summon_mob(game, lp, "minecraft:zombie", ZOMBIE_NBT);
         let hit = sunrise_sim::mobs::Damage::mob(zombie, [0.5, 70.0, 0.5]);
-        assert!(game.mob_hits_mob(pig, 1.0, hit));
-        let living = game.living(game.entity(pig).unwrap()).unwrap();
-        assert_eq!(living.kill_credit(game).map(|e| e.id()), Some(zombie));
+        assert!(game.mob_hits_mob(lp, pig, 1.0, hit));
+        let living = game.living(lp, game.entity(lp, pig).unwrap()).unwrap();
+        assert_eq!(
+            living.kill_credit(&game.at_ref(lp)).map(|e| e.id()),
+            Some(zombie)
+        );
         (pig, zombie)
     }
 
-    pub fn send_to_the_nether(game: &mut crate::game::ServerGame<'_>, mob: u32) {
+    pub fn send_to_the_nether(
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+        mob: u32,
+    ) {
         use {crate::game::vehicle_teleport::TeleportMotion, sunrise_gameplay_common::game::Dim};
         assert!(
             game.teleport_vehicle_across(
+                lp,
                 Target::Mob(mob),
                 Dim::Nether,
                 [0.5, 70.0, 0.5],
@@ -1473,7 +1492,7 @@ pub mod tests {
             )
             .unwrap()
         );
-        assert_eq!(game.lv.dim, Dim::Overworld);
+        assert_eq!(lp.common.lv.dim, Dim::Overworld);
     }
 
     /// `LivingEntity.getKillCredit` resolves the remembered player. The mod
@@ -1497,23 +1516,28 @@ pub mod tests {
                 &["movement-properties.nbt"],
             ]);
             with_guests_at(root, |game| {
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .guests
-                    .update(0, |guest| {
-                        guest.entity_id = -2_147_483_647;
-                    });
-                fixture_resident_column(&mut game.lv.world, (0, 0));
-                let pig = summon_mob(game, "minecraft:pig", "{NoAI:1b}");
-                let living = game.living(game.entity(pig).unwrap()).unwrap();
-                // `with_guests_at` puts the guest with UUID 12 in the first row.
-                game.server
-                    .last_hurt_by_player
-                    .insert(pig, PlayerCredit(12));
-                assert_eq!(living.kill_credit(game).map(|e| e.id()), Some(0x8000_0001));
+                game.with_turn(|game, lp| {
+                    game.server
+                        .lan
+                        .as_mut()
+                        .unwrap()
+                        .hub
+                        .guests
+                        .update(0, |guest| {
+                            guest.entity_id = -2_147_483_647;
+                        });
+                    fixture_resident_column(&mut lp.common.lv.world, (0, 0));
+                    let pig = summon_mob(game, lp, "minecraft:pig", "{NoAI:1b}");
+                    let living = game.living(lp, game.entity(lp, pig).unwrap()).unwrap();
+                    // `with_guests_at` puts the guest with UUID 12 in the first row.
+                    game.server
+                        .last_hurt_by_player
+                        .insert(pig, PlayerCredit(12));
+                    assert_eq!(
+                        living.kill_credit(&game.at_ref(lp)).map(|e| e.id()),
+                        Some(0x8000_0001)
+                    );
+                })
             });
         });
     }

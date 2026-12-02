@@ -400,42 +400,44 @@ mod tests {
             vec![ModEntry::new("spawn_order", Box::new(Log(log.clone())))].into(),
             || {
                 with_game(|game| {
-                    let root = tempfile::tempdir().unwrap();
-                    game.join_world_rest().unwrap();
-                    let options = WorldOptions {
-                        world_type: WorldPreset::Flat,
-                        flat_settings: Some(FlatSettings {
-                            structure_overrides: Vec::new(),
-                            ..FlatSettings::default()
-                        }),
-                        structures: false,
-                        ..WorldOptions::default()
-                    };
-                    let mut request = WorldRequest::new(
-                        "spawn_order",
-                        Some("Flat spawn"),
-                        Some(1),
-                        false,
-                        Some(&options),
-                        game.common.level.rule_registry.clone(),
-                    )
-                    .unwrap();
-                    request.save_root = root.path().to_path_buf();
-                    request.stem_order = Some(&[
-                        "minecraft:overworld",
-                        "minecraft:the_nether",
-                        "minecraft:the_end",
-                    ]);
-                    let prepared = game.prepare_world_and_rules(request).unwrap();
-                    assert!(prepared.level.world_spawn.is_none());
-                    game.native_lifecycle_open_started();
-                    game.finish_open_world(prepared).unwrap();
+                    game.with_turn(|game, lp| {
+                        let root = tempfile::tempdir().unwrap();
+                        game.join_world_rest().unwrap();
+                        let options = WorldOptions {
+                            world_type: WorldPreset::Flat,
+                            flat_settings: Some(FlatSettings {
+                                structure_overrides: Vec::new(),
+                                ..FlatSettings::default()
+                            }),
+                            structures: false,
+                            ..WorldOptions::default()
+                        };
+                        let mut request = WorldRequest::new(
+                            "spawn_order",
+                            Some("Flat spawn"),
+                            Some(1),
+                            false,
+                            Some(&options),
+                            game.common.level.rule_registry.clone(),
+                        )
+                        .unwrap();
+                        request.save_root = root.path().to_path_buf();
+                        request.stem_order = Some(&[
+                            "minecraft:overworld",
+                            "minecraft:the_nether",
+                            "minecraft:the_end",
+                        ]);
+                        let prepared = game.prepare_world_and_rules(request).unwrap();
+                        assert!(prepared.level.world_spawn.is_none());
+                        game.native_lifecycle_open_started(lp);
+                        game.finish_open_world(lp, prepared).unwrap();
 
-                    assert_eq!(game.common.level.world_spawn, Some([0, -60, 0]));
-                    assert!(
-                        game.common.pl.player.is_none(),
-                        "the owner's player is prepared separately"
-                    );
+                        assert_eq!(game.common.level.world_spawn, Some([0, -60, 0]));
+                        assert!(
+                            lp.common.pl.player.is_none(),
+                            "the owner's player is prepared separately"
+                        );
+                    });
                 })
             },
         );

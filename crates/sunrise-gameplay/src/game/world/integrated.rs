@@ -294,7 +294,7 @@ impl crate::game::ServerGame<'_> {
                     #[cfg(any(test, feature = "test-support"))]
                     if flags.fail_tick.swap(false, Ordering::Relaxed) {
                         self.common.level.name = "saved after integrated tick panic".into();
-                        self.common.pl.experience.total = 37;
+                        lp.common.pl.experience.total = 37;
                         panic!("integrated tick fixture");
                     }
                     if paused && !was_paused {

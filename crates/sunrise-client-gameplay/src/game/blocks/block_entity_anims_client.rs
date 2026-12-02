@@ -298,8 +298,12 @@ impl ClientGame<'_> {
 
 #[cfg(any(test, feature = "test-support"))]
 impl ClientGame<'_> {
-    pub fn test_conduit_target(&self, pos: [i32; 3]) -> Option<ConduitTarget> {
-        self.client_conduit_target(pos)
+    pub fn test_conduit_target(
+        &self,
+        lp: &crate::game::ClientTurn,
+        pos: [i32; 3],
+    ) -> Option<ConduitTarget> {
+        self.client_conduit_target(lp, pos)
     }
 }
 

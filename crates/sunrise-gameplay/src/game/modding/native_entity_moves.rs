@@ -856,70 +856,77 @@ pub(in crate::game) mod tests {
     fn moves_and_pushes_a_live_mob() {
         use crate::game::native_entity_refs::tests::{fixture_resident_column, with_game};
         use sunrise_core::geometry::Vec3;
+        use sunrise_gameplay_common::game::SideGame as _;
         use sunrise_sim::mobs::Mob;
 
         with_game(|game| {
-            let kind = game
-                .res
-                .mob_types()
-                .get("minecraft:zombie")
-                .unwrap()
-                .clone();
-            let mut mob = Mob::new(12, kind, Vec3::ZERO, 0.0);
-            mob.ai.nav.path = Some(sunrise_sim::mobs::path::Path {
-                nodes: Vec::new(),
-                next: 0,
-                target: [1, 64, 1],
-                dist_to_target: 0.0,
-                reached: true,
-            });
-            mob.extra.mount = Some(42);
-            mob.extra.passenger = true;
-            mob.fall_distance = 5.0;
-            mob.core.velocity.y = -2.0;
-            fixture_resident_column(&mut game.lv.world, (0, 0));
-            game.lv.entities.mobs.push(mob);
-            let entity = game.entity(12).unwrap();
-            fixture_resident_column(&mut game.lv.world, (0, -1));
-            assert!(entity.teleport_to(game, [5.0, 70.0, -3.0], Some([90.0, 120.0])));
-            let mob = &game.lv.entities.mobs[0];
-            assert!(mob.ai.nav.path.is_none());
-            assert!(mob.extra.mount.is_none());
-            assert!(!mob.extra.passenger);
-            assert_eq!(mob.fall_distance, 5.0);
-            assert_eq!(mob.core.velocity.y, 0.0);
-            assert_eq!(entity.position(game), Some([5.0, 70.0, -3.0]));
-            assert_eq!(entity.rotation(game), Some([90.0, 90.0]));
-            assert_eq!(entity.head_yaw(game), Some(90.0));
-            let before = entity.delta_movement(game).unwrap();
-            assert!(entity.set_rotation(game, 15.0, 360.0));
-            assert_eq!(entity.rotation(game), Some([15.0, 0.0]));
-            assert_eq!(entity.head_yaw(game), Some(90.0));
-            assert_eq!(entity.position(game), Some([5.0, 70.0, -3.0]));
-            assert_eq!(entity.delta_movement(game), Some(before));
-            assert!(entity.teleport_to(game, [5.0, 70.0, -3.0], Some([0.0, 450.0])));
-            assert_eq!(entity.rotation(game), Some([0.0, 90.0]));
-            assert_eq!(entity.push(game, [1.0, 2.0, -1.0]), Ok(()));
-            assert_eq!(
-                entity.delta_movement(game),
-                Some([before[0] + 1.0, before[1] + 2.0, before[2] - 1.0])
-            );
-            assert!(!entity.teleport_to(game, [f64::NAN, 0.0, 0.0], None));
-            assert_eq!(
-                entity.push(game, [0.0, f64::INFINITY, 0.0]),
-                Err(mod_api::MoveWriteError::NotFinite)
-            );
-            game.lv
-                .entities
-                .armor_stands
-                .push(sunrise_sim::entities::ArmorStand::new(13, Vec3::ZERO, 0.0));
-            let stand = game.entity(13).unwrap();
-            assert!(!stand.set_rotation(game, 30.0, 10.0));
-            game.server
-                .lv
-                .others
-                .0
-                .push(super::super::commands::OtherEntity {
+            game.with_turn(|game, lp| {
+                let kind = game
+                    .res
+                    .mob_types()
+                    .get("minecraft:zombie")
+                    .unwrap()
+                    .clone();
+                let mut mob = Mob::new(12, kind, Vec3::ZERO, 0.0);
+                mob.ai.nav.path = Some(sunrise_sim::mobs::path::Path {
+                    nodes: Vec::new(),
+                    next: 0,
+                    target: [1, 64, 1],
+                    dist_to_target: 0.0,
+                    reached: true,
+                });
+                mob.extra.mount = Some(42);
+                mob.extra.passenger = true;
+                mob.fall_distance = 5.0;
+                mob.core.velocity.y = -2.0;
+                fixture_resident_column(&mut lp.common.lv.world, (0, 0));
+                lp.common.lv.entities.mobs.push(mob);
+                let entity = game.entity(lp, 12).unwrap();
+                fixture_resident_column(&mut lp.common.lv.world, (0, -1));
+                assert!(entity.teleport_to(
+                    &mut game.at(lp),
+                    [5.0, 70.0, -3.0],
+                    Some([90.0, 120.0])
+                ));
+                let mob = &lp.common.lv.entities.mobs[0];
+                assert!(mob.ai.nav.path.is_none());
+                assert!(mob.extra.mount.is_none());
+                assert!(!mob.extra.passenger);
+                assert_eq!(mob.fall_distance, 5.0);
+                assert_eq!(mob.core.velocity.y, 0.0);
+                assert_eq!(entity.position(&game.at_ref(lp)), Some([5.0, 70.0, -3.0]));
+                assert_eq!(entity.rotation(&game.at_ref(lp)), Some([90.0, 90.0]));
+                assert_eq!(entity.head_yaw(&game.at_ref(lp)), Some(90.0));
+                let before = entity.delta_movement(&game.at_ref(lp)).unwrap();
+                assert!(entity.set_rotation(&mut game.at(lp), 15.0, 360.0));
+                assert_eq!(entity.rotation(&game.at_ref(lp)), Some([15.0, 0.0]));
+                assert_eq!(entity.head_yaw(&game.at_ref(lp)), Some(90.0));
+                assert_eq!(entity.position(&game.at_ref(lp)), Some([5.0, 70.0, -3.0]));
+                assert_eq!(entity.delta_movement(&game.at_ref(lp)), Some(before));
+                assert!(entity.teleport_to(
+                    &mut game.at(lp),
+                    [5.0, 70.0, -3.0],
+                    Some([0.0, 450.0])
+                ));
+                assert_eq!(entity.rotation(&game.at_ref(lp)), Some([0.0, 90.0]));
+                assert_eq!(entity.push(&mut game.at(lp), [1.0, 2.0, -1.0]), Ok(()));
+                assert_eq!(
+                    entity.delta_movement(&game.at_ref(lp)),
+                    Some([before[0] + 1.0, before[1] + 2.0, before[2] - 1.0])
+                );
+                assert!(!entity.teleport_to(&mut game.at(lp), [f64::NAN, 0.0, 0.0], None));
+                assert_eq!(
+                    entity.push(&mut game.at(lp), [0.0, f64::INFINITY, 0.0]),
+                    Err(mod_api::MoveWriteError::NotFinite)
+                );
+                lp.common
+                    .lv
+                    .entities
+                    .armor_stands
+                    .push(sunrise_sim::entities::ArmorStand::new(13, Vec3::ZERO, 0.0));
+                let stand = game.entity(lp, 13).unwrap();
+                assert!(!stand.set_rotation(&mut game.at(lp), 30.0, 10.0));
+                lp.lv.others.0.push(super::super::commands::OtherEntity {
                     size_answer: None,
                     attachment_lifetime: Default::default(),
                     knot_check: None,
@@ -933,28 +940,30 @@ pub(in crate::game) mod tests {
                     yaw: 60.0,
                     pitch: 0.0,
                 });
-            let marker = game.entity(14).unwrap();
-            assert_eq!(marker.head_yaw(game), Some(0.0));
-            assert!(!marker.set_head_yaw(game, 10.0));
-            game.lv
-                .entities
-                .paintings
-                .push(sunrise_sim::entities::Painting {
-                    attachment_lifetime: Default::default(),
-                    join: Default::default(),
-                    id: 15,
-                    pos: [0, 64, 0],
-                    facing: 0,
-                    variant: Some("minecraft:kebab".into()),
-                    asset: None,
-                    width: 1,
-                    height: 1,
-                    check_interval: 0,
-                    ticks: 0,
-                });
-            let painting = game.entity(15).unwrap();
-            assert!(!painting.teleport_to(game, [1.0, 64.0, 0.0], None));
-            assert!(!painting.set_rotation(game, 30.0, 10.0));
+                let marker = game.entity(lp, 14).unwrap();
+                assert_eq!(marker.head_yaw(&game.at_ref(lp)), Some(0.0));
+                assert!(!marker.set_head_yaw(&mut game.at(lp), 10.0));
+                lp.common
+                    .lv
+                    .entities
+                    .paintings
+                    .push(sunrise_sim::entities::Painting {
+                        attachment_lifetime: Default::default(),
+                        join: Default::default(),
+                        id: 15,
+                        pos: [0, 64, 0],
+                        facing: 0,
+                        variant: Some("minecraft:kebab".into()),
+                        asset: None,
+                        width: 1,
+                        height: 1,
+                        check_interval: 0,
+                        ticks: 0,
+                    });
+                let painting = game.entity(lp, 15).unwrap();
+                assert!(!painting.teleport_to(&mut game.at(lp), [1.0, 64.0, 0.0], None));
+                assert!(!painting.set_rotation(&mut game.at(lp), 30.0, 10.0));
+            })
         });
     }
 

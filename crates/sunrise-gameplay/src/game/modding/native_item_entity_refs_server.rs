@@ -224,6 +224,7 @@ mod tests {
     use super::*;
     use crate::game::native_entity_refs::tests::with_game;
     use sunrise_core::geometry::Vec3;
+    use sunrise_gameplay_common::game::SideGame as _;
     use sunrise_gameplay_common::game::native_item_entity_refs::NativeItemEntityRefsGameExt1 as _;
     use sunrise_gameplay_common::game::native_server::NativeServerGameExt1 as _;
     use sunrise_gameplay_common::game::test_fixtures::fixture_resident_column;
@@ -234,70 +235,70 @@ mod tests {
     #[ignore = "daily"]
     fn a_guest_touches_an_item_and_an_orb_through_the_game_pickup() {
         crate::game::native_guest_turn_tests::with_guests(|game| {
-            fixture_resident_column(&mut game.lv.world, (0, 0));
-            let guest = game.player(12).unwrap();
-            let held = |game: &mut crate::game::ServerGame<'_>| {
-                game.as_guest(12, |g, lp| {
-                    g.pl.inventory
-                        .iter()
-                        .flatten()
-                        .map(|s| s.count)
-                        .sum::<u32>()
-                })
-                .unwrap()
-            };
-            let before = held(game);
+            game.with_turn(|game, lp| {
+                fixture_resident_column(&mut lp.common.lv.world, (0, 0));
+                let guest = game.player(lp, 12).unwrap();
+                let held = |game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn| {
+                    game.as_guest(lp, 12, |_, lp| {
+                        lp.common.pl.inventory
+                            .iter()
+                            .flatten()
+                            .map(|s| s.count)
+                            .sum::<u32>()
+                    })
+                    .unwrap()
+                };
+                let before = held(game, lp);
 
-            // The pickup delay refuses it, as `ItemEntity.playerTouch` does.
-            game.spawn_item(
-                ItemStack::new("minecraft:stone", 5),
-                [3.0, 64.0, 5.0],
-                [0.0; 3],
-                10,
-            );
-            let item = game
-                .item_entity(game.entity(game.lv.entities.dropped[0].core.id).unwrap())
-                .unwrap();
-            assert_eq!(guest.touch_item(game, item), Ok(0));
-            assert_eq!(game.lv.entities.dropped.len(), 1);
-            assert!(item.set_no_pickup_delay(game));
-            assert_eq!(guest.touch_item(game, item), Ok(5));
-            assert!(
-                game.lv.entities.dropped.is_empty(),
-                "the whole stack went in"
-            );
-            assert_eq!(held(game), before + 5);
-            assert_eq!(
-                guest.touch_item(game, item),
-                Err(mod_api::PickupError::Stale),
-                "the item is gone"
-            );
+                // The pickup delay refuses it, as `ItemEntity.playerTouch` does.
+                game.spawn_item(lp,
+                    ItemStack::new("minecraft:stone", 5),
+                    [3.0, 64.0, 5.0],
+                    [0.0; 3],
+                    10,
+                );
+                let item = game
+                    .item_entity(lp, game.entity(lp, lp.common.lv.entities.dropped[0].core.id).unwrap())
+                    .unwrap();
+                assert_eq!(guest.touch_item(&mut game.at(lp), item), Ok(0));
+                assert_eq!(lp.common.lv.entities.dropped.len(), 1);
+                assert!(item.set_no_pickup_delay(&mut game.at(lp)));
+                assert_eq!(guest.touch_item(&mut game.at(lp), item), Ok(5));
+                assert!(
+                    lp.common.lv.entities.dropped.is_empty(),
+                    "the whole stack went in"
+                );
+                assert_eq!(held(game, lp), before + 5);
+                assert_eq!(
+                    guest.touch_item(&mut game.at(lp), item),
+                    Err(mod_api::PickupError::Stale),
+                    "the item is gone"
+                );
 
-            // An orb: taken once, then `takeXpDelay` refuses the next.
-            game.add_orb([3.0, 64.0, 5.0], 7);
-            game.add_orb([3.0, 64.0, 5.0], 3);
-            let orb = |game: &crate::game::ServerGame<'_>, i: usize| {
-                mod_api::prelude::EntitiesServerHost::experience_orb(
-                    game,
-                    game.entity(game.lv.entities.orbs[i].core.id).unwrap(),
-                )
-                .unwrap()
-                .unwrap()
-            };
-            let (first, second) = (orb(game, 0), orb(game, 1));
-            assert_eq!(guest.touch_orb(game, first), Ok(true));
-            assert_eq!(game.lv.entities.orbs.len(), 1);
-            assert_eq!(guest.exp_cooldown(game), Some(2));
-            assert_eq!(guest.touch_orb(game, second), Ok(false));
-            assert_eq!(
-                game.lv.entities.orbs.len(),
-                1,
-                "the delay left it on the ground"
-            );
-            assert_eq!(
-                guest.touch_orb(game, first),
-                Err(mod_api::PickupError::Stale)
-            );
+                // An orb: taken once, then `takeXpDelay` refuses the next.
+                game.add_orb(lp, [3.0, 64.0, 5.0], 7);
+                game.add_orb(lp, [3.0, 64.0, 5.0], 3);
+                let orb = |game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, i: usize| {
+                    let entity = game.entity(lp, lp.common.lv.entities.orbs[i].core.id).unwrap();
+                    mod_api::prelude::EntitiesServerHost::experience_orb(&game.at(lp), entity)
+                        .unwrap()
+                        .unwrap()
+                };
+                let (first, second) = (orb(game, lp, 0), orb(game, lp, 1));
+                assert_eq!(guest.touch_orb(&mut game.at(lp), first), Ok(true));
+                assert_eq!(lp.common.lv.entities.orbs.len(), 1);
+                assert_eq!(guest.exp_cooldown(&game.at_ref(lp)), Some(2));
+                assert_eq!(guest.touch_orb(&mut game.at(lp), second), Ok(false));
+                assert_eq!(
+                    lp.common.lv.entities.orbs.len(),
+                    1,
+                    "the delay left it on the ground"
+                );
+                assert_eq!(
+                    guest.touch_orb(&mut game.at(lp), first),
+                    Err(mod_api::PickupError::Stale)
+                );
+            });
         });
     }
 
@@ -307,77 +308,78 @@ mod tests {
     #[ignore = "daily"]
     fn the_host_player_touches_an_item_and_an_orb_through_the_game_pickup() {
         with_game(|game| {
-            fixture_resident_column(&mut game.lv.world, (0, 0));
-            game.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                game.motion,
-                Vec3::new(3.0, 64.0, 5.0),
-            )));
-            crate::game::native_entity_refs::tests::bind_local_player(game, 20, 123);
-            let player = game.player(123).unwrap();
-            let held = |game: &crate::game::ServerGame<'_>| {
-                game.pl
-                    .inventory
-                    .iter()
-                    .flatten()
-                    .map(|s| s.count)
-                    .sum::<u32>()
-            };
-            let before = held(game);
+            game.with_turn(|game, lp| {
+                fixture_resident_column(&mut lp.common.lv.world, (0, 0));
+                lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+                    game.motion,
+                    Vec3::new(3.0, 64.0, 5.0),
+                )));
+                crate::game::native_entity_refs::tests::bind_local_player(game, lp, 20, 123);
+                let player = game.player(lp, 123).unwrap();
+                let held = |lp: &crate::game::server_side::ServerTurn| {
+                    lp.common
+                        .pl
+                        .inventory
+                        .iter()
+                        .flatten()
+                        .map(|s| s.count)
+                        .sum::<u32>()
+                };
+                let before = held(lp);
 
-            // The pickup delay refuses it, as `ItemEntity.playerTouch` does.
-            game.spawn_item(
-                ItemStack::new("minecraft:stone", 5),
-                [8.0, 64.0, 8.0],
-                [0.0; 3],
-                10,
-            );
-            let item = game
-                .item_entity(game.entity(game.lv.entities.dropped[0].core.id).unwrap())
-                .unwrap();
-            assert_eq!(player.touch_item(game, item), Ok(0));
-            assert_eq!(game.lv.entities.dropped.len(), 1);
-            assert!(item.set_no_pickup_delay(game));
-            assert_eq!(player.touch_item(game, item), Ok(5));
-            assert!(
-                game.lv.entities.dropped.is_empty(),
-                "the whole stack went in"
-            );
-            assert_eq!(held(game), before + 5);
-            assert_eq!(
-                player.touch_item(game, item),
-                Err(mod_api::PickupError::Stale),
-                "the item is gone"
-            );
+                // The pickup delay refuses it, as `ItemEntity.playerTouch` does.
+                game.spawn_item(lp,
+                    ItemStack::new("minecraft:stone", 5),
+                    [8.0, 64.0, 8.0],
+                    [0.0; 3],
+                    10,
+                );
+                let item = game
+                    .item_entity(lp, game.entity(lp, lp.common.lv.entities.dropped[0].core.id).unwrap())
+                    .unwrap();
+                assert_eq!(player.touch_item(&mut game.at(lp), item), Ok(0));
+                assert_eq!(lp.common.lv.entities.dropped.len(), 1);
+                assert!(item.set_no_pickup_delay(&mut game.at(lp)));
+                assert_eq!(player.touch_item(&mut game.at(lp), item), Ok(5));
+                assert!(
+                    lp.common.lv.entities.dropped.is_empty(),
+                    "the whole stack went in"
+                );
+                assert_eq!(held(lp), before + 5);
+                assert_eq!(
+                    player.touch_item(&mut game.at(lp), item),
+                    Err(mod_api::PickupError::Stale),
+                    "the item is gone"
+                );
 
-            // An orb out of reach: taken once, then `takeXpDelay` refuses the next.
-            game.server.pl.xp_delay = 0;
-            game.pl.experience = Default::default();
-            game.add_orb([8.0, 64.0, 8.0], 7);
-            game.add_orb([8.0, 64.0, 8.0], 3);
-            let orb = |game: &crate::game::ServerGame<'_>, i: usize| {
-                mod_api::prelude::EntitiesServerHost::experience_orb(
-                    game,
-                    game.entity(game.lv.entities.orbs[i].core.id).unwrap(),
-                )
-                .unwrap()
-                .unwrap()
-            };
-            let (first, second) = (orb(game, 0), orb(game, 1));
-            assert_eq!(player.touch_orb(game, first), Ok(true));
-            assert_eq!(game.lv.entities.orbs.len(), 1);
-            assert_eq!(game.pl.experience.total, 7);
-            assert_eq!(player.exp_cooldown(game), Some(2));
-            assert_eq!(player.touch_orb(game, second), Ok(false));
-            assert_eq!(
-                game.lv.entities.orbs.len(),
-                1,
-                "the delay left it on the ground"
-            );
-            assert_eq!(game.pl.experience.total, 7);
-            assert_eq!(
-                player.touch_orb(game, first),
-                Err(mod_api::PickupError::Stale)
-            );
+                // An orb out of reach: taken once, then `takeXpDelay` refuses the next.
+                lp.pl.xp_delay = 0;
+                lp.common.pl.experience = Default::default();
+                game.add_orb(lp, [8.0, 64.0, 8.0], 7);
+                game.add_orb(lp, [8.0, 64.0, 8.0], 3);
+                let orb = |game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, i: usize| {
+                    let entity = game.entity(lp, lp.common.lv.entities.orbs[i].core.id).unwrap();
+                    mod_api::prelude::EntitiesServerHost::experience_orb(&game.at(lp), entity)
+                        .unwrap()
+                        .unwrap()
+                };
+                let (first, second) = (orb(game, lp, 0), orb(game, lp, 1));
+                assert_eq!(player.touch_orb(&mut game.at(lp), first), Ok(true));
+                assert_eq!(lp.common.lv.entities.orbs.len(), 1);
+                assert_eq!(lp.common.pl.experience.total, 7);
+                assert_eq!(player.exp_cooldown(&game.at_ref(lp)), Some(2));
+                assert_eq!(player.touch_orb(&mut game.at(lp), second), Ok(false));
+                assert_eq!(
+                    lp.common.lv.entities.orbs.len(),
+                    1,
+                    "the delay left it on the ground"
+                );
+                assert_eq!(lp.common.pl.experience.total, 7);
+                assert_eq!(
+                    player.touch_orb(&mut game.at(lp), first),
+                    Err(mod_api::PickupError::Stale)
+                );
+            });
         });
     }
 
@@ -413,50 +415,50 @@ mod tests {
         .into();
         mod_platform::testing::with_mods(mods, || {
             with_game(|game| {
-                fixture_resident_column(&mut game.lv.world, (0, 0));
-                game.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                    game.motion,
-                    Vec3::new(3.0, 64.0, 5.0),
-                )));
-                crate::game::native_entity_refs::tests::bind_local_player(game, 20, 123);
-                let player = game.player(123).unwrap();
-                game.server.pl.xp_delay = 0;
-                game.pl.experience = Default::default();
-                game.add_orb([8.0, 64.0, 8.0], 7);
-                let orb = mod_api::prelude::EntitiesServerHost::experience_orb(
-                    game,
-                    game.entity(game.lv.entities.orbs[0].core.id).unwrap(),
-                )
-                .unwrap()
-                .unwrap();
-                assert_eq!(player.touch_orb(game, orb), Ok(false));
-                assert_eq!(calls.load(Ordering::Relaxed), 1);
-                assert_eq!(
-                    (game.lv.entities.orbs.len(), game.lv.entities.orbs[0].count),
-                    (1, 1)
-                );
-                assert_eq!(game.pl.experience.total, 0);
-                assert_eq!(player.exp_cooldown(game), Some(0));
+                game.with_turn(|game, lp| {
+                    fixture_resident_column(&mut lp.common.lv.world, (0, 0));
+                    lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+                        game.motion,
+                        Vec3::new(3.0, 64.0, 5.0),
+                    )));
+                    crate::game::native_entity_refs::tests::bind_local_player(game, lp, 20, 123);
+                    let player = game.player(lp, 123).unwrap();
+                    lp.pl.xp_delay = 0;
+                    lp.common.pl.experience = Default::default();
+                    game.add_orb(lp, [8.0, 64.0, 8.0], 7);
+                    let orb_entity = game.entity(lp, lp.common.lv.entities.orbs[0].core.id).unwrap();
+                    let orb = mod_api::prelude::EntitiesServerHost::experience_orb(&game.at(lp), orb_entity)
+                    .unwrap()
+                    .unwrap();
+                    assert_eq!(player.touch_orb(&mut game.at(lp), orb), Ok(false));
+                    assert_eq!(calls.load(Ordering::Relaxed), 1);
+                    assert_eq!(
+                        (lp.common.lv.entities.orbs.len(), lp.common.lv.entities.orbs[0].count),
+                        (1, 1)
+                    );
+                    assert_eq!(lp.common.pl.experience.total, 0);
+                    assert_eq!(player.exp_cooldown(&game.at_ref(lp)), Some(0));
+                });
             });
             crate::game::native_guest_turn_tests::with_guests(|game| {
-                // A guest's pickup asks the mods on a server.
-                game.options.dedicated = Some(Vec::new());
-                fixture_resident_column(&mut game.lv.world, (0, 0));
-                let guest = game.player(12).unwrap();
-                game.add_orb([3.0, 64.0, 5.0], 7);
-                let orb = mod_api::prelude::EntitiesServerHost::experience_orb(
-                    game,
-                    game.entity(game.lv.entities.orbs[0].core.id).unwrap(),
-                )
-                .unwrap()
-                .unwrap();
-                assert_eq!(guest.touch_orb(game, orb), Ok(false));
-                assert_eq!(calls.load(Ordering::Relaxed), 2);
-                assert_eq!(
-                    (game.lv.entities.orbs.len(), game.lv.entities.orbs[0].count),
-                    (1, 1)
-                );
-                assert_eq!(guest.exp_cooldown(game), Some(0));
+                game.with_turn(|game, lp| {
+                    // A guest's pickup asks the mods on a server.
+                    game.options.dedicated = Some(Vec::new());
+                    fixture_resident_column(&mut lp.common.lv.world, (0, 0));
+                    let guest = game.player(lp, 12).unwrap();
+                    game.add_orb(lp, [3.0, 64.0, 5.0], 7);
+                    let orb_entity = game.entity(lp, lp.common.lv.entities.orbs[0].core.id).unwrap();
+                    let orb = mod_api::prelude::EntitiesServerHost::experience_orb(&game.at(lp), orb_entity)
+                    .unwrap()
+                    .unwrap();
+                    assert_eq!(guest.touch_orb(&mut game.at(lp), orb), Ok(false));
+                    assert_eq!(calls.load(Ordering::Relaxed), 2);
+                    assert_eq!(
+                        (lp.common.lv.entities.orbs.len(), lp.common.lv.entities.orbs[0].count),
+                        (1, 1)
+                    );
+                    assert_eq!(guest.exp_cooldown(&game.at_ref(lp)), Some(0));
+                });
             });
         });
     }
@@ -516,137 +518,141 @@ mod tests {
         let stone = || Some(ItemStack::new("minecraft:stone", 64));
         mod_platform::testing::with_mods(mods, || {
             with_game(|game| {
-                fixture_resident_column(&mut game.lv.world, (0, 0));
-                game.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                    game.motion,
-                    Vec3::new(3.0, 64.0, 5.0),
-                )));
-                crate::game::native_entity_refs::tests::bind_local_player(game, 20, 123);
-                let player = game.player(123).unwrap();
-                game.pl.inventory.fill(stone());
-                game.pl.offhand = stone();
-                game.pl.inventory[0] = Some(ItemStack::new("minecraft:apple", 59));
-                game.spawn_item(
-                    ItemStack::new("minecraft:apple", 8),
-                    [8.0, 64.0, 8.0],
-                    [0.0; 3],
-                    0,
-                );
-                let item = game
-                    .item_entity(game.entity(game.lv.entities.dropped[0].core.id).unwrap())
-                    .unwrap();
-                assert_eq!(player.touch_item(game, item), Ok(5));
-                assert_eq!(
-                    game.lv
-                        .entities
-                        .dropped
-                        .iter()
-                        .map(|d| d.stack.count)
-                        .collect::<Vec<_>>(),
-                    vec![3],
-                    "what did not fit stays on the ground"
-                );
-                assert_eq!(game.pl.inventory[0].as_ref().map(|s| s.count), Some(64));
-                assert_eq!(probe.take(), vec![(123, 8, Some(3))]);
+                game.with_turn(|game, lp| {
+                    fixture_resident_column(&mut lp.common.lv.world, (0, 0));
+                    lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+                        game.motion,
+                        Vec3::new(3.0, 64.0, 5.0),
+                    )));
+                    crate::game::native_entity_refs::tests::bind_local_player(game, lp, 20, 123);
+                    let player = game.player(lp, 123).unwrap();
+                    lp.common.pl.inventory.fill(stone());
+                    lp.common.pl.offhand = stone();
+                    lp.common.pl.inventory[0] = Some(ItemStack::new("minecraft:apple", 59));
+                    game.spawn_item(lp,
+                        ItemStack::new("minecraft:apple", 8),
+                        [8.0, 64.0, 8.0],
+                        [0.0; 3],
+                        0,
+                    );
+                    let item = game
+                        .item_entity(lp, game.entity(lp, lp.common.lv.entities.dropped[0].core.id).unwrap())
+                        .unwrap();
+                    assert_eq!(player.touch_item(&mut game.at(lp), item), Ok(5));
+                    assert_eq!(
+                        lp.common.lv
+                            .entities
+                            .dropped
+                            .iter()
+                            .map(|d| d.stack.count)
+                            .collect::<Vec<_>>(),
+                        vec![3],
+                        "what did not fit stays on the ground"
+                    );
+                    assert_eq!(lp.common.pl.inventory[0].as_ref().map(|s| s.count), Some(64));
+                    assert_eq!(probe.take(), vec![(123, 8, Some(3))]);
 
-                // Room again, but the item is another player's.
-                game.pl.inventory[0] = None;
-                assert!(item.set_target(game, Some(999)));
-                assert_eq!(player.touch_item(game, item), Ok(0));
-                assert_eq!(game.lv.entities.dropped[0].stack.count, 3);
-                assert!(probe.take().is_empty());
+                    // Room again, but the item is another player's.
+                    lp.common.pl.inventory[0] = None;
+                    assert!(item.set_target(&mut game.at(lp), Some(999)));
+                    assert_eq!(player.touch_item(&mut game.at(lp), item), Ok(0));
+                    assert_eq!(lp.common.lv.entities.dropped[0].stack.count, 3);
+                    assert!(probe.take().is_empty());
 
-                // Anyone's again, but `item_picked_up` refuses it.
-                assert!(item.set_target(game, None));
-                probe.answer(mod_api::TriState::False);
-                assert_eq!(player.touch_item(game, item), Ok(0));
-                assert_eq!(game.lv.entities.dropped[0].stack.count, 3);
-                assert!(probe.take().is_empty());
+                    // Anyone's again, but `item_picked_up` refuses it.
+                    assert!(item.set_target(&mut game.at(lp), None));
+                    probe.answer(mod_api::TriState::False);
+                    assert_eq!(player.touch_item(&mut game.at(lp), item), Ok(0));
+                    assert_eq!(lp.common.lv.entities.dropped[0].stack.count, 3);
+                    assert!(probe.take().is_empty());
 
-                // A creative player with a full inventory takes the whole rest.
-                probe.answer(mod_api::TriState::Default);
-                game.pl.inventory[0] = stone();
-                game.pl.creative = true;
-                assert_eq!(player.touch_item(game, item), Ok(3));
-                assert!(game.lv.entities.dropped.is_empty());
-                assert_eq!(probe.take(), vec![(123, 3, None)]);
+                    // A creative player with a full inventory takes the whole rest.
+                    probe.answer(mod_api::TriState::Default);
+                    lp.common.pl.inventory[0] = stone();
+                    lp.common.pl.creative = true;
+                    assert_eq!(player.touch_item(&mut game.at(lp), item), Ok(3));
+                    assert!(lp.common.lv.entities.dropped.is_empty());
+                    assert_eq!(probe.take(), vec![(123, 3, None)]);
+                });
             });
             crate::game::native_guest_turn_tests::with_guests(|game| {
-                fixture_resident_column(&mut game.lv.world, (0, 0));
-                let guest = game.player(12).unwrap();
-                let set_first = |game: &mut crate::game::ServerGame<'_>,
-                                 first: Option<ItemStack>| {
+                game.with_turn(|game, lp| {
+                    fixture_resident_column(&mut lp.common.lv.world, (0, 0));
+                    let guest = game.player(lp, 12).unwrap();
+                    let set_first = |game: &mut crate::game::ServerGame<'_>,
+                                     first: Option<ItemStack>| {
+                        game.server
+                            .lan
+                            .as_mut()
+                            .unwrap()
+                            .hub
+                            .update_guest(12, |g| {
+                                g.inventory.fill(stone());
+                                g.offhand = stone();
+                                g.inventory[0] = first;
+                            })
+                            .unwrap();
+                    };
+                    let first = |game: &crate::game::ServerGame<'_>| {
+                        let guest = game.server.lan.as_ref().unwrap().hub.guest(12).unwrap();
+                        guest.inventory[0]
+                            .as_ref()
+                            .map(|s| (String::from(&*s.item), s.count))
+                    };
+                    set_first(game, Some(ItemStack::new("minecraft:apple", 59)));
+                    game.spawn_item(lp,
+                        ItemStack::new("minecraft:apple", 8),
+                        [3.0, 64.0, 5.0],
+                        [0.0; 3],
+                        0,
+                    );
+                    let item = game
+                        .item_entity(lp, game.entity(lp, lp.common.lv.entities.dropped[0].core.id).unwrap())
+                        .unwrap();
+                    assert_eq!(guest.touch_item(&mut game.at(lp), item), Ok(5));
+                    assert_eq!(
+                        lp.common.lv
+                            .entities
+                            .dropped
+                            .iter()
+                            .map(|d| d.stack.count)
+                            .collect::<Vec<_>>(),
+                        vec![3],
+                        "what did not fit stays on the ground"
+                    );
+                    assert_eq!(first(game), Some(("minecraft:apple".to_owned(), 64)));
+                    assert_eq!(probe.take(), vec![(12, 8, Some(3))]);
+
+                    // Room again, but the item is another player's.
+                    set_first(game, None);
+                    assert!(item.set_target(&mut game.at(lp), Some(999)));
+                    assert_eq!(guest.touch_item(&mut game.at(lp), item), Ok(0));
+                    assert_eq!(lp.common.lv.entities.dropped[0].stack.count, 3);
+                    assert_eq!(first(game), None);
+                    assert!(probe.take().is_empty());
+
+                    // Anyone's again, but `item_picked_up` refuses it.
+                    assert!(item.set_target(&mut game.at(lp), None));
+                    probe.answer(mod_api::TriState::False);
+                    assert_eq!(guest.touch_item(&mut game.at(lp), item), Ok(0));
+                    assert_eq!(lp.common.lv.entities.dropped[0].stack.count, 3);
+                    assert_eq!(first(game), None);
+                    assert!(probe.take().is_empty());
+
+                    // A creative guest with a full inventory takes the whole rest.
+                    probe.answer(mod_api::TriState::Default);
+                    set_first(game, stone());
                     game.server
                         .lan
                         .as_mut()
                         .unwrap()
                         .hub
-                        .update_guest(12, |g| {
-                            g.inventory.fill(stone());
-                            g.offhand = stone();
-                            g.inventory[0] = first;
-                        })
+                        .update_guest(12, |g| g.game_mode = 1)
                         .unwrap();
-                };
-                let first = |game: &crate::game::ServerGame<'_>| {
-                    let guest = game.server.lan.as_ref().unwrap().hub.guest(12).unwrap();
-                    guest.inventory[0]
-                        .as_ref()
-                        .map(|s| (String::from(&*s.item), s.count))
-                };
-                set_first(game, Some(ItemStack::new("minecraft:apple", 59)));
-                game.spawn_item(
-                    ItemStack::new("minecraft:apple", 8),
-                    [3.0, 64.0, 5.0],
-                    [0.0; 3],
-                    0,
-                );
-                let item = game
-                    .item_entity(game.entity(game.lv.entities.dropped[0].core.id).unwrap())
-                    .unwrap();
-                assert_eq!(guest.touch_item(game, item), Ok(5));
-                assert_eq!(
-                    game.lv
-                        .entities
-                        .dropped
-                        .iter()
-                        .map(|d| d.stack.count)
-                        .collect::<Vec<_>>(),
-                    vec![3],
-                    "what did not fit stays on the ground"
-                );
-                assert_eq!(first(game), Some(("minecraft:apple".to_owned(), 64)));
-                assert_eq!(probe.take(), vec![(12, 8, Some(3))]);
-
-                // Room again, but the item is another player's.
-                set_first(game, None);
-                assert!(item.set_target(game, Some(999)));
-                assert_eq!(guest.touch_item(game, item), Ok(0));
-                assert_eq!(game.lv.entities.dropped[0].stack.count, 3);
-                assert_eq!(first(game), None);
-                assert!(probe.take().is_empty());
-
-                // Anyone's again, but `item_picked_up` refuses it.
-                assert!(item.set_target(game, None));
-                probe.answer(mod_api::TriState::False);
-                assert_eq!(guest.touch_item(game, item), Ok(0));
-                assert_eq!(game.lv.entities.dropped[0].stack.count, 3);
-                assert_eq!(first(game), None);
-                assert!(probe.take().is_empty());
-
-                // A creative guest with a full inventory takes the whole rest.
-                probe.answer(mod_api::TriState::Default);
-                set_first(game, stone());
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .update_guest(12, |g| g.game_mode = 1)
-                    .unwrap();
-                assert_eq!(guest.touch_item(game, item), Ok(3));
-                assert!(game.lv.entities.dropped.is_empty());
-                assert_eq!(probe.take(), vec![(12, 3, None)]);
+                    assert_eq!(guest.touch_item(&mut game.at(lp), item), Ok(3));
+                    assert!(lp.common.lv.entities.dropped.is_empty());
+                    assert_eq!(probe.take(), vec![(12, 3, None)]);
+                });
             });
         });
     }
@@ -658,71 +664,71 @@ mod tests {
     #[ignore = "daily"]
     fn a_dead_player_or_an_open_transaction_refuses_a_touch() {
         crate::game::native_guest_turn_tests::with_guests(|game| {
-            fixture_resident_column(&mut game.lv.world, (0, 0));
-            let (dead, living) = (game.player(12).unwrap(), game.player(13).unwrap());
-            let held = |game: &crate::game::ServerGame<'_>, conn: u32| {
-                let guest = game.server.lan.as_ref().unwrap().hub.guest(conn).unwrap();
-                (
-                    guest
-                        .inventory
-                        .iter()
-                        .flatten()
-                        .map(|s| s.count)
-                        .sum::<u32>(),
-                    guest.xp_total,
-                )
-            };
-            game.spawn_item(
-                ItemStack::new("minecraft:stone", 5),
-                [3.0, 64.0, 5.0],
-                [0.0; 3],
-                0,
-            );
-            game.add_orb([3.0, 64.0, 5.0], 7);
-            let item = game
-                .item_entity(game.entity(game.lv.entities.dropped[0].core.id).unwrap())
-                .unwrap();
-            let orb = mod_api::prelude::EntitiesServerHost::experience_orb(
-                game,
-                game.entity(game.lv.entities.orbs[0].core.id).unwrap(),
-            )
-            .unwrap()
-            .unwrap();
-            let (dead_before, living_before) = (held(game, 12), held(game, 13));
-
-            game.server
-                .lan
-                .as_mut()
+            game.with_turn(|game, lp| {
+                fixture_resident_column(&mut lp.common.lv.world, (0, 0));
+                let (dead, living) = (game.player(lp, 12).unwrap(), game.player(lp, 13).unwrap());
+                let held = |game: &crate::game::ServerGame<'_>, conn: u32| {
+                    let guest = game.server.lan.as_ref().unwrap().hub.guest(conn).unwrap();
+                    (
+                        guest
+                            .inventory
+                            .iter()
+                            .flatten()
+                            .map(|s| s.count)
+                            .sum::<u32>(),
+                        guest.xp_total,
+                    )
+                };
+                game.spawn_item(lp,
+                    ItemStack::new("minecraft:stone", 5),
+                    [3.0, 64.0, 5.0],
+                    [0.0; 3],
+                    0,
+                );
+                game.add_orb(lp, [3.0, 64.0, 5.0], 7);
+                let item = game
+                    .item_entity(lp, game.entity(lp, lp.common.lv.entities.dropped[0].core.id).unwrap())
+                    .unwrap();
+                let orb_entity = game.entity(lp, lp.common.lv.entities.orbs[0].core.id).unwrap();
+                let orb = mod_api::prelude::EntitiesServerHost::experience_orb(&game.at(lp), orb_entity)
                 .unwrap()
-                .hub
-                .update_guest(12, |g| {
-                    g.health = 0.0;
-                    g.dead = true;
-                })
                 .unwrap();
-            assert_eq!(
-                dead.touch_item(game, item),
-                Err(mod_api::PickupError::Stale)
-            );
-            assert_eq!(dead.touch_orb(game, orb), Err(mod_api::PickupError::Stale));
-            assert_eq!(held(game, 12), dead_before);
+                let (dead_before, living_before) = (held(game, 12), held(game, 13));
 
-            let inside: Result<_, ()> = game.storage_transaction(|game, lp, _| {
-                Ok((living.touch_item(game, item), living.touch_orb(game, orb)))
+                game.server
+                    .lan
+                    .as_mut()
+                    .unwrap()
+                    .hub
+                    .update_guest(12, |g| {
+                        g.health = 0.0;
+                        g.dead = true;
+                    })
+                    .unwrap();
+                assert_eq!(
+                    dead.touch_item(&mut game.at(lp), item),
+                    Err(mod_api::PickupError::Stale)
+                );
+                assert_eq!(dead.touch_orb(&mut game.at(lp), orb), Err(mod_api::PickupError::Stale));
+                assert_eq!(held(game, 12), dead_before);
+
+                let inside: Result<_, ()> = game.storage_transaction(lp, |game, lp, _| {
+                    Ok((living.touch_item(&mut game.at(lp), item), living.touch_orb(&mut game.at(lp), orb)))
+                });
+                assert_eq!(
+                    inside,
+                    Ok((
+                        Err(mod_api::PickupError::InTransaction),
+                        Err(mod_api::PickupError::InTransaction)
+                    ))
+                );
+                assert_eq!(held(game, 13), living_before);
+                assert_eq!(lp.common.lv.entities.dropped.len(), 1);
+                assert_eq!(
+                    (lp.common.lv.entities.orbs.len(), lp.common.lv.entities.orbs[0].count),
+                    (1, 1)
+                );
             });
-            assert_eq!(
-                inside,
-                Ok((
-                    Err(mod_api::PickupError::InTransaction),
-                    Err(mod_api::PickupError::InTransaction)
-                ))
-            );
-            assert_eq!(held(game, 13), living_before);
-            assert_eq!(game.lv.entities.dropped.len(), 1);
-            assert_eq!(
-                (game.lv.entities.orbs.len(), game.lv.entities.orbs[0].count),
-                (1, 1)
-            );
         });
     }
 }

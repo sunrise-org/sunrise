@@ -971,7 +971,7 @@ impl crate::game::ClientGame<'_> {
             } else {
                 format!("minecraft:{sound}")
             };
-            self.play_client_local_sound(lp, 
+            self.play_client_local_sound(lp,
                 LevelSound::new(&name, at, *volume, *pitch).in_source(*source),
             );
         }
@@ -1473,8 +1473,8 @@ impl crate::game::ClientGame<'_> {
         &mut self.client.audio.0
     }
 
-    pub fn test_play_audio_button_click(&mut self) {
-        self.play_audio_button_click();
+    pub fn test_play_audio_button_click(&mut self, lp: &mut crate::game::ClientTurn) {
+        self.play_audio_button_click(lp);
     }
 
     pub fn test_remote_pick_click(&mut self, lp: &mut crate::game::ClientTurn) {

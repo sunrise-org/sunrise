@@ -910,6 +910,7 @@ mod tests {
             "game::server_side::dedicated::management::tests::management_view_distance_advertises_raw_but_bounds_loading_and_tracking",
             || {
                 with_guests_for_role(fixture_root(), ExecutionRole::DedicatedServer, |game| {
+                    game.with_turn(|game, lp| {
                     let directory = tempfile::tempdir().unwrap();
                     let previous = std::env::current_dir().unwrap();
                     std::env::set_current_dir(directory.path()).unwrap();
@@ -947,6 +948,7 @@ mod tests {
 
                     for (advertised, effective) in [(i32::MAX, 32), (1, 2)] {
                         let result = game.management(
+                            lp,
                             &mut state,
                             &format!(
                                 r#"1 {{"method":"serversettings/view_distance/set","value":{advertised}}}"#
@@ -968,13 +970,12 @@ mod tests {
                                 .unwrap();
                         assert_eq!(persisted.view_distance, advertised);
 
-                        game.update_dedicated_streaming();
-                        assert_eq!(game.server.lv.streaming.radius, effective);
-                        game.lan_update_streaming();
-                        assert!(!game.server.lv.streaming.extra.is_empty());
+                        game.update_dedicated_streaming(lp);
+                        assert_eq!(lp.lv.streaming.radius, effective);
+                        game.lan_update_streaming(lp);
+                        assert!(!lp.lv.streaming.extra.is_empty());
                         assert!(
-                            game.server
-                                .lv
+                            lp.lv
                                 .streaming
                                 .extra
                                 .iter()
@@ -984,6 +985,7 @@ mod tests {
                         assert_eq!(hub.guest(12).unwrap().view_distance, effective);
                     }
                     std::env::set_current_dir(previous).unwrap();
+                    });
                 })
             },
         );

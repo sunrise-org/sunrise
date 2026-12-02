@@ -110,11 +110,11 @@ fn hanging(id: u32) -> Painting {
 }
 
 /// The vertices one frame of paintings draws for a single entity.
-fn painting_frame(game: &mut crate::game::ClientGame<'_>, id: u32) -> Vec<Vertex> {
-    game.common.lv.entities.paintings.clear();
-    game.common.lv.entities.paintings.push(hanging(id));
+fn painting_frame(game: &mut crate::game::ClientGame<'_>, lp: &mut crate::game::ClientTurn, id: u32) -> Vec<Vertex> {
+    lp.common.lv.entities.paintings.clear();
+    lp.common.lv.entities.paintings.push(hanging(id));
     let mut out = Vec::new();
-    game.painting_geometry(CAMERA, ALPHA, &mut out);
+    game.painting_geometry(lp, CAMERA, ALPHA, &mut out);
     out
 }
 
@@ -122,6 +122,7 @@ fn painting_frame(game: &mut crate::game::ClientGame<'_>, id: u32) -> Vec<Vertex
 /// `painting_geometry`. Used so a deterministic change to the quads cannot pass by matching itself.
 fn expected_quads(
     game: &crate::game::ClientGame<'_>,
+    lp: &crate::game::ClientTurn,
     p: &Painting,
     camera: glam::DVec3,
 ) -> Vec<Vertex> {
@@ -155,7 +156,7 @@ fn expected_quads(
         f64::from(p.height) / 2.0,
         1.0 / 32.0,
     );
-    let light = game.common.lv.world.light(p.pos[0], p.pos[1], p.pos[2]);
+    let light = lp.common.lv.world.light(p.pos[0], p.pos[1], p.pos[2]);
     let packed = (u32::from(light >> 4) * 16) | ((u32::from(light & 15) * 16) << 8);
     let faces_camera = |corners: &[glam::DVec3; 4], normal: glam::DVec3| {
         let centre = (corners[0] + corners[1] + corners[2] + corners[3]) / 4.0;
@@ -293,7 +294,7 @@ fn a_painting_registration_resolves_to_the_painting_slot() {
 /// kept once per process.
 fn in_scene(
     test: &str,
-    check: impl FnOnce(&mut crate::game::ClientGame<'_>, &Arc<Mutex<Heard>>, &Flaky),
+    check: impl FnOnce(&mut crate::game::ClientGame<'_>, &mut crate::game::ClientTurn, &Arc<Mutex<Heard>>, &Flaky),
 ) {
     if std::env::var_os("SUNRISE_PAINTING_RENDERERS_CHILD").is_none() {
         let status = std::process::Command::new(std::env::current_exe().unwrap())
@@ -348,8 +349,10 @@ fn in_scene(
                 sunrise_gameplay_common::game::execution_role::ExecutionRole::Client,
             );
             super::native_entity_refs::tests::with_client_game(|game| {
-                game.resolve_entity_renderers();
-                check(game, &heard, &flaky);
+                game.with_here(|game, lp| {
+                    game.resolve_entity_renderers(lp);
+                    check(game, lp, &heard, &flaky);
+                })
             });
         });
         return;
@@ -364,8 +367,10 @@ fn in_scene(
             sunrise_gameplay_common::game::execution_role::ExecutionRole::Client,
         );
         super::native_entity_refs::tests::with_client_game(|game| {
-            game.resolve_entity_renderers();
-            check(game, &heard, &flaky);
+            game.with_here(|game, lp| {
+                game.resolve_entity_renderers(lp);
+                check(game, lp, &heard, &flaky);
+            })
         });
     });
 }
@@ -375,14 +380,14 @@ fn in_scene(
 fn a_registered_painting_draws_its_renderer_in_place_of_the_quads() {
     in_scene(
         "a_registered_painting_draws_its_renderer_in_place_of_the_quads",
-        |game, heard, _| {
+        |game, lp, heard, _| {
             // A lived-ticks counter and a non-zero partial so age is ticks + partial, not 0.
             let mut painting = hanging(91);
             painting.ticks = 6;
-            game.lv.entities.paintings.clear();
-            game.lv.entities.paintings.push(painting);
+            lp.common.lv.entities.paintings.clear();
+            lp.common.lv.entities.paintings.push(painting);
             let mut drawn = Vec::new();
-            game.painting_geometry(CAMERA, ALPHA, &mut drawn);
+            game.painting_geometry(lp, CAMERA, ALPHA, &mut drawn);
             assert_eq!(drawn.len(), 4, "one quad and no painting: {drawn:?}");
             // Centre [0.96875, 64.5, 0.5] minus CAMERA [-4.0, 64.5, 0.5] is [4.96875, 0.0, 0.0];
             // the raised quad sits 100..101 above that origin, 0..1 in x, at z.
@@ -435,9 +440,9 @@ fn an_unregistered_painting_is_byte_identical_to_the_vanilla_route() {
         assert!(status.success());
         return;
     }
-    super::native_entity_refs::tests::with_client_game(|game| {
-        game.resolve_entity_renderers();
-        let first = painting_frame(game, 92);
+    super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
+        game.resolve_entity_renderers(lp);
+        let first = painting_frame(game, lp, 92);
         assert!(!first.is_empty(), "its vanilla quads");
         assert!(
             first.iter().all(|v| above(v) < 2.0),
@@ -445,16 +450,16 @@ fn an_unregistered_painting_is_byte_identical_to_the_vanilla_route() {
         );
         assert_eq!(
             verts(&first),
-            verts(&expected_quads(game, &hanging(92), CAMERA)),
+            verts(&expected_quads(game, lp, &hanging(92), CAMERA)),
             "matches the independent painting baseline"
         );
-        let second = painting_frame(game, 92);
+        let second = painting_frame(game, lp, 92);
         assert_eq!(
             verts(&first),
             verts(&second),
             "two frames of the same painting match byte for byte"
         );
-    });
+    }));
 }
 
 /// A renderer returning `Err` falls back to the quads for that frame only and stays active for
@@ -464,8 +469,8 @@ fn an_unregistered_painting_is_byte_identical_to_the_vanilla_route() {
 fn a_failed_painting_renderer_falls_back_to_the_quads_for_that_frame_only() {
     in_scene(
         "a_failed_painting_renderer_falls_back_to_the_quads_for_that_frame_only",
-        |game, _, flaky| {
-            let drawn = painting_frame(game, 93);
+        |game, lp, _, flaky| {
+            let drawn = painting_frame(game, lp, 93);
             assert!(!drawn.is_empty(), "the failing frame: its own quads");
             assert!(
                 drawn.iter().all(|v| above(v) < 2.0),
@@ -473,13 +478,13 @@ fn a_failed_painting_renderer_falls_back_to_the_quads_for_that_frame_only() {
             );
             assert_eq!(flaky.calls(), 1);
 
-            let drawn = painting_frame(game, 93);
+            let drawn = painting_frame(game, lp, 93);
             assert_eq!(flaky.calls(), 2, "asked again on the next frame");
             assert_eq!(drawn.len(), 4, "one quad and no painting: {drawn:?}");
             assert!(drawn.iter().all(|v| (400.0..=401.0).contains(&above(v))));
 
-            crate::game::client_side::model_baking_completed_tests::reload(game);
-            let drawn = painting_frame(game, 93);
+            crate::game::client_side::model_baking_completed_tests::reload(game, lp);
+            let drawn = painting_frame(game, lp, 93);
             assert_eq!(flaky.calls(), 3, "the reload resolved it again");
             assert_eq!(drawn.len(), 4, "one quad and no painting: {drawn:?}");
             assert!(drawn.iter().all(|v| (400.0..=401.0).contains(&above(v))));

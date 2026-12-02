@@ -2280,19 +2280,20 @@ pub(in crate::game) mod forced_respawn_tests {
         use sunrise_sim::motion::PlayerMotion;
 
         with_game(|game| {
-            game.pl.player = Some(Box::new(PlayerMotion::new(
+          game.with_turn(|game, lp| {
+            lp.common.pl.player = Some(Box::new(PlayerMotion::new(
                 game.motion,
                 Vec3::new(5.5, 64.0, 5.5),
             )));
             game.build_registries();
             game.set_allow_commands(true);
-            game.lv
+            lp.common.lv
                 .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             game.server.chat_capture = Some(Vec::new());
 
-            assert!(game.run_command("setworldspawn 5 64 5 270 120"));
+            assert!(game.run_command(lp, "setworldspawn 5 64 5 270 120"));
             assert_eq!(game.level.world_spawn_angle, [-90.0, 90.0]);
             let expected = Text::translate(
                 "commands.setworldspawn.success",
@@ -2301,6 +2302,7 @@ pub(in crate::game) mod forced_respawn_tests {
             let lines = game.server.chat_capture.take().unwrap();
             assert_eq!(lines.len(), 1);
             assert_eq!(lines[0].plain(), expected.plain());
+          });
         });
     }
 }
@@ -2325,7 +2327,8 @@ mod persistent_component_tests {
     fn native_persistent_components_are_available_to_give() {
         sunrise_protocol::item::custom::install(1000, vec!["example:marker".into()]).unwrap();
         crate::game::native_entity_refs::tests::with_game(|game| {
-            game.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+          game.with_turn(|game, lp| {
+            lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
                 sunrise_core::geometry::Vec3::ZERO,
             )));
@@ -2350,8 +2353,9 @@ mod persistent_component_tests {
                     .iter()
                     .any(|entry| entry.text == "example:marker=")
             );
-            assert!(game.run_command("give @s minecraft:apple[example:marker={probe:1}]"));
-            let item = game
+            assert!(game.run_command(lp, "give @s minecraft:apple[example:marker={probe:1}]"));
+            let item = lp
+                .common
                 .pl
                 .inventory
                 .iter()
@@ -2365,7 +2369,8 @@ mod persistent_component_tests {
                     sunrise_core::nbt::Tag::Int(1)
                 )]))
             );
-            assert!(!game.run_command("give @s minecraft:apple[minecraft:creative_slot_lock={}]"));
+            assert!(!game.run_command(lp, "give @s minecraft:apple[minecraft:creative_slot_lock={}]"));
+          });
         });
     }
 }

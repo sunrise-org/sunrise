@@ -26,8 +26,8 @@ impl ClientGame<'_> {
 
     /// `LivingEntity.refreshDirtyAttributes`: clamp health to max health on living tick.
     #[cfg(any(test, feature = "test-support"))]
-    pub fn refresh_remote_attributes(&mut self) {
-        for m in &mut self.common.lv.entities.mobs {
+    pub fn refresh_remote_attributes(&mut self, lp: &mut crate::game::ClientTurn) {
+        for m in &mut lp.common.lv.entities.mobs {
             if m.extra.max_health_dirty {
                 m.extra.max_health_dirty = false;
                 m.health = m.health.min(m.attrs.max_health);

@@ -105,8 +105,8 @@ fn keeper() -> (Arc<Mutex<Kept>>, mod_api::Mods) {
 }
 
 /// F3+T: the reload stages on a worker and applies here.
-pub fn reload(game: &mut crate::game::ClientGame<'_>) {
-    game.spawn_pack_reload(ReloadKind::Selection).unwrap();
+pub fn reload(game: &mut crate::game::ClientGame<'_>, lp: &mut crate::game::ClientTurn) {
+    game.spawn_pack_reload(lp, ReloadKind::Selection).unwrap();
     let started = std::time::Instant::now();
     while game.client.pack_reload.0.is_some() {
         assert!(
@@ -114,7 +114,7 @@ pub fn reload(game: &mut crate::game::ClientGame<'_>) {
             "the reload never finished"
         );
         std::thread::sleep(std::time::Duration::from_millis(20));
-        game.drive_pack_reload();
+        game.drive_pack_reload(lp);
     }
 }
 
@@ -129,7 +129,7 @@ fn a_client_mod_hears_model_baking_completed_once_per_load_and_keeps_its_handles
     let _fixture = sunrise_client::models::standalone_fixture(vec![PART.into()]);
     let (kept, mods) = keeper();
     with_mods(mods, || {
-        with_client_game(|game| {
+        with_client_game(|game| game.with_here(|game, lp| {
             // The first load, as `run` fires them before `client_setup`.
             game.publish_initial_client_models(vec![
                 crate::game::client_reload::PreparedClientReload::Vanilla(()),
@@ -157,7 +157,7 @@ fn a_client_mod_hears_model_baking_completed_once_per_load_and_keeps_its_handles
                 log.heard.clear();
                 log.during_stitch.clear();
             }
-            reload(game);
+            reload(game, lp);
             let kept = kept.lock().unwrap();
             assert_eq!(
                 kept.heard,
@@ -185,7 +185,7 @@ fn a_client_mod_hears_model_baking_completed_once_per_load_and_keeps_its_handles
                 Some(ModelError::StaleModel),
                 "the first load's handle is superseded"
             );
-        });
+        }));
     });
 }
 
@@ -202,7 +202,7 @@ fn standalone_bakers_resolve_as_one_model_and_republish_after_resource_reload() 
             &mut staged,
         );
         let _fixture = sunrise_client::models::StandaloneFixture::from_registrations(staged);
-        with_client_game(|game| {
+        with_client_game(|game| game.with_here(|game, lp| {
             game.publish_initial_client_models(vec![
                 crate::game::client_reload::PreparedClientReload::Vanilla(()),
             ])
@@ -238,7 +238,7 @@ fn standalone_bakers_resolve_as_one_model_and_republish_after_resource_reload() 
                         .any(|face| face.quad.positions.iter().all(|p| p[1] == height))
                 );
             }
-            reload(game);
+            reload(game, lp);
             let kept = kept.lock().unwrap();
             assert_eq!(kept.baked.len(), 2);
             let [
@@ -277,7 +277,7 @@ fn standalone_bakers_resolve_as_one_model_and_republish_after_resource_reload() 
                     .len(),
                 12
             );
-        });
+        }));
     });
 }
 
@@ -416,7 +416,7 @@ fn pack_reload_runs_listeners_on_both_sides_of_model_manager() {
             );
             let _fixture =
                 sunrise_client::models::StandaloneFixture::from_registrations(registrations);
-            with_client_game(|game| {
+            with_client_game(|game| game.with_here(|game, lp| {
                 for reject in [true, false] {
                     refuse.store(reject, Ordering::Relaxed);
                     // A clean registration snapshot for each candidate.
@@ -429,7 +429,8 @@ fn pack_reload_runs_listeners_on_both_sides_of_model_manager() {
                         &[],
                         &game.mods,
                         game.register_client_reload_listeners(
-                            &game
+                lp,
+                &game
                                 .capture_candidate_settings(&game.options.resources)
                                 .unwrap(),
                         ),
@@ -448,7 +449,7 @@ fn pack_reload_runs_listeners_on_both_sides_of_model_manager() {
                         ["prepare before", "bake model", "prepare after"]
                     );
                     if reject {
-                        let error = game.apply_staged_pack(staged).unwrap_err().to_string();
+                        let error = game.apply_staged_pack(lp, staged).unwrap_err().to_string();
                         assert!(
                             error.contains("client villager professions refused"),
                             "{error}"
@@ -464,7 +465,7 @@ fn pack_reload_runs_listeners_on_both_sides_of_model_manager() {
                         );
                         continue;
                     }
-                    game.apply_staged_pack(staged).unwrap();
+                    game.apply_staged_pack(lp, staged).unwrap();
                     assert!(!Arc::ptr_eq(&game.client.client_pack.render, &previous));
                     assert_eq!(
                         *trace.lock().unwrap(),
@@ -478,7 +479,7 @@ fn pack_reload_runs_listeners_on_both_sides_of_model_manager() {
                         ]
                     );
                 }
-            });
+            }));
         },
     );
 }
@@ -493,9 +494,9 @@ fn a_failed_reload_fires_no_model_baking_completed() {
     let _fixture = sunrise_client::models::standalone_fixture(vec![PART.into()]);
     let (kept, mods) = keeper();
     with_mods(mods, || {
-        with_client_game(|game| {
-            game.texture_atlases_stitched();
-            game.native_model_baking_completed();
+        with_client_game(|game| game.with_here(|game, lp| {
+            game.texture_atlases_stitched(lp);
+            game.native_model_baking_completed(lp);
             let first = kept.lock().unwrap().part[0].unwrap();
             kept.lock().unwrap().heard.clear();
             let mut staged = stage_pack(
@@ -504,7 +505,8 @@ fn a_failed_reload_fires_no_model_baking_completed() {
                 &[],
                 &game.mods,
                 game.register_client_reload_listeners(
-                    &game
+                lp,
+                &game
                         .capture_candidate_settings(&game.options.resources)
                         .unwrap(),
                 ),
@@ -528,14 +530,14 @@ fn a_failed_reload_fires_no_model_baking_completed() {
             )
             .unwrap();
             staged.root = root.clone();
-            assert!(game.apply_staged_pack(staged).is_err());
+            assert!(game.apply_staged_pack(lp, staged).is_err());
             std::fs::remove_dir_all(root).unwrap();
             assert!(kept.lock().unwrap().heard.is_empty(), "nothing fired");
             assert!(
                 game.client.client_pack.render.resolve_model(first).is_ok(),
                 "the last successful load's handle stays right"
             );
-        });
+        }));
     });
 }
 
@@ -577,13 +579,13 @@ fn a_panicking_publication_notice_does_not_stop_later_subscribers_or_recur() {
     ]
     .into();
     with_mods(mods, || {
-        with_client_game(|game| {
+        with_client_game(|game| game.with_here(|game, lp| {
             let journal = Arc::new(Mutex::new(Vec::new()));
             game.transactions.trace = Some(journal.clone());
             let mut reports = Vec::new();
             for reload in 0..2 {
-                game.texture_atlases_stitched();
-                game.native_model_baking_completed();
+                game.texture_atlases_stitched(lp);
+                game.native_model_baking_completed(lp);
                 let journal = std::mem::take(&mut *journal.lock().unwrap());
                 let mut expected = Vec::new();
                 for notification in 0..3 {
@@ -614,6 +616,6 @@ fn a_panicking_publication_notice_does_not_stop_later_subscribers_or_recur() {
                     ("panic_publication", "model_baking_completed")
                 ]
             );
-        });
+        }));
     });
 }

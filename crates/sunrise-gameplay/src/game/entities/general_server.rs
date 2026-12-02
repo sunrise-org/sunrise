@@ -685,79 +685,85 @@ mod tests {
     #[ignore = "daily"]
     fn failed_general_tree_transfer_flushes_leaves_before_restoring_original_rows() {
         with_resident_game(|game| {
-            let tag = Tag::compound([("id", Tag::String("test:transfer_row".into()))]);
-            let add = |game: &mut crate::game::ServerGame<'_>, uuid, mount| {
-                game.insert_general_row(
-                    0,
-                    GeneralEntityRecord {
-                        position: [0.0, 64.0, 0.0],
-                        velocity: [0.0; 3],
-                        rotation: [0.0; 2],
-                        uuid: [0, 0, 0, uuid],
-                        owner: None,
-                        custom_name: None,
-                        custom_name_visible: false,
-                        base: Default::default(),
-                        on_ground: false,
-                        fall_distance: 0.0,
-                        envelope: GeneralTypeEnvelope {
-                            type_key: "test:transfer_row".into(),
-                            payload_version: 0,
-                            payload_bytes: Vec::new(),
+            game.with_turn(|game, lp| {
+                let tag = Tag::compound([("id", Tag::String("test:transfer_row".into()))]);
+                let add = |game: &mut crate::game::ServerGame<'_>,
+                           lp: &mut crate::game::server_side::ServerTurn,
+                           uuid,
+                           mount| {
+                    game.insert_general_row(
+                        lp,
+                        0,
+                        GeneralEntityRecord {
+                            position: [0.0, 64.0, 0.0],
+                            velocity: [0.0; 3],
+                            rotation: [0.0; 2],
+                            uuid: [0, 0, 0, uuid],
+                            owner: None,
+                            custom_name: None,
+                            custom_name_visible: false,
+                            base: Default::default(),
+                            on_ground: false,
+                            fall_distance: 0.0,
+                            envelope: GeneralTypeEnvelope {
+                                type_key: "test:transfer_row".into(),
+                                payload_version: 0,
+                                payload_bytes: Vec::new(),
+                            },
+                            passengers: Vec::new(),
                         },
-                        passengers: Vec::new(),
-                    },
-                    &tag,
-                    mount,
-                    None,
-                )
-            };
-            let root = add(game, 1, None);
-            let unrelated = add(game, 2, None);
-            let rider = add(game, 3, Some(root));
-            game.common.lv.persist.transient.insert(rider);
-            game.common
-                .lv
-                .persist
-                .live
-                .extend([root, unrelated, rider].map(|id| (id, "test:transfer_row".into(), true)));
-            let rows = |game: &crate::game::ServerGame<'_>| {
-                game.common
-                    .lv
-                    .entities
-                    .general
-                    .rows
-                    .iter()
-                    .map(|row| (row.core.id, row.core.join, row.uuid, row.mount))
-                    .collect::<Vec<_>>()
-            };
-            let before = rows(game);
-            let source = game.common.lv.dim;
-            let missing = Dim::Extra(mod_api::__private::dimension_key("test:missing_generator"));
-            assert!(
-                game.teleport_general_tree_across(
-                    root,
-                    missing,
-                    [0.0, 70.0, 0.0],
-                    None,
-                    false,
-                    super::super::vehicle_teleport::TeleportMotion::Stop,
-                )
-                .is_err()
-            );
-            assert_eq!(game.common.lv.dim, source);
-            assert_eq!(rows(game), before);
-            assert_eq!(game.common.lv.persist.transient, HashSet::from([rider]));
-            assert_eq!(
-                game.common
-                    .lv
-                    .persist
-                    .live
-                    .iter()
-                    .map(|entry| entry.0)
-                    .collect::<Vec<_>>(),
-                [unrelated]
-            );
+                        &tag,
+                        mount,
+                        None,
+                    )
+                };
+                let root = add(game, lp, 1, None);
+                let unrelated = add(game, lp, 2, None);
+                let rider = add(game, lp, 3, Some(root));
+                lp.common.lv.persist.transient.insert(rider);
+                lp.common.lv.persist.live.extend(
+                    [root, unrelated, rider].map(|id| (id, "test:transfer_row".into(), true)),
+                );
+                let rows = |lp: &crate::game::server_side::ServerTurn| {
+                    lp.common
+                        .lv
+                        .entities
+                        .general
+                        .rows
+                        .iter()
+                        .map(|row| (row.core.id, row.core.join, row.uuid, row.mount))
+                        .collect::<Vec<_>>()
+                };
+                let before = rows(lp);
+                let source = lp.common.lv.dim;
+                let missing =
+                    Dim::Extra(mod_api::__private::dimension_key("test:missing_generator"));
+                assert!(
+                    game.teleport_general_tree_across(
+                        lp,
+                        root,
+                        missing,
+                        [0.0, 70.0, 0.0],
+                        None,
+                        false,
+                        super::super::vehicle_teleport::TeleportMotion::Stop,
+                    )
+                    .is_err()
+                );
+                assert_eq!(lp.common.lv.dim, source);
+                assert_eq!(rows(lp), before);
+                assert_eq!(lp.common.lv.persist.transient, HashSet::from([rider]));
+                assert_eq!(
+                    lp.common
+                        .lv
+                        .persist
+                        .live
+                        .iter()
+                        .map(|entry| entry.0)
+                        .collect::<Vec<_>>(),
+                    [unrelated]
+                );
+            })
         });
     }
 }

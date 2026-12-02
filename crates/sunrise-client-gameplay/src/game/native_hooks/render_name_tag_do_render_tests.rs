@@ -58,8 +58,8 @@ impl Hooks for Silent {
 
 /// A mannequin named "Bob" in view, whose tag has two lines: its description (the score line)
 /// and its name.
-fn add_bob(game: &mut ClientGame<'_>) {
-    game.lv.entities.mobs.clear();
+fn add_bob(game: &mut ClientGame<'_>, lp: &mut crate::game::ClientTurn) {
+    lp.common.lv.entities.mobs.clear();
     let kind = game
         .res
         .mob_types()
@@ -70,17 +70,17 @@ fn add_bob(game: &mut ClientGame<'_>) {
     let mut bob = sunrise_client::mobs::Mob::new(77, kind, at, 0.0);
     bob.custom_name = Some("Bob".into());
     bob.name_visible = true;
-    game.lv.entities.mobs.push(bob);
+    lp.common.lv.entities.mobs.push(bob);
 }
 
 /// One frame's name tags: the depth-tested vertices and the see-through ones, as bytes.
-fn tags(game: &mut ClientGame<'_>) -> (Vec<u8>, Vec<u8>) {
-    game.prepare_entity_culling();
-    game.mob_geometry(CAMERA, 1.0, &mut Vec::new());
+fn tags(game: &mut ClientGame<'_>, lp: &mut crate::game::ClientTurn) -> (Vec<u8>, Vec<u8>) {
+    game.prepare_entity_culling(lp);
+    game.mob_geometry(lp, CAMERA, 1.0, &mut Vec::new());
     let (mut out, mut see_through) = (Vec::<Vertex>::new(), Vec::<Vertex>::new());
     let mut collector = std::mem::take(&mut game.client.see_through_collector);
     collector.clear();
-    game.name_tag_geometry(CAMERA, 1.0, &mut out, &mut collector);
+    game.name_tag_geometry(lp, CAMERA, 1.0, &mut out, &mut collector);
     collector.flush(&mut see_through);
     game.client.see_through_collector = collector;
     let bytes = |v: &[Vertex]| bytemuck::cast_slice::<Vertex, u8>(v).to_vec();
@@ -94,8 +94,10 @@ fn name_tag_lines_are_asked_in_order_and_draw_as_before_unless_canceled() {
     let silent = vec![mod_api::ModEntry::new("tags", Box::new(Silent))];
     mod_platform::testing::with_mods(silent.into(), || {
         with_client_game(|game| {
-            add_bob(game);
-            vanilla = Some(tags(game));
+            game.with_here(|game, lp| {
+                add_bob(game, lp);
+                vanilla = Some(tags(game, lp));
+            })
         })
     });
     let (out, see_through) = vanilla.unwrap();
@@ -107,10 +109,10 @@ fn name_tag_lines_are_asked_in_order_and_draw_as_before_unless_canceled() {
         Box::new(Listener(script.clone())),
     )];
     mod_platform::testing::with_mods(mods.into(), || {
-        with_client_game(|game| {
-            add_bob(game);
+        with_client_game(|game| game.with_here(|game, lp| {
+            add_bob(game, lp);
             assert_eq!(
-                tags(game),
+                tags(game, lp),
                 (out.clone(), see_through.clone()),
                 "a listener that only reads"
             );
@@ -133,7 +135,7 @@ fn name_tag_lines_are_asked_in_order_and_draw_as_before_unless_canceled() {
 
             // The score line canceled: the name alone, where it was.
             script.lock().unwrap().cancel = Some(NameTagLine::Score);
-            let (name, name_see_through) = tags(game);
+            let (name, name_see_through) = tags(game, lp);
             assert!(!name.is_empty() && name.len() < out.len());
             assert!(out.ends_with(&name), "the name keeps its lift");
             assert!(see_through.ends_with(&name_see_through));
@@ -144,8 +146,8 @@ fn name_tag_lines_are_asked_in_order_and_draw_as_before_unless_canceled() {
                 script.cancel = Some(NameTagLine::Name);
                 script.draw = true;
             }
-            let (drawn, _) = tags(game);
+            let (drawn, _) = tags(game, lp);
             assert_eq!(drawn.len(), out.len() - name.len() + 4 * size);
-        })
+        }))
     });
 }

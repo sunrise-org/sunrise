@@ -8,8 +8,8 @@ impl crate::game::ServerGame<'_> {
     }
 
     #[cfg(any(test, feature = "test-support"))]
-    pub fn test_native_world_save_start(&mut self, wait: bool) {
-        self.native_world_save_start(wait);
+    pub fn test_native_world_save_start(&mut self, lp: &mut crate::game::server_side::ServerTurn, wait: bool) {
+        self.native_world_save_start(lp, wait);
     }
 
     /// `WorldlyContainer.canTakeItemThroughFace` for a block entity's subscribed part: whether

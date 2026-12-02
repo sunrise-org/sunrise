@@ -17,13 +17,15 @@ fn game_with_player<'a>(
 ) -> crate::game::game_tests::tests::TestServerGame<'a> {
     let mut fixture = crate::game::game_tests::tests::server_game(resources);
     let game = fixture.game_mut();
-    game.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-        game.motion,
-        Vec3::new(4.5, 200.0, 4.5),
-    )));
-    game.build_registries();
-    game.set_allow_commands(true);
-    assert!(game.run_command("forceload add 0 0"));
+    game.with_turn(|game, lp| {
+        lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+            game.motion,
+            Vec3::new(4.5, 200.0, 4.5),
+        )));
+        game.build_registries();
+        game.set_allow_commands(true);
+        assert!(game.run_command(lp, "forceload add 0 0"));
+    });
     fixture
 }
 
@@ -50,65 +52,68 @@ fn a_saddle_or_body_item_needs_a_mob_that_can_use_the_slot() {
             let mut resources = None;
             let mut fixture = game_with_player(&mut resources);
             let game = fixture.game_mut();
-            for (n, (mob, nbt, slot, item, takes)) in [
-                ("pig", "Age:-24000", "saddle", "saddle", false),
-                ("pig", "", "saddle", "saddle", true),
-                ("strider", "Age:-24000", "saddle", "saddle", false),
-                ("strider", "", "saddle", "saddle", true),
-                ("donkey", "", "saddle", "saddle", false),
-                ("donkey", "Tame:1b,Age:-24000", "saddle", "saddle", false),
-                ("donkey", "Tame:1b", "saddle", "saddle", true),
-                ("horse", "", "saddle", "saddle", true),
-                ("zombie_horse", "Age:-24000", "saddle", "saddle", true),
-                // Not in #can_equip_saddle, which the command does not ask.
-                ("llama", "", "saddle", "saddle", true),
-                ("happy_ghast", "Age:-24000", "body", "white_harness", false),
-                ("happy_ghast", "", "body", "white_harness", true),
-                ("sulfur_cube", "Age:-24000", "body", "wolf_armor", false),
-                ("sulfur_cube", "", "body", "wolf_armor", true),
-                ("sulfur_cube", "Age:-24000", "body", "stone", true),
-                ("sulfur_cube", "", "saddle", "stone", false),
-                ("sulfur_cube", "", "saddle", "saddle", true),
-                // Swallowable stone made a saddle: a body item on a cube only.
-                ("sulfur_cube", "", "saddle", SADDLE_STONE, false),
-                ("zombie", "", "saddle", SADDLE_STONE, true),
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                let n = n as i32 + 1;
-                let uuid = format!("0000015d-0000-0000-0000-{n:012x}");
-                let sep = if nbt.is_empty() { "" } else { "," };
-                assert!(game.run_command(&format!(
-                    "summon {mob} 4.5 200 4.5 {{UUID:[I;349,0,0,{n}],NoAI:1b,NoGravity:1b,Silent:1b{sep}{nbt}}}"
-                )));
-                let id = game
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| game.lv.persist.uuid_of(m.core.id) == Some([349, 0, 0, n]))
-                    .unwrap()
-                    .core
-                    .id;
-                let name = if slot == "body" {
-                    "armor.body"
-                } else {
-                    "saddle"
-                };
-                let ran =
-                    game.run_command(&format!("item replace entity {uuid} {name} with {item}"));
-                let held = game.slot_get(&Slot::Mob(id, slot)).map(|s| s.item);
-                let case = format!("{mob} {{{nbt}}} {name} {item}");
-                assert_eq!(ran, takes, "{case}");
-                assert_eq!(
-                    held.as_deref(),
-                    takes
-                        .then(|| format!("minecraft:{}", item.split('[').next().unwrap()))
-                        .as_deref(),
-                    "{case}"
-                );
-            }
+            game.with_turn(|game, lp| {
+                for (n, (mob, nbt, slot, item, takes)) in [
+                    ("pig", "Age:-24000", "saddle", "saddle", false),
+                    ("pig", "", "saddle", "saddle", true),
+                    ("strider", "Age:-24000", "saddle", "saddle", false),
+                    ("strider", "", "saddle", "saddle", true),
+                    ("donkey", "", "saddle", "saddle", false),
+                    ("donkey", "Tame:1b,Age:-24000", "saddle", "saddle", false),
+                    ("donkey", "Tame:1b", "saddle", "saddle", true),
+                    ("horse", "", "saddle", "saddle", true),
+                    ("zombie_horse", "Age:-24000", "saddle", "saddle", true),
+                    // Not in #can_equip_saddle, which the command does not ask.
+                    ("llama", "", "saddle", "saddle", true),
+                    ("happy_ghast", "Age:-24000", "body", "white_harness", false),
+                    ("happy_ghast", "", "body", "white_harness", true),
+                    ("sulfur_cube", "Age:-24000", "body", "wolf_armor", false),
+                    ("sulfur_cube", "", "body", "wolf_armor", true),
+                    ("sulfur_cube", "Age:-24000", "body", "stone", true),
+                    ("sulfur_cube", "", "saddle", "stone", false),
+                    ("sulfur_cube", "", "saddle", "saddle", true),
+                    // Swallowable stone made a saddle: a body item on a cube only.
+                    ("sulfur_cube", "", "saddle", SADDLE_STONE, false),
+                    ("zombie", "", "saddle", SADDLE_STONE, true),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    let n = n as i32 + 1;
+                    let uuid = format!("0000015d-0000-0000-0000-{n:012x}");
+                    let sep = if nbt.is_empty() { "" } else { "," };
+                    assert!(game.run_command(lp, &format!(
+                        "summon {mob} 4.5 200 4.5 {{UUID:[I;349,0,0,{n}],NoAI:1b,NoGravity:1b,Silent:1b{sep}{nbt}}}"
+                    )));
+                    let id = lp
+                        .common
+                        .lv
+                        .entities
+                        .mobs
+                        .iter()
+                        .find(|m| lp.common.lv.persist.uuid_of(m.core.id) == Some([349, 0, 0, n]))
+                        .unwrap()
+                        .core
+                        .id;
+                    let name = if slot == "body" {
+                        "armor.body"
+                    } else {
+                        "saddle"
+                    };
+                    let ran =
+                        game.run_command(lp, &format!("item replace entity {uuid} {name} with {item}"));
+                    let held = game.slot_get(lp, &Slot::Mob(id, slot)).map(|s| s.item);
+                    let case = format!("{mob} {{{nbt}}} {name} {item}");
+                    assert_eq!(ran, takes, "{case}");
+                    assert_eq!(
+                        held.as_deref(),
+                        takes
+                            .then(|| format!("minecraft:{}", item.split('[').next().unwrap()))
+                            .as_deref(),
+                        "{case}"
+                    );
+                }
+            });
         },
     );
 }
@@ -131,37 +136,41 @@ fn a_players_body_and_saddle_take_only_their_own_items() {
             let mut resources = None;
             let mut fixture = game_with_player(&mut resources);
             let game = fixture.game_mut();
-            let held = |game: &mut crate::game::ServerGame<'_>, slot| {
-                game.slot_get(&Slot::Equipment(slot)).map(|s| s.item)
-            };
-            for (name, slot, item, takes, after) in [
-                ("armor.body", BODY, "stone", false, None),
-                ("saddle", SADDLE, "stone", false, None),
-                ("armor.body", BODY, "saddle", false, None),
-                ("saddle", SADDLE, "wolf_armor", false, None),
-                (
-                    "armor.body",
-                    BODY,
-                    "wolf_armor",
-                    true,
-                    Some("minecraft:wolf_armor"),
-                ),
-                ("saddle", SADDLE, "saddle", true, Some("minecraft:saddle")),
-                // A refused stack leaves what the slot held.
-                (
-                    "armor.body",
-                    BODY,
-                    "stone",
-                    false,
-                    Some("minecraft:wolf_armor"),
-                ),
-                ("armor.body", BODY, "air", true, None),
-            ] {
-                let ran = game.run_command(&format!("item replace entity @s {name} with {item}"));
-                let case = format!("{name} {item}");
-                assert_eq!(ran, takes, "{case}");
-                assert_eq!(held(&mut *game, slot).as_deref(), after, "{case}");
-            }
+            game.with_turn(|game, lp| {
+                let held = |game: &mut crate::game::ServerGame<'_>,
+                            lp: &mut crate::game::server_side::ServerTurn,
+                            slot| {
+                    game.slot_get(lp, &Slot::Equipment(slot)).map(|s| s.item)
+                };
+                for (name, slot, item, takes, after) in [
+                    ("armor.body", BODY, "stone", false, None),
+                    ("saddle", SADDLE, "stone", false, None),
+                    ("armor.body", BODY, "saddle", false, None),
+                    ("saddle", SADDLE, "wolf_armor", false, None),
+                    (
+                        "armor.body",
+                        BODY,
+                        "wolf_armor",
+                        true,
+                        Some("minecraft:wolf_armor"),
+                    ),
+                    ("saddle", SADDLE, "saddle", true, Some("minecraft:saddle")),
+                    // A refused stack leaves what the slot held.
+                    (
+                        "armor.body",
+                        BODY,
+                        "stone",
+                        false,
+                        Some("minecraft:wolf_armor"),
+                    ),
+                    ("armor.body", BODY, "air", true, None),
+                ] {
+                    let ran = game.run_command(lp, &format!("item replace entity @s {name} with {item}"));
+                    let case = format!("{name} {item}");
+                    assert_eq!(ran, takes, "{case}");
+                    assert_eq!(held(&mut *game, lp, slot).as_deref(), after, "{case}");
+                }
+            });
         },
     );
 }

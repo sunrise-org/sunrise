@@ -878,8 +878,8 @@ pub mod audience_tests {
     use sunrise_protocol::packets::configuration::ClientInformation;
     use sunrise_sim::lan::{Joined, NetConfig, PlayerSender, guest::Guest, hub::HubConfig};
 
-    pub fn add_real_and_fake(game: &mut crate::game::ServerGame<'_>) {
-        game.pl.player = None;
+    pub fn add_real_and_fake(game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn) {
+        lp.common.pl.player = None;
         let config = HubConfig {
             default_game_mode: 0,
             guest_commands: false,
@@ -896,6 +896,7 @@ pub mod audience_tests {
             level_seeds: Default::default(),
         };
         game.lan_host(
+            lp,
             super::super::lan::LanSettings {
                 port: 0,
                 guest_commands: false,
@@ -933,8 +934,9 @@ pub mod audience_tests {
         // The real guest took entity id 1: the fake made next takes the one after it.
         game.server.next_entity = game.server.next_entity.max(1);
         use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
-        let level = game.level(game.lv.dim.id()).unwrap();
-        game.fake_player(level, 2, "fake").unwrap();
+        let dim = lp.common.lv.dim.id();
+        let level = game.level(lp, dim).unwrap();
+        game.fake_player(lp, level, 2, "fake").unwrap();
         let guests = &mut game.server.lan.as_mut().unwrap().hub.guests;
         let index = guests.iter().position(|g| g.uuid == 2).unwrap();
         guests.update(index, |g| g.position = [0.0, 100.0, 0.0]);

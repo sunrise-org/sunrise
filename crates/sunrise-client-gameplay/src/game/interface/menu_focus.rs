@@ -1186,8 +1186,12 @@ impl crate::game::ClientGame<'_> {
     }
 
     #[cfg(any(test, feature = "test-support"))]
-    pub fn test_menu_focus_frame(&mut self, event_loop: &dyn EventLoopCtl) {
-        self.menu_focus_frame(event_loop);
+    pub fn test_menu_focus_frame(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        event_loop: &dyn EventLoopCtl,
+    ) {
+        self.menu_focus_frame(lp, event_loop);
     }
 
     /// Once per event-loop iteration: maintain keyboard focus across frames,

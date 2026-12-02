@@ -180,14 +180,14 @@ mod tests {
     #[test]
     #[ignore = "daily"]
     fn an_overflowing_item_is_refused_and_leaves_the_batch_as_it_was() {
-        super::super::native_entity_refs::tests::with_client_game(|game| {
+        super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
             let stack = mod_api::ItemStack::new(
                 mod_api::__private::item_key("minecraft:diamond_sword").unwrap(),
                 1,
             )
             .unwrap();
             let mut batch = HudBatch::scratch([320, 240]);
-            let mut draw = GameDrawContext::new(game, &mut batch);
+            let mut draw = GameDrawContext::new(lp, game, &mut batch);
             let view = Gui3dView::new([40.0, 30.0], 16.0, IDENTITY_TRANSFORM);
             draw.model_3d(Gui3dSubject::Item(&stack), view).unwrap();
             let (vertices, blends) = (draw.surface.vertices.len(), draw.surface.blends.len());
@@ -205,15 +205,15 @@ mod tests {
                 (draw.surface.vertices.len(), draw.surface.blends.len()),
                 (vertices, blends)
             );
-        });
+        }));
     }
 
     #[test]
     #[ignore = "daily"]
     fn air_stack_is_noop_and_unknown_item_is_refused() {
-        super::super::native_entity_refs::tests::with_client_game(|game| {
+        super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
             let mut batch = HudBatch::scratch([320, 240]);
-            let mut draw = GameDrawContext::new(game, &mut batch);
+            let mut draw = GameDrawContext::new(lp, game, &mut batch);
             let view = Gui3dView::new([40.0, 30.0], 16.0, IDENTITY_TRANSFORM);
 
             let air =
@@ -260,6 +260,6 @@ mod tests {
             );
             assert!(draw.surface.vertices.is_empty());
             assert!(draw.surface.blends.is_empty());
-        });
+        }));
     }
 }

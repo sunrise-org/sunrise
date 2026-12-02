@@ -388,8 +388,8 @@ impl crate::game::ServerGame<'_> {
     }
     #[cfg(any(test, feature = "test-support"))]
     #[inline(always)]
-    pub fn resolve_block_paths(&self) {
-        self.server_resolve_block_paths();
+    pub fn resolve_block_paths(&self, lp: &crate::game::server_side::ServerTurn) {
+        self.server_resolve_block_paths(lp);
     }
     #[inline(always)]
     pub(in crate::game) fn server_acting_player_uuid(&self, lp: &crate::game::server_side::ServerTurn) -> Option<u128> {

@@ -740,9 +740,9 @@ impl ClientGame<'_> {
 
     /// `camera.entity().isSpectator()`: for lava and powdered-snow fog (`setupFog`).
     #[cfg(any(test, feature = "test-support"))]
-    pub fn camera_entity_is_spectator(&self) -> bool {
-        self.camera_subject()
-            .map_or_else(|| self.own_player_is_spectator(), |c| c.is_spectator)
+    pub fn camera_entity_is_spectator(&self, lp: &crate::game::ClientTurn) -> bool {
+        self.camera_subject(lp)
+            .map_or_else(|| self.own_player_is_spectator(lp), |c| c.is_spectator)
     }
 
     /// `Camera.getCameraEntityPartialTicks`: `1.0` when frozen unless player or player-ridden.
@@ -756,9 +756,9 @@ impl ClientGame<'_> {
 
     /// `GameRenderer.shouldRenderBlockOutline`: player camera entity, HUD shown, and build or target gate.
     #[cfg(any(test, feature = "test-support"))]
-    pub fn should_render_block_outline(&self) -> bool {
-        let hit = (!self.entity_targeted()).then(|| self.pick()).flatten();
-        self.should_render_block_outline_for_hit(hit.as_ref())
+    pub fn should_render_block_outline(&self, lp: &mut crate::game::ClientTurn) -> bool {
+        let hit = (!self.entity_targeted(lp)).then(|| self.pick(lp)).flatten();
+        self.should_render_block_outline_for_hit(lp, hit.as_ref())
     }
 
     /// Block hit eligible for outline rendering before mod highlight cancellation.
@@ -825,8 +825,8 @@ impl ClientGame<'_> {
 
     #[cfg(any(test, feature = "test-support"))]
     #[inline(always)]
-    pub fn test_visual_camera_position(&self) -> Option<[f64; 3]> {
-        self.visual_camera_position()
+    pub fn test_visual_camera_position(&self, lp: &crate::game::ClientTurn) -> Option<[f64; 3]> {
+        self.visual_camera_position(lp)
     }
 
     /// Camera entity feet position (`cameraEntity.position()`).
@@ -1886,48 +1886,50 @@ mod fog_blend_tests {
     #[ignore = "daily"]
     fn a_removed_cameras_darkness_factor_stays_where_vanilla_left_it() {
         with_client_game(|game| {
-            let _server = logged_client(game);
-            add_entity(game, 31, "minecraft:cow");
-            game.remote_set_camera(31);
-            let mob = game
-                .lv
-                .entities
-                .mobs
-                .iter_mut()
-                .find(|m| m.core.id == 31)
+            game.with_here(|game, lp| {
+                let _server = logged_client(game, lp);
+                add_entity(game, lp, 31, "minecraft:cow");
+                game.remote_set_camera(lp, 31);
+                let mob = lp.common
+                    .lv
+                    .entities
+                    .mobs
+                    .iter_mut()
+                    .find(|m| m.core.id == 31)
+                    .unwrap();
+                mob.extra
+                    .client_effects
+                    .list
+                    .push(sunrise_level::effects::EffectInstance::new(
+                        "darkness", 200, 0,
+                    ));
+                mob.extra.darkness_blend = (0.25, 0.75);
+                let before =
+                    CameraFogEffects::from_effects(&mob.extra.client_effects, mob.extra.darkness_blend);
+                assert_eq!(before.darkness_at(0.0), Some(0.25));
+                assert_eq!(before.darkness_at(0.5), Some(0.5));
+                game.handle_packet(lp,
+                    sunrise_protocol::packets::play::Clientbound::RemoveEntities(
+                        sunrise_protocol::packets::play::RemoveEntities { ids: vec![31] },
+                    ),
+                )
                 .unwrap();
-            mob.extra
-                .client_effects
-                .list
-                .push(sunrise_level::effects::EffectInstance::new(
-                    "darkness", 200, 0,
-                ));
-            mob.extra.darkness_blend = (0.25, 0.75);
-            let before =
-                CameraFogEffects::from_effects(&mob.extra.client_effects, mob.extra.darkness_blend);
-            assert_eq!(before.darkness_at(0.0), Some(0.25));
-            assert_eq!(before.darkness_at(0.5), Some(0.5));
-            game.handle_packet(
-                sunrise_protocol::packets::play::Clientbound::RemoveEntities(
-                    sunrise_protocol::packets::play::RemoveEntities { ids: vec![31] },
-                ),
-            )
-            .unwrap();
-            let detached = game
-                .client
-                .remote
-                .as_ref()
-                .unwrap()
-                .detached_camera
-                .as_ref()
-                .expect("the removed camera is retained");
-            let fog = detached.fog_effects;
-            for partial in [0.0, 0.25, 0.5, 1.0] {
-                assert_eq!(fog.darkness_at(partial), Some(0.75), "partial {partial}");
-            }
-            // The live snapshot before removal shows the interpolation the
-            // detached one no longer follows.
-            assert_eq!(before.darkness_at(1.0), Some(0.75));
+                let detached = game
+                    .client
+                    .remote
+                    .as_ref()
+                    .unwrap()
+                    .detached_camera
+                    .as_ref()
+                    .expect("the removed camera is retained");
+                let fog = detached.fog_effects;
+                for partial in [0.0, 0.25, 0.5, 1.0] {
+                    assert_eq!(fog.darkness_at(partial), Some(0.75), "partial {partial}");
+                }
+                // The live snapshot before removal shows the interpolation the
+                // detached one no longer follows.
+                assert_eq!(before.darkness_at(1.0), Some(0.75));
+            });
         });
     }
 
@@ -1938,29 +1940,35 @@ mod fog_blend_tests {
     #[ignore = "daily"]
     fn the_shader_packs_night_vision_value_matches_vanilla_flicker() {
         with_client_game(|game| {
-            let _server = logged_client(game);
-            game.common
-                .pl
-                .potion_effects
-                .list
-                .push(sunrise_level::effects::EffectInstance::new(
-                    "night_vision",
-                    200,
-                    0,
-                ));
-            let value = game.night_vision_intensity(0.25);
-            // 0.7 + sin((200 - 0.25) * PI * 0.2) * 0.3 in f32.
-            assert_eq!(value.to_bits(), f32::from_bits(1_059_532_405).to_bits());
-            game.common.pl.potion_effects.list[0].duration = -1;
-            assert_eq!(game.night_vision_intensity(0.25), 1.0);
-            game.common.pl.potion_effects.list[0].duration = -2;
-            let negative = game.night_vision_intensity(0.25);
-            assert_ne!(negative, 1.0, "-2 is not infinite");
-            assert_eq!(negative.to_bits(), f32::from_bits(1_053_733_188).to_bits());
+            game.with_here(|game, lp| {
+                let _server = logged_client(game, lp);
+                lp.common.pl
+                    .potion_effects
+                    .list
+                    .push(sunrise_level::effects::EffectInstance::new(
+                        "night_vision",
+                        200,
+                        0,
+                    ));
+                let value = game.night_vision_intensity(lp, 0.25);
+                // 0.7 + sin((200 - 0.25) * PI * 0.2) * 0.3 in f32.
+                assert_eq!(value.to_bits(), f32::from_bits(1_059_532_405).to_bits());
+                lp.common.pl.potion_effects.list[0].duration = -1;
+                assert_eq!(game.night_vision_intensity(lp, 0.25), 1.0);
+                lp.common.pl.potion_effects.list[0].duration = -2;
+                let negative = game.night_vision_intensity(lp, 0.25);
+                assert_ne!(negative, 1.0, "-2 is not infinite");
+                assert_eq!(negative.to_bits(), f32::from_bits(1_053_733_188).to_bits());
+            });
         });
     }
 
-    fn add_entity(game: &mut crate::game::ClientGame<'_>, id: i32, kind: &str) {
+    fn add_entity(
+        game: &mut crate::game::ClientGame<'_>,
+        lp: &mut crate::game::ClientTurn,
+        id: i32,
+        kind: &str,
+    ) {
         use sunrise_protocol::packets::play::{self, Clientbound as C};
         let kind = game
             .client
@@ -1972,7 +1980,7 @@ mod fog_blend_tests {
             .unwrap()
             .id(kind)
             .unwrap();
-        game.handle_packet(C::AddEntity(play::AddEntity {
+        game.handle_packet(lp, C::AddEntity(play::AddEntity {
             id,
             uuid: id as u128,
             kind,

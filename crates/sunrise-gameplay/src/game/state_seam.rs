@@ -114,8 +114,8 @@ impl ActorInLevel {
 
     #[cfg(test)]
     #[inline(always)]
-    fn view_at<'a>(self, game: &'a ServerGame<'_>, index: usize) -> Option<PlayerView<'a>> {
-        (self.live_slot(game)? == index).then_some(())?;
+    fn view_at<'a>(self, lp: &crate::game::server_side::ServerTurn, game: &'a ServerGame<'_>, index: usize) -> Option<PlayerView<'a>> {
+        (self.live_slot(lp, game)? == index).then_some(())?;
         self.player.view_at(game, index)
     }
 

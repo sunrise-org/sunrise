@@ -280,14 +280,19 @@ impl ServerGame<'_> {
     #[cfg(any(test, feature = "test-support"))]
     pub fn test_begin_server_control_save(
         &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         all: bool,
         reply: std::sync::mpsc::Sender<String>,
     ) -> Result<ClosingSave> {
-        self.begin_server_control_save(all, reply)
+        self.begin_server_control_save(lp, all, reply)
     }
 
     #[cfg(any(test, feature = "test-support"))]
-    pub fn test_poll_server_closing_save(&mut self, save: &mut ClosingSave) -> Result<bool> {
-        self.poll_server_closing_save(save)
+    pub fn test_poll_server_closing_save(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        save: &mut ClosingSave,
+    ) -> Result<bool> {
+        self.poll_server_closing_save(lp, save)
     }
 }

@@ -288,6 +288,13 @@ mod tests {
     use std::sync::{Arc, Mutex};
     use sunrise_core::identifier::Identifier;
 
+    fn client_at<'a, 'g>(
+        game: &'a mut crate::game::ClientGame<'g>,
+        lp: &'a mut crate::game::ClientTurn,
+    ) -> crate::game::client_side::ClientAt<'a, 'g> {
+        crate::game::client_side::ClientAt { g: game, lp }
+    }
+
     /// From a screen hook's read-only host: queues sounds to stop, fade and keep waiting.
     struct Player(Arc<Mutex<Vec<SoundRef>>>);
     #[mod_api::__subscriptions]
@@ -363,13 +370,13 @@ mod tests {
         let mods: mod_api::Mods =
             vec![ModEntry::new("player", Box::new(Player(Arc::clone(&kept))))].into();
         with_mods(mods, || {
-            super::super::native_entity_refs::tests::with_client_game(|game| {
-                game.native_render_gui_pre(&mut false);
+            super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
+                game.native_render_gui_pre(lp, &mut false);
                 let [stopped, faded, delayed] = kept.lock().unwrap()[..] else {
                     panic!("three handles");
                 };
                 assert_ne!(stopped, faded, "a handle per play");
-                game.tick_sound_engine();
+                game.tick_sound_engine(lp);
                 assert!(game.client.mod_sounds.queued.borrow().is_empty());
                 assert_eq!(game.sound_state(stopped), Some(SoundState::Stopped));
                 assert!(
@@ -406,7 +413,7 @@ mod tests {
                         .is_none()
                 );
                 assert!(game.sound_events().is_empty());
-            });
+            }));
         });
     }
 
@@ -427,13 +434,13 @@ mod tests {
     #[test]
     #[ignore = "daily"]
     fn stopped_and_level_cleared_plays_never_reach_the_engine() {
-        super::super::native_entity_refs::tests::with_client_game(|game| {
+        super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
             game.client.audio.0.heard.clear();
             let harp = "minecraft:block.note_block.harp";
             let bell = "minecraft:block.note_block.bell";
             let stopped = game.play_local_sound(&SoundPlay::ui(harp), 0).unwrap();
             assert!(game.sound_stop(stopped));
-            game.tick_sound_engine();
+            game.tick_sound_engine(lp);
             assert!(
                 !game.client.audio.0.heard.contains_key(harp),
                 "stopped before the update"
@@ -445,7 +452,7 @@ mod tests {
             game.stop_sounds_for_new_level();
             assert_eq!(game.sound_state(queued), Some(SoundState::Stopped));
             assert!(!game.sound_stop(queued), "already over");
-            game.tick_sound_engine();
+            game.tick_sound_engine(lp);
             assert!(
                 !game.client.audio.0.heard.contains_key(bell),
                 "cleared with the level"
@@ -453,7 +460,7 @@ mod tests {
 
             let next = game.play_local_sound(&SoundPlay::ui(harp), 0).unwrap();
             assert!(next != stopped && next != queued, "a new handle");
-        });
+        }));
     }
 
     /// `LevelRef::with_random` on a `ClientHost` lends `ClientLevel.random` (`Particles::level_random`)
@@ -473,18 +480,18 @@ mod tests {
         use sunrise_core::random::{LegacyRandom, RandomSource as _};
         use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
 
-        super::super::native_entity_refs::tests::with_client_game(|game| {
+        super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
             // Before login there is no loaded client level, so with_random declines.
-            let unlogged_level = LevelRef::new(WorldEpoch::new(0), game.common.lv.dim.key());
+            let unlogged_level = LevelRef::new(WorldEpoch::new(0), lp.common.lv.dim.key());
             let mut called = false;
             {
-                let host: &mut dyn ClientHost = &mut *game;
+                let host: &mut dyn ClientHost = &mut client_at(game, lp);
                 assert_eq!(unlogged_level.with_random(host, |_| called = true), None);
             }
             assert!(!called, "declined before login without running draw");
 
-            let _server = super::super::native_client_session::tests::logged_client(game);
-            game.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+            let _server = super::super::native_client_session::tests::logged_client(game, lp);
+            lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
                 game.common.motion,
                 sunrise_core::geometry::Vec3::new(1.0, 64.0, 1.0),
             )));
@@ -526,7 +533,7 @@ mod tests {
             };
             let foreign = LevelRef::new(level.epoch(), other_dim);
             {
-                let host: &mut dyn ClientHost = &mut *game;
+                let host: &mut dyn ClientHost = &mut client_at(game, lp);
                 assert_eq!(stale.with_random(host, |_| panic!("stale lent")), None);
                 assert_eq!(foreign.with_random(host, |_| panic!("foreign lent")), None);
             }
@@ -535,7 +542,7 @@ mod tests {
             //    play_local_sound draws nextLong at the call (before a subsequent draw in the
             //    same tick), matching vanilla BundleItem.playInsertSound -> ClientLevel.playLocalSound.
             let (pitch1, after1, handle1) = {
-                let host: &mut dyn ClientHost = &mut *game;
+                let host: &mut dyn ClientHost = &mut client_at(game, lp);
                 let pitch = 0.8 + level.with_random(host, |rng| rng.next_float()).unwrap() * 0.4;
                 let play = SoundPlay::at(
                     "minecraft:item.bundle.insert",
@@ -555,7 +562,7 @@ mod tests {
                 expected.next_int(),
                 "play_local_sound drew its seed at the call, before the next draw"
             );
-            game.tick_sound_engine();
+            game.tick_sound_engine(lp);
             let inst1 = game.client.mod_sounds.started[&handle1.fields().id];
             let sound1 = game
                 .client
@@ -573,7 +580,8 @@ mod tests {
             // 2. Mod bundle insert via HostSide::Client drawing both pitch and seed explicitly,
             //    then playing with SoundPlay::with_seed: play_local_sound draws nothing extra.
             let (pitch2, seed2, handle2) = {
-                let mut side = HostSide::Client(&mut *game);
+                let mut at = client_at(game, lp);
+                let mut side = HostSide::Client(&mut at);
                 let (pitch, seed) = level
                     .with_random(&mut side, |rng| {
                         (0.8 + rng.next_float() * 0.4, rng.next_long())
@@ -595,7 +603,7 @@ mod tests {
             };
             assert_eq!(pitch2, 0.8 + expected.next_float() * 0.4);
             assert_eq!(seed2, expected.next_long());
-            game.tick_sound_engine();
+            game.tick_sound_engine(lp);
             let inst2 = game.client.mod_sounds.started[&handle2.fields().id];
             let sound2 = game
                 .client
@@ -612,7 +620,7 @@ mod tests {
 
             // 3. Unseeded UI play and refused positional play do not advance ClientLevel.random.
             {
-                let host: &mut dyn ClientHost = &mut *game;
+                let host: &mut dyn ClientHost = &mut client_at(game, lp);
                 let _ = host
                     .play_local_sound(&SoundPlay::ui("minecraft:item.bundle.insert"), 0)
                     .unwrap();
@@ -632,7 +640,7 @@ mod tests {
 
             // 4. Vanilla client bundle insert (`player_menu_sound`) draws pitch then seed from
             //    the same ClientLevel.random stream in the same order.
-            game.player_menu_sound(sunrise_items::bundle::INSERT);
+            game.player_menu_sound(lp, sunrise_items::bundle::INSERT);
             let _ = expected.next_float();
             let _ = expected.next_long();
             assert_eq!(
@@ -645,7 +653,7 @@ mod tests {
             //    made before a panic stay in the stream.
             game.lend_client_level_random(|game, part_rng| {
                 assert_eq!(part_rng.next_int(), expected.next_int());
-                let host: &mut dyn ClientHost = &mut *game;
+                let host: &mut dyn ClientHost = &mut client_at(game, lp);
                 assert_eq!(
                     level.with_random(host, |rng| rng.next_long()),
                     Some(expected.next_long())
@@ -653,7 +661,7 @@ mod tests {
                 assert_eq!(part_rng.next_float(), expected.next_float());
             });
             let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                let host: &mut dyn ClientHost = &mut *game;
+                let host: &mut dyn ClientHost = &mut client_at(game, lp);
                 let _ = level.with_random(host, |rng| {
                     let _ = rng.next_long();
                     panic!("draw unwinds");
@@ -666,7 +674,7 @@ mod tests {
                 expected.next_long(),
                 "draws before unwind stay in ClientLevel.random"
             );
-        });
+        }));
     }
 
     /// `Level.playSound(Entity, ...)` paths on the client (`client_play_player_bound_sound`,
@@ -685,9 +693,9 @@ mod tests {
         use sunrise_sim::first_person_sim::Hand;
         use sunrise_sim::mobs::Mob;
 
-        super::super::native_entity_refs::tests::with_client_game(|game| {
-            let _server = super::super::native_client_session::tests::logged_client(game);
-            game.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+        super::super::native_entity_refs::tests::with_client_game(|game| game.with_here(|game, lp| {
+            let _server = super::super::native_client_session::tests::logged_client(game, lp);
+            lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
                 game.common.motion,
                 Vec3::new(1.0, 64.0, 1.0),
             )));
@@ -698,7 +706,7 @@ mod tests {
             let mut expected_seeds = LegacyRandom::new(0x3333_4444);
 
             // 1. Player-bound sound (`InstrumentItem.play` -> `Level.playSound(Player, Entity, ...)`).
-            game.client_play_player_bound_sound(
+            game.client_play_player_bound_sound(lp,
                 "minecraft:item.goat_horn.sound.0",
                 SoundSource::Records.index(),
                 8.0,
@@ -725,14 +733,15 @@ mod tests {
                 .get("minecraft:allay")
                 .expect("allay mob type")
                 .clone();
-            let allay_index = game.common.lv.entities.mobs.len();
-            game.common
+            let allay_index = lp.common.lv.entities.mobs.len();
+            lp.common
                 .lv
                 .entities
                 .mobs
                 .push(Mob::new(99, kind, Vec3::new(2.0, 64.0, 2.0), 0.0));
             assert!(
                 game.predict_allay_interaction(
+                    lp,
                     allay_index,
                     Hand::Main,
                     Some(ItemStack::new("minecraft:apple", 1)),
@@ -753,7 +762,7 @@ mod tests {
 
             // 3. `play_client_local_sound` (`Level.playSound(Player, ...)` — block place, sheep dye,
             //    wax/transform, door/bucket prediction, game-event sounds).
-            game.play_client_local_sound(
+            game.play_client_local_sound(lp,
                 LevelSound::new(
                     "minecraft:entity.arrow.hit_player",
                     [1.0, 65.0, 1.0],
@@ -775,7 +784,7 @@ mod tests {
             );
 
             // 4. `play_client_player_sound` (`LocalPlayer.playSound` -> `ClientLevel.playLocalSound`).
-            game.play_client_player_sound("minecraft:block.honey_block.slide", 1.0, 1.0);
+            game.play_client_player_sound(lp, "minecraft:block.honey_block.slide", 1.0, 1.0);
             let _ = expected_level.next_long();
             assert_eq!(
                 game.client.particles.0.level_random().state(),
@@ -787,6 +796,6 @@ mod tests {
                 expected_seeds.state(),
                 "play_client_player_sound leaves soundSeedGenerator untouched"
             );
-        });
+        }));
     }
 }

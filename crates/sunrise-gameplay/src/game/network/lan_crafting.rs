@@ -2227,7 +2227,7 @@ impl<'g> crate::game::ServerGame<'g> {
     /// hub sends the tick's slot changes, so a tab the player picked or a
     /// chest placed or broken shows in the same tick.
     #[cfg(any(test, feature = "test-support"))]
-    pub fn lan_menu_links_tick(&mut self) {
+    pub fn lan_menu_links_tick(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         if !mod_api::__private::listened(mod_api::HookId::MenuLinks) {
             return;
         }
@@ -2235,7 +2235,7 @@ impl<'g> crate::game::ServerGame<'g> {
             return;
         };
         for gi in 0..count {
-            self.lan_menu_links_tick_at(gi);
+            self.lan_menu_links_tick_at(lp, gi);
         }
     }
 
@@ -2372,12 +2372,12 @@ impl<'g> crate::game::ServerGame<'g> {
     /// player, a hopper or the mod may have changed, made again only when
     /// the grid changed.
     #[cfg(any(test, feature = "test-support"))]
-    pub fn lan_mod_crafting_tick(&mut self) {
+    pub fn lan_mod_crafting_tick(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         let Some(count) = self.server.lan.as_ref().map(|host| host.hub.guests.len()) else {
             return;
         };
         for gi in 0..count {
-            self.lan_mod_crafting_tick_at(gi);
+            self.lan_mod_crafting_tick_at(lp, gi);
         }
     }
 

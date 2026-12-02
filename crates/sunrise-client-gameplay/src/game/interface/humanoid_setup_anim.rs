@@ -219,6 +219,7 @@ mod piglin_loved_tests {
     use crate::game::native_entity_refs::tests::with_client_game;
     use std::sync::Arc;
     use sunrise_client::mobs::render::RenderDataSource;
+    use sunrise_gameplay_common::game::SideGame as _;
     use sunrise_protocol::packets::configuration::{RegistryTags, TagEntry, UpdateTags};
 
     /// A client reads `#minecraft:piglin_loved` from the server's tags (#5132): a server whose
@@ -227,9 +228,9 @@ mod piglin_loved_tests {
     #[test]
     #[ignore = "daily"]
     fn a_client_reads_piglin_loved_from_the_servers_tags() {
-        with_client_game(|game| {
+        with_client_game(|game| game.with_here(|game, lp| {
             let (pipe, _server) = sunrise_protocol::connection::Pipe::pair();
-            game.connect_local(pipe, "PiglinLoved").unwrap();
+            game.connect_local(lp, pipe, "PiglinLoved").unwrap();
             let stick = game
                 .client
                 .remote
@@ -250,11 +251,11 @@ mod piglin_loved_tests {
                     }],
                 }],
             });
-            assert!(game.piglin_loves("minecraft:stick"));
-            assert!(!game.piglin_loves("minecraft:gold_ingot"));
+            assert!(game.at_ref(lp).piglin_loves("minecraft:stick"));
+            assert!(!game.at_ref(lp).piglin_loves("minecraft:gold_ingot"));
             game.client.remote = None;
-            assert!(game.piglin_loves("minecraft:gold_ingot"));
-            assert!(!game.piglin_loves("minecraft:stick"));
-        });
+            assert!(game.at_ref(lp).piglin_loves("minecraft:gold_ingot"));
+            assert!(!game.at_ref(lp).piglin_loves("minecraft:stick"));
+        }));
     }
 }

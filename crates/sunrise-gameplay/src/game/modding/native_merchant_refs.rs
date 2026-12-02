@@ -352,20 +352,26 @@ pub mod tests {
     use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
     use sunrise_sim::mobs::Mob;
 
-    pub fn spawn(game: &mut crate::game::ServerGame<'_>, id: u32, kind: &str) -> MerchantRef {
-        if !game.common.lv.world.chunks.contains_key(&(0, 0)) {
-            game.common.lv.world.chunks.insert(
+    pub fn spawn(
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+        kind: &str,
+    ) -> MerchantRef {
+        if !lp.common.lv.world.chunks.contains_key(&(0, 0)) {
+            lp.common.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
         }
         let kind = game.res.mob_types().get(kind).unwrap().clone();
-        game.lv
+        lp.common
+            .lv
             .entities
             .mobs
             .push(Mob::new(id, kind, Vec3::ZERO, 0.0));
-        let entity = game.entity(id).unwrap();
-        game.merchant(entity).unwrap()
+        let entity = game.entity(lp, id).unwrap();
+        game.merchant(lp, entity).unwrap()
     }
 }
 
