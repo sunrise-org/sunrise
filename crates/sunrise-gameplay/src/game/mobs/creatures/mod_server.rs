@@ -7736,7 +7736,7 @@ impl crate::game::ServerGame<'_> {
         };
         let dimension = self.common.lv.dim;
         let failures = mod_api::runtime::isolated_failures();
-        let _: std::result::Result<(), ()> = self.storage_transaction(|game, _| {
+        let _: std::result::Result<(), ()> = self.storage_transaction(|game, lp, _| {
             let (mut target, _, cancel) =
                 game.native_pearl_teleport(owner, pearl.core.id, from, pearl.previous, 0.0, hit);
             if mod_api::runtime::isolated_failures() != failures {

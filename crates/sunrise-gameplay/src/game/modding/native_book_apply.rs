@@ -588,7 +588,7 @@ impl ServerGame<'_> {
         menu.reset_mod_visibility(opening.hidden.iter().copied());
         menu.set_registry_id(Some(opening.kind.id));
         let mut synced_places = false;
-        let placed = self.storage_transaction(|game, tx| {
+        let placed = self.storage_transaction(|game, lp, tx| {
             game.journal_parked_player(opening.gi);
             // Two phases. The planner first names the (slot, stack) pairs it will weigh, with no
             // host. The game then asks each backed slot's live handler what it takes of that stack

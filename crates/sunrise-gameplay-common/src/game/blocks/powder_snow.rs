@@ -57,7 +57,7 @@ impl<'__carrier, S: crate::game::SideGame<'__carrier>> cauldron::Player
     fn creative(&self) -> bool {
         self.lp.common.pl.creative
     }
-    fn hand<'a>(&mut self) -> &'a mut Option<ItemStack> {
+    fn hand(&mut self) -> &mut Option<ItemStack> {
         self.game.stack_in_mut(&mut self.lp.common, self.slot)
     }
     fn add(&mut self, stack: &mut ItemStack) -> bool {

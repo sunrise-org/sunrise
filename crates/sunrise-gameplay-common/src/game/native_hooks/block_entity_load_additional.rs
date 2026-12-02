@@ -68,7 +68,7 @@ pub trait BlockEntityLoadAdditionalGameExt1<'__sg>: crate::game::SideGame<'__sg>
             && let Some(level) = self.level(lp.common.lv.dim.id())
             && let Some((id, subject, tag)) = loaded_payload(&lp.common.lv.world, level, pos)
         {
-            let host = ReadLevel::new(lp, self, level, &lp.common.lv.world);
+            let host = ReadLevel::new(&*lp, self, level, &lp.common.lv.world);
             let access = LevelReadBlockEntityAccess {
                 world: &lp.common.lv.world,
                 host: &host,

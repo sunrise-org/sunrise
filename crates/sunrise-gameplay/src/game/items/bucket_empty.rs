@@ -33,7 +33,7 @@ impl crate::game::ServerGame<'_> {
         // The decision's preconditions: the hand's slot and its whole stack.
         let slot = self.common.held_slot();
         let held = self.common.stack_in(slot).cloned();
-        let used = self.storage_transaction(|game, _| {
+        let used = self.storage_transaction(|game, lp, _| {
             match game.native_empty_contents_event(pos, Some((clicked, face)), stack) {
                 None => return Ok(None),
                 Some(false) => return Ok(Some(UseResult::Fail)),

@@ -45,7 +45,7 @@ impl<'v, 'g, G: crate::game::SideGame<'g>> ReadLevel<'v, 'g, G> {
         self.dimension
     }
 
-    pub fn border<'a>(&self, lp: &'a crate::game::Turn<G::TurnSide>) -> &'a sunrise_level::worldborder::WorldBorder {
+    pub fn border<'a>(&'a self, lp: &'a crate::game::Turn<G::TurnSide>) -> &'a sunrise_level::worldborder::WorldBorder {
         if self.level.dimension() == self.game.native_level_key() {
             &lp.common.lv.border
         } else {
@@ -496,7 +496,7 @@ impl<'g, G: crate::game::SideGame<'g>> LevelHost for ReadLevel<'_, 'g, G> {
 
     #[inline]
     fn sky_darken(&self) -> Option<i32> {
-        self.game.level_get_sky_darken(self.lp, self.level)
+        self.game.level_get_sky_darken(&*self.lp, self.level)
     }
     #[inline]
     fn dimension(&self) -> Option<mod_api::DimensionKey> {

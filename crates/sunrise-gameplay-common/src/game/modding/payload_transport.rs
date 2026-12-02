@@ -230,24 +230,24 @@ impl<'__carrier, S: crate::game::SideGame<'__carrier>> IPayloadContext
     fn connection_type(&self) -> mod_api::ConnectionType {
         self.epoch.peer.connection_type()
     }
-    fn server_host<'a>(&mut self) -> Result<&'a mut dyn mod_api::ServerHost, PayloadContextError> {
+    fn server_host(&mut self) -> Result<&mut dyn mod_api::ServerHost, PayloadContextError> {
         if !self.epoch.active() || self.disconnect.is_some() {
             return Err(PayloadContextError::Disconnected);
         }
         if self.endpoint.side() != Side::Server {
             return Err(PayloadContextError::WrongSide);
         }
-        crate::game::SideAt::as_server_host_mut(&mut self.game.at(self.lp))
+        <S::State as crate::game::Side>::as_server_host_mut(self.game)
             .ok_or(PayloadContextError::WrongSide)
     }
-    fn client_host<'a>(&mut self) -> Result<&'a mut dyn mod_api::ClientHost, PayloadContextError> {
+    fn client_host(&mut self) -> Result<&mut dyn mod_api::ClientHost, PayloadContextError> {
         if !self.epoch.active() || self.disconnect.is_some() {
             return Err(PayloadContextError::Disconnected);
         }
         if self.endpoint.side() != Side::Client {
             return Err(PayloadContextError::WrongSide);
         }
-        crate::game::SideAt::as_client_host_mut(&mut self.game.at(self.lp))
+        <S::State as crate::game::Side>::as_client_host_mut(self.game)
             .ok_or(PayloadContextError::WrongSide)
     }
     fn reply(
@@ -366,7 +366,7 @@ impl<'__carrier, S: crate::game::SideGame<'__carrier>> IPayloadContext
         let epoch = self.epoch;
         let endpoint = self.endpoint.clone();
         let receiver = self.receiver;
-        let settled = self.game.scoped_storage(self.lp, |game, tx| {
+        let settled = self.game.scoped_storage(&mut *self.lp, |game, lp, tx| {
             let mut inner = MainContext {
                 game,
                 epoch,
@@ -374,7 +374,7 @@ impl<'__carrier, S: crate::game::SideGame<'__carrier>> IPayloadContext
                 receiver,
                 disconnect: None,
                 failure: None,
-                resource_lifetime: std::marker::PhantomData, lp: &mut *self.lp
+                resource_lifetime: std::marker::PhantomData, lp: &mut *lp
             };
             callback(&mut inner, tx).then_some((inner.disconnect, inner.failure))
         })?;

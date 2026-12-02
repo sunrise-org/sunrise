@@ -81,7 +81,7 @@ pub trait EquipAnswersGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// `can_equip` lent to a menu click that runs while the game is at hand (the player's own
     /// inventory menu, predicted or authoritative).
-    fn menu_can_equip<'a>(&self, lp: &'a crate::game::Turn<Self::TurnSide>) -> MenuEquip<'_, '__sg, Self> {
+    fn menu_can_equip<'a>(&'a self, lp: &'a crate::game::Turn<Self::TurnSide>) -> MenuEquip<'a, '__sg, Self> {
         MenuEquip {
             game: self,
             resource_lifetime: std::marker::PhantomData, lp: &*lp

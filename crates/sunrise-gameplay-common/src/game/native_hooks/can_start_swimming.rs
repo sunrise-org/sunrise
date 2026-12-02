@@ -63,6 +63,7 @@ pub trait SprintGameExt<'g>: crate::game::SideGame<'g> {
             conditions.vehicle_can_sprint = can_sprint;
             conditions.vehicle_local = local;
         }
+        let turn = std::cell::RefCell::new(&mut *lp);
         let result = state.tick_with_context(
             keys,
             conditions,
@@ -71,7 +72,7 @@ pub trait SprintGameExt<'g>: crate::game::SideGame<'g> {
             |game, vanilla| {
                 // Only water has a swimmable fluid type in the current fluid table.
                 vanilla
-                    || (lp.common.pl
+                    || (turn.borrow().common.pl
                         .player
                         .as_ref()
                         .is_some_and(|p| p.fluid_height(sunrise_sim::motion::WATER) > 0.0)
@@ -79,7 +80,7 @@ pub trait SprintGameExt<'g>: crate::game::SideGame<'g> {
                             == Some(false))
             },
             |game, value| {
-                lp.common.pl
+                turn.borrow_mut().common.pl
                     .player
                     .as_mut()
                     .expect("sprint owns the player")

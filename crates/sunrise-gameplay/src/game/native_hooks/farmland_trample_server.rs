@@ -38,7 +38,7 @@ impl crate::game::ServerGame<'_> {
                 let valid =
                     |game: &Self| game.entity(entity) == Some(living.entity()) && still(game);
                 let applied = game
-                    .storage_transaction(|game, _| {
+                    .storage_transaction(|game, lp, _| {
                         game.apply_farmland_trample(trample, valid, true)
                             .then_some(())
                             .ok_or(())

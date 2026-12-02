@@ -111,7 +111,7 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         let mut staged = Some(StagedGoals::new(id, mob_id));
-        let _ = self.storage_transaction(|game, _| {
+        let _ = self.storage_transaction(|game, lp, _| {
             if let Some(buffer) = staged.as_mut() {
                 let mut registrar = mod_api::GoalRegistrar::new(buffer);
                 game.native_register_goals(&mut registrar);
@@ -153,7 +153,7 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         let mut staged = Some(StagedBehaviors::new(mob_id.clone(), behavior_target));
-        let _ = self.storage_transaction(|game, _| {
+        let _ = self.storage_transaction(|game, lp, _| {
             if let Some(buffer) = staged.as_mut() {
                 let mut registrar = mod_api::BehaviorRegistrar::new(buffer, &mob_id, "", "");
                 game.native_register_behaviors(&mut registrar);

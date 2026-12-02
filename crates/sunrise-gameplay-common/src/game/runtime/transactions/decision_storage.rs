@@ -96,11 +96,13 @@ impl Journal {
 /// a Host service or a second public transaction API. Stage 3 supplies route
 /// effects through the existing After variants and root publisher.
 pub trait ActionHost {
+    /// The turn the host's game runs on.
+    type Turn;
     fn identity(&self) -> Identity;
-    fn residence(&self, lp: &crate::game::CommonTurn, holder: EntityRef) -> Residence;
+    fn residence(&self, lp: &Self::Turn, holder: EntityRef) -> Residence;
     fn has_transaction(&self) -> bool;
     fn menu_busy(&self, menu: MenuId) -> bool;
-    fn open_action(&mut self, lp: &mut crate::game::CommonTurn, menu: MenuId) -> TransactionFrame;
+    fn open_action(&mut self, lp: &mut Self::Turn, menu: MenuId) -> TransactionFrame;
     fn action_is_current(&self, savepoint: TransactionFrame, menu: MenuId) -> bool;
     fn close_action(&mut self, savepoint: TransactionFrame, commit: bool);
     fn journal(&mut self) -> &mut Journal;
@@ -131,6 +133,7 @@ impl<'a, 'g, S: crate::game::SideGame<'g>> GameHost<'a, 'g, S> {
 }
 
 impl<'g, S: crate::game::SideGame<'g>> ActionHost for GameHost<'_, 'g, S> {
+    type Turn = crate::game::Turn<S::TurnSide>;
     fn identity(&self) -> Identity {
         let mut identity = self.identity;
         if let Some(world) = self.game.native_lifecycle.epoch() {
@@ -144,7 +147,7 @@ impl<'g, S: crate::game::SideGame<'g>> ActionHost for GameHost<'_, 'g, S> {
         identity
     }
 
-    fn residence(&self, lp: &crate::game::Turn<S::TurnSide>, holder: EntityRef) -> Residence {
+    fn residence(&self, lp: &Self::Turn, holder: EntityRef) -> Residence {
         if self.game.native_lifecycle.epoch() != Some(holder.epoch()) {
             return Residence::Missing;
         }
@@ -170,7 +173,7 @@ impl<'g, S: crate::game::SideGame<'g>> ActionHost for GameHost<'_, 'g, S> {
             .any(|level| level.action.as_ref().is_some_and(|a| a.menu == menu))
     }
 
-    fn open_action(&mut self, lp: &mut crate::game::Turn<S::TurnSide>, menu: MenuId) -> TransactionFrame {
+    fn open_action(&mut self, lp: &mut Self::Turn, menu: MenuId) -> TransactionFrame {
         let frame = self.game.open_storage_transaction(lp);
         self.game.transactions.last_mut().unwrap().action = Some(ActiveAction::new(menu));
         frame

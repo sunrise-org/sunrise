@@ -544,7 +544,7 @@ fn click_pickup(
 ) -> bool {
     let cursor = menu.cursor();
     let at = ItemPlace::MenuSlot { menu, slot };
-    game.storage_transaction(|host, tx| {
+    game.storage_transaction(|host, lp, tx| {
         let here = at.resource(host);
         let have = at.amount(host);
         if let Some(here) = &here
@@ -623,7 +623,7 @@ fn click_quick_move(
         true => (size, player_slots, true),
         false => (0, count, false),
     };
-    game.storage_transaction(|host, tx| {
+    game.storage_transaction(|host, lp, tx| {
         let mut left = amount;
         for merge in [true, false] {
             for i in 0..len {

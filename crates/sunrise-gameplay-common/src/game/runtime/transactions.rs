@@ -1437,7 +1437,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         f: impl FnOnce(&mut Self, &mut crate::game::Turn<Self::TurnSide>, &mut Option<TransactionFrame>) -> R,
     ) -> R {
         let mut scope = self.storage_scope_guard(lp, false);
-        f(&mut *scope.game, &mut scope.frame)
+        f(&mut *scope.game, lp, &mut scope.frame)
     }
 
     /// Runs `f` inside a new (or nested) storage transaction, committing iff `f` returns
@@ -1453,7 +1453,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
     ) -> (R, StorageSettlement) {
         let frame = self.open_storage_transaction(lp);
         let guard = StorageScope::new(self, Some(frame));
-        let (out, commit) = f(&mut *guard.game, frame);
+        let (out, commit) = f(&mut *guard.game, lp, frame);
         let settled = guard.close(commit).unwrap_or(if commit {
             StorageSettlement::Refused
         } else {
@@ -1465,10 +1465,10 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
     /// [`TransactionContext`]; commits on `Ok` and aborts on `Err` or unwind.
     fn storage_transaction<T, E>(
         &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
-        f: impl for<'loan> FnOnce(&'loan mut Self, &'loan TransactionContext) -> Result<T, E>,
+        f: impl for<'loan> FnOnce(&'loan mut Self, &'loan mut crate::game::Turn<Self::TurnSide>, &'loan TransactionContext) -> Result<T, E>,
     ) -> Result<T, E> {
         self.storage_scope(lp, |game, lp, frame| {
-            let outcome = frame.lend(|tx| f(game, tx));
+            let outcome = frame.lend(|tx| f(game, lp, tx));
             let commit = outcome.is_ok();
             (outcome, commit)
         })
@@ -1495,10 +1495,10 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
     /// Runs an API scope and reports actual settlement, not just the callback's intent.
     fn scoped_storage<T>(
         &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
-        f: impl for<'loan> FnOnce(&'loan mut Self, &'loan TransactionContext) -> Option<T>,
+        f: impl for<'loan> FnOnce(&'loan mut Self, &'loan mut crate::game::Turn<Self::TurnSide>, &'loan TransactionContext) -> Option<T>,
     ) -> Result<Option<T>, TransactionScopeError> {
         let (outcome, settled) = self.run_storage_scope(lp, |game, lp, frame| {
-            let outcome = frame.lend(|tx| f(game, tx));
+            let outcome = frame.lend(|tx| f(game, lp, tx));
             let commit = outcome.is_some();
             (outcome, commit)
         });
@@ -2084,7 +2084,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
     ) -> (R, Vec<QuickMoveNotice>) {
         let outer = self.transactions.quick_move_notices.replace(Vec::new());
         let scope = QuickMoveNotices::new(self, outer);
-        let result = dispatch(&mut *scope.game);
+        let result = dispatch(&mut *scope.game, lp);
         let notices = scope
             .game
             .transactions

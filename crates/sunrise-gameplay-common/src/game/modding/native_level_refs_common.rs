@@ -287,7 +287,7 @@ pub trait NativeLevelRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         if !self.level_in_place(lp, at.level) {
             return Err(mod_api::LevelReadError::Unavailable);
         }
-        let view = super::native_level_signals::ReadLevel::new(lp, self, at.level, &lp.common.lv.world);
+        let view = super::native_level_signals::ReadLevel::new(&*lp, self, at.level, &lp.common.lv.world);
         let Some(site) = view.capability_site(at) else {
             return Err(mod_api::LevelReadError::Unavailable);
         };

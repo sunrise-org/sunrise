@@ -330,7 +330,7 @@ impl ServerGame<'_> {
         id: u32,
     ) {
         let failures = mod_api::runtime::isolated_failures();
-        let _ = self.storage_transaction(|game, _| {
+        let _ = self.storage_transaction(|game, lp, _| {
             game.tick_general_row_scoped(kind, kind_key, EntityRef::new(epoch, id));
             if mod_api::runtime::isolated_failures() == failures {
                 Ok(())

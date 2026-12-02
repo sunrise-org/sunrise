@@ -220,7 +220,7 @@ impl<'g, G: crate::game::SideGame<'g>> sunrise_world::level::BlockEntityNeighbor
 impl<'g, G: crate::game::SideGame<'g>> LevelAccess for SurvivalReadLevel<'_, 'g, G> {
     fn within_world_border(&self, pos: BlockPos) -> bool {
         self.read
-            .border(self.lp)
+            .border(&*self.lp)
             .geometry()
             .is_within_bounds(f64::from(pos.x), f64::from(pos.z), 0.0)
     }
@@ -494,7 +494,7 @@ pub trait NativeSurviveGameExt<'g>: crate::game::SideGame<'g> {
         let _query =
             super::super::native_hooks::enter_survival_query(world as *const _, pos, state)
                 .ok_or(LevelReadError::Unavailable)?;
-        let read = ReadLevel::new(lp, self, level, world);
+        let read = ReadLevel::new(&*lp, self, level, world);
         let mut query = SurvivalReadLevel {
             read,
             signal_ticks: ticks,
@@ -552,7 +552,7 @@ pub trait NativeSurviveGameExt<'g>: crate::game::SideGame<'g> {
             }
             None => "",
         };
-        let read = ReadLevel::new(lp, self, level, world);
+        let read = ReadLevel::new(&*lp, self, level, world);
         let mut query = SurvivalReadLevel {
             read,
             signal_ticks: ticks,
@@ -595,7 +595,7 @@ pub trait NativeSurviveGameExt<'g>: crate::game::SideGame<'g> {
         let _query =
             super::super::native_hooks::enter_survival_query(world as *const _, pos, state)
                 .ok_or(LevelReadError::Unavailable)?;
-        let read = ReadLevel::new(lp, self, level, world);
+        let read = ReadLevel::new(&*lp, self, level, world);
         let mut query = SurvivalReadLevel {
             read,
             signal_ticks: ticks,

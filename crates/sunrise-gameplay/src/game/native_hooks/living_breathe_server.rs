@@ -15,7 +15,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<sunrise_sim::breathing::Breath> {
         let mut breath = vanilla;
         let failures = mod_api::runtime::isolated_failures();
-        let answered: Result<(), ()> = self.storage_transaction(|game, _| {
+        let answered: Result<(), ()> = self.storage_transaction(|game, lp, _| {
             game.native_living_breathe(
                 living,
                 &mut breath.can_breathe,

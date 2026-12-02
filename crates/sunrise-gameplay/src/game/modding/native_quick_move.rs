@@ -257,7 +257,7 @@ impl crate::game::ServerGame<'_> {
             mod_api::__private::menu_listens(mod_api::HookId::MenuSlotChanged, menu.id)
         });
         let (result, notices) = self.collect_quick_move_notices(|game, lp| {
-            game.storage_transaction(|game, _| {
+            game.storage_transaction(|game, lp, _| {
                 game.transactions.last_mut().unwrap().menu_click_active = Some(conn);
                 // Only a listening menu pays for the snapshot.
                 let before =

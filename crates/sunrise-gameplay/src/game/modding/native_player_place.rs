@@ -86,7 +86,7 @@ impl crate::game::ServerGame<'_> {
                 .ok_or(Refusal::Stale);
         }
 
-        self.storage_transaction(|game, _| {
+        self.storage_transaction(|game, lp, _| {
             use super::journal_level_write::JournalLevelWrite;
             game.begin_placement_capture();
             if !JournalLevelWrite::new(game, level)

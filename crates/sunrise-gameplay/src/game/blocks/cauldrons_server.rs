@@ -77,7 +77,7 @@ impl crate::game::ServerGame<'_> {
             }
             return Ok(result.outcome);
         }
-        let outcome = self.storage_transaction(|game, _| {
+        let outcome = self.storage_transaction(|game, lp, _| {
             use sunrise_gameplay_common::game::transactions::DeferredEffect;
             game.journal_player(player);
             let mut hand = sunrise_gameplay_common::game::powder_snow::HeldSlot {

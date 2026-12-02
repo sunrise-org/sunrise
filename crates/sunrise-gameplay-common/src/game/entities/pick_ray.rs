@@ -53,14 +53,14 @@ impl PickAccumulator {
     }
 
     pub fn consider_box<'g, G: SideGame<'g>>(
-        &mut self, lp: &mut crate::game::CommonTurn,
+        &mut self, lp: &crate::game::Turn<G::TurnSide>,
         game: &G,
         id: u32,
         from: Vec3,
         to: Vec3,
         bb: Aabb,
     ) -> bool {
-        let Some(candidate) = game.test_pick_box(id, from, to, bb) else {
+        let Some(candidate) = game.test_pick_box(lp, id, from, to, bb) else {
             return false;
         };
         self.consider_candidate(game, candidate)

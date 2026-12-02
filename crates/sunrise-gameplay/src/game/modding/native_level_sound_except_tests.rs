@@ -139,7 +139,7 @@ fn a_level_sound_inside_a_transaction_waits_for_commit_and_discards_on_rollback(
                     .unwrap();
 
                 // Rolled-back transaction: nothing is queued while open and nothing publishes on abort.
-                let rolled = game.storage_transaction(|game, _| {
+                let rolled = game.storage_transaction(|game, lp, _| {
                     assert!(game.level_play_sound(
                         level,
                         bell,
@@ -173,8 +173,8 @@ fn a_level_sound_inside_a_transaction_waits_for_commit_and_discards_on_rollback(
 
                 // Nested transactions: an aborted child drops its sound; a committed child waits for root
                 // commit and respects `except`.
-                let committed = game.storage_transaction(|game, _| {
-                    let inner_abort = game.storage_transaction(|game, _| {
+                let committed = game.storage_transaction(|game, lp, _| {
+                    let inner_abort = game.storage_transaction(|game, lp, _| {
                         assert!(game.level_play_sound(
                             level,
                             anvil,
@@ -188,7 +188,7 @@ fn a_level_sound_inside_a_transaction_waits_for_commit_and_discards_on_rollback(
                     });
                     assert!(inner_abort.is_err());
 
-                    let inner_commit = game.storage_transaction(|game, _| {
+                    let inner_commit = game.storage_transaction(|game, lp, _| {
                         assert!(game.level_play_sound(
                             level,
                             bell,
@@ -366,7 +366,7 @@ fn committed_effects_leave_unrelated_queues_intact_prevent_sound_recursion_and_k
                     // the call (observing `bell`, emitting `anvil`, and observing `anvil`), while commit
                     // performs pure delivery with zero mod callbacks and leaves unrelated queues intact.
                     let mut calls_before_commit = 0;
-                    let committed = game.storage_transaction(|game, _| {
+                    let committed = game.storage_transaction(|game, lp, _| {
                         assert!(game.level_play_sound(
                             level,
                             bell,
@@ -451,7 +451,7 @@ fn committed_effects_leave_unrelated_queues_intact_prevent_sound_recursion_and_k
                         .set_equipment_stack(EquipmentSlot::Head as usize, Some(helmet));
                     let zombie_living = LivingRef::new(game.entity(zombie_id).unwrap());
 
-                    let aborted = game.storage_transaction(|game, _| {
+                    let aborted = game.storage_transaction(|game, lp, _| {
                         let broken =
                             game.living_hurt_and_break(zombie_living, EquipmentSlot::Head, 1);
                         assert!(broken.is_some(), "helmet breaks on final durability point");
@@ -661,7 +661,7 @@ fn sound_listener_transaction_preserves_mixed_play_and_stop_packet_order() {
                         .hub
                         .set_sound_seeds(LegacyRandom::new(0xBEEF_1234));
                     let mut expected_seeds = LegacyRandom::new(0xBEEF_1234);
-                    let aborted = game.storage_transaction(|game, _| {
+                    let aborted = game.storage_transaction(|game, lp, _| {
                         assert!(game.level_play_sound(
                             level,
                             bell,
@@ -684,7 +684,7 @@ fn sound_listener_transaction_preserves_mixed_play_and_stop_packet_order() {
                     emit_extra_burp.store(true, Ordering::SeqCst);
                     calls.store(0, Ordering::SeqCst);
                     let mut calls_at_closure_end = 0;
-                    let committed = game.storage_transaction(|game, _| {
+                    let committed = game.storage_transaction(|game, lp, _| {
                         assert!(game.level_play_sound(
                             level,
                             bell,
@@ -734,7 +734,7 @@ fn sound_listener_transaction_preserves_mixed_play_and_stop_packet_order() {
                     // it) while keeping its own committed `[sound_anvil, stop_anvil]` in order.
                     emit_extra_burp.store(false, Ordering::SeqCst);
                     cancel_bell.store(true, Ordering::SeqCst);
-                    let replaced = game.storage_transaction(|game, _| {
+                    let replaced = game.storage_transaction(|game, lp, _| {
                         assert!(game.level_play_sound(
                             level,
                             bell,
@@ -999,7 +999,7 @@ fn always_producing_sound_listener_stops_at_one_nested_sound_in_and_out_of_trans
 
                     // 1. Positional sound inside a transaction: `bell` dispatches `at_position` once,
                     // which plays `anvil` without re-entering the hook; commit sends `[pos_anvil, pos_bell]`.
-                    let committed = game.storage_transaction(|game, _| {
+                    let committed = game.storage_transaction(|game, lp, _| {
                         assert!(game.level_play_sound(
                             level,
                             bell,
@@ -1048,7 +1048,7 @@ fn always_producing_sound_listener_stops_at_one_nested_sound_in_and_out_of_trans
                     // 3. Entity-bound sound inside a transaction: dispatches `at_entity` once; its nested
                     // positional (`burp`) and bound (`anvil`) sounds bypass BOTH level-sound hooks and
                     // commit in call order `[pos_burp, ent_anvil, ent_bell]`.
-                    let entity_tx = game.storage_transaction(|game, _| {
+                    let entity_tx = game.storage_transaction(|game, lp, _| {
                         assert!(game.entity_play_bound_sound(
                             entity13,
                             bell,
@@ -1277,7 +1277,7 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                     // level-owned journals are per-dimension, so Nether's direct write does not
                     // enter Overworld's journal and Overworld's abort never overwrites Overworld's
                     // diamond_block with Nether's original netherrack.
-                    let aborted = game.storage_transaction(|game, _| {
+                    let aborted = game.storage_transaction(|game, lp, _| {
                         assert!(game.level_play_sound(
                             nether,
                             bell,
@@ -1305,7 +1305,7 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                         g.lv.world.set(pos[0], pos[1], pos[2], netherrack).unwrap();
                     })
                     .unwrap();
-                    let aborted_both = game.storage_transaction(|game, _| {
+                    let aborted_both = game.storage_transaction(|game, lp, _| {
                         assert_eq!(
                             game.level_set_block(overworld, pos, gold, BlockUpdateFlags::NEIGHBORS),
                             Ok(true)
@@ -1335,7 +1335,7 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                     })
                     .unwrap();
                     tx_mode.store(2, Ordering::SeqCst);
-                    let nether_abort_overworld_commit = game.storage_transaction(|game, _| {
+                    let nether_abort_overworld_commit = game.storage_transaction(|game, lp, _| {
                         assert_eq!(
                             game.level_set_block(overworld, pos, gold, BlockUpdateFlags::NEIGHBORS),
                             Ok(true)
@@ -1366,7 +1366,7 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                     // when the outer Overworld transaction later ABORTS (even while Overworld also
                     // wrote to `pos`), Overworld restores diamond_block and Nether stays emerald_block.
                     tx_mode.store(1, Ordering::SeqCst);
-                    let nested_abort = game.storage_transaction(|game, _| {
+                    let nested_abort = game.storage_transaction(|game, lp, _| {
                         assert_eq!(
                             game.level_set_block(overworld, pos, gold, BlockUpdateFlags::NEIGHBORS),
                             Ok(true)
@@ -1395,7 +1395,7 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                         g.lv.world.set(pos[0], pos[1], pos[2], netherrack).unwrap();
                     })
                     .unwrap();
-                    let both_commit = game.storage_transaction(|game, _| {
+                    let both_commit = game.storage_transaction(|game, lp, _| {
                         assert_eq!(
                             game.level_set_block(overworld, pos, gold, BlockUpdateFlags::NEIGHBORS),
                             Ok(true)
@@ -1440,7 +1440,7 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                         .entity(game.lv.entities.dropped.last().unwrap().core.id)
                         .unwrap();
                     let item = game.item_entity(entity).unwrap();
-                    let abandoned_abort = game.storage_transaction(|game, _| {
+                    let abandoned_abort = game.storage_transaction(|game, lp, _| {
                         assert_eq!(
                             game.level_set_block(overworld, pos, gold, BlockUpdateFlags::NEIGHBORS),
                             Ok(true)
@@ -1487,7 +1487,7 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                     // 7. Abandoned raw Nether transaction during an Overworld transaction that
                     // COMMITS: the abandoned Nether child aborts in the Nether (restoring
                     // netherrack) while the Overworld parent commits its own gold_block write.
-                    let abandoned_commit = game.storage_transaction(|game, _| {
+                    let abandoned_commit = game.storage_transaction(|game, lp, _| {
                         assert_eq!(
                             game.level_set_block(overworld, pos, gold, BlockUpdateFlags::NEIGHBORS),
                             Ok(true)
@@ -1523,7 +1523,7 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                     // that ABORTS: both Nether frames unwind in the Nether back to netherrack and
                     // Overworld restores diamond_block.
                     game.lv.world.set(pos[0], pos[1], pos[2], diamond).unwrap();
-                    let two_deep_abort = game.storage_transaction(|game, _| {
+                    let two_deep_abort = game.storage_transaction(|game, lp, _| {
                         assert_eq!(
                             game.level_set_block(overworld, pos, gold, BlockUpdateFlags::NEIGHBORS),
                             Ok(true)
@@ -1563,7 +1563,7 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                     // 9. Two-deep abandoned raw Nether children during an Overworld transaction
                     // that COMMITS: both Nether frames abort in the Nether back to netherrack
                     // while Overworld keeps its committed gold_block write.
-                    let two_deep_commit = game.storage_transaction(|game, _| {
+                    let two_deep_commit = game.storage_transaction(|game, lp, _| {
                         assert_eq!(
                             game.level_set_block(overworld, pos, gold, BlockUpdateFlags::NEIGHBORS),
                             Ok(true)
@@ -1794,7 +1794,7 @@ fn cross_level_sound_listener_player_attachment_writes_rollback_to_original_and_
                         // listener + abort: repeat across multiple fresh HashMap instances so
                         // hash-order randomization cannot hide duplicate-dimension snapshots.
                         for round in 0..16 {
-                            let aborted = game.storage_transaction(|game, _| {
+                            let aborted = game.storage_transaction(|game, lp, _| {
                                 {
                                     let host: &mut dyn ServerHost = game;
                                     mark.set(host, holder, TENTATIVE_OVERWORLD).unwrap();
@@ -1833,7 +1833,7 @@ fn cross_level_sound_listener_player_attachment_writes_rollback_to_original_and_
                         // aborts -> parent keeps its ORIGINAL snapshot through nested merge.
                         nested_tx.store(true, Ordering::SeqCst);
                         for round in 0..16 {
-                            let aborted = game.storage_transaction(|game, _| {
+                            let aborted = game.storage_transaction(|game, lp, _| {
                                 {
                                     let host: &mut dyn ServerHost = game;
                                     mark.set(host, holder, TENTATIVE_OVERWORLD).unwrap();
@@ -1867,7 +1867,7 @@ fn cross_level_sound_listener_player_attachment_writes_rollback_to_original_and_
                         assert_eq!(calls.load(Ordering::SeqCst), 32);
 
                         // 3. Nested-merge commit persists the final Nether write.
-                        let committed = game.storage_transaction(|game, _| {
+                        let committed = game.storage_transaction(|game, lp, _| {
                             {
                                 let host: &mut dyn ServerHost = game;
                                 mark.set(host, holder, TENTATIVE_OVERWORLD).unwrap();
@@ -1907,7 +1907,7 @@ fn cross_level_sound_listener_player_attachment_writes_rollback_to_original_and_
                         mark.set(host, holder, ORIGINAL).unwrap();
                     }
                     expect_before.store(ORIGINAL, Ordering::SeqCst);
-                    let parked_abort = game.storage_transaction(|game, _| {
+                    let parked_abort = game.storage_transaction(|game, lp, _| {
                         game.as_guest(12, |game, lp| {
                             assert!(game.level_play_sound(
                                 nether,
@@ -2331,7 +2331,7 @@ fn same_uuid_fake_players_across_levels_rollback_attachment_health_and_inventory
                         count: 1,
                         nested: false,
                     });
-                    let cross_direct = game.storage_transaction(|game, _| {
+                    let cross_direct = game.storage_transaction(|game, lp, _| {
                         assert!(game.level_play_sound(
                             nether,
                             bell,
@@ -2370,7 +2370,7 @@ fn same_uuid_fake_players_across_levels_rollback_attachment_health_and_inventory
                     // Cross-level nested-merge abort: first listener write direct, second listener
                     // write inside a committed nested transaction (including zero health), then
                     // outer Overworld transaction aborts.
-                    let cross_nested = game.storage_transaction(|game, _| {
+                    let cross_nested = game.storage_transaction(|game, lp, _| {
                         *plan.lock().unwrap() = Some(FakeWritePlan {
                             living: nether_living,
                             mark: 55,
@@ -2441,7 +2441,7 @@ fn same_uuid_fake_players_across_levels_rollback_attachment_health_and_inventory
                         count: 4,
                         nested: true,
                     });
-                    let cross_commit = game.storage_transaction(|game, _| {
+                    let cross_commit = game.storage_transaction(|game, lp, _| {
                         assert!(game.level_play_sound(
                             nether,
                             bell,

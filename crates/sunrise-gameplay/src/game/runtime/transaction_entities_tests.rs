@@ -1202,7 +1202,7 @@ fn a_block_break_at_the_commit_never_announces_a_mob_the_transaction_removed() {
         let water = mod_api::__private::fluid_key("minecraft:water").unwrap();
         let items = game.lv.entities.dropped.len();
         let pig = game
-            .storage_transaction(|game, tx| {
+            .storage_transaction(|game, lp, tx| {
                 let pig = summon(game, "minecraft:pig", "{}").unwrap();
                 assert!(game.entity_discard(game.entity(pig).unwrap()));
                 assert_eq!(

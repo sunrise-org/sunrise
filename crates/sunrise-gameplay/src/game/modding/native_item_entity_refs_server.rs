@@ -714,7 +714,7 @@ mod tests {
             assert_eq!(dead.touch_orb(game, orb), Err(mod_api::PickupError::Stale));
             assert_eq!(held(game, 12), dead_before);
 
-            let inside: Result<_, ()> = game.storage_transaction(|game, _| {
+            let inside: Result<_, ()> = game.storage_transaction(|game, lp, _| {
                 Ok((living.touch_item(game, item), living.touch_orb(game, orb)))
             });
             assert_eq!(

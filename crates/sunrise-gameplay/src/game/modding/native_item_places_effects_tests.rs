@@ -29,7 +29,7 @@ pub(in crate::game) mod tests {
                     .unwrap(),
             );
             super::super::dispense_fixture::start_recording();
-            let result = game.storage_transaction(|host, tx| {
+            let result = game.storage_transaction(|host, lp, tx| {
                 assert_eq!(items.insert_at(host, tx, 4, &chest, 1), Ok(1));
                 Err::<(), ()>(())
             });
@@ -42,8 +42,8 @@ pub(in crate::game) mod tests {
             assert!(super::super::dispense_fixture::stop_recording().is_empty());
 
             super::super::dispense_fixture::start_recording();
-            let result = game.storage_transaction(|host, _| {
-                host.storage_transaction(|host, tx| {
+            let result = game.storage_transaction(|host, lp, _| {
+                host.storage_transaction(|host, lp, tx| {
                     assert_eq!(items.insert_at(host, tx, 4, &chest, 1), Ok(1));
                     Ok::<(), ()>(())
                 })
@@ -56,7 +56,7 @@ pub(in crate::game) mod tests {
             assert!(super::super::dispense_fixture::stop_recording().is_empty());
 
             super::super::dispense_fixture::start_recording();
-            let result = game.storage_transaction(|host, _| {
+            let result = game.storage_transaction(|host, lp, _| {
                 // An inner abort must not contribute effects to the root.
                 let aborted = host.transaction(|host, tx| {
                     assert_eq!(items.insert_at(host, tx, 4, &chest, 1), Ok(1));

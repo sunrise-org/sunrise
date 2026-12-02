@@ -81,7 +81,7 @@ impl ServerGame<'_> {
                 }
                 mod_api::__private::CustomSpawnerStep::Mod(mut spawner) => {
                     let _ = self
-                        .storage_transaction(|game, _| spawner.tick(game, level, spawn_enemies));
+                        .storage_transaction(|game, lp, _| spawner.tick(game, level, spawn_enemies));
                     if let Some(list) = self.common.creatures.custom_spawners.get_mut(&dim) {
                         list.put_back(at, spawner);
                     }

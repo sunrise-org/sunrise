@@ -1038,7 +1038,7 @@ impl crate::game::ServerGame<'_> {
             });
             let offhand_before = host.hub.guests[gi].offhand.clone();
             let applied = self
-                .storage_transaction(|game, _| {
+                .storage_transaction(|game, lp, _| {
                     // `menu_slot_changed` listeners run inside this click: they may not replace
                     // the screen speculatively, and their seen-snapshot rolls back with it.
                     game.transactions.last_mut().unwrap().menu_click_active = Some(conn);

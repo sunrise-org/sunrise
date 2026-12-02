@@ -1251,7 +1251,7 @@ mod tests {
             });
             assert_eq!(original.set_data_slots(game, vec![7]), Ok(true));
             let mut tentative = None;
-            let _: Result<(), ()> = game.storage_transaction(|game, _| {
+            let _: Result<(), ()> = game.storage_transaction(|game, lp, _| {
                 game.journal_block_entity(pos);
                 game.lv
                     .world

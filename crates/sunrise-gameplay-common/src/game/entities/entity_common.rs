@@ -33,7 +33,7 @@ impl<'__carrier, S: crate::game::SideGame<'__carrier>> sunrise_sim::cushion::Wor
     for PlacementWorld<'_, '__carrier, S>
 {
     fn outline_bounds(&self, p: [i32; 3]) -> Option<Aabb> {
-        let boxes = self.0.outline_boxes(self.lp, p);
+        let boxes = self.0.outline_boxes(self.2, p);
         let mut shape = *boxes.first()?;
         for b in &boxes[1..] {
             for k in 0..3 {
@@ -50,14 +50,14 @@ impl<'__carrier, S: crate::game::SideGame<'__carrier>> sunrise_sim::cushion::Wor
     fn collision_shapes(&self, bounds: Aabb) -> Vec<sunrise_core::geometry::VoxelShape> {
         let binding = self.0.res.collision();
         let mut world = SceneCollisions {
-            world: &self.lp.common.lv.world,
+            world: &self.2.common.lv.world,
             binding,
             subject: None,
         };
         // Include neighbour blocks whose collision shape can reach outside their cell.
         blocks_in(bounds.inflate(Vec3::new(1.0, 1.0, 1.0)))
             .filter_map(|p| {
-                let state = self.lp.common.lv.world.block(p[0], p[1], p[2]);
+                let state = self.2.common.lv.world.block(p[0], p[1], p[2]);
                 binding
                     .collision_shape(&mut world, state, p)
                     .ok()
@@ -68,7 +68,7 @@ impl<'__carrier, S: crate::game::SideGame<'__carrier>> sunrise_sim::cushion::Wor
 
     fn suffocating(&self, p: [i32; 3]) -> bool {
         self.0
-            .state_suffocating(self.lp.common.lv.world.block(p[0], p[1], p[2]))
+            .state_suffocating(self.2.common.lv.world.block(p[0], p[1], p[2]))
     }
 }
 
@@ -404,7 +404,7 @@ pub trait EntityCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             [position.x - 0.5, position.y, position.z - 0.5],
             [position.x + 0.5, position.y + 0.25, position.z + 0.5],
         ));
-        sunrise_sim::cushion::can_place(&PlacementWorld(self, std::marker::PhantomData, &*lp), bounds)
+        sunrise_sim::cushion::can_place(&PlacementWorld(self, std::marker::PhantomData, lp), bounds)
             .then_some((position, bounds))
     }
 

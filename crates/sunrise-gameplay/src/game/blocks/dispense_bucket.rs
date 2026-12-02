@@ -34,7 +34,7 @@ impl ServerGame<'_> {
         let answer = match self.empty_contents_listens(&stack.item) {
             true => {
                 let before = slots(self);
-                self.storage_transaction(|game, _| {
+                self.storage_transaction(|game, lp, _| {
                     let answer =
                         game.native_empty_contents_event(Self::pos_of(target), None, &stack);
                     match answer == Some(true) && slots(game) != before {

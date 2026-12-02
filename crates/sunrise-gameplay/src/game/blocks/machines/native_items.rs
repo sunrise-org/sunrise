@@ -63,7 +63,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         let resource = mod_api::ItemResource::of(&snapshot);
-        self.storage_transaction(|game, tx| {
+        self.storage_transaction(|game, lp, tx| {
             let (pos, index) = source.locate(slot).ok_or(())?;
             game.journal_block_entity_slot(pos, index);
             // Reserve the offered item before writable insertion notices can re-enter.

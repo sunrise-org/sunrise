@@ -1070,7 +1070,7 @@ impl crate::game::ServerGame<'_> {
         // Isolate journaled writes when the caller already has a transaction. An ordinary
         // command is not implicitly transactional, and writes outside the journal stay put.
         let result = if self.has_open_transaction() {
-            self.storage_transaction(|game, _| callback.call(|| call(game, &origin, &command)))
+            self.storage_transaction(|game, lp, _| callback.call(|| call(game, &origin, &command)))
         } else {
             callback.call(|| call(self, &origin, &command))
         };

@@ -134,7 +134,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         let failures = mod_api::runtime::isolated_failures();
-        let result: Result<bool, ()> = self.storage_transaction(|game, _| {
+        let result: Result<bool, ()> = self.storage_transaction(|game, lp, _| {
             {
                 let events = game.with_lifted_mobs(
                     sunrise_sim::join_seq::RestoreOrder::SpawnsFirst,
@@ -333,7 +333,7 @@ impl crate::game::ServerGame<'_> {
         };
         let consumable = self.consumable(stack);
         let failures = mod_api::runtime::isolated_failures();
-        let result: Result<(), ()> = self.storage_transaction(|game, _| {
+        let result: Result<(), ()> = self.storage_transaction(|game, lp, _| {
             if stack.potion().unwrap_or(&stack.item) == "minecraft:healing" {
                 if let Some(mob) = game
                     .common

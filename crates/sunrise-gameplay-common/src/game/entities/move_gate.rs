@@ -21,7 +21,7 @@ pub enum MoveWho {
 
 impl crate::game::CommonGame<'_> {
     /// The kind name (`minecraft:zombie`) a move is for, built on demand.
-    fn move_who_kind<'a>(&self, lp: &'a crate::game::CommonTurn, who: MoveWho) -> Cow<'_, str> {
+    fn move_who_kind<'a>(&self, lp: &'a crate::game::CommonTurn, who: MoveWho) -> Cow<'a, str> {
         match who {
             MoveWho::Player | MoveWho::Guest(_) => Cow::Borrowed("minecraft:player"),
             MoveWho::Entity(handle) => with_entity!(lp, handle, entity => entity.native_type()),

@@ -796,7 +796,7 @@ pub trait SharedGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let [x, y, z] = click.pos;
         let selected = lp.common.pl.selected;
         let epoch = self.native_lifecycle.epoch();
-        let current = |game: &Self| {
+        let current = |game: &Self, lp: &crate::game::Turn<Self::TurnSide>| {
             game.side_has_remote()
                 && game.native_lifecycle.epoch() == epoch
                 && lp.common.lv.dim.level() == click.dimension
@@ -806,12 +806,12 @@ pub trait SharedGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                     Hand::Off => lp.common.pl.offhand.as_ref() == held,
                 }
         };
-        if predicting && !current(self) {
+        if predicting && !current(self, lp) {
             return Err(StaleBlockClick);
         }
         let mut answer = None;
-        dispatch(self, &mut answer);
-        if predicting && !current(self) {
+        dispatch(self, lp, &mut answer);
+        if predicting && !current(self, lp) {
             return Err(StaleBlockClick);
         }
         Ok(answer)

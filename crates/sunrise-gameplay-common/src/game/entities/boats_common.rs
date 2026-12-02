@@ -35,12 +35,12 @@ impl<'__carrier, S: crate::game::SideGame<'__carrier>> RayWorld
     type Block = BlockStateId;
     type Fluid = Option<(f32, bool, Fluid)>;
     fn block_state(&mut self, p: BlockPos) -> io::Result<BlockStateId> {
-        Ok(self.lp.common.lv.world.block(p.x, p.y, p.z))
+        Ok(self.2.common.lv.world.block(p.x, p.y, p.z))
     }
     fn fluid_state(&mut self, p: BlockPos) -> io::Result<Self::Fluid> {
         Ok(self
             .0
-            .fluid_height_of(&self.lp.common, p.x, p.y, p.z, None)
+            .fluid_height_of(&self.2.common, p.x, p.y, p.z, None)
             .map(|(h, source)| {
                 (
                     h,
@@ -48,7 +48,7 @@ impl<'__carrier, S: crate::game::SideGame<'__carrier>> RayWorld
                     self.0
                         .res
                         .facts()
-                        .get(self.lp.common.lv.world.block(p.x, p.y, p.z))
+                        .get(self.2.common.lv.world.block(p.x, p.y, p.z))
                         .fluid,
                 )
             }))
@@ -67,7 +67,7 @@ impl<'__carrier, S: crate::game::SideGame<'__carrier>> RayWorld
             return Ok(VoxelShape::empty());
         }
         let mut shape = VoxelShape::empty();
-        for b in self.0.outline_boxes(self.lp, [p.x, p.y, p.z]) {
+        for b in self.0.outline_boxes(self.2, [p.x, p.y, p.z]) {
             let b: [f64; 6] = std::array::from_fn(|i| b[i] - f64::from([p.x, p.y, p.z][i % 3]));
             let part = VoxelShape::from_box(Aabb::new(
                 Vec3::new(b[0], b[1], b[2]),
@@ -1309,7 +1309,7 @@ pub trait BoatItemHitGameExt<'g>: crate::game::SideGame<'g> {
         let dir = sunrise_world::view_direction::view_vector(lp.common.pl.pitch, lp.common.pl.yaw);
         let end = start.add_vector(dir.scale(self.reach(&lp.common)));
         let hit = clip_world(
-            &mut OutlineFluidRay(self, std::marker::PhantomData, &*lp),
+            &mut OutlineFluidRay(self, std::marker::PhantomData, lp),
             start,
             end,
             RayBlockMode::Outline,

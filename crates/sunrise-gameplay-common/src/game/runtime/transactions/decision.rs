@@ -281,7 +281,7 @@ fn validate_state(state: &MenuState) -> Result<(), InvalidReason> {
 }
 
 impl<T, R, P> Proposed<T, R, P> {
-    fn validate<H: ActionHost>(&self, lp: &crate::game::CommonTurn, host: &H) -> Result<(), Outcome>
+    fn validate<H: ActionHost>(&self, lp: &H::Turn, host: &H) -> Result<(), Outcome>
     where
         T: ActionTarget<H, Reads = R, Frozen = P>,
     {
@@ -352,7 +352,7 @@ fn write_to(state: &mut MenuState, write: &Mutation) -> Result<(), InvalidReason
 
 /// Takes the decision by value, so cancellation and malformed output consume
 /// it too. Validation immediately precedes the first write to the live overlay.
-fn apply<H: ActionHost, T: ActionTarget<H>>(lp: &mut crate::game::CommonTurn, 
+fn apply<H: ActionHost, T: ActionTarget<H>>(lp: &mut H::Turn, 
     host: &mut H,
     token: Decision<T, T::Reads, T::Frozen>,
     reply: Reply,
@@ -450,11 +450,11 @@ impl<H: ActionHost> Drop for ActionGuard<'_, H> {
 /// Entry for subscribed actions only. Admission precedes savepoint creation,
 /// snapshot/plan allocation, and dispatch. The enclosing Host transaction owns
 /// every committed child and is the sole publisher of effects.
-pub fn run<H: ActionHost, T: ActionTarget<H>>(lp: &mut crate::game::CommonTurn, 
+pub fn run<H: ActionHost, T: ActionTarget<H>>(lp: &mut H::Turn, 
     host: &mut H,
     menu: &T,
     decide: impl FnOnce(&H, &T::View) -> T::Plan,
-    fire: impl FnOnce(&mut H) -> Reply,
+    fire: impl FnOnce(&mut H, &mut H::Turn) -> Reply,
 ) -> Result<Outcome, Admission> {
     if !host.has_transaction() {
         return Err(Admission::NoTransaction);
@@ -506,7 +506,7 @@ pub fn run<H: ActionHost, T: ActionTarget<H>>(lp: &mut crate::game::CommonTurn,
         }
         guard.host.dispatched();
         let failures = mod_api::runtime::isolated_failures();
-        let reply = fire(guard.host);
+        let reply = fire(guard.host, lp);
         if mod_api::runtime::isolated_failures() != failures {
             return Outcome::ListenerFailed;
         }
@@ -523,13 +523,13 @@ pub fn run<H: ActionHost, T: ActionTarget<H>>(lp: &mut crate::game::CommonTurn,
 /// Subscriber lookup is resolved by the caller at load, not by scanning mods.
 /// The fast branch does not enter the coordinator, snapshot a menu, or construct
 /// a Vec/read set/token. Baseline retains its enclosing transaction guarantees.
-pub(in crate::game) fn route<H: ActionHost, T: ActionTarget<H>>(lp: &mut crate::game::CommonTurn, 
+pub(in crate::game) fn route<H: ActionHost, T: ActionTarget<H>>(lp: &mut H::Turn, 
     subscribed: bool,
     host: &mut H,
     menu: &T,
     baseline: impl FnOnce(&mut H) -> Outcome,
     decide: impl FnOnce(&H, &T::View) -> T::Plan,
-    fire: impl FnOnce(&mut H) -> Reply,
+    fire: impl FnOnce(&mut H, &mut H::Turn) -> Reply,
 ) -> Result<Outcome, Admission> {
     if !subscribed {
         return Ok(baseline(host));

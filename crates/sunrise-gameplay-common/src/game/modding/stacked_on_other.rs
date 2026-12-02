@@ -208,11 +208,11 @@ pub trait StackedOnOtherGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let (outcome, ran) = self.storage_scope(lp, |game, lp, _| {
             let mut host = GameHost::new(game, identity);
             let fired = shared.clone();
-            let outcome = decision::run(&mut lp.common, 
+            let outcome = decision::run(lp, 
                 &mut host,
                 &target,
                 |_, _| PickupPlan,
-                move |host| fire(&mut lp.common, host.game, &fired, probe_carried),
+                move |host, lp| fire(host.game, &fired, lp, probe_carried),
             );
             // A replacement the slot's rules refused is undone with everything the listeners wrote.
             let ran = matches!(outcome, Ok(Outcome::Applied)) && !shared.refused.get();
@@ -328,10 +328,11 @@ impl Working {
 /// `AbstractContainerMenu.tryItemClickBehaviourOverride` order, lending the click's cursor and
 /// slot to each and validating what each phase did. The accepted edits are kept for the click;
 /// any bad answer refuses it.
-fn fire<'__sg, __Side: crate::game::SideGame<'__sg>>(lp: &mut crate::game::CommonTurn, 
+fn fire<'__sg, __Side: crate::game::SideGame<'__sg>>(
     game: &mut __Side,
     shared: &Shared<'_, __Side>,
-    probe_carried: impl FnOnce(&mut __Side, Option<ItemStack>, Option<ItemStack>) -> bool,
+    lp: &mut crate::game::Turn<__Side::TurnSide>,
+    probe_carried: impl FnOnce(&mut __Side, &mut crate::game::Turn<__Side::TurnSide>, Option<ItemStack>, Option<ItemStack>) -> bool,
 ) -> Reply {
     let frozen = &shared.frozen;
     let (Ok(carried), Ok(clicked)) = (frozen.carried.try_into_api(), frozen.clicked.try_into_api())
@@ -441,7 +442,7 @@ fn fire<'__sg, __Side: crate::game::SideGame<'__sg>>(lp: &mut crate::game::Commo
 
     // 3. Vanilla's carried override (`BundleItem.overrideStackedOnOther`), on the stacks the
     // carried phase left, decides whether the clicked phase is asked.
-    if probe_carried(game, working.carried.clone(), working.clicked.clone()) {
+    if probe_carried(game, lp, working.carried.clone(), working.clicked.clone()) {
         return finish(StackedOutcome {
             policy: part_policy(any_part_ran),
             resume: StackedResume::VanillaCarried,

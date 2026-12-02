@@ -328,7 +328,7 @@ impl BlockEntityAccess for ResidentBlockEntityAccess<'_, '_> {
         ) -> bool,
     ) -> Result<bool, TransactionScopeError> {
         let (subject, loan) = (self.subject, self.loan);
-        let committed = self.game.scoped_storage(|game, tx| {
+        let committed = self.game.scoped_storage(|game, lp, tx| {
             let mut child = ResidentBlockEntityAccess::new(game, subject, loan);
             call(&mut child, tx).then_some(child.items_changed)
         })?;

@@ -68,7 +68,7 @@ impl mod_api::ItemEntityServerAccess for ItemEntityTickAccess<'_, '_> {
     ) -> Result<bool, mod_api::TransactionScopeError> {
         let (subject, index) = (self.subject, self.index);
         self.game
-            .scoped_storage(|game, tx| {
+            .scoped_storage(|game, lp, tx| {
                 let mut child = ItemEntityTickAccess {
                     game,
                     subject,

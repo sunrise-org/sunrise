@@ -73,7 +73,7 @@ impl crate::game::ServerGame<'_> {
                 let Some(mod_id) = owner else {
                     // Engine-owned work still follows the server's own failure policy.
                     let _: Result<(), std::convert::Infallible> =
-                        game.storage_transaction(|game, _| {
+                        game.storage_transaction(|game, lp, _| {
                             task(game);
                             Ok(())
                         });

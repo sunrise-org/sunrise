@@ -769,7 +769,7 @@ impl crate::game::ServerGame<'_> {
         after: &[Option<ItemStack>],
     ) {
         let snapshots = SlotSnapshots { before, after };
-        let _ = self.storage_transaction(|game, _| {
+        let _ = self.storage_transaction(|game, lp, _| {
             game.mod_menu_slot_changed(menu, None, snapshots)
                 .then_some(())
                 .ok_or(())

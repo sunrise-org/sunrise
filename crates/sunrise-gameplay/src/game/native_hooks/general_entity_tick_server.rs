@@ -92,7 +92,7 @@ impl EntityServerAccess for GeneralTickAccess<'_, '_, '_> {
     ) -> Result<bool, mod_api::TransactionScopeError> {
         let (subject, kind, kind_key) = (self.subject, self.kind, self.kind_key);
         self.game
-            .scoped_storage(|game, tx| {
+            .scoped_storage(|game, lp, tx| {
                 let mut child = GeneralTickAccess {
                     game,
                     subject,
