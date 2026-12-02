@@ -63,11 +63,11 @@ pub trait DryLevelGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// A directional context's `replace_clicked` is read from the level; a question vanilla
     /// throws on is refused (`Behaviours::state_for_resolved_placement`).
     fn preview_state_for_placement(
-        &mut self,
+        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
         block: BlockId,
         context: &PlacementContext,
     ) -> std::result::Result<Option<BlockStateId>, sunrise_world::level::DirectionalRefusal> {
-        self.with_placement_preview_level(|behaviours, level, ticks| {
+        self.with_placement_preview_level(lp, |behaviours, level, ticks| {
             let mut dry = DryLevel::new(level);
             dry.random = (*level.world.random).clone();
             dry.reads = Some(ticks);
