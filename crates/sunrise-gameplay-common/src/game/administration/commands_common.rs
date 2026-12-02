@@ -888,7 +888,7 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
 
     /// The name of the player the game acts for: a guest's own while their
     /// command or action runs (`Player.getName`).
-    fn acting_player_name<'__loan>(&'__loan self, lp: &crate::game::Turn<Self::TurnSide>) -> &'__loan str
+    fn acting_player_name<'__loan>(&'__loan self, lp: &'__loan crate::game::Turn<Self::TurnSide>) -> &'__loan str
     where
         '__sg: '__loan,
     {

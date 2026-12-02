@@ -97,7 +97,7 @@ pub trait ScratchGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
         item: Option<Arc<str>>,
         stack: ItemStack,
-        f: impl for<'loan> FnOnce(&'loan mut Self, &'loan TransactionContext, &'loan ItemPlace) -> bool,
+        f: impl for<'loan> FnOnce(&'loan mut Self, &'loan mut crate::game::Turn<Self::TurnSide>, &'loan TransactionContext, &'loan ItemPlace) -> bool,
     ) -> Result<Option<Scratch>, TransactionScopeError> {
         let (_, settled) = self.run_storage_scope(lp, |game, lp, frame| {
             let slot = game.transactions.insert_scratch(Scratch {
@@ -109,7 +109,7 @@ pub trait ScratchGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 level.owned_scratch = Some(slot.id());
             }
             let place = ItemPlace::Scratch(slot);
-            let commit = frame.lend(|tx| f(game, tx, &place));
+            let commit = frame.lend(|tx| f(game, lp, tx, &place));
             ((), commit)
         });
         match settled {

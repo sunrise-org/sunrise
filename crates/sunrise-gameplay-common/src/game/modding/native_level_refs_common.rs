@@ -256,7 +256,7 @@ pub trait NativeLevelRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// The streaming of the level a handle names now, or None for a stale or
     /// foreign one.
     fn native_level_streaming<'__loan>(
-        &'__loan self, lp: &crate::game::Turn<Self::TurnSide>,
+        &'__loan self, lp: &'__loan crate::game::Turn<Self::TurnSide>,
         level: LevelRef,
     ) -> Result<&'__loan ChunkState, mod_api::LevelReadError>
     where

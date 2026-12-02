@@ -31,11 +31,11 @@ pub trait GameAttachmentHost<'g>: crate::game::SideGame<'g> {
         mod_api::__private::validate_attachment_key(write)
     }
 
-    fn attachments(
-        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
+    fn attachments<'a>(
+        &mut self, lp: &'a mut crate::game::Turn<Self::TurnSide>,
         holder: mod_api::Holder,
         access: AttachmentAccess,
-    ) -> Result<&mut mod_api::Attachments, mod_api::AttachmentError> {
+    ) -> Result<&'a mut mod_api::Attachments, mod_api::AttachmentError> {
         self.side_attachment_map(lp, holder, access)
     }
 

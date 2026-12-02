@@ -103,7 +103,7 @@ impl ServerGame<'_> {
     }
 
     pub(in crate::game) fn attachment_map_read<'a>(
-        &mut self, lp: &'a mut crate::game::server_side::ServerTurn,
+        &'a mut self, lp: &'a mut crate::game::server_side::ServerTurn,
         holder: mod_api::Holder,
     ) -> Result<Option<&'a mod_api::Attachments>, mod_api::AttachmentError> {
         if !self.native_authoritative() {

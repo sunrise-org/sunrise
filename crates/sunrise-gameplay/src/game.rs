@@ -954,7 +954,7 @@ impl sunrise_sim::crafting::CraftingRemainder for crate::game::server_side::Serv
 
 impl sunrise_sim::menu::SlotRules for crate::game::server_side::ServerAt<'_, '_> {
     fn listens(&self, menu: &str) -> bool {
-        sunrise_gameplay_common::game::slot_rules::GameSlotRules::listens(self, menu)
+        sunrise_gameplay_common::game::slot_rules::GameSlotRules::listens(&*self.g, menu)
     }
 
     fn rule(
@@ -973,7 +973,7 @@ impl sunrise_sim::menu::SlotRules for crate::game::server_side::ServerAt<'_, '_>
     }
 
     fn pick_all_listens(&self, menu: &str) -> bool {
-        sunrise_gameplay_common::game::slot_rules::GameSlotRules::pick_all_listens(self, menu)
+        sunrise_gameplay_common::game::slot_rules::GameSlotRules::pick_all_listens(&*self.g, menu)
     }
 
     fn pick_all(
@@ -992,7 +992,7 @@ impl sunrise_sim::menu::SlotRules for crate::game::server_side::ServerAt<'_, '_>
 }
 impl sunrise_sim::menu::SlotRules for crate::game::server_side::ServerAtRef<'_, '_> {
     fn listens(&self, menu: &str) -> bool {
-        sunrise_gameplay_common::game::slot_rules::GameSlotRules::listens(self, menu)
+        sunrise_gameplay_common::game::slot_rules::GameSlotRules::listens(&*self.g, menu)
     }
 
     fn rule(
@@ -1011,7 +1011,7 @@ impl sunrise_sim::menu::SlotRules for crate::game::server_side::ServerAtRef<'_, 
     }
 
     fn pick_all_listens(&self, menu: &str) -> bool {
-        sunrise_gameplay_common::game::slot_rules::GameSlotRules::pick_all_listens(self, menu)
+        sunrise_gameplay_common::game::slot_rules::GameSlotRules::pick_all_listens(&*self.g, menu)
     }
 
     fn pick_all(
@@ -1034,8 +1034,7 @@ impl mod_api::AttachmentHost for crate::game::server_side::ServerAt<'_, '_> {
         &self,
         write: &mod_api::AttachmentStoreKey<'_>,
     ) -> std::result::Result<(), mod_api::AttachmentError> {
-        sunrise_gameplay_common::game::mod_api_host_common::GameAttachmentHost::validate_attachment_key(
-            self, write,
+        sunrise_gameplay_common::game::mod_api_host_common::GameAttachmentHost::validate_attachment_key(&*self.g, write,
         )
     }
 
@@ -1045,8 +1044,7 @@ impl mod_api::AttachmentHost for crate::game::server_side::ServerAt<'_, '_> {
         name: &str,
         sync: bool,
     ) -> std::result::Result<(), mod_api::AttachmentError> {
-        sunrise_gameplay_common::game::mod_api_host_common::GameAttachmentHost::validate_attachment(
-            self, namespace, name, sync,
+        sunrise_gameplay_common::game::mod_api_host_common::GameAttachmentHost::validate_attachment(&*self.g, namespace, name, sync,
         )
     }
 
@@ -1054,11 +1052,11 @@ impl mod_api::AttachmentHost for crate::game::server_side::ServerAt<'_, '_> {
         &mut self,
         holder: mod_api::Holder,
     ) -> std::result::Result<Option<&mod_api::Attachments>, mod_api::AttachmentError> {
-        self.attachment_map_read(holder)
+        self.g.attachment_map_read(&mut *self.lp, holder)
     }
 
     fn attachment_changed(&mut self, holder: mod_api::Holder, persist: bool, sync: bool) {
-        if self.native_authoritative() {
+        if self.g.native_authoritative() {
             sunrise_gameplay_common::game::mod_api_host::world_attachment_changed(
                 &mut self.common.lv.world,
                 holder,
@@ -1073,14 +1071,12 @@ impl mod_api::AttachmentHost for crate::game::server_side::ServerAt<'_, '_> {
         holder: mod_api::Holder,
         access: mod_api::AttachmentAccess,
     ) -> std::result::Result<&mut mod_api::Attachments, mod_api::AttachmentError> {
-        sunrise_gameplay_common::game::mod_api_host_common::GameAttachmentHost::attachments(
-            self,&mut *self.lp,  holder, access,
+        sunrise_gameplay_common::game::mod_api_host_common::GameAttachmentHost::attachments(&mut *self.g, &mut *self.lp, holder, access,
         )
     }
 
     fn attachment_decode_context(&self) -> sunrise_mod_runtime::attachments::SharedCodecContext {
-        sunrise_gameplay_common::game::mod_api_host_common::GameAttachmentHost::attachment_decode_context(
-            self, &*self.lp,
+        sunrise_gameplay_common::game::mod_api_host_common::GameAttachmentHost::attachment_decode_context(&*self.g, &*self.lp,
         )
     }
 }

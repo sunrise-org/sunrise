@@ -53,8 +53,8 @@ impl SideOps for crate::game::server_side::ServerState {
     fn side_vanilla_data_disabled(&self) -> bool {
         self.cmds.0.vanilla_disabled
     }
-    fn side_native_player_body<'a>(lp: &crate::game::server_side::ServerTurn, 
-        game: &'a Self::Game<'_>,
+    fn side_native_player_body<'a>(lp: &'a crate::game::server_side::ServerTurn, 
+        game: &Self::Game<'_>,
         target: Target,
     ) -> Option<&'a PlayerMotion> {
         game.native_player_body(lp, target)
@@ -162,8 +162,8 @@ impl SideOps for crate::game::server_side::ServerState {
             game.server_bind_constructed_entity_attachments(lp, id);
         }
     }
-    fn side_collision_scan_world<'__side_g>(lp: &crate::game::server_side::ServerTurn, 
-        game: &'__side_g Self::Game<'_>,
+    fn side_collision_scan_world<'__side_g>(lp: &'__side_g crate::game::server_side::ServerTurn, 
+        game: &Self::Game<'_>,
         level: LevelRef,
     ) -> Option<(&'__side_g World, bool)> {
         game.server_collision_scan_world(lp, level)
@@ -256,8 +256,8 @@ impl SideOps for crate::game::server_side::ServerState {
     ) -> Result<&'a World, LevelReadError> {
         Err(LevelReadError::Unavailable)
     }
-    fn side_level_view_world<'__side_g>(lp: &crate::game::server_side::ServerTurn, 
-        game: &'__side_g Self::Game<'_>,
+    fn side_level_view_world<'__side_g>(lp: &'__side_g crate::game::server_side::ServerTurn, 
+        game: &Self::Game<'_>,
         level: LevelRef,
     ) -> Option<&'__side_g World> {
         game.server_level_view_world(lp, level)
@@ -271,8 +271,8 @@ impl SideOps for crate::game::server_side::ServerState {
     ) -> std::result::Result<ControlFlow<()>, LevelReadError> {
         game.server_level_visit_entities_in(lp, level, min, max, visit)
     }
-    fn side_lid_openers<'__side_g>(lp: &crate::game::server_side::ServerTurn, 
-        game: &'__side_g Self::Game<'_>,
+    fn side_lid_openers<'__side_g>(lp: &'__side_g crate::game::server_side::ServerTurn, 
+        game: &Self::Game<'_>,
     ) -> Option<&'__side_g HashMap<(i32, i32, i32), i32>> {
         game.server_lid_openers(lp)
     }

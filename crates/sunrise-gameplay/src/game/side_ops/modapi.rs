@@ -2,8 +2,8 @@
 impl SideOps for crate::game::server_side::ServerState {
     type Game<'g> = crate::game::ServerGame<'g>;
 
-    fn side_attachment_map<'__side_g>(lp: &mut crate::game::server_side::ServerTurn, 
-        game: &'__side_g mut Self::Game<'_>,
+    fn side_attachment_map<'__side_g>(lp: &'__side_g mut crate::game::server_side::ServerTurn, 
+        game: &mut Self::Game<'_>,
         holder: mod_api::Holder,
         access: AttachmentAccess,
     ) -> std::result::Result<&'__side_g mut mod_api::Attachments, mod_api::AttachmentError> {

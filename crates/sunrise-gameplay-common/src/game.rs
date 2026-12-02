@@ -1522,10 +1522,10 @@ pub trait Side:
     type Nominal<'g>;
 
     const IS_SERVER: bool;
-    fn streaming_state(&self, lp: &crate::game::Turn<Self::TurnSide>) -> &sunrise_level::chunk_streamer::ChunkState;
-    fn shulkers(
-        &self, lp: &crate::game::Turn<Self::TurnSide>,
-    ) -> &sunrise_level::fast_hash::FxHashMap<[i32; 3], sunrise_level::shulker_box::Shulker>;
+    fn streaming_state<'a>(&self, lp: &'a crate::game::Turn<Self::TurnSide>) -> &'a sunrise_level::chunk_streamer::ChunkState;
+    fn shulkers<'a>(
+        &self, lp: &'a crate::game::Turn<Self::TurnSide>,
+    ) -> &'a sunrise_level::fast_hash::FxHashMap<[i32; 3], sunrise_level::shulker_box::Shulker>;
     fn auto_jump(&self) -> bool;
     fn main_hand_left(&self) -> bool;
     fn operator_items_tab(&self) -> bool;
@@ -1574,7 +1574,7 @@ pub trait Side:
     fn riding_order(&self) -> i64 {
         0
     }
-    fn lan_acting_name(&self, lp: &crate::game::Turn<Self::TurnSide>) -> Option<&str> {
+    fn lan_acting_name<'a>(&self, lp: &'a crate::game::Turn<Self::TurnSide>) -> Option<&'a str> {
         None
     }
     fn server_tick_deadline(&self) -> Option<Instant> {

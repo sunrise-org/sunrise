@@ -169,7 +169,7 @@ pub trait NativeEntityRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// The world whose chunks, blocks and light `level` reads on this side.
-    fn native_level_view_world(&self, lp: &crate::game::Turn<Self::TurnSide>, level: LevelRef) -> Option<&sunrise_level::world::World> {
+    fn native_level_view_world<'a>(&self, lp: &'a crate::game::Turn<Self::TurnSide>, level: LevelRef) -> Option<&'a sunrise_level::world::World> {
         self.side_level_view_world(lp, level)
     }
 

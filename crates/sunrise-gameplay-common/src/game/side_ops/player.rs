@@ -219,7 +219,7 @@ pub trait SideOps: Sized + crate::game::HasTurn {
     fn side_command_guest(&self, conn: u32) -> Option<&Guest>;
     fn side_command_guest_motion(&self, conn: u32) -> Option<&PlayerMotion>;
     fn side_command_guest_tick_count(&self, conn: u32) -> Option<i32>;
-    fn side_other_entity_kind(&self, lp: &crate::game::Turn<Self::TurnSide>, id: u32) -> Option<&str>;
+    fn side_other_entity_kind<'__side_g>(&self, lp: &'__side_g crate::game::Turn<Self::TurnSide>, id: u32) -> Option<&'__side_g str>;
     fn side_other_entity_rotation(&self, lp: &crate::game::Turn<Self::TurnSide>, id: u32) -> Option<[f32; 2]>;
     fn side_filtered_command_player_target(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>, uuid: [i32; 4])
     -> Option<Target>;

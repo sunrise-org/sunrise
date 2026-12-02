@@ -4,12 +4,12 @@ use mod_api::AttachmentAccess;
 use sunrise_mod_runtime::attachments::SharedCodecContext;
 
 pub trait ModapiSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
-    fn side_attachment_map(
-        &mut self, lp: &mut crate::game::Turn<Self::TurnSide>,
+    fn side_attachment_map<'__side_g>(
+        &mut self, lp: &'__side_g mut crate::game::Turn<Self::TurnSide>,
         holder: mod_api::Holder,
         access: AttachmentAccess,
-    ) -> std::result::Result<&mut mod_api::Attachments, mod_api::AttachmentError> {
-        <Self::State as SideOps>::side_attachment_map(lp, self, holder, access)
+    ) -> std::result::Result<&'__side_g mut mod_api::Attachments, mod_api::AttachmentError> {
+        <Self::State as SideOps>::side_attachment_map(&mut *lp, self, holder, access)
     }
 
     fn side_attachment_codec_context(&self, lp: &crate::game::Turn<Self::TurnSide>) -> SharedCodecContext {
@@ -26,8 +26,8 @@ impl<'__sg, T: crate::game::SideGame<'__sg>> ModapiSideGameExt<'__sg> for T {}
 pub trait SideOps: Sized + crate::game::HasTurn {
     type Game<'g>;
 
-    fn side_attachment_map<'__side_g>(lp: &mut crate::game::Turn<Self::TurnSide>, 
-        game: &'__side_g mut Self::Game<'_>,
+    fn side_attachment_map<'__side_g>(lp: &'__side_g mut crate::game::Turn<Self::TurnSide>, 
+        game: &mut Self::Game<'_>,
         holder: mod_api::Holder,
         access: AttachmentAccess,
     ) -> std::result::Result<&'__side_g mut mod_api::Attachments, mod_api::AttachmentError>;
