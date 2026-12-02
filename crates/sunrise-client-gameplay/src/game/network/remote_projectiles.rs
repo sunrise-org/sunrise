@@ -577,7 +577,7 @@ impl crate::game::ClientGame<'_> {
             },
         );
         for (at, event) in arrow_events {
-            self.client_arrow_event(at, event);
+            self.client_arrow_event(lp, at, event);
         }
         self.arrow_effect_particles(lp);
         let trails: Vec<Vec3> = lp.common.lv

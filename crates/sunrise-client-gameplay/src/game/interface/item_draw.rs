@@ -1427,7 +1427,7 @@ impl<'g> crate::game::ClientGame<'g> {
                 } else if let Some(culling) = culling {
                     self.finish_entity_occlusion(lp, culling, item, out, entity_start);
                 } else {
-                    self.cull_skinned(out, entity_start, skinned);
+                    self.cull_skinned(lp, out, entity_start, skinned);
                 }
             }
             // Emit captured pickup flames in the same particle pass and rollback boundary as

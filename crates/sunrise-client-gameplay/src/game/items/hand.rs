@@ -230,7 +230,7 @@ impl crate::game::ClientGame<'_> {
     /// preserves entity hits, in-range block hits, and misses separately so block hits
     /// do not fall back to the plain `LocalPlayer.pick` ray.
     pub fn attack_range_pick_result(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         range: &serde_json::Value,
     ) -> super::pick_entity::AttackRangePickResult {
         #[cfg(feature = "client")]

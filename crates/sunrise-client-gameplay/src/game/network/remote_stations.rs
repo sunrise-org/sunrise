@@ -66,17 +66,19 @@ impl crate::game::ClientGame<'_> {
                 let stack = menu.slot(i).cloned();
                 menu.track_results(true);
                 {
+                    let at = sunrise_gameplay_common::game::SideGame::at_ref(&*game, lp);
                     let env = sunrise_sim::menu::Env {
                         enchantments: game.item_enchantments(),
-                        ..game.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&*game, lp))
+                        ..game.menu_env(lp, &at)
                     };
                     menu.set_slot(&env, i, stack);
                 }
                 loop {
                     game.deliver_client_anvil_update(lp, menu);
+                    let at = sunrise_gameplay_common::game::SideGame::at_ref(&*game, lp);
                     let env = sunrise_sim::menu::Env {
                         enchantments: game.item_enchantments(),
-                        ..game.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&*game, lp))
+                        ..game.menu_env(lp, &at)
                     };
                     if !menu.advance_result_notification(&env) {
                         break;
@@ -86,7 +88,7 @@ impl crate::game::ClientGame<'_> {
                 Some(true)
             });
         } else {
-            self.menu_session(|menu, env, to_menu| {
+            self.menu_session(lp, |menu, env, to_menu| {
                 let i = to_menu(internal)?;
                 let stack = menu.slot(i).cloned();
                 menu.set_slot(env, i, stack);

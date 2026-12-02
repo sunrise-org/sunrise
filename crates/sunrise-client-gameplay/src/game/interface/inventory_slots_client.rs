@@ -321,7 +321,7 @@ impl crate::game::ClientGame<'_> {
     /// `GuiGraphicsExtractor.itemDecorations`: the count (or `count_text`)
     /// and damage bar.
     pub(in crate::game) fn draw_item_decorations(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         batch: &mut HudBatch,
         stack: &ItemStack,
         x: f32,

@@ -1853,7 +1853,7 @@ impl crate::game::ClientGame<'_> {
                 if text == "\\b" {
                     title.backspace();
                 } else {
-                    self.screen_text_each(lp, text, |game, c| game.title_edit(Some(c), false));
+                    self.screen_text_each(lp, text, |game, _lp, c| game.title_edit(Some(c), false));
                 }
                 ok(json!({ "ok": true, "menu": self.title_value() }))
             }

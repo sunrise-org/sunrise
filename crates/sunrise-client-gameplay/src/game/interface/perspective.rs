@@ -1542,7 +1542,7 @@ impl crate::game::ClientGame<'_> {
     /// the arrows and bee stingers stuck in the body, placed from the entity
     /// id `id`.
     pub(in crate::game::client_side) fn stuck_in_body_geometry(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         m: &Mob,
         id: i32,
         view: MobView,

@@ -118,7 +118,7 @@ fn dragon_preview_from_data(data: &Compound) -> Result<DragonPreview, GuiEntityE
 impl ClientGame<'_> {
     /// `DrawContext::entity` on a screen's `batch`.
     pub fn native_draw_entity(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         batch: &mut HudBatch,
         entity: &GuiEntity,
         view: GuiEntityView,
@@ -130,7 +130,7 @@ impl ClientGame<'_> {
     /// screen GUI pixels) in place of `view.rect`: a `GuiCanvas` poses the vertices afterwards,
     /// so it passes the posed box's bounds.
     pub(in crate::game) fn native_draw_entity_clipped(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         batch: &mut HudBatch,
         entity: &GuiEntity,
         view: GuiEntityView,
@@ -150,7 +150,7 @@ impl ClientGame<'_> {
     }
 
     fn draw_entity_with(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         batch: &mut HudBatch,
         entity: &GuiEntity,
         view: GuiEntityView,
@@ -362,7 +362,7 @@ impl ClientGame<'_> {
     /// `mob`'s geometry around its feet, as the world draws it: a mod's
     /// renderer for its type in place of its model, else the model; then the
     /// mods' layers. Full bright, seen from its own position.
-    pub fn gui_entity_geometry(&self, lp: &mut crate::game::ClientTurn, mob: &Mob, out: &mut Vec<Vertex>) {
+    pub fn gui_entity_geometry(&self, lp: &crate::game::ClientTurn, mob: &Mob, out: &mut Vec<Vertex>) {
         let p = mob.core.position;
         let origin = DVec3::new(p.x, p.y, p.z);
         let camera = mod_api::Camera {
@@ -394,7 +394,7 @@ impl ClientGame<'_> {
     /// `gui_entity_geometry` at `partial` into the tick, around `camera`: what a screen
     /// scene's entities submit, in the scene's own coordinates.
     pub(in crate::game::client_side) fn gui_entity_geometry_at(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         mob: &Mob,
         partial: f32,
         camera: DVec3,

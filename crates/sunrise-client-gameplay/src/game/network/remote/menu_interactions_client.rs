@@ -650,9 +650,10 @@ impl crate::game::ClientGame<'_> {
                 if clicked < m.slot_count() && m.can_take_for_pick_all(clicked) {
                     for t in 0..m.slot_count() {
                         let eligible = {
+                            let at = sunrise_gameplay_common::game::SideGame::at_ref(&*game, lp);
                             let env = sunrise_sim::menu::Env {
                                 enchantments: game.item_enchantments(),
-                                ..game.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&*game, lp))
+                                ..game.menu_env(lp, &at)
                             };
                             m.quick_move_all_accepts(&env, clicked, t, moved)
                         };
@@ -676,7 +677,7 @@ impl crate::game::ClientGame<'_> {
                 Some(commit)
             });
         } else {
-            self.menu_session_with_game(|game, m, env, to_menu| {
+            self.menu_session_with_game(lp, |game, _lp, m, env, to_menu| {
                 let clicked = to_menu(slot)?;
                 let mut before = menu_items(m);
                 let mut each = |m: &sunrise_sim::menu::Menu, t: usize| {

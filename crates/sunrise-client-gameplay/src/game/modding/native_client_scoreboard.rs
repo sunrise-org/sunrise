@@ -75,29 +75,36 @@ fn api_color(team: &sb::Team) -> Option<TeamColor> {
 }
 
 // Lend the state already resident on ClientGame; only the nested views need stack wrappers.
-impl ClientScoreboard for crate::game::client_side::ClientAt<'_, '_> {
-    fn visit_objectives(
-        &self,
-        visit: &mut dyn FnMut(&dyn ClientObjective) -> ControlFlow<()>,
-    ) -> ControlFlow<()> {
-        ScoreboardView(&self.g.common.score).visit_objectives(visit)
-    }
+macro_rules! impl_client_scoreboard {
+    ($ty:ty) => {
+        impl ClientScoreboard for $ty {
+            fn visit_objectives(
+                &self,
+                visit: &mut dyn FnMut(&dyn ClientObjective) -> ControlFlow<()>,
+            ) -> ControlFlow<()> {
+                ScoreboardView(&self.g.common.score).visit_objectives(visit)
+            }
 
-    fn visit_teams(
-        &self,
-        visit: &mut dyn FnMut(&dyn ClientTeam) -> ControlFlow<()>,
-    ) -> ControlFlow<()> {
-        ScoreboardView(&self.g.common.score).visit_teams(visit)
-    }
+            fn visit_teams(
+                &self,
+                visit: &mut dyn FnMut(&dyn ClientTeam) -> ControlFlow<()>,
+            ) -> ControlFlow<()> {
+                ScoreboardView(&self.g.common.score).visit_teams(visit)
+            }
 
-    fn with_slot(
-        &self,
-        slot: DisplaySlot,
-        visit: &mut dyn FnMut(&dyn ClientObjective),
-    ) -> Option<()> {
-        ScoreboardView(&self.g.common.score).with_slot(slot, visit)
-    }
+            fn with_slot(
+                &self,
+                slot: DisplaySlot,
+                visit: &mut dyn FnMut(&dyn ClientObjective),
+            ) -> Option<()> {
+                ScoreboardView(&self.g.common.score).with_slot(slot, visit)
+            }
+        }
+    };
 }
+
+impl_client_scoreboard!(crate::game::client_side::ClientAt<'_, '_>);
+impl_client_scoreboard!(crate::game::client_side::ClientAtRef<'_, '_>);
 
 struct ScoreboardView<'a>(&'a ScoreState);
 

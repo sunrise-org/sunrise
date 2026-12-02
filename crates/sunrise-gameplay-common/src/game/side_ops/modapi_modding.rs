@@ -182,7 +182,7 @@ pub trait ModapiModdingSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
         <Self::State as SideOps>::side_bind_constructed_entity_attachments(lp, self, id)
     }
 
-    fn side_collision_scan_world<'__side_g>(&self, lp: &'__side_g crate::game::Turn<Self::TurnSide>, level: LevelRef) -> Option<(&'__side_g World, bool)> {
+    fn side_collision_scan_world<'__side_g>(&'__side_g self, lp: &'__side_g crate::game::Turn<Self::TurnSide>, level: LevelRef) -> Option<(&'__side_g World, bool)> {
         <Self::State as SideOps>::side_collision_scan_world(&*lp, self, level)
     }
 
@@ -563,7 +563,7 @@ pub trait SideOps: Sized + crate::game::HasTurn {
     fn side_after_entity_constructing_fault(game: &mut Self::Game<'_>, id: u32);
     fn side_bind_constructed_entity_attachments(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>, id: u32);
     fn side_collision_scan_world<'__side_g>(lp: &'__side_g crate::game::Turn<Self::TurnSide>, 
-        game: &Self::Game<'_>,
+        game: &'__side_g Self::Game<'_>,
         level: LevelRef,
     ) -> Option<(&'__side_g World, bool)>;
     fn side_crafting_remainder_hook(lp: &crate::game::Turn<Self::TurnSide>, 

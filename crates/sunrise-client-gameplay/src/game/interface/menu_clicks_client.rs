@@ -73,6 +73,7 @@ impl crate::game::ClientGame<'_> {
         &mut self, lp: &mut crate::game::ClientTurn,
         run: impl FnOnce(
             &mut Self,
+            &mut crate::game::ClientTurn,
             &mut sunrise_sim::menu::Menu,
             &dyn Fn(usize) -> Option<usize>,
         ) -> Option<bool>,
@@ -139,7 +140,7 @@ impl crate::game::ClientGame<'_> {
         menu.anvil.screen = true;
         // Clear any createResult flag raised while populating the scratch menu.
         let _ = menu.anvil_created();
-        match run(self, &mut menu, &to_menu) {
+        match run(self, lp, &mut menu, &to_menu) {
             None => return false,
             Some(false) => return true,
             Some(true) => {}

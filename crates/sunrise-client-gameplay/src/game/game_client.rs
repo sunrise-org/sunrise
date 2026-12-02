@@ -1116,7 +1116,7 @@ impl crate::game::ClientGame<'_> {
                     Vec3::new(lo.x + 0.06, lo.y + 0.06, lo.z + 0.06),
                     Vec3::new(hi.x - 0.06, hi.y - 0.06, hi.z - 0.06),
                 );
-                !self.block_entity_occluded(bounds)
+                !self.block_entity_occluded(lp, bounds)
             };
             self.with_block_entity_scene(lp, camera, alpha as f32, &dynamic_visible, |scene| {
                 let visible = camera_list.into_iter().chain(shadow_only.iter().copied());
@@ -2649,7 +2649,7 @@ impl crate::game::ClientGame<'_> {
                         .position(|s| *s == "player")
                         .unwrap_or(0);
                     let capture = g.client.audio.0.capture.take();
-                    g.play_audio_on(players, "ui.hud.bubble_pop", Some(at), volume, pitch);
+                    g.play_audio_on(lp, players, "ui.hud.bubble_pop", Some(at), volume, pitch);
                     g.client.audio.0.capture = capture;
                 }
             });
@@ -5164,7 +5164,7 @@ impl crate::game::ClientGame<'_> {
             } else if pressed {
                 self.dialog_click(lp)
             } else {
-                Ok(self.dialog_release())
+                Ok(self.dialog_release(lp))
             };
         }
         // ConnectScreen's Cancel, under the prompts and dialogs above.

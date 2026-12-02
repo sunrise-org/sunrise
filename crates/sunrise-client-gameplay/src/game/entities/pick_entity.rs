@@ -110,7 +110,7 @@ impl ClientGame<'_> {
     }
 
     /// The stored frame decision on a window; original during dispatch.
-    pub fn crosshair_target(&self, lp: &mut crate::game::ClientTurn) -> Option<CrosshairTarget> {
+    pub fn crosshair_target(&self, lp: &crate::game::ClientTurn) -> Option<CrosshairTarget> {
         if !self.common.native_window() || self.client.title.0.is_some() {
             return None;
         }
@@ -167,7 +167,7 @@ impl ClientGame<'_> {
     /// Full unstored `LocalPlayer.raycastHitResult`: active `AttackRange` (keeping both entity and
     /// in-range block results), then `LocalPlayer.pick` with nominal miss search bound and strict
     /// `<` reach filters so an out-of-reach entity occluding a block resolves to `Miss`.
-    pub(in crate::game) fn compute_crosshair_decision(&self, lp: &mut crate::game::ClientTurn) -> CrosshairDecision {
+    pub(in crate::game) fn compute_crosshair_decision(&self, lp: &crate::game::ClientTurn) -> CrosshairDecision {
         if let Some(range) = self.common.active_attack_range(&lp.common) {
             match self.attack_range_pick_result(lp, &range) {
                 AttackRangePickResult::Entity(hit) => return CrosshairDecision::Entity(hit),

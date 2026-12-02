@@ -299,7 +299,7 @@ impl crate::game::ClientGame<'_> {
         // A new prompt opens as a screen (a mod may keep it shut, and then
         // nothing answers the pack); an open one only takes the pack.
         if self.client.server_packs.0.prompt.is_none()
-            && !self.open_screen_overlay(lp, "server_pack_prompt", |game| {
+            && !self.open_screen_overlay(lp, "server_pack_prompt", |game, _lp| {
                 game.client.server_packs.0.prompt = Some(PackPrompt {
                     requests: Vec::new(),
                     required: p.required,

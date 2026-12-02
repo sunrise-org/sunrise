@@ -1257,7 +1257,7 @@ impl crate::game::ClientGame<'_> {
 
     #[allow(clippy::needless_question_mark)] // TODO(#2273)
     pub(in crate::game) fn item_resource_tooltip(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         stack: &ItemStack,
         advanced: bool,
         creative: bool,
@@ -1276,7 +1276,7 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game::client_side) fn tooltip_lines(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         stack: &ItemStack,
         nested: bool,
         creative: bool,
@@ -1292,7 +1292,7 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game::client_side) fn build_stack_tooltip_lines(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         stack: &ItemStack,
         nested: bool,
         creative: bool,

@@ -165,7 +165,7 @@ impl SideOps for crate::game::client_side::ClientState {
         }
     }
     fn side_collision_scan_world<'__side_g>(lp: &'__side_g crate::game::ClientTurn, 
-        game: &Self::Game<'_>,
+        game: &'__side_g Self::Game<'_>,
         level: LevelRef,
     ) -> Option<(&'__side_g World, bool)> {
         game.client_collision_scan_world(lp, level)
