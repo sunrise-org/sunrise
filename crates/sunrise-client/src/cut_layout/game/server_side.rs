@@ -93,7 +93,7 @@ pub(crate) mod item_pickup_shape_tests;
 #[cfg(test)]
 #[path = "entities/item_void_tests.rs"]
 pub(crate) mod item_void_tests;
-#[cfg(test)]
+#[cfg(any(test, feature = "parity-fixtures"))]
 #[path = "entities/kill_die_vibration_tests.rs"]
 pub(crate) mod kill_die_vibration_tests;
 #[cfg(test)]

@@ -13,6 +13,10 @@ use {
 #[test]
 #[ignore = "daily"]
 fn murder_uses_only_the_victims_sensor_memory() {
+    run_murder_uses_only_the_victims_sensor_memory();
+}
+
+pub(crate) fn run_murder_uses_only_the_victims_sensor_memory() {
     crate::game::server_side::kill_die_vibration_tests::game(|game| {
         game.lv.entities.mobs.clear();
         let player = [0, 0, 0, 101];
@@ -61,6 +65,10 @@ fn murder_uses_only_the_victims_sensor_memory() {
 #[test]
 #[ignore = "daily"]
 fn every_accepted_hurt_counts_for_its_own_attacker() {
+    run_every_accepted_hurt_counts_for_its_own_attacker();
+}
+
+pub(crate) fn run_every_accepted_hurt_counts_for_its_own_attacker() {
     if run_fresh_cases(
         "cut_layout::game::server_side::villagers::witness_tests::every_accepted_hurt_counts_for_its_own_attacker",
         "SUNRISE_VILLAGER_HURT_SEQUENCE_CHILD",
@@ -145,6 +153,10 @@ fn every_accepted_hurt_counts_for_its_own_attacker() {
 #[test]
 #[ignore = "daily"]
 fn two_hits_of_a_mob_without_uuid_share_one() {
+    run_two_hits_of_a_mob_without_uuid_share_one();
+}
+
+pub(crate) fn run_two_hits_of_a_mob_without_uuid_share_one() {
     if run_fresh_cases(
         "cut_layout::game::server_side::villagers::witness_tests::two_hits_of_a_mob_without_uuid_share_one",
         "SUNRISE_VILLAGER_HURT_STING_CHILD",
@@ -197,6 +209,10 @@ fn two_hits_of_a_mob_without_uuid_share_one() {
 #[test]
 #[ignore = "daily"]
 fn hurt_gossip_belongs_to_the_hits_own_player() {
+    run_hurt_gossip_belongs_to_the_hits_own_player();
+}
+
+pub(crate) fn run_hurt_gossip_belongs_to_the_hits_own_player() {
     if run_fresh_cases(
         "cut_layout::game::server_side::villagers::witness_tests::hurt_gossip_belongs_to_the_hits_own_player",
         "SUNRISE_VILLAGER_HURT_CLOUD_CHILD",

@@ -280,9 +280,8 @@ def main():
         scratch = Path(tmp)
         homes = {k: scratch / k for k in ('SUNRISE_HOME', 'SUNRISE_LAUNCHER_HOME', 'XDG_DATA_HOME', 'XDG_CONFIG_HOME')}
         env = lab.game_env(os.environ, **homes, RUST_MIN_STACK='16777216')
-        # The shared vanilla build (no Extras, no controllers), as the other harnesses of this test
-        # binary take it; the parity workflow warms this feature variant before running the harnesses.
-        binaries = [lab.parity_fixtures(client=False)]
+        # The client variant (built as the vanilla game: no Extras): only it holds sunrise-client's fixtures.
+        binaries = [lab.parity_fixtures()]
         env['SUNRISE_TEST_RESOURCES'] = str(args.resources.resolve())
         env['SUNRISE_CLIENT_TICK_CASES'] = str(inputs)
         env['SUNRISE_CLIENT_TICK_OUT'] = str(build / 'rust.jsonl')
