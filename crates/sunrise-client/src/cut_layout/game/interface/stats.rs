@@ -78,7 +78,7 @@ pub(crate) mod tests {
             game.server.world_root = world.clone();
             game.level.player_uuid = Some([0, 0, 0, 5]);
             game.pl.stats.loaded = true;
-            game.adv.loaded = true;
+            game.pl.adv_loaded = true;
             assert!(!game.advancement_tree().list.is_empty());
             let guest = sunrise_sim::lan::playerdata::uuid_ints(12);
             let files = [

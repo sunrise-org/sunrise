@@ -680,7 +680,10 @@ impl ServerGame<'_> {
     }
     /// The Hero of the Village amplifier of the player, if any.
     pub(in crate::game) fn hero_amplifier(&self) -> Option<i32> {
-        self.common.potions.effects.amplifier("hero_of_the_village")
+        self.common
+            .pl
+            .potion_effects
+            .amplifier("hero_of_the_village")
     }
     /// `AbstractBedBlock.kickVillagerOutOfBed`: the first sleeping villager
     /// whose box touches the bed's head block wakes up

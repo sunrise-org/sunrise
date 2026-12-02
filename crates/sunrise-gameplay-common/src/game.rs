@@ -153,12 +153,12 @@ macro_rules! game_side {
             hit_borrows: $crate::game::native_surface::HitBorrows {
                 living_types: $s.res.living_type_keys(),
                 attributes: $s.motion.attributes(),
-                player_effects: &$s.potions.effects,
+                player_effects: &$s.pl.potion_effects,
                 player_uuid: $crate::game::Side::lan_acting_uuid({
                     use $crate::game::SideGame as _;
                     ($s).side_state()
                 }),
-                player_attachments: &$s.player_state.attachments,
+                player_attachments: &$s.pl.player_attachments,
                 entity_attachments: &*$s.entity_attachments,
             },
             tag_items: $crate::game::side_ops::tables::SideOps::side_game_tag_items(
@@ -207,9 +207,9 @@ macro_rules! game_side {
             hit_borrows: $crate::game::native_surface::HitBorrows {
                 living_types: $s.res.living_type_keys(),
                 attributes: $s.motion.attributes(),
-                player_effects: &$s.potions.effects,
+                player_effects: &$s.pl.potion_effects,
                 player_uuid,
-                player_attachments: &$s.player_state.attachments,
+                player_attachments: &$s.pl.player_attachments,
                 entity_attachments: &*$s.entity_attachments,
             },
             tag_items: $tags,
@@ -1780,6 +1780,46 @@ pub struct CommonPlayer {
     pub block_reach: f64,
     pub mount: mounts_common::MountState,
     pub stats: sunrise_gameplay_common::stats::Stats,
+    pub adv_progress: sunrise_sim::advancements::Progress,
+    pub adv_loaded: bool,
+    /// The inventory last seen by `inventory_changed`.
+    pub adv_last_inventory: u64,
+    /// `ServerPlayer.levitationStartPos` and `levitationStartTime`.
+    pub adv_levitation: Option<([f64; 3], u64)>,
+    /// The fall, lava ride, Nether trip, blast and effects `tick_marks` follows.
+    pub adv_marks: advancements_common::TravelMarks,
+    /// While the game acts for a network player (`as_guest`): the
+    /// advancements whose progress changed (`progressChanged`), the recipes
+    /// unlocked and the announcements, for their client and everyone's.
+    pub adv_changed: std::collections::BTreeSet<usize>,
+    pub adv_unlocked: Vec<String>,
+    pub potion_effects: sunrise_level::effects::PlayerEffects,
+    /// Armor the protection table was computed for.
+    pub potion_protection_for: Option<(u64, Vec<Option<ItemStack>>)>,
+    /// Enchantment attribute modifiers on the player: (attribute, id, amount, operation).
+    pub potion_enchant_modifiers: Vec<(String, String, f64, String)>,
+    pub player_attachments: sunrise_mod_runtime::attachments::ResidentAttachments,
+    /// Death message key set by the cause of death (e.g. /kill).
+    pub death_cause: Option<String>,
+}
+
+impl CommonPlayer {
+    /// What `AdvState::default()` used to reset beside the tree: the player's own progress.
+    pub fn reset_advancements(&mut self) {
+        self.adv_progress = Default::default();
+        self.adv_loaded = Default::default();
+        self.adv_last_inventory = Default::default();
+        self.adv_levitation = Default::default();
+        self.adv_marks = Default::default();
+        self.adv_changed = Default::default();
+        self.adv_unlocked = Default::default();
+    }
+    /// What `PotionState::default()` used to reset beside the thrown potions.
+    pub fn reset_potions(&mut self) {
+        self.potion_effects = Default::default();
+        self.potion_protection_for = Default::default();
+        self.potion_enchant_modifiers = Default::default();
+    }
 }
 
 /// The state of one level: what a level exchange moves as a whole.
@@ -2648,7 +2688,7 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let freeze_immune = self.wears_freeze_immune();
         let nudge = self.closest_space_nudge();
         let fast_lava = self.dimension_type().fast_lava;
-        let blind = self.potions.effects.get("blindness").is_some();
+        let blind = self.pl.potion_effects.get("blindness").is_some();
         let server_owns_glide =
             !side_ops::world::SideOps::side_client_has_integrated(self.side_state());
         let (common, state) = self.common_and_state_mut();
@@ -3544,6 +3584,18 @@ impl<const NO_SLOT: bool> ConstructInit<NO_SLOT> {
                 block_reach: 4.5,
                 mount,
                 stats,
+                adv_progress: Default::default(),
+                adv_loaded: Default::default(),
+                adv_last_inventory: Default::default(),
+                adv_levitation: Default::default(),
+                adv_marks: Default::default(),
+                adv_changed: Default::default(),
+                adv_unlocked: Default::default(),
+                potion_effects: Default::default(),
+                potion_protection_for: Default::default(),
+                potion_enchant_modifiers: Default::default(),
+                player_attachments: Default::default(),
+                death_cause: Default::default(),
             }),
             clock,
             previous_position: Vec3::ZERO,

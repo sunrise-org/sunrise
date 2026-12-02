@@ -298,7 +298,7 @@ impl ClientGame<'_> {
             self.common.collision,
         );
         if let Some(p) = self.common.pl.player.as_ref() {
-            let effects = &self.common.potions.effects.list;
+            let effects = &self.common.pl.potion_effects.list;
             let list: Vec<_> = effects
                 .iter()
                 .filter(|e| e.visible)

@@ -1494,7 +1494,7 @@ impl crate::game::ClientGame<'_> {
                 CameraFluid::PowderSnow => 3,
             },
             blindness: f32::from(u8::from(
-                self.common.potions.effects.get("blindness").is_some(),
+                self.common.pl.potion_effects.get("blindness").is_some(),
             )),
             eye_light: [i32::from(light & 15), i32::from(light >> 4)],
             hide_gui: self.client.chat_ui.hide_gui,
@@ -1571,7 +1571,7 @@ impl crate::game::ClientGame<'_> {
             None => (
                 true,
                 CameraFogEffects::from_effects(
-                    &self.common.potions.effects,
+                    &self.common.pl.potion_effects,
                     self.client.darkness_blend,
                 ),
                 self.night_vision_intensity(partial),
@@ -1643,7 +1643,7 @@ impl crate::game::ClientGame<'_> {
         // Glowing effect `LivingEntity.isCurrentlyGlowing` sets it from.
         let glowing = self
             .remote_glowing(id)
-            .unwrap_or_else(|| self.common.potions.effects.get("glowing").is_some());
+            .unwrap_or_else(|| self.common.pl.potion_effects.get("glowing").is_some());
         // `Entity.isVehicle`: the server's passenger list, else the passengers here.
         let ridden = self
             .client

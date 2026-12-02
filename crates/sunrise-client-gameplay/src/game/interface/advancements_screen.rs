@@ -355,16 +355,19 @@ impl crate::game::ClientGame<'_> {
     pub fn adv_counts(&self, i: usize) -> Option<(usize, usize)> {
         let a = &self.common.adv.tree.list[i];
         if self.common.adv.remote_tree.is_some() {
-            self.common.adv.progress.remote_counts(&a.id)
+            self.common.pl.adv_progress.remote_counts(&a.id)
         } else {
-            (!a.criteria.is_empty()).then(|| self.common.adv.progress.counts(a))
+            (!a.criteria.is_empty()).then(|| self.common.pl.adv_progress.counts(a))
         }
     }
     pub fn adv_done(&self, i: usize) -> bool {
         if self.common.adv.remote_tree.is_some() {
             self.adv_counts(i).is_some_and(|(got, total)| got == total)
         } else {
-            self.common.adv.progress.done(&self.common.adv.tree.list[i])
+            self.common
+                .pl
+                .adv_progress
+                .done(&self.common.adv.tree.list[i])
         }
     }
     pub fn adv_view(&mut self) -> View {
@@ -380,7 +383,8 @@ impl crate::game::ClientGame<'_> {
         let (tabs, visible) = if let Some(remote) = &c.remote {
             (remote.tabs.clone(), None)
         } else {
-            let visible = tree.visible(&c.kids, |i| self.common.adv.progress.done(&tree.list[i]));
+            let visible =
+                tree.visible(&c.kids, |i| self.common.pl.adv_progress.done(&tree.list[i]));
             let mut tabs: Vec<_> = displayed_roots(tree).filter(|&i| visible[i]).collect();
             tabs.sort_by_key(|&i| {
                 let id = &tree.list[i].id;

@@ -134,7 +134,7 @@ impl crate::game::ServerGame<'_> {
             player.fluids.boat = boat;
             player.leather_boots = leather_boots;
             player.shift_key_down = accepted.sneaking;
-            player.record_fall_reset = game.common.adv.marks.fall.is_some();
+            player.record_fall_reset = game.common.pl.adv_marks.fall.is_some();
             let mut side = server_game_side!(game);
             let mut w = motion_world!(game, side, player);
             let [x, y, z] = accepted.delta;
@@ -240,7 +240,7 @@ impl crate::game::ServerGame<'_> {
                 .is_some_and(|play| play.marks.fall.is_some())
         {
             self.as_guest(conn, |game| {
-                if let Some(start) = game.common.adv.marks.fall.take()
+                if let Some(start) = game.common.pl.adv_marks.fall.take()
                     && game
                         .pl
                         .player

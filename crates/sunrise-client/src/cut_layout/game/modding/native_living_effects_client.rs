@@ -41,8 +41,8 @@ pub(crate) mod tests {
 
             // A blended darkness starts from nothing; two client ticks later
             // it is between 1/22 and 2/22.
-            game.potions
-                .effects
+            game.pl
+                .potion_effects
                 .list
                 .push(EffectInstance::new("darkness", 200, 0));
             game.client.darkness_blend = (0.0, 0.0);
@@ -83,8 +83,8 @@ pub(crate) mod tests {
             ));
 
             // Nausea fades in over 150 ticks, as the screen spin ticks it.
-            game.potions
-                .effects
+            game.pl
+                .potion_effects
                 .list
                 .push(EffectInstance::new("nausea", 600, 0));
             game.client.screen_fx.tick_spinning(Some(true));
@@ -98,8 +98,8 @@ pub(crate) mod tests {
             ));
 
             // Speed starts at 0 and interpolates to 1 over its first tick.
-            game.potions
-                .effects
+            game.pl
+                .potion_effects
                 .list
                 .push(EffectInstance::new("speed", 100, 0));
             assert_eq!(
@@ -121,7 +121,7 @@ pub(crate) mod tests {
             );
 
             // Gone, darkness reads 0 though its fade had not reached 0.
-            game.potions.effects.list.retain(|e| e.id != "darkness");
+            game.pl.potion_effects.list.retain(|e| e.id != "darkness");
             assert_eq!(
                 me.effect_blend_factor(
                     game,

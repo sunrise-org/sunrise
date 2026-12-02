@@ -151,14 +151,14 @@ pub(in crate::game) fn run_camera_consumers_bob_fog_dark_disc_and_vignette_26_3(
             }],
         }))
         .unwrap();
-        game.potions
-            .effects
+        game.pl
+            .potion_effects
             .add(EffectInstance::new("blindness", 100, 0));
-        game.potions
-            .effects
+        game.pl
+            .potion_effects
             .add(EffectInstance::new("fire_resistance", 100, 0));
-        game.potions
-            .effects
+        game.pl
+            .potion_effects
             .add(EffectInstance::new("night_vision", 300, 0));
         game.client.fog.water_vision_time = 0;
 

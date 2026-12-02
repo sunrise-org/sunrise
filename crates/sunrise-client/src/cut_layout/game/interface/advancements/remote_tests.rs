@@ -80,7 +80,7 @@ fn remote_tree_rejects_unresolved_nodes_and_retains_removed_progress() {
                 );
                 assert_eq!(position(game, &grand), (2.0, 3.0));
                 assert_eq!(position(game, &sibling), (1.0, 2.5));
-                assert_eq!(game.adv.progress.criteria.len(), 3);
+                assert_eq!(game.pl.adv_progress.criteria.len(), 3);
                 assert_eq!(game.client.toast_manager.queued.len(), 3);
 
                 game.open_advancements(true);
@@ -97,8 +97,8 @@ fn remote_tree_rejects_unresolved_nodes_and_retains_removed_progress() {
                     game.ui.registries.advancements,
                     std::slice::from_ref(&other.id)
                 );
-                assert!(game.adv.progress.has(&root.id, "c"));
-                assert!(game.adv.progress.has(&grand.id, "c"));
+                assert!(game.pl.adv_progress.has(&root.id, "c"));
+                assert!(game.pl.adv_progress.has(&grand.id, "c"));
                 let view = game.adv_view();
                 assert_eq!(view.tabs, [0]);
                 assert_eq!(view.tab, Some(0));
@@ -130,7 +130,7 @@ fn remote_tree_rejects_unresolved_nodes_and_retains_removed_progress() {
                     show: true,
                 });
                 assert_eq!(game.ui.registries.advancements, [root.id]);
-                assert!(game.adv.progress.criteria.is_empty());
+                assert!(game.pl.adv_progress.criteria.is_empty());
             });
         },
     );
@@ -410,7 +410,7 @@ fn remote_widget_keeps_progress_requirements_until_new_progress() {
                 });
                 assert!(!game.adv_done(task_index));
                 assert_eq!(game.adv_counts(task_index), Some((1, 3)));
-                assert!(!game.adv.progress.has(&task.id, "old_b"));
+                assert!(!game.pl.adv_progress.has(&task.id, "old_b"));
             });
         },
     );

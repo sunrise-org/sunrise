@@ -1715,10 +1715,10 @@ macro_rules! hit_reads_of {
                 epoch,
                 living_types: $game.common.res.living_type_keys(),
                 attributes: $game.common.motion.attributes(),
-                player_effects: Some(&$game.common.potions.effects),
+                player_effects: Some(&$game.common.pl.potion_effects),
                 player_equipment: acting_equipment!($game.common.pl),
                 player_uuid: $game.server.pl.lan_acting_uuid,
-                player_attachments: Some(&$game.common.player_state.attachments),
+                player_attachments: Some(&$game.common.pl.player_attachments),
                 entity_attachments: Some(&*$game.common.entity_attachments),
             })
     };
@@ -1787,7 +1787,7 @@ macro_rules! victim_and_causer {
                     sunrise_sim::health::HitLend::attacking_player(
                         $game.common.pl.player.as_mut(),
                         causing,
-                        &$game.common.potions.effects,
+                        &$game.common.pl.potion_effects,
                         acting_equipment!($game.common.pl),
                     )
                     .or_else(|| {

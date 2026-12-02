@@ -849,7 +849,7 @@ impl crate::game::ClientGame<'_> {
     /// `Entity.isInvisible` for the player itself (`own_invisible`).
     pub(in crate::game::client_side) fn own_invisible(&self) -> bool {
         own_invisible(
-            &self.common.potions.effects,
+            &self.common.pl.potion_effects,
             self.client.remote.as_ref().is_some_and(|r| r.own_invisible),
         )
     }
@@ -1056,8 +1056,8 @@ impl crate::game::ClientGame<'_> {
         // LivingEntity.isCurrentlyGlowing: the Glowing effect.
         let vanilla = self
             .common
-            .potions
-            .effects
+            .pl
+            .potion_effects
             .get("glowing")
             .map(|_| super::glowing::team_color(self.own_team()));
         let id = u32::try_from(self.own_entity_id()).unwrap_or(0);

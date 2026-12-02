@@ -877,7 +877,7 @@ impl ServerGame<'_> {
             position: center,
             ..EntityView::default()
         });
-        self.common.adv.marks.blast = Some(([at.x, at.y, at.z], cause));
+        self.common.pl.adv_marks.blast = Some(([at.x, at.y, at.z], cause));
         (!flying).then_some(push)
     }
     /// The burst: knockback, the blocks that react, the gust and the sound.

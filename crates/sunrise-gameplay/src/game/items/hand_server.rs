@@ -20,7 +20,7 @@ impl ServerGame<'_> {
         if self.native_entity_swing_event(hand) {
             return false;
         }
-        let effects = &self.common.potions.effects;
+        let effects = &self.common.pl.potion_effects;
         let dig_speed = effects
             .amplifier("haste")
             .max(effects.amplifier("conduit_power"));

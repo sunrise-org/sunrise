@@ -56,8 +56,6 @@ pub struct WorldCommandState {
     pub timelines: BTreeMap<String, (String, Option<i64>)>,
     /// 0 peaceful .. 3 hard.
     pub difficulty: u8,
-    /// Death message key set by the cause of death (e.g. /kill).
-    pub death_cause: Option<String>,
     /// The prepared resources before resource packs are layered on.
     pub vanilla_root: std::path::PathBuf,
 }

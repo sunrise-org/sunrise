@@ -55,7 +55,7 @@ impl ClientGame<'_> {
     #[allow(dead_code)]
     pub(in crate::game::client_side) fn tick_darkness_blend(&mut self) {
         self.client.darkness_blend =
-            darkness_blend_tick(&self.common.potions.effects, self.client.darkness_blend);
+            darkness_blend_tick(&self.common.pl.potion_effects, self.client.darkness_blend);
     }
     /// The darkness effect's blend factor at the partial tick.
     pub(in crate::game) fn darkness_blend(&self, partial: f32) -> f32 {
@@ -64,8 +64,8 @@ impl ClientGame<'_> {
     /// The fog's view of the darkness effect, while it is on.
     pub(in crate::game::client_side) fn darkness_fog(&self) -> Option<f32> {
         self.common
-            .potions
-            .effects
+            .pl
+            .potion_effects
             .get("darkness")
             .map(|_| self.darkness_blend(self.common.clock.fraction() as f32))
     }
@@ -89,12 +89,12 @@ impl ClientGame<'_> {
     /// (`GameRenderer.nightVisionScale`), or conduit power's water vision.
     pub fn night_vision_intensity(&self, partial: f32) -> f32 {
         use mod_api::client::fog::FogType;
-        if let Some(e) = self.common.potions.effects.get("night_vision") {
+        if let Some(e) = self.common.pl.potion_effects.get("night_vision") {
             // `GameRenderer.nightVisionScale`: the one shared computation, so this
             // path and a shader pack read the same value.
             return night_vision_scale(e.duration, partial);
         }
-        if self.common.potions.effects.get("conduit_power").is_some()
+        if self.common.pl.potion_effects.get("conduit_power").is_some()
             && let Some(eye) = self.common.eye_position()
         {
             let in_water = self.camera_fog_type(eye) == FogType::Water;

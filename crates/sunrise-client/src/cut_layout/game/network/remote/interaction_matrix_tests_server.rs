@@ -65,7 +65,7 @@ pub(crate) fn matrix(mods: mod_api::Mods) {
                     ("default_block_use", case.default_award),
                 ] {
                     assert_eq!(
-                        game.adv.progress.has(&format!("test:{name}"), "seen"),
+                        game.pl.adv_progress.has(&format!("test:{name}"), "seen"),
                         !client && expected,
                         "{client:?} {hand:?} {name} {case:?}"
                     );

@@ -80,7 +80,7 @@ fn a_splash_potion_applies_its_custom_effects_and_duration_scale() {
         true,
         Vec3::ZERO,
     );
-    let effects = &game.potions.effects;
+    let effects = &game.pl.potion_effects;
     // The potion's 3600 ticks and the custom effect's 900, both at 0.125.
     assert_eq!(
         effects.get("speed").map(|e| e.duration),

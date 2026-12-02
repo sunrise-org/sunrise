@@ -445,7 +445,7 @@ impl crate::game::ServerGame<'_> {
     /// flag.
     pub fn entity_is_invisible(&self, entity: EntityRef) -> Option<bool> {
         match self.native_entity_target(entity)? {
-            Target::Player => Some(self.common.potions.effects.get("invisibility").is_some()),
+            Target::Player => Some(self.common.pl.potion_effects.get("invisibility").is_some()),
             Target::Guest(conn) => Some(
                 self.command_guest(conn)?
                     .effects

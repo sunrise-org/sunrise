@@ -60,7 +60,7 @@ fn actual_holder_detach_does_not_reaward_the_held_lead_criterion() {
         .position(|m| m.core.id == id)
         .unwrap();
     assert!(game.run_command("item replace entity @s hotbar.0 with lead 4"));
-    assert!(!game.adv.progress.has(ADV, CRITERION));
+    assert!(!game.pl.adv_progress.has(ADV, CRITERION));
     // Actual modeled frog and player are authoritative; no replayed source tag.
     game.lv.persist.raw.remove(&id);
     let clock = game.lv.world.game_time;
@@ -81,11 +81,11 @@ fn actual_holder_detach_does_not_reaward_the_held_lead_criterion() {
     );
     assert_eq!(game.held().unwrap().count, 3);
     assert!(
-        game.adv.progress.has(ADV, CRITERION),
+        game.pl.adv_progress.has(ADV, CRITERION),
         "positive attach reaches the actual player criterion"
     );
     assert!(game.run_command(&format!("advancement revoke @s only {ADV} {CRITERION}")));
-    assert!(!game.adv.progress.has(ADV, CRITERION));
+    assert!(!game.pl.adv_progress.has(ADV, CRITERION));
     assert!(game.interact_mob(target()).unwrap());
     assert!(game.lv.entities.mobs[index].extra.leash.is_none());
     assert_eq!(game.held().unwrap().item.as_ref(), "minecraft:lead");
@@ -94,7 +94,7 @@ fn actual_holder_detach_does_not_reaward_the_held_lead_criterion() {
     assert_eq!(game.lv.world.game_time, clock);
     assert!(!game.lv.persist.raw.contains_key(&id));
     assert!(
-        !game.adv.progress.has(ADV, CRITERION),
+        !game.pl.adv_progress.has(ADV, CRITERION),
         "holder detach is a without-item success, not a second held-lead use"
     );
     let _ = std::fs::remove_dir_all(&game.server.world_root);

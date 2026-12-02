@@ -73,11 +73,11 @@ fn selectors_reject_criteria_absent_from_the_selected_definition() {
     };
     for done in [false, true, false] {
         if done {
-            game.adv
-                .progress
+            game.pl
+                .adv_progress
                 .grant(ROOT, "crafting_table", "2026-11-05 00:00:00 +0000");
         } else {
-            game.adv.progress.revoke(ROOT, "crafting_table");
+            game.pl.adv_progress.revoke(ROOT, "crafting_table");
         }
         let want = |yes| {
             if yes {

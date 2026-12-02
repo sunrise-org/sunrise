@@ -607,7 +607,7 @@ impl crate::game::ClientGame<'_> {
                 // over it (on a server's client, only what the server's Cooldown packets told it).
                 "shield_cooldown_shown": self.pl.cooldowns.percent("minecraft:shield", 0.0),
                 "xp": { "level": self.pl.experience.level, "progress": self.pl.experience.progress, "total": self.pl.experience.total },
-                "effects": self.potions.effects.list.iter().map(|e| json!({ "id": e.id, "duration_ticks": e.duration, "amplifier": e.amplifier })).collect::<Vec<_>>(),
+                "effects": self.pl.potion_effects.list.iter().map(|e| json!({ "id": e.id, "duration_ticks": e.duration, "amplifier": e.amplifier })).collect::<Vec<_>>(),
             })
         });
         let mut state = json!({

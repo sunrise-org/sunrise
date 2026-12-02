@@ -400,9 +400,9 @@ impl crate::game::ClientGame<'_> {
             hit_borrows: sunrise_gameplay_common::game::native_surface::HitBorrows {
                 living_types: self.common.res.living_type_keys(),
                 attributes: self.common.motion.attributes(),
-                player_effects: &self.common.potions.effects,
+                player_effects: &self.common.pl.potion_effects,
                 player_uuid: None,
-                player_attachments: &self.common.player_state.attachments,
+                player_attachments: &self.common.pl.player_attachments,
                 entity_attachments: &self.common.entity_attachments,
             },
             tag_items: self

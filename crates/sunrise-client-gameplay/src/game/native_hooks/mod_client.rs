@@ -2222,7 +2222,7 @@ impl crate::game::ClientGame<'_> {
     pub fn player_heart_kind(&mut self) -> Option<mod_api::client::hud_layout::HeartKind> {
         use mod_api::client::hud_layout::HeartKind;
         let p = self.common.pl.player.as_ref()?;
-        let effects = &self.common.potions.effects;
+        let effects = &self.common.pl.potion_effects;
         let mut kind = if effects.get("poison").is_some() {
             HeartKind::Poisoned
         } else if effects.get("wither").is_some() {

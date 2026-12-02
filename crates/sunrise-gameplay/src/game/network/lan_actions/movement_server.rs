@@ -10,7 +10,7 @@ impl crate::game::ServerGame<'_> {
             return Some(false);
         }
         self.as_guest(conn, |game| {
-            game.glider_worn() && game.potions.effects.get("levitation").is_none()
+            game.glider_worn() && game.pl.potion_effects.get("levitation").is_none()
         })
     }
     /// `LivingEntity.updateFallFlying` on the server, once a tick for a

@@ -97,7 +97,7 @@ impl crate::game::ServerGame<'_> {
         player.glider = self.common.glider_worn();
         self.common.previous_position = feet;
         self.common.pl.hook.discard();
-        self.common.player_state.attachments.retire();
+        self.common.pl.player_attachments.retire();
         self.common.resident_entities.local_player.renew();
         self.common.pl.player = Some(player);
         self.bind_local_player_residency();

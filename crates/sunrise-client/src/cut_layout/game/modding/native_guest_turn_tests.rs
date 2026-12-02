@@ -262,6 +262,9 @@ fn nested_guest_turns_keep_the_player_boxes_and_restore_the_outer_values() {
         game.common.pl.selected = 4;
         game.common.pl.yaw = 33.0;
         game.server.pl.shield_cooldown = 7;
+        game.common.pl.adv_last_inventory = 77;
+        game.common.pl.death_cause = Some("host".into());
+        game.common.pl.potion_effects.changes = 5;
         let boxes = |game: &sunrise_gameplay::game::ServerGame<'_>| {
             (
                 &*game.common.pl as *const sunrise_gameplay_common::game::CommonPlayer,
@@ -274,6 +277,9 @@ fn nested_guest_turns_keep_the_player_boxes_and_restore_the_outer_values() {
             assert_eq!(game.common.pl.selected, 2);
             assert_eq!(game.server.pl.lan_acting, Some(12));
             assert_ne!(game.server.pl.shield_cooldown, 7);
+            assert_ne!(game.common.pl.adv_last_inventory, 77);
+            assert_ne!(game.common.pl.death_cause.as_deref(), Some("host"));
+            assert_ne!(game.common.pl.potion_effects.changes, 5);
             game.as_guest(13, |game| {
                 assert_eq!(boxes(game), outer);
                 assert_eq!(game.common.pl.selected, 6);
@@ -289,6 +295,9 @@ fn nested_guest_turns_keep_the_player_boxes_and_restore_the_outer_values() {
         assert_eq!(game.common.pl.selected, 4);
         assert_eq!(game.common.pl.yaw, 33.0);
         assert_eq!(game.server.pl.shield_cooldown, 7);
+        assert_eq!(game.common.pl.adv_last_inventory, 77);
+        assert_eq!(game.common.pl.death_cause.as_deref(), Some("host"));
+        assert_eq!(game.common.pl.potion_effects.changes, 5);
         assert_eq!(game.server.pl.lan_acting, None);
     });
 }

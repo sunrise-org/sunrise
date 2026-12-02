@@ -428,11 +428,11 @@ pub trait NativeLivingBodyGameExt2<'__sg>: crate::game::SideGame<'__sg> {
         '__sg: '__loan,
     {
         match t {
-            Target::Player => Some(&self.potions.effects),
+            Target::Player => Some(&self.pl.potion_effects),
             Target::Guest(conn)
                 if crate::game::Side::lan_acting(self.side_state()) == Some(conn) =>
             {
-                Some(&self.potions.effects)
+                Some(&self.pl.potion_effects)
             }
             Target::Guest(conn) => self.side_guest_player_effects(conn),
             _ => None,

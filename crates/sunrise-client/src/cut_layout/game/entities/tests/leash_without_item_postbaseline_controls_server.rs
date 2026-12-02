@@ -73,8 +73,12 @@ fn holder_detach_still_dispatches_the_actual_interaction_criterion() {
     };
     let clock = game.lv.world.game_time;
     assert!(game.interact_mob(target()).unwrap());
-    assert!(game.adv.progress.has("leash_context:interaction", "used"));
-    assert!(game.adv.progress.has(
+    assert!(
+        game.pl
+            .adv_progress
+            .has("leash_context:interaction", "used")
+    );
+    assert!(game.pl.adv_progress.has(
         "minecraft:husbandry/leash_all_frog_variants",
         "minecraft:temperate"
     ));
@@ -88,10 +92,12 @@ fn holder_detach_still_dispatches_the_actual_interaction_criterion() {
     ));
     assert!(game.interact_mob(target()).unwrap());
     assert!(
-        game.adv.progress.has("leash_context:interaction", "used"),
+        game.pl
+            .adv_progress
+            .has("leash_context:interaction", "used"),
         "without-item success still dispatches the actual trigger"
     );
-    assert!(!game.adv.progress.has(
+    assert!(!game.pl.adv_progress.has(
         "minecraft:husbandry/leash_all_frog_variants",
         "minecraft:temperate"
     ));

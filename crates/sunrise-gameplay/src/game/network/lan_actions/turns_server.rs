@@ -195,10 +195,12 @@ impl crate::game::ServerGame<'_> {
             play.score_recorded = Default::default();
         }
         let attachments = std::mem::replace(
-            &mut self.common.player_state.attachments,
+            &mut self.common.pl.player_attachments,
             std::mem::take(host.hub.guests.attachments_mut(conn).unwrap()),
         );
-        self.server.sculk.swap_player(&mut play.sculk);
+        self.server
+            .sculk
+            .swap_player(&mut self.server.pl, &mut play.sculk);
         // The guest's own CombatTracker: damage to them is not the host's.
         // A new body starts with no record of the last one.
         let guest_combat = if fresh {
@@ -208,7 +210,7 @@ impl crate::game::ServerGame<'_> {
         };
         let host_combat = std::mem::replace(&mut self.server.pl.combat.0, guest_combat);
         host.hub.guests.update(i, |g| {
-            swap_player(&mut self.common.potions, &mut g.effects, &mut play.potions)
+            swap_player(&mut self.common.pl, &mut g.effects, &mut play.potions)
         });
         let g = &host.hub.guests[i];
         motion.position = Vec3::new(g.position[0], g.position[1], g.position[2]);
@@ -395,9 +397,9 @@ impl crate::game::ServerGame<'_> {
             unreachable!("LanHost dropped inside a guest turn; closes are deferred");
         };
         host.hub.guests.update(i, |g| {
-            std::mem::swap(&mut self.common.adv.progress, &mut g.advancements);
-            std::mem::swap(&mut self.common.adv.changed, &mut g.advancements_changed);
-            std::mem::swap(&mut self.common.adv.unlocked, &mut g.recipes_unlocked);
+            std::mem::swap(&mut self.common.pl.adv_progress, &mut g.advancements);
+            std::mem::swap(&mut self.common.pl.adv_changed, &mut g.advancements_changed);
+            std::mem::swap(&mut self.common.pl.adv_unlocked, &mut g.recipes_unlocked);
             std::mem::swap(&mut self.common.level.recipe_book, &mut g.recipe_book);
             std::mem::swap(&mut self.common.level.player_extra, &mut g.saved);
             std::mem::swap(&mut self.common.level.last_death, &mut g.last_death);
@@ -408,13 +410,16 @@ impl crate::game::ServerGame<'_> {
         );
         let g = &host.hub.guests[i];
         self.common.pl.hook.swap_in_loan(&mut play.hook);
-        let adv_loaded = std::mem::replace(&mut self.common.adv.loaded, true);
+        let adv_loaded = std::mem::replace(&mut self.common.pl.adv_loaded, true);
         let last_inventory =
-            std::mem::replace(&mut self.common.adv.last_inventory, play.last_inventory);
-        let levitation = std::mem::replace(&mut self.common.adv.levitation, play.levitation);
-        let marks = std::mem::replace(&mut self.common.adv.marks, std::mem::take(&mut play.marks));
+            std::mem::replace(&mut self.common.pl.adv_last_inventory, play.last_inventory);
+        let levitation = std::mem::replace(&mut self.common.pl.adv_levitation, play.levitation);
+        let marks = std::mem::replace(
+            &mut self.common.pl.adv_marks,
+            std::mem::take(&mut play.marks),
+        );
         let death_cause =
-            std::mem::replace(&mut self.common.ui.death_cause, play.death_cause.take());
+            std::mem::replace(&mut self.common.pl.death_cause, play.death_cause.take());
         let [x, y, z] = g.known_movement;
         let known_movement =
             std::mem::replace(&mut self.server.pl.known_movement, Vec3::new(x, y, z));
@@ -550,7 +555,9 @@ impl crate::game::ServerGame<'_> {
         }
         // `ServerPlayer.permissions()` back to the host's after the turn.
         self.common.ui.registries.permission = permission;
-        self.server.sculk.swap_player(&mut play.sculk);
+        self.server
+            .sculk
+            .swap_player(&mut self.server.pl, &mut play.sculk);
         // The guest's damage record back into their slot, the host's in place.
         let guest_combat = std::mem::replace(&mut self.server.pl.combat.0, host_combat);
         self.server.guest_combat.0.insert(conn, guest_combat);
@@ -622,7 +629,7 @@ impl crate::game::ServerGame<'_> {
         self.server.pl.lan_acting_fake = outer_player.fake;
         self.server.pl.known_movement = known_movement;
         self.server.pl.lan_building_boxes.0 = building_boxes;
-        play.death_cause = std::mem::replace(&mut self.common.ui.death_cause, death_cause);
+        play.death_cause = std::mem::replace(&mut self.common.pl.death_cause, death_cause);
         // An ender chest the guest opened: the menu shows their inventory
         // itself (lan_open_container), not a stand-in block entity.
         self.close_ender_chest();
@@ -702,8 +709,7 @@ impl crate::game::ServerGame<'_> {
             .filter(|id| Some(*id) != guest_vehicle);
         let (stat_events, name, teleport) = host.hub.guests.update(i, |g| {
             let mut teleport = None;
-            g.attachments =
-                std::mem::replace(&mut self.common.player_state.attachments, attachments);
+            g.attachments = std::mem::replace(&mut self.common.pl.player_attachments, attachments);
             let left_vehicle = g.vehicle.filter(|_| guest_vehicle.is_none());
             if guest_vehicle.is_none() {
                 g.vehicle_good = None;
@@ -717,9 +723,9 @@ impl crate::game::ServerGame<'_> {
                 g.woke_from = None;
             }
             std::mem::swap(&mut self.server.pl.ender_items, &mut g.ender_items);
-            std::mem::swap(&mut self.common.adv.progress, &mut g.advancements);
-            std::mem::swap(&mut self.common.adv.changed, &mut g.advancements_changed);
-            std::mem::swap(&mut self.common.adv.unlocked, &mut g.recipes_unlocked);
+            std::mem::swap(&mut self.common.pl.adv_progress, &mut g.advancements);
+            std::mem::swap(&mut self.common.pl.adv_changed, &mut g.advancements_changed);
+            std::mem::swap(&mut self.common.pl.adv_unlocked, &mut g.recipes_unlocked);
             std::mem::swap(&mut self.common.level.recipe_book, &mut g.recipe_book);
             std::mem::swap(&mut self.common.level.player_extra, &mut g.saved);
             std::mem::swap(&mut self.common.level.last_death, &mut g.last_death);
@@ -727,14 +733,14 @@ impl crate::game::ServerGame<'_> {
             self.common.level.player_fall_particles = player_save_projection.1;
             play.stats = std::mem::replace(&mut self.common.pl.stats, outer_player.stats);
             std::mem::swap(&mut self.common.pl.hook, &mut play.hook);
-            self.common.adv.loaded = outer_player.adv_loaded;
+            self.common.pl.adv_loaded = outer_player.adv_loaded;
             play.last_inventory =
-                std::mem::replace(&mut self.common.adv.last_inventory, last_inventory);
-            play.levitation = std::mem::replace(&mut self.common.adv.levitation, levitation);
-            play.marks = std::mem::replace(&mut self.common.adv.marks, marks);
+                std::mem::replace(&mut self.common.pl.adv_last_inventory, last_inventory);
+            play.levitation = std::mem::replace(&mut self.common.pl.adv_levitation, levitation);
+            play.marks = std::mem::replace(&mut self.common.pl.adv_marks, marks);
             let stat_events = std::mem::take(&mut play.stats.events);
             let name = g.name.clone();
-            swap_player(&mut self.common.potions, &mut g.effects, &mut play.potions);
+            swap_player(&mut self.common.pl, &mut g.effects, &mut play.potions);
             if let Some(key) = host_ender {
                 self.common
                     .lv

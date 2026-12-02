@@ -1437,7 +1437,7 @@ impl crate::game::ServerGame<'_> {
                 {
                     return false;
                 }
-                self.common.ui.death_cause = Some("death.attack.genericKill".into());
+                self.common.pl.death_cause = Some("death.attack.genericKill".into());
             }
             Target::Mob(id) => {
                 let mut killed = None;

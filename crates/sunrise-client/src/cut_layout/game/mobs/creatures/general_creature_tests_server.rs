@@ -172,7 +172,7 @@ fn wolf_owner_rejoining_receives_the_kill_statistic() {
                 vec![(0, 0)],
             );
             game.adv.tree = Arc::new(tree);
-            game.adv.loaded = true;
+            game.pl.adv_loaded = true;
             game.lv
                 .world
                 .chunks

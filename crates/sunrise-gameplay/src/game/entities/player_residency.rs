@@ -207,12 +207,12 @@ impl crate::game::ServerGame<'_> {
         use sunrise_mod_runtime::attachments::HasAttachmentLifetime;
         match at.source {
             Source::LocalPlayer => SlotAccess::Done(visit(
-                self.common.player_state.attachments.attachment_lifetime(),
+                self.common.pl.player_attachments.attachment_lifetime(),
             )),
             Source::Guest(conn) => {
                 if self.server.pl.lan_acting == Some(conn) {
                     return SlotAccess::Done(visit(
-                        self.common.player_state.attachments.attachment_lifetime(),
+                        self.common.pl.player_attachments.attachment_lifetime(),
                     ));
                 }
                 let Some(attachments) = self

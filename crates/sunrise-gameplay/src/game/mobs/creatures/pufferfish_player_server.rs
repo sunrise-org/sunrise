@@ -70,9 +70,9 @@ impl crate::game::ServerGame<'_> {
             if !silent {
                 self.puffer_fish_sting();
             }
-            let changes = self.common.potions.effects.changes;
+            let changes = self.common.pl.potion_effects.changes;
             self.give_player_effect("minecraft:poison", 60 * puff, 0);
-            if self.common.potions.effects.changes != changes {
+            if self.common.pl.potion_effects.changes != changes {
                 self.trigger_effects_changed_by(Some(source));
             }
         }

@@ -247,8 +247,8 @@ impl crate::game::ClientGame<'_> {
         let fog_effects = cam.as_ref().map(|c| c.fog_effects);
         let blindness = fog_effects.map(|e| e.blindness).unwrap_or_else(|| {
             self.common
-                .potions
-                .effects
+                .pl
+                .potion_effects
                 .get("blindness")
                 .map(|effect| (effect.duration, effect.duration == -1))
         });
@@ -256,7 +256,13 @@ impl crate::game::ClientGame<'_> {
             .map(|e| e.darkness_at(partial))
             .unwrap_or_else(|| self.darkness_fog());
         let fire_resistance = fog_effects.map_or_else(
-            || self.common.potions.effects.get("fire_resistance").is_some(),
+            || {
+                self.common
+                    .pl
+                    .potion_effects
+                    .get("fire_resistance")
+                    .is_some()
+            },
             |e| e.fire_resistance,
         );
         let night_vision = fog_effects
@@ -360,13 +366,13 @@ impl crate::game::ClientGame<'_> {
     /// `GameRenderer.nightVisionScale`, but not while Darkness is on.
     fn fog_night_vision(&self) -> f32 {
         let partial = self.common.clock.fraction() as f32;
-        if self.common.potions.effects.get("darkness").is_some() {
+        if self.common.pl.potion_effects.get("darkness").is_some() {
             return 0.0;
         }
         night_vision_scale(
             self.common
-                .potions
-                .effects
+                .pl
+                .potion_effects
                 .get("night_vision")
                 .map(|e| e.duration),
             partial,
@@ -809,8 +815,8 @@ impl crate::game::ClientGame<'_> {
             }
             let nausea = self
                 .common
-                .potions
-                .effects
+                .pl
+                .potion_effects
                 .get("nausea")
                 .map(nausea_has_effect);
             self.client.screen_fx.tick_spinning(nausea);

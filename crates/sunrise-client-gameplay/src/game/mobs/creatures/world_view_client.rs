@@ -155,7 +155,7 @@ impl crate::game::ClientGame<'_> {
             legs: self.common.pl.armor[2].as_ref().map(|s| s.item.clone()),
             feet: self.common.pl.armor[3].as_ref().map(|s| s.item.clone()),
             armor_cover: self.common.pl.armor.iter().filter(|a| a.is_some()).count() as f32 / 4.0,
-            invisible: self.common.potions.effects.get("invisibility").is_some(),
+            invisible: self.common.pl.potion_effects.get("invisibility").is_some(),
             spectator: self.common.spectator(),
             gold_armor,
             hurt_by: None,
@@ -166,14 +166,14 @@ impl crate::game::ClientGame<'_> {
             riding: self.common.pl.riding.is_some(),
             hero: self
                 .common
-                .potions
-                .effects
+                .pl
+                .potion_effects
                 .get("hero_of_the_village")
                 .is_some(),
             effects: self
                 .common
-                .potions
-                .effects
+                .pl
+                .potion_effects
                 .list
                 .iter()
                 .map(|e| e.id)
@@ -227,9 +227,9 @@ impl crate::game::ClientGame<'_> {
             hit_borrows: sunrise_gameplay_common::game::native_surface::HitBorrows {
                 living_types: self.common.res.living_type_keys(),
                 attributes: self.common.motion.attributes(),
-                player_effects: &self.common.potions.effects,
+                player_effects: &self.common.pl.potion_effects,
                 player_uuid: None,
-                player_attachments: &self.common.player_state.attachments,
+                player_attachments: &self.common.pl.player_attachments,
                 entity_attachments: &self.common.entity_attachments,
             },
             tag_items: self

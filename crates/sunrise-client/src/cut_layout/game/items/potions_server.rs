@@ -359,8 +359,8 @@ pub(crate) mod tests {
                         .set_health(10.0, false)
                         .unwrap();
                     game.pl.player.as_mut().unwrap().health.food.saturation = 0.0;
-                    game.potions
-                        .effects
+                    game.pl
+                        .potion_effects
                         .add(EffectInstance::new("test:comfort", 80, 0));
                     game.tick_mob_effects();
                     assert_eq!(game.pl.player.as_ref().unwrap().health.health(), 11.0);
@@ -370,12 +370,12 @@ pub(crate) mod tests {
                         11.0,
                         "only each 80 ticks"
                     );
-                    game.potions.effects = PlayerEffects::default();
-                    game.potions
-                        .effects
+                    game.pl.potion_effects = PlayerEffects::default();
+                    game.pl
+                        .potion_effects
                         .add(EffectInstance::new("regeneration", 100, 0));
-                    game.potions
-                        .effects
+                    game.pl
+                        .potion_effects
                         .add(EffectInstance::new("test:comfort", 80, 0));
                     game.tick_mob_effects();
                     assert_eq!(
@@ -383,12 +383,12 @@ pub(crate) mod tests {
                         12.0,
                         "regeneration alone healed"
                     );
-                    game.potions.effects = PlayerEffects::default();
-                    game.potions
-                        .effects
+                    game.pl.potion_effects = PlayerEffects::default();
+                    game.pl
+                        .potion_effects
                         .add(EffectInstance::new("regeneration", 1, 0));
-                    game.potions
-                        .effects
+                    game.pl
+                        .potion_effects
                         .add(EffectInstance::new("test:comfort", 80, 0));
                     game.tick_mob_effects();
                     assert_eq!(
@@ -396,10 +396,10 @@ pub(crate) mod tests {
                         13.0,
                         "an earlier expired regeneration is no longer present"
                     );
-                    game.potions.effects = PlayerEffects::default();
+                    game.pl.potion_effects = PlayerEffects::default();
                     game.pl.player.as_mut().unwrap().health.food.saturation = 1.0;
-                    game.potions
-                        .effects
+                    game.pl
+                        .potion_effects
                         .add(EffectInstance::new("test:comfort", 80, 0));
                     game.tick_mob_effects();
                     assert_eq!(
@@ -408,9 +408,9 @@ pub(crate) mod tests {
                         "saturated players skip comfort"
                     );
 
-                    game.potions.effects = PlayerEffects::default();
-                    game.potions
-                        .effects
+                    game.pl.potion_effects = PlayerEffects::default();
+                    game.pl
+                        .potion_effects
                         .add(EffectInstance::new("test:nourishment", 20, 0));
                     let food = &mut game.pl.player.as_mut().unwrap().health.food;
                     food.food = 18;
@@ -433,9 +433,9 @@ pub(crate) mod tests {
                         0.0,
                         "subtract up to four"
                     );
-                    game.potions.effects = PlayerEffects::default();
-                    game.potions
-                        .effects
+                    game.pl.potion_effects = PlayerEffects::default();
+                    game.pl
+                        .potion_effects
                         .add(EffectInstance::new("test:nourishment", 20, 1));
                     game.pl.player.as_mut().unwrap().health.food.exhaustion = 1.0;
                     game.tick_mob_effects();
@@ -536,7 +536,7 @@ pub(crate) mod tests {
             player.health.food.food = 14;
             player.health.food.saturation = 2.0;
             let id = brewing::effect("test:effect").unwrap().id;
-            game.potions.effects.add(EffectInstance::new(id, 10, 0));
+            game.pl.potion_effects.add(EffectInstance::new(id, 10, 0));
             game.tick_mob_effects();
             let player = game.pl.player.as_ref().unwrap();
             assert_eq!(player.health.health(), 20.0);
@@ -561,7 +561,7 @@ pub(crate) mod tests {
         super::super::native_entity_refs::tests::with_game(|game| {
             game.pl.player = Some(PlayerMotion::new(game.motion, Vec3::ZERO));
             let id = brewing::effect("test:effect").unwrap().id;
-            game.potions.effects.add(EffectInstance::new(id, 10, 1));
+            game.pl.potion_effects.add(EffectInstance::new(id, 10, 1));
             game.tick_mob_effects();
             assert_eq!(game.pl.player.as_ref().unwrap().health.health(), 17.0);
             game.tick_mob_effects();
@@ -638,11 +638,11 @@ pub(crate) mod tests {
                 .unwrap()
                 .set_health(1.0, false)
                 .unwrap();
-            game.potions
-                .effects
+            game.pl
+                .potion_effects
                 .add(EffectInstance::new("regeneration", 50, 0));
             let id = brewing::effect("test:effect").unwrap().id;
-            game.potions.effects.add(EffectInstance::new(id, 10, 3));
+            game.pl.potion_effects.add(EffectInstance::new(id, 10, 3));
             game.tick_mob_effects();
             assert_eq!(game.pl.player.as_ref().unwrap().health.health(), 1.0);
         });
@@ -1952,24 +1952,27 @@ pub(crate) mod tick_effects_tests {
                 // 1. Production Bad Omen -> Raid Omen insertion order:
                 // strength (before bad_omen) ticks; bad_omen inserts raid_omen and stops
                 // the pass (vanilla CME), so bad_omen and speed stay un-decremented.
-                game.potions.effects = PlayerEffects::default();
-                game.potions
-                    .effects
+                game.pl.potion_effects = PlayerEffects::default();
+                game.pl
+                    .potion_effects
                     .add(EffectInstance::new("strength", 50, 0));
-                game.potions
-                    .effects
+                game.pl
+                    .potion_effects
                     .add(EffectInstance::new("bad_omen", 100, 1));
-                game.potions
-                    .effects
+                game.pl
+                    .potion_effects
                     .add(EffectInstance::new("speed", 50, 0));
 
                 game.tick_mob_effects();
-                assert_eq!(game.potions.effects.get("strength").unwrap().duration, 49);
-                assert_eq!(game.potions.effects.get("bad_omen").unwrap().duration, 100);
-                assert_eq!(game.potions.effects.get("speed").unwrap().duration, 50);
+                assert_eq!(game.pl.potion_effects.get("strength").unwrap().duration, 49);
+                assert_eq!(
+                    game.pl.potion_effects.get("bad_omen").unwrap().duration,
+                    100
+                );
+                assert_eq!(game.pl.potion_effects.get("speed").unwrap().duration, 50);
                 let raid_omen = game
-                    .potions
-                    .effects
+                    .pl
+                    .potion_effects
                     .get("raid_omen")
                     .expect("raid_omen inserted");
                 assert_eq!((raid_omen.duration, raid_omen.amplifier), (600, 1));
@@ -1977,22 +1980,24 @@ pub(crate) mod tick_effects_tests {
                 // Second tick: strength ticks, bad_omen refreshes raid_omen and is removed,
                 // speed and raid_omen both tick down in order.
                 game.tick_mob_effects();
-                assert_eq!(game.potions.effects.get("strength").unwrap().duration, 48);
-                assert!(game.potions.effects.get("bad_omen").is_none());
-                assert_eq!(game.potions.effects.get("speed").unwrap().duration, 49);
+                assert_eq!(game.pl.potion_effects.get("strength").unwrap().duration, 48);
+                assert!(game.pl.potion_effects.get("bad_omen").is_none());
+                assert_eq!(game.pl.potion_effects.get("speed").unwrap().duration, 49);
                 let raid_omen = game
-                    .potions
-                    .effects
+                    .pl
+                    .potion_effects
                     .get("raid_omen")
                     .expect("raid_omen survives");
                 assert_eq!((raid_omen.duration, raid_omen.amplifier), (599, 1));
 
                 // 2. Hidden effect promotion on duration == 1 must not fire MobEffectExpired.
-                game.potions.effects = PlayerEffects::default();
-                game.potions
-                    .effects
+                game.pl.potion_effects = PlayerEffects::default();
+                game.pl
+                    .potion_effects
                     .add(EffectInstance::new("speed", 100, 0));
-                game.potions.effects.add(EffectInstance::new("speed", 1, 1));
+                game.pl
+                    .potion_effects
+                    .add(EffectInstance::new("speed", 1, 1));
                 expired_calls.store(0, Ordering::Relaxed);
                 game.tick_mob_effects();
                 assert_eq!(
@@ -2000,14 +2005,14 @@ pub(crate) mod tick_effects_tests {
                     0,
                     "promoted hidden effect must not fire MobEffectExpired"
                 );
-                let speed = game.potions.effects.get("speed").unwrap();
+                let speed = game.pl.potion_effects.get("speed").unwrap();
                 assert_eq!((speed.amplifier, speed.duration), (0, 99));
 
                 // 3. Steady-state tick_on over boxed hidden chains makes zero heap allocations.
-                game.potions.effects = PlayerEffects::default();
+                game.pl.potion_effects = PlayerEffects::default();
                 for id in ["speed", "haste", "strength", "jump_boost"] {
-                    game.potions.effects.add(EffectInstance::new(id, 400, 0));
-                    game.potions.effects.add(EffectInstance::new(id, 200, 1));
+                    game.pl.potion_effects.add(EffectInstance::new(id, 400, 0));
+                    game.pl.potion_effects.add(EffectInstance::new(id, 200, 1));
                 }
                 let ((), allocs) = sunrise_threads::allocation_count::measure(|| {
                     PlayerEffects::tick_on(game);
@@ -2093,7 +2098,7 @@ pub(crate) mod declared_modifier_player_tests {
             assert!(game.apply_player_effect(EffectInstance::from_def(lucky, 2, 1)));
             assert_eq!(luck(game), 2.0);
             let active = |game: &sunrise_gameplay::game::ServerGame<'_>| {
-                game.potions.effects.get(lucky.id).map(|e| e.amplifier)
+                game.pl.potion_effects.get(lucky.id).map(|e| e.amplifier)
             };
             for _ in 0..3 {
                 game.tick_mob_effects();

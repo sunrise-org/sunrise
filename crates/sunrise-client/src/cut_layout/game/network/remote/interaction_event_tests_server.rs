@@ -947,7 +947,7 @@ fn item_use_overlap_matrix_on_the_server() {
                                     game.server.guest_use = Some(
                                         sunrise_gameplay_common::game::GuestUse::on_block(hand),
                                     );
-                                    game.adv.progress = Default::default();
+                                    game.pl.adv_progress = Default::default();
                                     let swings = game.pl.swings_started;
                                     let used =
                                         game.with_hand(hand, |g| g.use_hand(Some(&hit())).unwrap());
@@ -960,7 +960,7 @@ fn item_use_overlap_matrix_on_the_server() {
                                         u32::from(item_phase && after == Answer::Success)
                                     );
                                     assert_eq!(
-                                        game.adv.progress.has("test:sticks0", "seen"),
+                                        game.pl.adv_progress.has("test:sticks0", "seen"),
                                         item_phase
                                             && matches!(after, Answer::Success | Answer::Consume)
                                     );

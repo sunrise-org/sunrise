@@ -19,7 +19,7 @@ fn the_sting_event_goes_out_once_per_accepted_hit() {
         g.touch_pufferfish();
         assert_eq!(health(g), 17.0, "1 + PuffState 2 of damage landed");
         assert_eq!(stings(g), vec![(9, 0.0)], "PUFFER_FISH_STING, parameter 0");
-        let poison = g.potions.effects.get("poison").expect("poisoned");
+        let poison = g.pl.potion_effects.get("poison").expect("poisoned");
         assert_eq!((poison.duration, poison.amplifier), (120, 0));
         // A second touch inside the hurt cooldown is refused (`hurtServer` is
         // false): no damage and no event.
@@ -35,7 +35,10 @@ fn a_silent_fish_damages_and_poisons_without_the_sting() {
     with_fish(true, |g| {
         g.touch_pufferfish();
         assert_eq!(health(g), 17.0, "the damage still lands");
-        assert!(g.potions.effects.get("poison").is_some(), "the poison too");
+        assert!(
+            g.pl.potion_effects.get("poison").is_some(),
+            "the poison too"
+        );
         assert!(stings(g).is_empty(), "a silent fish sends no event");
     });
 }

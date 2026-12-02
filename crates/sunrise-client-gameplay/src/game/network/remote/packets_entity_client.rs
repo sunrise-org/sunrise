@@ -323,7 +323,7 @@ impl crate::game::ClientGame<'_> {
             .as_ref()
             .is_some_and(|r| r.entity_id == p.id)
         {
-            self.common.potions.effects.list.retain(|e| e.id != id);
+            self.common.pl.potion_effects.list.retain(|e| e.id != id);
         } else if let Some(m) = self
             .common
             .mob_index

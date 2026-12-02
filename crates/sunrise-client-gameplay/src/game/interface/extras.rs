@@ -39,7 +39,7 @@ impl crate::game::ClientGame<'_> {
     /// The height the status effect icons take at the top right
     /// (`Hud.extractEffects`: beneficial at y 1, harmful at y 26).
     pub(in crate::game::client_side) fn effect_rows_height(&self) -> f32 {
-        let effects = &self.common.potions.effects.list;
+        let effects = &self.common.pl.potion_effects.list;
         if effects.is_empty() || self.client.screen != Screen::Playing {
             return 0.0;
         }

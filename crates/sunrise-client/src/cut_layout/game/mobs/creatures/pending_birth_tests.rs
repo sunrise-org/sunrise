@@ -1383,11 +1383,11 @@ fn fox_breeding_rejects_non_fox_and_trusts_breeders_on_replaced_fox() {
             tree.by_trigger
                 .insert("minecraft:bred_animals".into(), vec![(0, 0)]);
             game.common.adv.tree = Arc::new(tree);
-            game.common.adv.loaded = true;
+            game.common.pl.adv_loaded = true;
             let feeder = sunrise_sim::lan::playerdata::uuid_ints(game.native_acting_id());
             let (parent, partner, child) = breed_pair_credited(game, "minecraft:fox", true);
             assert!(
-                game.common.adv.progress.has("test:fox_born", "pre_snap"),
+                game.common.pl.adv_progress.has("test:fox_born", "pre_snap"),
                 "the advancement must see the adult replacement at its pre-snap position"
             );
             let live_parent = find(game, parent);

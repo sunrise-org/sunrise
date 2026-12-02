@@ -55,7 +55,7 @@ impl TrialSpawnerLevel for GameLevel<'_, '_> {
             position: [p.position.x, p.position.y, p.position.z],
             height: p.dimensions.height,
             alive: self.game.level.health > 0.0,
-            omen: super::lan_mobs::omen_of(&self.game.potions.effects),
+            omen: super::lan_mobs::omen_of(&self.game.pl.potion_effects),
         };
         std::iter::once(host).chain(guests).collect()
     }
@@ -394,7 +394,7 @@ impl crate::game::ServerGame<'_> {
     /// player: `removeEffect(BAD_OMEN)` then `addEffect(TRIAL_OMEN)` through
     /// the standard effect hooks and added-sound path.
     fn transform_player_bad_omen(&mut self) {
-        let Some(amplifier) = self.common.potions.effects.amplifier("bad_omen") else {
+        let Some(amplifier) = self.common.pl.potion_effects.amplifier("bad_omen") else {
             return;
         };
         if let Some(def) = sunrise_game_data::potions::effect("bad_omen") {

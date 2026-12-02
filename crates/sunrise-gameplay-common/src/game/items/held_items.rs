@@ -557,7 +557,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// Effects' armor protection and status flags on the current player.
     fn apply_effect_status(&mut self) {
         self.refresh_armor_protection();
-        let mut status = self.potions.effects.status();
+        let mut status = self.pl.potion_effects.status();
         if let Some(p) = self.pl.player.as_mut() {
             status.protection = std::mem::take(&mut p.status.protection);
             p.status = status;
@@ -593,15 +593,15 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     fn refresh_armor_protection(&mut self) {
         let armor: Vec<Option<ItemStack>> = self.pl.armor.to_vec();
         if !self
-            .potions
-            .protection_for
+            .pl
+            .potion_protection_for
             .as_ref()
             .is_some_and(|(generation, cached)| {
                 *generation == self.damage_tag_generation && cached == &armor
             })
         {
             let table = self.armor_damage_protection(&armor);
-            self.potions.protection_for = Some((self.damage_tag_generation, armor));
+            self.pl.potion_protection_for = Some((self.damage_tag_generation, armor));
             if let Some(p) = self.pl.player.as_mut() {
                 p.status.protection = table;
             }
@@ -778,7 +778,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             } else {
                 0.0
             },
-            effects: self.potions.effects.mining_speed_factor(),
+            effects: self.pl.potion_effects.mining_speed_factor(),
             block_break_speed,
             submerged_mining_speed: self
                 .mining_eyes_in_water()

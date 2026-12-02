@@ -154,7 +154,7 @@ impl ClientGame<'_> {
                     tick,
                     max_health: p.attribute("minecraft:max_health").unwrap_or(20.0) as f32,
                     absorption: p.health.absorption(),
-                    regeneration: self.common.potions.effects.get("regeneration").is_some(),
+                    regeneration: self.common.pl.potion_effects.get("regeneration").is_some(),
                     hardcore: self.common.level.hardcore,
                     blink,
                 };
@@ -315,7 +315,7 @@ impl ClientGame<'_> {
                     tick,
                     food: p.health.food.food,
                     saturation: p.health.food.saturation,
-                    hunger: self.common.potions.effects.get("hunger").is_some(),
+                    hunger: self.common.pl.potion_effects.get("hunger").is_some(),
                 })
             }
             CameraPlayer::Other(i) => Some(FoodInputs {

@@ -127,8 +127,8 @@ fn first_stores_bind_once_and_guest_turns_preserve_the_registration() {
             let host: &mut dyn ServerHost = game;
             VALUE.set(host, Holder::Player(12), 8).unwrap();
             assert!(
-                game.player_state
-                    .attachments
+                game.pl
+                    .player_attachments
                     .registration()
                     .unwrap()
                     .same_registration(&first)

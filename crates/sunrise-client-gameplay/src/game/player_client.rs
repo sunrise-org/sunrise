@@ -45,8 +45,13 @@ impl crate::game::ClientGame<'_> {
                 .computed_value_of("minecraft:attack_speed")
             && (self.client.remote.is_some()
                 || !self.client.predicted_equipment_modifiers.is_empty()
-                || self.common.potions.effects.get("haste").is_some()
-                || self.common.potions.effects.get("mining_fatigue").is_some())
+                || self.common.pl.potion_effects.get("haste").is_some()
+                || self
+                    .common
+                    .pl
+                    .potion_effects
+                    .get("mining_fatigue")
+                    .is_some())
         {
             return speed;
         }
@@ -68,8 +73,8 @@ impl crate::game::ClientGame<'_> {
             .map_or(0.0, |i| f64::from(i.attack_speed));
         let value = self
             .common
-            .potions
-            .effects
+            .pl
+            .potion_effects
             .modifiers()
             .into_iter()
             .filter(|m| m.0 == "minecraft:attack_speed")
@@ -193,7 +198,7 @@ impl crate::game::ClientGame<'_> {
             .as_ref()
             .map(|player| player.entity_id as u32);
         self.common.resident_entities.local_player.retire();
-        self.common.player_state.attachments.retire();
+        self.common.pl.player_attachments.retire();
         self.common.pl.player = None;
         if self.client.remote.is_some()
             && let Some(id) = id

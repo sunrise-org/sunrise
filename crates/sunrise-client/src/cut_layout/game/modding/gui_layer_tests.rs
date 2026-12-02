@@ -2097,8 +2097,8 @@ fn render_gui_post_runs_after_hud_layers_respects_hiding_and_exposes_layer_bound
             let speed = sunrise_sim::brewing::effect("speed")
                 .expect("vanilla speed effect")
                 .id;
-            game.potions
-                .effects
+            game.pl
+                .potion_effects
                 .add(sunrise_sim::effects::EffectInstance::new(speed, 200, 0));
 
             // Post comes after every HUD layer, but before even ScreenEvent.Render.Pre.

@@ -1363,6 +1363,9 @@ pub struct ServerPlayer {
     /// Other players in the current guest turn, including borrowed ancestor bodies.
     pub lan_building_boxes: ServerOnly<building_players::BuildingPlayers>,
     pub combat: ServerOnly<combat::CombatTracker>,
+    /// The active player's movement-emission state (mobs keep their own).
+    pub(in crate::game) sculk_steps: Option<sunrise_sim::mobs::MovementEmission>,
+    pub(in crate::game) sculk_last_health: Option<f32>,
 }
 
 impl ServerState {
@@ -1522,6 +1525,8 @@ impl ServerState {
                 pending_guest_ui,
                 lan_building_boxes: ws.lan_building_boxes,
                 combat: ws.combat,
+                sculk_steps: Default::default(),
+                sculk_last_health: Default::default(),
             }),
             be_anims,
             settings,

@@ -107,7 +107,7 @@ fn indexed_pickup_keeps_bound_survivors_and_processes_shifted_tail() {
                 std::fs::write(data.join("pickup.json"), br#"{"criteria":{"take":{"trigger":"minecraft:thrown_item_picked_up_by_player"}}}"#).unwrap();
                 game.adv.tree =
                     Arc::new(sunrise_sim::advancements::Tree::load(&scratch.join("data")));
-                game.adv.loaded = true;
+                game.pl.adv_loaded = true;
                 let level = game.level(game.lv.dim.id()).unwrap();
                 let mut ids = Vec::new();
                 for count in [1, 3, 2] {

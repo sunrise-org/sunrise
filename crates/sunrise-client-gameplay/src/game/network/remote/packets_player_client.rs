@@ -205,7 +205,7 @@ impl crate::game::ClientGame<'_> {
         // pairs a vehicle again with ClientboundSetPassengersPacket).
         self.common.pl.selected = 0;
         self.pl.player_score = 0;
-        self.common.potions.effects.clear();
+        self.common.pl.potion_effects.clear();
         // handleLogin creates a fresh LocalPlayer only when none exists yet.
         if self.client.remote.as_ref().is_none_or(|r| !r.logged_in) {
             self.client.post_effects.clear();
@@ -608,7 +608,7 @@ impl crate::game::ClientGame<'_> {
         }
         // A new player, without effects (the server sends them
         // again) and with no item in use.
-        self.common.potions.effects.clear();
+        self.common.pl.potion_effects.clear();
         self.client.post_effects.clear();
         // Every synced attachment but the player's is sent again; the viewed
         // levels go or stay with the level entered (`enter_respawn_level`).

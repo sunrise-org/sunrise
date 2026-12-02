@@ -284,10 +284,10 @@ impl crate::game::ServerGame<'_> {
         index
     }
     pub(in crate::game) fn load_advancements(&mut self) {
-        if self.common.adv.loaded || self.no_player_here() {
+        if self.common.pl.adv_loaded || self.no_player_here() {
             return;
         }
-        self.common.adv.loaded = true;
+        self.common.pl.adv_loaded = true;
         self.advancement_tree();
         let progress = self
             .adv_path()
@@ -298,11 +298,11 @@ impl crate::game::ServerGame<'_> {
         // The known recipes are the player's own (`recipeBook`), not the
         // rewards of done advancements: /recipe take sticks.
         let tree = self.common.adv.tree.clone();
-        self.common.adv.progress = progress;
+        self.common.pl.adv_progress = progress;
         self.common.ui.registries.advancements = tree.list.iter().map(|a| a.id.clone()).collect();
     }
     pub fn save_advancements(&self) {
-        if !self.common.adv.loaded
+        if !self.common.pl.adv_loaded
             || self.no_player_here()
             || self
                 .server
@@ -316,8 +316,8 @@ impl crate::game::ServerGame<'_> {
         };
         let json = self
             .common
-            .adv
-            .progress
+            .pl
+            .adv_progress
             .to_json(&self.common.adv.tree, sunrise_world::DATA_VERSION);
         if let Ok(text) = serde_json::to_string_pretty(&json) {
             let _ = sunrise_sim::save::write_durable(&path, text.as_bytes());
@@ -572,7 +572,10 @@ impl crate::game::ServerGame<'_> {
             p,
             self.common.pl.experience.level,
             &self.common.pl.stats,
-            self.common.adv.loaded.then_some(&self.common.adv.progress),
+            self.common
+                .pl
+                .adv_loaded
+                .then_some(&self.common.pl.adv_progress),
             &self.common.level.recipe_book.recipes,
         )
     }
@@ -609,7 +612,7 @@ impl crate::game::ServerGame<'_> {
             main_hand: self.common.held(),
             off_hand: self.common.pl.offhand.as_ref(),
             armor: &self.common.pl.armor,
-            effects: &self.common.potions.effects,
+            effects: &self.common.pl.potion_effects,
             riding: self.common.pl.riding,
             look: looking.then_some((self.common.pl.yaw, self.common.pl.pitch)),
         })
@@ -892,7 +895,8 @@ impl crate::game::ServerGame<'_> {
             for &(ai, ci) in list {
                 let a = &tree.list[ai];
                 let c = &a.criteria[ci];
-                if self.common.adv.progress.has(&a.id, &c.name) || self.common.adv.progress.done(a)
+                if self.common.pl.adv_progress.has(&a.id, &c.name)
+                    || self.common.pl.adv_progress.done(a)
                 {
                     continue;
                 }
@@ -907,13 +911,13 @@ impl crate::game::ServerGame<'_> {
         let date = now_text();
         for (ai, ci) in hits {
             let a = &tree.list[ai];
-            let was = self.common.adv.progress.done(a);
+            let was = self.common.pl.adv_progress.done(a);
             let criterion = &a.criteria[ci].name;
-            if self.common.adv.progress.grant(&a.id, criterion, &date) {
+            if self.common.pl.adv_progress.grant(&a.id, criterion, &date) {
                 self.advancement_progress(a, criterion, ProgressType::Grant);
             }
             self.progress_changed(ai);
-            if !was && self.common.adv.progress.done(a) {
+            if !was && self.common.pl.adv_progress.done(a) {
                 self.award(ai);
             }
         }
@@ -933,7 +937,7 @@ impl crate::game::ServerGame<'_> {
             self.server.pl.lan_acting_entity,
             self.server.pl.lan_acting_name.clone(),
         ) {
-            let progress = progress_snapshot(advancement, &self.common.adv.progress);
+            let progress = progress_snapshot(advancement, &self.common.pl.adv_progress);
             self.native_player_advancement_progress(
                 mod_api::__private::PlayerAdvancementProgressCall {
                     player: uuid,
@@ -961,9 +965,9 @@ impl crate::game::ServerGame<'_> {
         let mut owners = AdvancementOwners::active(
             &self.server.lan_guest_swaps,
             AdvancementState {
-                progress: &mut self.common.adv.progress,
-                changed: &mut self.common.adv.changed,
-                unlocked: &mut self.common.adv.unlocked,
+                progress: &mut self.common.pl.adv_progress,
+                changed: &mut self.common.pl.adv_changed,
+                unlocked: &mut self.common.pl.adv_unlocked,
                 book: &mut self.common.level.recipe_book,
             },
         );
@@ -1057,7 +1061,7 @@ impl crate::game::ServerGame<'_> {
     /// `PlayerAdvancements.progressChanged`, kept for a network player's client.
     pub(in crate::game::server_side) fn progress_changed(&mut self, index: usize) {
         if self.server.pl.lan_acting.is_some() {
-            self.common.adv.changed.insert(index);
+            self.common.pl.adv_changed.insert(index);
         }
     }
     /// After `ServerRecipeBook.addRecipes`: the toast and the
@@ -1098,7 +1102,7 @@ impl crate::game::ServerGame<'_> {
             allowed.extend_from_slice(unlocked);
         }
         // Server records unlocked recipes without showing a client toast (clients get ClientboundRecipeBookAddPacket).
-        self.common.adv.unlocked.extend_from_slice(&allowed);
+        self.common.pl.adv_unlocked.extend_from_slice(&allowed);
         if !allowed.is_empty() {
             self.invalidate_mod_book_placement_knowledge();
         }
@@ -1349,10 +1353,10 @@ impl crate::game::ServerGame<'_> {
             s.as_ref().map(|s| (&s.item, s.count)).hash(&mut h);
         }
         let key = h.finish();
-        if key == self.common.adv.last_inventory {
+        if key == self.common.pl.adv_last_inventory {
             return;
         }
-        self.common.adv.last_inventory = key;
+        self.common.pl.adv_last_inventory = key;
         // Native mods hear the change before any criterion is looked at, so
         // they do with no `inventory_changed` advancement in the tree too
         // (`native_player_inventory_changed`, API 579).
@@ -1481,12 +1485,12 @@ impl crate::game::ServerGame<'_> {
         // levitation; tick fires LEVITATION while there is one.
         let levitating = self
             .common
-            .potions
-            .effects
+            .pl
+            .potion_effects
             .list
             .iter()
             .any(|e| e.id == "levitation");
-        match (levitating, self.common.adv.levitation) {
+        match (levitating, self.common.pl.adv_levitation) {
             (true, None) => {
                 let at = self
                     .common
@@ -1494,12 +1498,12 @@ impl crate::game::ServerGame<'_> {
                     .player
                     .as_ref()
                     .map(|p| [p.position.x, p.position.y, p.position.z]);
-                self.common.adv.levitation = at.map(|at| (at, self.common.ticks));
+                self.common.pl.adv_levitation = at.map(|at| (at, self.common.ticks));
             }
-            (false, Some(_)) => self.common.adv.levitation = None,
+            (false, Some(_)) => self.common.pl.adv_levitation = None,
             _ => {}
         }
-        if let Some((start, since)) = self.common.adv.levitation {
+        if let Some((start, since)) = self.common.pl.adv_levitation {
             self.trigger_levitation(start, (self.common.ticks - since) as i64);
         }
         self.tick_marks();
@@ -1634,13 +1638,13 @@ impl crate::game::ServerGame<'_> {
                     .find(|m| m.core.id == id)
             })
             .is_some_and(|m| m.fluids.in_lava);
-        match (falling, self.common.adv.marks.fall) {
+        match (falling, self.common.pl.adv_marks.fall) {
             (true, None) => {
-                self.common.adv.marks.fall = Some(at);
+                self.common.pl.adv_marks.fall = Some(at);
                 // `trackStartFallingPosition`: the last blast is spent by the
                 // fall (whatever made it), and counts only if the player was
                 // above where it hit.
-                if let Some((impact, cause)) = self.common.adv.marks.blast.take()
+                if let Some((impact, cause)) = self.common.pl.adv_marks.blast.take()
                     && impact[1] <= at[1]
                 {
                     self.trigger_fall_after_explosion(impact, cause);
@@ -1648,43 +1652,43 @@ impl crate::game::ServerGame<'_> {
             }
             // `resetFallDistance`: a fall ends by landing, climbing or water.
             (false, Some(start)) => {
-                self.common.adv.marks.fall = None;
+                self.common.pl.adv_marks.fall = None;
                 if !dead {
                     self.trigger_distance("minecraft:fall_from_height", start);
                 }
             }
             _ => {}
         }
-        match (lava, self.common.adv.marks.lava_ride) {
-            (true, None) => self.common.adv.marks.lava_ride = Some(at),
+        match (lava, self.common.pl.adv_marks.lava_ride) {
+            (true, None) => self.common.pl.adv_marks.lava_ride = Some(at),
             (true, Some(start)) => self.trigger_distance("minecraft:ride_entity_in_lava", start),
-            (false, Some(_)) => self.common.adv.marks.lava_ride = None,
+            (false, Some(_)) => self.common.pl.adv_marks.lava_ride = None,
             (false, None) => {}
         }
         // Back in the Overworld from the Nether: measured from where it was entered.
-        if let Some(start) = self.common.adv.marks.nether
+        if let Some(start) = self.common.pl.adv_marks.nether
             && self.common.lv.dim == Dim::Overworld
         {
-            self.common.adv.marks.nether = None;
+            self.common.pl.adv_marks.nether = None;
             self.trigger_distance("minecraft:nether_travel", start);
         }
         let effects = self.effects_seen();
         // `onEffectAdded`, `onEffectUpdated` (an `update` that changed the
         // duration, amplifier or flags too) and `onEffectsRemoved`.
-        let changes = self.common.potions.effects.changes;
-        if effects != self.common.adv.marks.effects
-            || changes != self.common.adv.marks.effect_changes
+        let changes = self.common.pl.potion_effects.changes;
+        if effects != self.common.pl.adv_marks.effects
+            || changes != self.common.pl.adv_marks.effect_changes
         {
-            self.common.adv.marks.effects = effects;
-            self.common.adv.marks.effect_changes = changes;
+            self.common.pl.adv_marks.effects = effects;
+            self.common.pl.adv_marks.effect_changes = changes;
             self.trigger_effects_changed(None);
         }
     }
     /// The (effect, amplifier) pairs `marks.effects` compares.
     pub(in crate::game::server_side) fn effects_seen(&self) -> Vec<(&'static str, i32)> {
         self.common
-            .potions
-            .effects
+            .pl
+            .potion_effects
             .list
             .iter()
             .map(|e| (e.id, e.amplifier))
@@ -1693,8 +1697,8 @@ impl crate::game::ServerGame<'_> {
     /// `EffectsChangedTrigger` for a change the caller knows the source of;
     /// the end-of-tick check then does not fire it a second time.
     pub(in crate::game) fn trigger_effects_changed_by(&mut self, source: Option<EntityView>) {
-        self.common.adv.marks.effects = self.effects_seen();
-        self.common.adv.marks.effect_changes = self.common.potions.effects.changes;
+        self.common.pl.adv_marks.effects = self.effects_seen();
+        self.common.pl.adv_marks.effect_changes = self.common.pl.potion_effects.changes;
         self.trigger_effects_changed(source);
     }
     /// `DistanceTrigger`: the player's `player` condition, `start_position`
@@ -2613,9 +2617,9 @@ impl crate::game::ServerGame<'_> {
     ) {
         self.trigger_changed_dimension(from, to);
         if from == Dim::Overworld && to == Dim::Nether {
-            self.common.adv.marks.nether = Some(at);
+            self.common.pl.adv_marks.nether = Some(at);
         } else if !(from == Dim::Nether && to == Dim::Overworld) {
-            self.common.adv.marks.nether = None;
+            self.common.pl.adv_marks.nether = None;
         }
     }
     /// `CriteriaTriggers.CHANGED_DIMENSION` alone, without the
@@ -2680,7 +2684,7 @@ impl crate::game::ServerGame<'_> {
         }
         let tree = self.common.adv.tree.clone();
         let a = &tree.list[index];
-        if criterion.is_none() && self.common.adv.progress.done(a) {
+        if criterion.is_none() && self.common.pl.adv_progress.done(a) {
             return false;
         }
         let names: Vec<&str> = match criterion {
@@ -2690,12 +2694,12 @@ impl crate::game::ServerGame<'_> {
         let date = now_text();
         let mut changed = false;
         for c in names {
-            let was = self.common.adv.progress.done(a);
-            if self.common.adv.progress.grant(&a.id, c, &date) {
+            let was = self.common.pl.adv_progress.done(a);
+            if self.common.pl.adv_progress.grant(&a.id, c, &date) {
                 changed = true;
                 self.advancement_progress(a, c, ProgressType::Grant);
                 self.progress_changed(index);
-                if !was && self.common.adv.progress.done(a) {
+                if !was && self.common.pl.adv_progress.done(a) {
                     self.award(index);
                 }
             }
@@ -2728,7 +2732,11 @@ impl crate::game::ServerGame<'_> {
         advancement: &adv::Advancement,
         criterion: &str,
     ) -> bool {
-        let revoked = self.common.adv.progress.revoke(&advancement.id, criterion);
+        let revoked = self
+            .common
+            .pl
+            .adv_progress
+            .revoke(&advancement.id, criterion);
         if revoked {
             self.advancement_progress(advancement, criterion, ProgressType::Revoke);
         }

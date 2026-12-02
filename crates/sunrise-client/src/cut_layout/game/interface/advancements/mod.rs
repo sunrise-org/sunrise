@@ -54,7 +54,7 @@ pub(crate) mod tests {
             let source = sunrise_sim::health::NO_ATTACK.player_source("minecraft:falling_anvil", 0);
             game.hurt_helmet(&source, 8.0);
             assert_eq!(game.pl.armor[0], None);
-            assert!(game.adv.progress.has(ID, "worn"));
+            assert!(game.pl.adv_progress.has(ID, "worn"));
         });
         std::fs::remove_dir_all(scratch).unwrap();
     }

@@ -103,21 +103,21 @@ impl crate::game::ServerGame<'_> {
             );
             let ids: Vec<&'static str> = self
                 .common
-                .potions
-                .effects
+                .pl
+                .potion_effects
                 .list
                 .iter()
                 .map(|e| e.id)
                 .collect();
             let indices: Vec<_> = self
                 .common
-                .potions
-                .effects
+                .pl
+                .potion_effects
                 .list
                 .iter()
                 .map(|e| e.registry_index)
                 .collect();
-            self.common.potions.effects.clear();
+            self.common.pl.potion_effects.clear();
             if !ids.is_empty() {
                 self.remove_player_effect_attributes(&indices);
                 self.effects_on_death(
@@ -264,8 +264,8 @@ impl crate::game::ServerGame<'_> {
         {
             let old = self
                 .common
-                .potions
-                .effects
+                .pl
+                .potion_effects
                 .get(id)
                 .and_then(try_active_effect);
             let incoming = ActiveEffect::new(
@@ -278,7 +278,7 @@ impl crate::game::ServerGame<'_> {
             );
             self.native_mob_effect_added(living, old.as_ref(), &incoming, source);
         }
-        let new = self.common.potions.effects.get(id).is_none();
+        let new = self.common.pl.potion_effects.get(id).is_none();
         let changed = self.apply_player_effect(effect);
         // `LivingEntity.onEffectAdded` + `MobEffect.onEffectAdded`: only on
         // first insertion (`existing == null`), after insertion and status
@@ -405,10 +405,10 @@ impl crate::game::ServerGame<'_> {
     /// refreshes pending attributes; an add writes the modifier but defers refresh.
     pub fn apply_player_effect(&mut self, effect: EffectInstance) -> bool {
         let id = effect.id;
-        let new = self.common.potions.effects.get(id).is_none();
-        let changed = self.common.potions.effects.add(effect);
+        let new = self.common.pl.potion_effects.get(id).is_none();
+        let changed = self.common.pl.potion_effects.add(effect);
         if changed {
-            let active = self.common.potions.effects.get(id).unwrap();
+            let active = self.common.pl.potion_effects.get(id).unwrap();
             let (index, amplifier) = (active.registry_index, active.amplifier);
             self.update_player_effect_attributes(index, amplifier, !new);
             self.apply_effect_status();
@@ -420,8 +420,8 @@ impl crate::game::ServerGame<'_> {
     pub fn remove_player_effects(&mut self, effect: Option<usize>) -> bool {
         let mut removed = Vec::new();
         let mut index = 0;
-        while index < self.common.potions.effects.list.len() {
-            let current = &self.common.potions.effects.list[index];
+        while index < self.common.pl.potion_effects.list.len() {
+            let current = &self.common.pl.potion_effects.list[index];
             // The one being removed, or all of them when `effect` is None.
             if effect.is_some_and(|index| current.registry_index != Some(index)) {
                 index += 1;
@@ -449,8 +449,8 @@ impl crate::game::ServerGame<'_> {
             } else {
                 removed.push(
                     self.common
-                        .potions
-                        .effects
+                        .pl
+                        .potion_effects
                         .list
                         .remove(index)
                         .registry_index,
@@ -1512,7 +1512,9 @@ impl crate::game::ServerGame<'_> {
     /// Effects saved in level.dat (`Player.active_effects`).
     pub(in crate::game) fn restore_effects(&mut self) {
         self.common.potions = PotionState::default();
-        self.common.potions.effects = PlayerEffects::from_saved(&self.common.level.active_effects);
+        self.common.pl.reset_potions();
+        self.common.pl.potion_effects =
+            PlayerEffects::from_saved(&self.common.level.active_effects);
     }
     /// `WeavingMobEffect.spawnCobwebsRandomlyAround`: two or three cobwebs in
     /// free spaces with a solid floor, picked among 15 random blocks within one
@@ -2299,10 +2301,10 @@ fn try_mob_effect(m: &Mob, e: &sunrise_sim::mobs::StoredEffect) -> Option<Active
 /// actually expires and a listener is subscribed.
 impl EffectTickHost for ServerGame<'_> {
     fn effects(&self) -> &PlayerEffects {
-        &self.common.potions.effects
+        &self.common.pl.potion_effects
     }
     fn effects_mut(&mut self) -> &mut PlayerEffects {
-        &mut self.common.potions.effects
+        &mut self.common.pl.potion_effects
     }
     fn apply_action(&mut self, action: EffectAction) {
         self.apply_effect_action(action);
@@ -2343,8 +2345,8 @@ impl EffectTickHost for ServerGame<'_> {
                         max_health,
                         food,
                         self.common
-                            .potions
-                            .effects
+                            .pl
+                            .potion_effects
                             .list
                             .iter()
                             .filter_map(|effect| effect.registry_index),
@@ -2397,9 +2399,9 @@ impl EffectTickHost for ServerGame<'_> {
     }
     fn add_effect(&mut self, effect: EffectInstance) -> bool {
         let target_id = effect.id;
-        let had = self.common.potions.effects.get(target_id).is_some();
+        let had = self.common.pl.potion_effects.get(target_id).is_some();
         self.add_player_effect(effect);
-        !had && self.common.potions.effects.get(target_id).is_some()
+        !had && self.common.pl.potion_effects.get(target_id).is_some()
     }
     fn on_promoted(&mut self, _: &'static str, registry_index: Option<usize>, amplifier: i32) {
         self.update_player_effect_attributes(registry_index, amplifier, true);
@@ -2676,13 +2678,16 @@ pub(in crate::game) fn sound_on_added(effect: &str) -> Option<&'static str> {
 /// Trade the player's own state (effects and what their body was given)
 /// with a guest's, around `as_guest`. Potions in flight stay.
 pub(in crate::game) fn swap_player(
-    potions: &mut PotionState,
+    player: &mut sunrise_gameplay_common::game::CommonPlayer,
     effects: &mut PlayerEffects,
     body: &mut BodyPotions,
 ) {
-    std::mem::swap(&mut potions.effects, effects);
-    std::mem::swap(&mut potions.protection_for, &mut body.protection_for);
-    std::mem::swap(&mut potions.enchant_modifiers, &mut body.enchant_modifiers);
+    std::mem::swap(&mut player.potion_effects, effects);
+    std::mem::swap(&mut player.potion_protection_for, &mut body.protection_for);
+    std::mem::swap(
+        &mut player.potion_enchant_modifiers,
+        &mut body.enchant_modifiers,
+    );
 }
 
 /// Their entity ids, for a server to number them.

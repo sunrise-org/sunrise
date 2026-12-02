@@ -66,8 +66,6 @@ pub struct SculkState {
     pub(in crate::game) tables: Tables,
     /// The chunk map's membership revision `known` was taken at.
     pub known_revision: Option<u64>,
-    /// The active player's movement-emission state (mobs keep their own).
-    pub(in crate::game) steps: Option<Steps>,
     /// Items that have fallen since last touching the ground or water.
     pub(in crate::game) falling_items: HashSet<u32>,
     /// The vehicle each rider had last tick and where it stood.
@@ -75,7 +73,6 @@ pub struct SculkState {
     pub damaged: FxHashMap<u32, i64>,
     /// Set while the mobs' events are posted (`tick_mob_sculk_events`).
     pub(in crate::game) mob_slots: Option<MobSlots>,
-    pub(in crate::game) last_health: Option<f32>,
     /// Who causes the block changes being processed (the player's actions).
     pub actor: Option<Who>,
     pub(in crate::game) ticks: u32,
@@ -108,14 +105,18 @@ pub(in crate::game) struct MobSlots {
 }
 
 impl SculkState {
-    pub(in crate::game::server_side) fn swap_player(&mut self, other: &mut PlayerEvents) {
-        std::mem::swap(&mut self.steps, &mut other.steps);
+    pub(in crate::game::server_side) fn swap_player(
+        &mut self,
+        pl: &mut crate::game::server_side::ServerPlayer,
+        other: &mut PlayerEvents,
+    ) {
+        std::mem::swap(&mut pl.sculk_steps, &mut other.steps);
         let mount = self.mounts.remove(&Who::Player);
         if let Some(guest) = other.mount.take() {
             self.mounts.insert(Who::Player, guest);
         }
         other.mount = mount;
-        std::mem::swap(&mut self.last_health, &mut other.last_health);
+        std::mem::swap(&mut pl.sculk_last_health, &mut other.last_health);
     }
 
     /// A state and the level half that used to sit between its `tables` and `known_revision`,
@@ -125,12 +126,10 @@ impl SculkState {
         let tables = Default::default();
         let level = SculkLevelState::default();
         let known_revision = Default::default();
-        let steps = Default::default();
         let falling_items = Default::default();
         let mounts = Default::default();
         let damaged = Default::default();
         let mob_slots = Default::default();
-        let last_health = Default::default();
         let actor = Default::default();
         let ticks = Default::default();
         let tracker_loaded = Default::default();
@@ -141,12 +140,10 @@ impl SculkState {
                 tracker,
                 tables,
                 known_revision,
-                steps,
                 falling_items,
                 mounts,
                 damaged,
                 mob_slots,
-                last_health,
                 actor,
                 ticks,
                 tracker_loaded,
@@ -731,12 +728,12 @@ impl crate::game::ServerGame<'_> {
                 flying,
                 false,
             );
-            if let Some(last) = self.server.sculk.last_health
+            if let Some(last) = self.server.pl.sculk_last_health
                 && health < last
             {
                 self.post_entity_event("minecraft:entity_damage", Who::Player);
             }
-            self.server.sculk.last_health = Some(health);
+            self.server.pl.sculk_last_health = Some(health);
         }
     }
     /// The block entity phase for sculk: vibration tickers and catalysts, in
@@ -2106,7 +2103,7 @@ impl crate::game::ServerGame<'_> {
         if d[0] * d[0] + d[1] * d[1] + d[2] * d[2] >= radius * radius {
             return;
         }
-        if let Some(active) = self.common.potions.effects.get("darkness")
+        if let Some(active) = self.common.pl.potion_effects.get("darkness")
             && active.duration > warden::DARKNESS_REAPPLY - 1
         {
             return;
@@ -2530,7 +2527,7 @@ impl crate::game::ServerGame<'_> {
     }
     pub(in crate::game) fn motion_steps_mut(&mut self, who: Who) -> Option<&mut Option<Steps>> {
         match who {
-            Who::Player => Some(&mut self.server.sculk.steps),
+            Who::Player => Some(&mut self.server.pl.sculk_steps),
             Who::Mob(id) => {
                 let slot = self.mob_slot(id)?;
                 Some(&mut self.common.lv.entities.mobs[slot].movement_emission)

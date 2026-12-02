@@ -1135,7 +1135,7 @@ impl crate::game::ServerGame<'_> {
                         HitLend::attacking_player(
                             self.common.pl.player.as_mut(),
                             id,
-                            &self.common.potions.effects,
+                            &self.common.pl.potion_effects,
                             acting_equipment!(self.common.pl),
                         )
                     }),
@@ -1459,7 +1459,7 @@ impl crate::game::ServerGame<'_> {
         }
         // The player's effects are kept by their bare name. A curse as strong
         // that won't end within the next minute stays (endsWithin(1199)).
-        let active = self.common.potions.effects.get("mining_fatigue");
+        let active = self.common.pl.potion_effects.get("mining_fatigue");
         if active.is_some_and(|e| e.amplifier >= 2 && !e.ends_within(1199)) {
             return false;
         }
@@ -3178,12 +3178,12 @@ impl crate::game::ServerGame<'_> {
                 MobEvent::AxolotlSupportPlayer { mob } => {
                     let previous = self
                         .common
-                        .potions
-                        .effects
+                        .pl
+                        .potion_effects
                         .get("regeneration")
                         .map_or(0, |e| e.duration);
                     if (0..=2399).contains(&previous) {
-                        self.common.potions.effects.add(
+                        self.common.pl.potion_effects.add(
                             sunrise_level::effects::EffectInstance::new(
                                 "regeneration",
                                 (previous + 100).min(2400),
@@ -3192,8 +3192,8 @@ impl crate::game::ServerGame<'_> {
                         );
                     }
                     self.common
-                        .potions
-                        .effects
+                        .pl
+                        .potion_effects
                         .list
                         .retain(|e| e.id != "mining_fatigue");
                     let source = self
@@ -5184,7 +5184,7 @@ impl crate::game::ServerGame<'_> {
                             sunrise_sim::health::HitLend::attacking_player(
                                 self.common.pl.player.as_mut(),
                                 attack.attacker,
-                                &self.common.potions.effects,
+                                &self.common.pl.potion_effects,
                                 acting_equipment!(self.common.pl),
                             )
                         })
@@ -5350,7 +5350,7 @@ impl crate::game::ServerGame<'_> {
             legs: self.common.pl.armor[2].as_ref().map(|s| s.item.clone()),
             feet: self.common.pl.armor[3].as_ref().map(|s| s.item.clone()),
             armor_cover: self.common.pl.armor.iter().filter(|a| a.is_some()).count() as f32 / 4.0,
-            invisible: self.common.potions.effects.get("invisibility").is_some(),
+            invisible: self.common.pl.potion_effects.get("invisibility").is_some(),
             spectator: self.common.spectator(),
             gold_armor: self.wearing_gold(),
             hurt_by: self.player_hurt_by(),
@@ -5361,14 +5361,14 @@ impl crate::game::ServerGame<'_> {
             riding: self.common.pl.riding.is_some(),
             hero: self
                 .common
-                .potions
-                .effects
+                .pl
+                .potion_effects
                 .get("hero_of_the_village")
                 .is_some(),
             effects: self
                 .common
-                .potions
-                .effects
+                .pl
+                .potion_effects
                 .list
                 .iter()
                 .map(|e| e.id)

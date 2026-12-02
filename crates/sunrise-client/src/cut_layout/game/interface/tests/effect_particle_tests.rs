@@ -120,7 +120,7 @@ fn with_game(test: impl FnOnce(&mut sunrise_client_gameplay::game::ClientGame<'_
 fn an_oozing_player_swirls_slime_ball_crumbs() {
     with_game(|g| {
         let oozing = sunrise_level::brewing::effect("oozing").unwrap().id;
-        g.potions.effects.add(EffectInstance::new(oozing, 400, 0));
+        g.pl.potion_effects.add(EffectInstance::new(oozing, 400, 0));
         g.pl.player = Some(PlayerMotion::new(g.motion, Vec3::new(0.5, 64.0, 0.5)));
         // `ParticleEngine.add` records what the level is asked for instead of
         // drawing it, so the swirls are read exactly.

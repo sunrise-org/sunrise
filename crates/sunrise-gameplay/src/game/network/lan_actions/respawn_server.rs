@@ -170,7 +170,7 @@ impl crate::game::ServerGame<'_> {
     /// full accepted hit retained on the body instead.
     pub(in crate::game::server_side) fn guest_damage_source(&self, conn: u32) -> (String, u32) {
         let cause = if self.server.pl.lan_acting == Some(conn) {
-            self.common.ui.death_cause.as_deref()
+            self.common.pl.death_cause.as_deref()
         } else {
             self.server
                 .lan
@@ -301,7 +301,7 @@ impl crate::game::ServerGame<'_> {
                 self.common.pl.using = None;
                 self.common.pl.hook.discard();
                 self.common.level.last_death = last_death;
-                self.common.ui.death_cause.take()
+                self.common.pl.death_cause.take()
             } else {
                 self.guest_forget_digging(conn);
                 self.server.lan.as_mut().and_then(|host| {

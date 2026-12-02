@@ -206,7 +206,7 @@ pub(crate) mod tests {
                 .collect();
             assert_eq!(*doses.lock().unwrap(), expected);
 
-            let active = game.common.potions.effects.get("poison").unwrap();
+            let active = game.common.pl.potion_effects.get("poison").unwrap();
             let previous = active.hidden.as_ref().unwrap();
             assert_eq!((active.duration, active.visible), (30, false));
             assert_eq!((previous.duration, previous.visible), (225, true));

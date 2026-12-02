@@ -337,7 +337,7 @@ pub(crate) fn adv_done(game: &sunrise_gameplay::game::ServerGame<'_>, id: &str) 
     game.adv
         .tree
         .find_id(id)
-        .is_some_and(|idx| game.adv.progress.done(&game.adv.tree.list[idx]))
+        .is_some_and(|idx| game.pl.adv_progress.done(&game.adv.tree.list[idx]))
 }
 
 pub(crate) fn step_recording(

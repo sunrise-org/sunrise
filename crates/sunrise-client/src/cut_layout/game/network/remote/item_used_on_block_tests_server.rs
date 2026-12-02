@@ -30,8 +30,8 @@ fn compass_criterion_sees_two_compasses_before_the_block_takes_one() {
             assert!(use_block(game));
 
             assert_eq!(game.held().map(|stack| stack.count), Some(1));
-            assert!(game.adv.progress.has("test:sticks2", "seen"));
-            assert!(!game.adv.progress.has("test:sticks1", "seen"));
+            assert!(game.pl.adv_progress.has("test:sticks2", "seen"));
+            assert!(!game.pl.adv_progress.has("test:sticks1", "seen"));
         });
     });
 }
@@ -73,8 +73,8 @@ fn the_item_phase_criterion_sees_the_stack_from_before_the_block_phase() {
                 ]
             );
             assert_eq!(game.held().map(|stack| stack.count), Some(1));
-            assert!(game.adv.progress.has("test:sticks2", "seen"));
-            assert!(!game.adv.progress.has("test:sticks1", "seen"));
+            assert!(game.pl.adv_progress.has("test:sticks2", "seen"));
+            assert!(!game.pl.adv_progress.has("test:sticks1", "seen"));
         });
     });
 }

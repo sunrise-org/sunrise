@@ -875,7 +875,7 @@ impl crate::game::ServerGame<'_> {
             // The owner's map is the game's only during their own turn
             // (`guest_turn`); otherwise their record holds it, whoever acts.
             let live = (self.server.pl.lan_acting_uuid == Some(uuid))
-                .then(|| self.common.player_state.attachments.clone());
+                .then(|| self.common.pl.player_attachments.clone());
             host.hub.guests.update(i, |g| {
                 let held = live.map(|a| std::mem::replace(&mut g.attachments, a));
                 playerdata::store_with_context(

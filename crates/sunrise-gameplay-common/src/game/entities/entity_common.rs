@@ -273,7 +273,7 @@ impl crate::game::CommonGame<'_> {
                 && !p.sprinting
         });
         let restricted =
-            self.potions.effects.get("blindness").is_some() || self.pl.riding.is_some();
+            self.pl.potion_effects.get("blindness").is_some() || self.pl.riding.is_some();
         scale > 0.9 && falling && !restricted
     }
 

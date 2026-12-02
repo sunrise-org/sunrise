@@ -583,7 +583,7 @@ impl ServerGame<'_> {
                 let [x, y, z] = g.position;
                 // The acting guest's effects are on the game while their turn runs.
                 let effects = if self.server.pl.lan_acting == Some(g.conn) {
-                    &self.common.potions.effects
+                    &self.common.pl.potion_effects
                 } else {
                     &g.effects
                 };

@@ -184,7 +184,7 @@ pub(crate) mod tests {
                         Some(77),
                         Some(mod_api::EquipmentSlot::MainHand),
                     );
-                    let effect = game.potions.effects.get("speed").unwrap();
+                    let effect = game.pl.potion_effects.get("speed").unwrap();
                     // Java Math.round(-0.5F) is 0; -1 would give an infinite effect instead.
                     assert_eq!((effect.duration, effect.amplifier), (0, 2));
                     assert_eq!(*seen.lock().unwrap(), [None]);

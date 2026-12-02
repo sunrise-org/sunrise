@@ -618,7 +618,7 @@ pub(crate) mod hopper_cart_transfer_tests {
                     ..PackOverlay::default()
                 },
             ));
-            game.adv.loaded = true;
+            game.pl.adv_loaded = true;
             let ai = game.adv.tree.by_id["parity:boat_loot"];
             for player in [false, true] {
                 game.server.next_entity += 1;
@@ -640,10 +640,10 @@ pub(crate) mod hopper_cart_transfer_tests {
                 let i = game.lv.entities.boats.len() - 1;
                 game.as_guest(12, |game| {
                     game.unpack_boat_loot(i, player);
-                    assert_eq!(game.adv.progress.done(&game.adv.tree.list[ai]), player);
+                    assert_eq!(game.pl.adv_progress.done(&game.adv.tree.list[ai]), player);
                     // Opening a container automation already unpacked awards nothing.
                     game.unpack_boat_loot(i, true);
-                    assert_eq!(game.adv.progress.done(&game.adv.tree.list[ai]), player);
+                    assert_eq!(game.pl.adv_progress.done(&game.adv.tree.list[ai]), player);
                 })
                 .unwrap();
             }

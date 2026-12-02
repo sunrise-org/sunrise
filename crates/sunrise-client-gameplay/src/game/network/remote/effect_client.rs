@@ -24,7 +24,7 @@ impl crate::game::ClientGame<'_> {
             .as_ref()
             .is_some_and(|r| r.entity_id == p.id)
         {
-            let list = &mut self.common.potions.effects.list;
+            let list = &mut self.common.pl.potion_effects.list;
             match force_add_effect(list, e, blend, &["darkness", "nausea"]) {
                 Some(e) if e.id == "darkness" => self.client.darkness_blend = darkness_added(e),
                 Some(e) if e.id == "nausea" => {

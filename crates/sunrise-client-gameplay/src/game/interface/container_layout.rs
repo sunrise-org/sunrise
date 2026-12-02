@@ -149,7 +149,7 @@ impl crate::game::ClientGame<'_> {
             effects_revision: {
                 use std::hash::{Hash, Hasher};
                 let mut hash = std::collections::hash_map::DefaultHasher::new();
-                for effect in &self.common.potions.effects.list {
+                for effect in &self.common.pl.potion_effects.list {
                     effect.id.hash(&mut hash);
                     effect.duration.hash(&mut hash);
                     effect.amplifier.hash(&mut hash);

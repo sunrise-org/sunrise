@@ -84,7 +84,7 @@ impl ClientGame<'_> {
     /// `ClientAdvancements.update`: update the tree before applying progress.
     pub fn remote_advancements(&mut self, p: sunrise_protocol::packets::play::UpdateAdvancements) {
         if p.reset {
-            self.common.adv.progress = Progress::default();
+            self.common.pl.adv_progress = Progress::default();
         }
         if self.common.adv.remote_tree.is_none()
             || p.reset
@@ -99,7 +99,7 @@ impl ClientGame<'_> {
                 log::warn!("Server sent progress for unknown advancement {id}");
                 continue;
             };
-            self.common.adv.progress.set_remote(
+            self.common.pl.adv_progress.set_remote(
                 a,
                 criteria
                     .into_iter()
@@ -107,7 +107,7 @@ impl ClientGame<'_> {
             );
             if !p.reset
                 && p.show
-                && self.common.adv.progress.done(a)
+                && self.common.pl.adv_progress.done(a)
                 && let Some(d) = a.display.as_ref().filter(|d| d.show_toast)
             {
                 self.add_advancement_toast(Toast {

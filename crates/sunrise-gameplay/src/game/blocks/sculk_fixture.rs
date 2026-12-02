@@ -428,8 +428,10 @@ impl crate::game::ServerGame<'_> {
             Difficulty::Hard => 3,
         };
         self.common.level.seed = 0;
-        self.common.potions.effects = Default::default();
+        self.common.pl.potion_effects = Default::default();
         self.server.sculk = Default::default();
+        self.server.pl.sculk_steps = Default::default();
+        self.server.pl.sculk_last_health = Default::default();
         self.server.sculk.tracker_loaded = true;
         self.sculk_prepare();
         Ok(())
@@ -577,8 +579,8 @@ impl crate::game::ServerGame<'_> {
             let tr = self.server.sculk.tracker;
             let dark = self
                 .common
-                .potions
-                .effects
+                .pl
+                .potion_effects
                 .get("darkness")
                 .map_or("-".to_owned(), |e| e.duration.to_string());
             let now = format!(

@@ -92,7 +92,7 @@ fn run(mode: Option<u8>) -> (Vec<(String, u32)>, usize, i32, u32, i64, bool) {
             )
             .unwrap();
             game.adv.tree = Arc::new(sunrise_sim::advancements::Tree::load(scratch.path()));
-            game.adv.loaded = true;
+            game.pl.adv_loaded = true;
             let loot = sunrise_world::loot::LootData::load(
                 &game.options.resources,
                 &Default::default(),
@@ -178,7 +178,7 @@ fn run(mode: Option<u8>) -> (Vec<(String, u32)>, usize, i32, u32, i64, bool) {
                 stat(game) - before_stat,
                 damage,
                 hook.random.next_long(),
-                game.adv.progress.has("test:catch", "catch"),
+                game.pl.adv_progress.has("test:catch", "catch"),
             ));
         });
     });

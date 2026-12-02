@@ -67,7 +67,7 @@ impl crate::game::ClientGame<'_> {
     /// player.
     pub fn tick_client_effects(&mut self) {
         client_tick_effects(
-            &mut self.common.potions.effects,
+            &mut self.common.pl.potion_effects,
             &mut self.client.darkness_blend,
         );
         self.apply_effect_status();
@@ -203,13 +203,14 @@ impl crate::game::ClientGame<'_> {
     /// `Hud.extractEffects`: icons top-right, beneficial row then harmful row;
     /// every screen but the inventories keeps them.
     pub(in crate::game::client_side) fn draw_effect_icons(&self, batch: &mut HudBatch) {
-        if self.common.potions.effects.list.is_empty() || self.screen_shows_active_effects(batch) {
+        if self.common.pl.potion_effects.list.is_empty() || self.screen_shows_active_effects(batch)
+        {
             return;
         }
         let icons: Vec<hud_overlays::EffectIcon> = self
             .common
-            .potions
-            .effects
+            .pl
+            .potion_effects
             .list
             .iter()
             .map(hud_overlays::EffectIcon::from)
@@ -295,7 +296,7 @@ impl crate::game::ClientGame<'_> {
         inventory_effects::panels(
             space,
             layout,
-            &self.common.potions.effects.list,
+            &self.common.pl.potion_effects.list,
             self.common.clock.rate(),
             &|key| self.common.pack.names.display_get(key),
             &|text| self.client.gui.atlas.font.width(text).ceil() as i32,
@@ -313,7 +314,7 @@ impl crate::game::ClientGame<'_> {
         rect: [f32; 4],
     ) -> inventory_effects::EffectsLayout {
         let mut layout = inventory_effects::EffectsLayout::vanilla(space.available());
-        if self.common.potions.effects.list.is_empty()
+        if self.common.pl.potion_effects.list.is_empty()
             || space.available() < 32
             || !mod_api::__private::listened(mod_api::HookId::ScreenRenderInventoryMobEffects)
         {
@@ -349,7 +350,7 @@ impl crate::game::ClientGame<'_> {
     }
     pub(in crate::game::client_side) fn effects_json(&self) -> serde_json::Value {
         serde_json::json!({
-            "active": self.potions.effects.list.iter().map(|e| serde_json::json!({ "id": e.id, "duration": e.duration, "amplifier": e.amplifier })).collect::<Vec<_>>(),
+            "active": self.pl.potion_effects.list.iter().map(|e| serde_json::json!({ "id": e.id, "duration": e.duration, "amplifier": e.amplifier })).collect::<Vec<_>>(),
             "thrown": self.potions.thrown.iter().map(|t| [t.position.x, t.position.y, t.position.z]).collect::<Vec<_>>(),
         })
     }
@@ -641,7 +642,7 @@ pub(in crate::game) mod tests {
                         default_tooltip: true,
                     },
                 ] {
-                    game.potions.effects.list = vec![EffectInstance::new(case.id, 450, 1)];
+                    game.pl.potion_effects.list = vec![EffectInstance::new(case.id, 450, 1)];
                     let left = 102 + image_width;
                     let origin = (100.0, 50.0);
                     let mut batch = HudBatch::scratch([(left + case.room) as u32, 480]);

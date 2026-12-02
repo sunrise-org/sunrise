@@ -350,7 +350,7 @@ pub(in crate::game) mod tests {
                         tick_duration: duration,
                         ..Uses::default()
                     };
-                    game.potions.effects.clear();
+                    game.pl.potion_effects.clear();
                     let stack = ItemStack::new(item, 2);
                     game.common.pl.inventory[game.common.pl.selected] =
                         Some(if item == "minecraft:potion" {
@@ -377,7 +377,7 @@ pub(in crate::game) mod tests {
                         assert_eq!(uses.effects, usize::from(duration == Some(1) && !cancel));
                     } else if item == "minecraft:potion" {
                         assert!(
-                            game.potions.effects.get("speed").is_some(),
+                            game.pl.potion_effects.get("speed").is_some(),
                             "potion effect was not applied"
                         );
                     }

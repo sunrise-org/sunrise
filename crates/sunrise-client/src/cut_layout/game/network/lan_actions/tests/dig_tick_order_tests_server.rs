@@ -86,8 +86,7 @@ fn advancement_criteria_straddle_the_player_body_even_with_entity_cancel() {
                     game.server.lan.as_mut().unwrap().hub.guests.push(player);
                     game.as_guest(conn, |g| {
                         g.pl.player.as_mut().unwrap().health.tick_count = ticks;
-                        g.potions
-                            .effects
+                        g.pl.potion_effects
                             .add(EffectInstance::new(levitation, 100, 0));
                     })
                     .unwrap();

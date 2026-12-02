@@ -57,6 +57,7 @@ impl crate::game::ServerGame<'_> {
         // Every case installed a fresh player attribute map; the previous
         // actor's applied-effect cache must not suppress this actor's modifiers.
         self.common.potions = Default::default();
+        self.common.pl.reset_potions();
         if op["weakness"].as_bool().unwrap_or(false) {
             self.add_player_effect(sunrise_level::effects::EffectInstance::new(
                 "weakness", 200, 0,

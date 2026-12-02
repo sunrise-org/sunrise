@@ -2171,14 +2171,14 @@ impl ServerGame<'_> {
         let Some(p) = self.common.pl.player.as_mut() else {
             return;
         };
-        for (attr, id, _, op) in std::mem::take(&mut self.common.potions.enchant_modifiers) {
+        for (attr, id, _, op) in std::mem::take(&mut self.common.pl.potion_enchant_modifiers) {
             let _ = p.set_modifier_unclamped(&attr, &id, 0.0, &op, false);
         }
         for (attr, id, amount, op) in &wanted {
             let _ = p.set_modifier_unclamped(attr, id, *amount, op, true);
         }
         let _ = p.clamp_health_to_max();
-        self.common.potions.enchant_modifiers = wanted;
+        self.common.pl.potion_enchant_modifiers = wanted;
     }
 }
 

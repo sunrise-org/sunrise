@@ -1396,7 +1396,7 @@ pub(crate) mod mod_capability_tests {
                 game.storage_scope(|game, _| {
                     game.server.pl.lan_acting_uuid = Some(guest);
                     std::mem::swap(
-                        &mut game.common.player_state.attachments,
+                        &mut game.common.pl.player_attachments,
                         game.server
                             .lan
                             .as_mut()
@@ -1409,7 +1409,7 @@ pub(crate) mod mod_capability_tests {
                     let host: &mut dyn ServerHost = game;
                     energy_key.set(host, player, 70).unwrap();
                     std::mem::swap(
-                        &mut game.common.player_state.attachments,
+                        &mut game.common.pl.player_attachments,
                         game.server
                             .lan
                             .as_mut()

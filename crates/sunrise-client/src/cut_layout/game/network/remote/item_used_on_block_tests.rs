@@ -40,5 +40,5 @@ pub(crate) fn install_criteria(
         });
     }
     game.adv.tree = Arc::new(tree);
-    game.adv.loaded = true;
+    game.pl.adv_loaded = true;
 }

@@ -158,8 +158,8 @@ pub(crate) mod sweep_tests {
                     "both pushes reached the player: {after}"
                 );
                 let effect = game
-                    .potions
-                    .effects
+                    .pl
+                    .potion_effects
                     .get("wither")
                     .expect("the wither effect applied synchronously to the player");
                 assert_eq!(effect.duration, 40);
@@ -307,8 +307,8 @@ pub(crate) mod sweep_tests {
                     vec![("minecraft:wither", 40), ("minecraft:speed", 20),],
                     "each contact's callbacks flush in InsideEffect order: the FREEZE slot before the EXTINGUISH slot (second identical add_effect returns false)"
                 );
-                assert_eq!(game.potions.effects.get("wither").unwrap().duration, 40);
-                assert_eq!(game.potions.effects.get("speed").unwrap().duration, 20);
+                assert_eq!(game.pl.potion_effects.get("wither").unwrap().duration, 40);
+                assert_eq!(game.pl.potion_effects.get("speed").unwrap().duration, 20);
             });
         });
     }

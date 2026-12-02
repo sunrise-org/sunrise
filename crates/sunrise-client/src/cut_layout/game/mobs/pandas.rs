@@ -114,9 +114,9 @@ pub(crate) mod pickup_tests {
         }
         assert!(holding(&*game), "the panda took the bamboo");
         assert!(
-            game.adv.progress.has(ADV, "pickup"),
+            game.pl.adv_progress.has(ADV, "pickup"),
             "the thrower's advancement: {:?}",
-            game.adv.progress.criteria
+            game.pl.adv_progress.criteria
         );
     }
 }

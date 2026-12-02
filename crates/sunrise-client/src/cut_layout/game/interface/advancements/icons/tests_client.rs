@@ -44,11 +44,11 @@ fn advancement_icons_reach_local_and_remote_ui_surfaces() {
                 sunrise_client_gameplay::game::client_side::advancement_toast::toast_label,
             };
             game.adv.tree = Arc::new(tree);
-            game.adv.loaded = true;
+            game.pl.adv_loaded = true;
             let tree = game.adv.tree.clone();
             for a in &tree.list {
-                game.adv
-                    .progress
+                game.pl
+                    .adv_progress
                     .grant(&a.id, "done", "2026-01-01 00:00:00 +0000");
                 if let Some(d) = a.display.as_ref().filter(|d| d.show_toast) {
                     game.add_advancement_toast(Toast {

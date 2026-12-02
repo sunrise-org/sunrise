@@ -4,7 +4,6 @@ use sunrise_game_data::text::Text;
 use sunrise_items::items::ItemStack;
 use sunrise_level::{
     brewing::PotionContents,
-    effects::PlayerEffects,
     particle_options::{ParticleOptions, ParticleType},
 };
 use sunrise_sim::{entity_nbt, mobs::Who};
@@ -173,15 +172,9 @@ pub struct BodyPotions {
 /// Effects, thrown potions and the cached armor and enchantment modifiers.
 #[derive(Default)]
 pub struct PotionState {
-    pub effects: PlayerEffects,
     /// Reused holder snapshot for the read-only mod effect tick event.
     pub tick_keys: std::cell::RefCell<Vec<mod_api::EffectKey>>,
     pub thrown: Vec<ThrownPotion>,
-    /// Armor the protection table was computed for.
-    pub protection_for: Option<(u64, Vec<Option<ItemStack>>)>,
-
-    /// Enchantment attribute modifiers on the player: (attribute, id, amount, operation).
-    pub enchant_modifiers: Vec<(String, String, f64, String)>,
 }
 
 /// An entity a cloud has affected (`AreaEffectCloud.victims`).

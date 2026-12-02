@@ -123,6 +123,7 @@ impl crate::game::ClientGame<'_> {
         mod_api::content::crash::clear_detail("Server");
         self.common.clock = Default::default();
         self.common.adv = Default::default();
+        self.common.pl.reset_advancements();
         self.common.pl.stats = Default::default();
         self.common.score.board = Default::default();
         self.common.server_items = None;
@@ -595,6 +596,7 @@ impl crate::game::ClientGame<'_> {
         self.set_local_mode_with_previous(sunrise_command::args::GameMode::Survival, None);
         self.common.clock = sunrise_sim::clock::FixedStep::client();
         self.common.adv = Default::default();
+        self.common.pl.reset_advancements();
         self.common.pl.stats = Default::default();
         Ok(())
     }
@@ -675,6 +677,7 @@ impl crate::game::ClientGame<'_> {
         // A new LocalPlayer has no effects: the server sends what it has
         // (ClientboundUpdateMobEffectPacket on placement).
         self.common.potions = Default::default();
+        self.common.pl.reset_potions();
         self.common.pl.experience = Experience {
             level: 0,
             progress: 0.0,
@@ -727,6 +730,7 @@ impl crate::game::ClientGame<'_> {
         self.common.clock = sunrise_sim::clock::FixedStep::client();
         // The player's advancements and statistics are the server's.
         self.common.adv = Default::default();
+        self.common.pl.reset_advancements();
         self.common.pl.stats = Default::default();
         Ok(())
     }

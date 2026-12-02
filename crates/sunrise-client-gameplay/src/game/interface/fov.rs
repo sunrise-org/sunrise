@@ -58,7 +58,7 @@ impl ClientGame<'_> {
     }
     /// `LocalPlayer.getEffectBlendFactor(NAUSEA, partial)`: 0 without the effect.
     pub(in crate::game::client_side) fn nausea_blend(&self, partial: f32) -> f32 {
-        if self.common.potions.effects.get("nausea").is_none() {
+        if self.common.pl.potion_effects.get("nausea").is_none() {
             return 0.0;
         }
         let fx = &self.client.screen_fx;

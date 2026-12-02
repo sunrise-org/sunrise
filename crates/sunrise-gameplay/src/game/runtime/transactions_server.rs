@@ -1975,7 +1975,7 @@ impl crate::game::ServerGame<'_> {
         kept: KeptAttachments,
     ) {
         let map = if self.acting_player_body() == body {
-            Some(&mut self.common.player_state.attachments)
+            Some(&mut self.common.pl.player_attachments)
         } else if let PlayerBodyKey::Guest(conn) = body
             && !self.server.lan_guest_swaps.contains(&conn)
         {

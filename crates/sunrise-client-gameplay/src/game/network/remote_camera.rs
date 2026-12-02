@@ -975,7 +975,7 @@ impl ClientGame<'_> {
             );
         let dead = self.death_time();
         let fog_effects = CameraFogEffects::from_effects(
-            &self.common.potions.effects,
+            &self.common.pl.potion_effects,
             self.client.darkness_blend,
         );
         let camera = CameraEntity {
@@ -2004,8 +2004,8 @@ mod fog_blend_tests {
         with_client_game(|game| {
             let _server = logged_client(game);
             game.common
-                .potions
-                .effects
+                .pl
+                .potion_effects
                 .list
                 .push(sunrise_level::effects::EffectInstance::new(
                     "night_vision",
@@ -2015,9 +2015,9 @@ mod fog_blend_tests {
             let value = game.night_vision_intensity(0.25);
             // 0.7 + sin((200 - 0.25) * PI * 0.2) * 0.3 in f32.
             assert_eq!(value.to_bits(), f32::from_bits(1_059_532_405).to_bits());
-            game.common.potions.effects.list[0].duration = -1;
+            game.common.pl.potion_effects.list[0].duration = -1;
             assert_eq!(game.night_vision_intensity(0.25), 1.0);
-            game.common.potions.effects.list[0].duration = -2;
+            game.common.pl.potion_effects.list[0].duration = -2;
             let negative = game.night_vision_intensity(0.25);
             assert_ne!(negative, 1.0, "-2 is not infinite");
             assert_eq!(negative.to_bits(), f32::from_bits(1_053_733_188).to_bits());

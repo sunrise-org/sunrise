@@ -110,8 +110,8 @@ fn selector_reads_independent_host_and_guest_progress() {
         );
         assert_eq!(select(game, "{crafting_table=false}"), vec![Target::Player]);
         assert!(
-            game.adv
-                .progress
+            game.pl
+                .adv_progress
                 .grant(ROOT, CRITERION, "2026-11-05 00:00:00 +0000")
         );
         assert!(

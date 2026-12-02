@@ -821,7 +821,7 @@ impl crate::game::ServerGame<'_> {
             return None;
         }
         // ServerPlayer.onExplosionHit: the blast that hit the player is theirs.
-        self.common.adv.marks.blast = Some((feet, cause.cloned()));
+        self.common.pl.adv_marks.blast = Some((feet, cause.cloned()));
         let w = f64::from(p.dimensions.width) / 2.0;
         let h = f64::from(p.dimensions.height);
         let eye = [

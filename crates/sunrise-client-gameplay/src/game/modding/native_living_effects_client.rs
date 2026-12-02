@@ -15,7 +15,7 @@ impl ClientGame<'_> {
         let Target::Player = self.native_client_entity_target(living.entity())? else {
             return None;
         };
-        let Some(e) = self.common.potions.effects.get_registered(def.index) else {
+        let Some(e) = self.common.pl.potion_effects.get_registered(def.index) else {
             return Some(0.0);
         };
         Some(match def.id {

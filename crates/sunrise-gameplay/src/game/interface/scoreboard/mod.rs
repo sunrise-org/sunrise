@@ -405,7 +405,7 @@ impl crate::game::ServerGame<'_> {
     ) -> bool {
         use sunrise_command::args::AdvCondition;
         let progress = match target {
-            Target::Player => &self.common.adv.progress,
+            Target::Player => &self.common.pl.adv_progress,
             Target::Guest(conn) => match self.command_guest(conn) {
                 Some(guest) => &guest.advancements,
                 None => return false,

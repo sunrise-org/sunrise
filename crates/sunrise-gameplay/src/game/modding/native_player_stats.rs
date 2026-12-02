@@ -67,9 +67,11 @@ impl crate::game::ServerGame<'_> {
     fn native_player_advancements(&self, player: PlayerRef) -> Option<&Progress> {
         match self.player_handle_read(player) {
             Some(PlayerRead::Guest(g)) => g.advancements_loaded.then_some(&g.advancements),
-            Some(PlayerRead::Acting { .. }) => {
-                self.common.adv.loaded.then_some(&self.common.adv.progress)
-            }
+            Some(PlayerRead::Acting { .. }) => self
+                .common
+                .pl
+                .adv_loaded
+                .then_some(&self.common.pl.adv_progress),
             None => {
                 let entity = player.entity();
                 if self.server.lan_displaced_players.0.is_empty()

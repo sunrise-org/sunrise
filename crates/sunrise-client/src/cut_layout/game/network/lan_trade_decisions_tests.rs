@@ -526,8 +526,7 @@ fn restock_after_hero_change(test: &str, before_work: bool) {
                 open(game, 1);
                 prepare_work(game, save.path());
                 game.as_guest(12, |g| {
-                    g.potions
-                        .effects
+                    g.pl.potion_effects
                         .add(EffectInstance::new("hero_of_the_village", 1000, 0));
                 });
                 let screen = work_screen_mut(game);
@@ -546,7 +545,7 @@ fn restock_after_hero_change(test: &str, before_work: bool) {
                 tick_work(game);
 
                 game.as_guest(12, |g| {
-                    assert_eq!(g.potions.effects.amplifier("hero_of_the_village"), None);
+                    assert_eq!(g.pl.potion_effects.amplifier("hero_of_the_village"), None);
                 });
                 let screen = work_screen(game);
                 assert_eq!(

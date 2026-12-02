@@ -35,8 +35,8 @@ pub(crate) mod player_status_tests {
             assert!(game.pack_player_status().wet, "water");
             game.pl.player.as_mut().unwrap().fluids.was_touching_water = false;
 
-            game.potions
-                .effects
+            game.pl
+                .potion_effects
                 .add(EffectInstance::new("glowing", 200, 0));
             assert!(game.pack_player_status().glowing);
 

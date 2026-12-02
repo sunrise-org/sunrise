@@ -3479,7 +3479,7 @@ mod tests {
                 game.server.sculk.known_revision = Some(99);
                 game.server.sculk.falling_items = [101].into_iter().collect();
                 game.server.sculk.damaged = [(14, 500)].into_iter().collect();
-                game.server.sculk.last_health = Some(18.5);
+                game.server.pl.sculk_last_health = Some(18.5);
                 game.server.sculk.actor = Some(Who::Player);
                 game.server.sculk.ticks = 77;
                 game.server.sculk.tracker_loaded = true;
@@ -3594,7 +3594,7 @@ mod tests {
                     assert_eq!(g.server.sculk.known_revision, Some(99));
                     assert!(g.server.sculk.falling_items.contains(&101));
                     assert_eq!(g.server.sculk.damaged.get(&14), Some(&500));
-                    assert_eq!(g.server.sculk.last_health, Some(18.5));
+                    assert_eq!(g.server.pl.sculk_last_health, Some(18.5));
                     assert_eq!(g.server.sculk.actor, Some(Who::Player));
                     assert_eq!(g.server.sculk.ticks, 77);
                     assert!(g.server.sculk.tracker_loaded);

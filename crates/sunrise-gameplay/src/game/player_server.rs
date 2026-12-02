@@ -82,8 +82,13 @@ impl crate::game::ServerGame<'_> {
                 .attributes
                 .computed_value_of("minecraft:attack_speed")
             && (!self.server.pl.applied_modifiers.is_empty()
-                || self.common.potions.effects.get("haste").is_some()
-                || self.common.potions.effects.get("mining_fatigue").is_some())
+                || self.common.pl.potion_effects.get("haste").is_some()
+                || self
+                    .common
+                    .pl
+                    .potion_effects
+                    .get("mining_fatigue")
+                    .is_some())
         {
             return speed;
         }
@@ -104,8 +109,8 @@ impl crate::game::ServerGame<'_> {
                 .map_or(0.0, |i| f64::from(i.attack_speed));
         let value = self
             .common
-            .potions
-            .effects
+            .pl
+            .potion_effects
             .modifiers()
             .into_iter()
             .filter(|m| m.0 == "minecraft:attack_speed")
@@ -201,7 +206,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn server_remove_local_player_body(&mut self) {
         self.common.pl.hook.discard();
         self.common.resident_entities.local_player.retire();
-        self.common.player_state.attachments.retire();
+        self.common.pl.player_attachments.retire();
         self.common.pl.player = None;
     }
 

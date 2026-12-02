@@ -230,8 +230,8 @@ pub(crate) fn advancement_tree(game: &mut sunrise_gameplay_common::game::CommonG
         });
     }
     game.adv.tree = Arc::new(tree);
-    game.adv.loaded = true;
-    game.adv.progress = Default::default();
+    game.pl.adv_loaded = true;
+    game.pl.adv_progress = Default::default();
 }
 
 #[cfg(feature = "client")]

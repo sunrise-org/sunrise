@@ -113,7 +113,7 @@ impl ServerGame<'_> {
         }
         match self.resolve_attachment_slot(holder)? {
             LocalAttachmentSlot::Entity(id) => Ok(self.common.entity_attachments.get(&id)),
-            LocalAttachmentSlot::ActingPlayer => Ok(Some(&self.common.player_state.attachments)),
+            LocalAttachmentSlot::ActingPlayer => Ok(Some(&self.common.pl.player_attachments)),
             LocalAttachmentSlot::Guest(conn) => {
                 let guests = &self
                     .server
@@ -257,7 +257,7 @@ impl crate::game::ServerGame<'_> {
                 {
                     self.bind_player_attachments(conn, true);
                 }
-                Ok(&mut self.common.player_state.attachments)
+                Ok(&mut self.common.pl.player_attachments)
             }
             LocalAttachmentSlot::Guest(conn) => {
                 if access == AttachmentAccess::Store {

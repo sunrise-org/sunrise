@@ -198,7 +198,7 @@ fn other_entities_effects_go_with_the_entity() {
             Some(vec![("speed", 30), ("glowing", -1)])
         );
         // The player's own effects are not the zombie's.
-        assert!(game.potions.effects.list.is_empty());
+        assert!(game.pl.potion_effects.list.is_empty());
         remove(game, ZOMBIE, "minecraft:speed");
         assert_eq!(kept(game, ZOMBIE), Some(vec![("glowing", -1)]));
 

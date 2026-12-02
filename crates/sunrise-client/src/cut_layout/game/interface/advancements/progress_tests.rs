@@ -335,7 +335,7 @@ fn progress_events_capture_each_players_full_mutation_state() {
                 .update_guest(13, |guest| guest.advancements.grant(ID, "gamma", DATE))
                 .unwrap();
             game.as_guest(12, |game| {
-                game.adv.progress.grant(ID, "alpha", DATE);
+                game.pl.adv_progress.grant(ID, "alpha", DATE);
                 let index = game.adv.tree.by_id[ID];
                 assert!(game.grant_advancement(index, Some("beta")));
                 assert!(

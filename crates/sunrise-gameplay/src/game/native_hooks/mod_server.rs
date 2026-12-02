@@ -275,7 +275,7 @@ impl crate::game::ServerGame<'_> {
                 uuid: None,
                 health: PlayerHealthRead::Synced(&p.health.data, p.health.ids),
                 attributes: Some(&p.attributes),
-                effects: Some(&self.common.potions.effects),
+                effects: Some(&self.common.pl.potion_effects),
                 equipment: acting_equipment!(self.common.pl),
                 attachments: None,
             });
@@ -288,7 +288,7 @@ impl crate::game::ServerGame<'_> {
                         HitLend::attacking_player(
                             self.common.pl.player.as_mut(),
                             id,
-                            &self.common.potions.effects,
+                            &self.common.pl.potion_effects,
                             acting_equipment!(self.common.pl),
                         )
                     })

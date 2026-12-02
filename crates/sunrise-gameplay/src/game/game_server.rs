@@ -489,6 +489,7 @@ impl crate::game::ServerGame<'_> {
         );
         self.common.score = Default::default();
         reset_world_progress(&mut self.common.adv, &mut self.common.pl.stats);
+        self.common.pl.reset_advancements();
         let features = prepared.level.enabled_features.clone();
         let (stack, terrain) = self
             .open_world_datapacks(&features, Some(&mut prepared))
@@ -1542,7 +1543,7 @@ impl crate::game::ServerGame<'_> {
             self.server.pl.ender_items = items.clone();
         }
         level.ender_items = self.server.pl.ender_items.clone();
-        level.active_effects = self.common.potions.effects.saved();
+        level.active_effects = self.common.pl.potion_effects.saved();
     }
     /// A translated message for the player the game acts for: `overlay` is
     /// `sendOverlayMessage` (the action bar), else `sendSystemMessage` (chat).

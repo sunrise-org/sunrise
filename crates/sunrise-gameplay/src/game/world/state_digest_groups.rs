@@ -1446,7 +1446,7 @@ fn players(game: &ServerGame<'_>, items: &Items, mut details: Option<&mut String
         row.component("cooldowns", |h| cooldowns(h, &c.pl.cooldowns));
         row.statistics(&c.pl.stats.values);
         row.component("body", |h| player_body(h, p));
-        effects(&mut row, &c.potions.effects);
+        effects(&mut row, &c.pl.potion_effects);
         row.component("shared", |h| {
             entity_values(
                 game,

@@ -186,7 +186,9 @@ pub(crate) mod tests {
                     ..Default::default()
                 });
                 assert_eq!(
-                    game.adv.progress.revoke("tag_reload:damage_probe", "probe"),
+                    game.pl
+                        .adv_progress
+                        .revoke("tag_reload:damage_probe", "probe"),
                     !expect_empty
                 );
                 let loot = game.server.server_loot.0.get().unwrap();

@@ -422,7 +422,7 @@ fn a_foreign_listener_is_quarantined_before_returning_to_the_outer_guest() {
                     "outer guest"
                 );
                 assert!(game.held().is_none());
-                assert!(game.potions.effects.get("water_breathing").is_some());
+                assert!(game.pl.potion_effects.get("water_breathing").is_some());
                 assert_eq!(
                     take_hook_panics(),
                     [HookPanicReport {
@@ -485,7 +485,7 @@ fn interleaved_guests_keep_their_vanilla_consume_draw_order() {
                     game.common.pl.inventory[game.common.pl.selected] = Some(stack.clone());
                     game.finish_consuming(&info, &consumable, &stack);
                     assert_eq!(
-                        game.potions.effects.get("water_breathing").is_some(),
+                        game.pl.potion_effects.get("water_breathing").is_some(),
                         breathing
                     );
                     let player = game.pl.player.as_ref().unwrap();
@@ -643,7 +643,7 @@ fn a_foreign_heal_listener_is_quarantined_without_disabling_the_consume_callback
                     );
                     assert!(game.held().is_none());
                 }
-                assert!(game.potions.effects.get("water_breathing").is_some());
+                assert!(game.pl.potion_effects.get("water_breathing").is_some());
                 assert_eq!(
                     take_hook_panics(),
                     [HookPanicReport {

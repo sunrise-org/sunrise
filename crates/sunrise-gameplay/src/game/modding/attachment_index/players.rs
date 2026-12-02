@@ -33,7 +33,7 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         let map = if acting {
-            &mut self.common.player_state.attachments
+            &mut self.common.pl.player_attachments
         } else {
             let Some(map) = self
                 .server

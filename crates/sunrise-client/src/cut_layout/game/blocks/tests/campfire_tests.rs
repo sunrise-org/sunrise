@@ -122,7 +122,7 @@ fn a_sneak_keeps_the_food_and_placing_it_fires_item_used_on_block() {
     assert_eq!(game.held().unwrap().count, 4, "the beef stayed in hand");
     assert!(game.pl.using.is_some(), "the beef is being eaten");
     assert!(
-        !game.adv.progress.has("sunrise:test/campfire", "food"),
+        !game.pl.adv_progress.has("sunrise:test/campfire", "food"),
         "the skipped block use triggers nothing"
     );
     // Stop eating, let go of the sneak: the same click now feeds the fire.
@@ -133,7 +133,7 @@ fn a_sneak_keeps_the_food_and_placing_it_fires_item_used_on_block() {
     assert_eq!(game.held().unwrap().count, 3, "one beef was used");
     assert!(game.pl.using.is_none(), "the click was consumed");
     assert!(
-        game.adv.progress.has("sunrise:test/campfire", "food"),
+        game.pl.adv_progress.has("sunrise:test/campfire", "food"),
         "the placed food fired item_used_on_block"
     );
 }

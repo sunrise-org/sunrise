@@ -449,7 +449,7 @@ mod tests {
                 tree.by_trigger
                     .insert(step_two.as_str().into(), vec![(0, 1)]);
                 game.adv.tree = Arc::new(tree);
-                game.adv.loaded = true;
+                game.pl.adv_loaded = true;
                 game.ui.registries.advancements = vec![adv_id.as_str().into()];
                 game.server
                     .lan
@@ -700,7 +700,7 @@ mod tests {
                 });
                 tree.by_id.insert(adv_id.as_str().into(), 0);
                 game.adv.tree = Arc::new(tree);
-                game.adv.loaded = true;
+                game.pl.adv_loaded = true;
                 game.ui.registries.advancements = vec![adv_id.as_str().into()];
                 game.server
                     .lan

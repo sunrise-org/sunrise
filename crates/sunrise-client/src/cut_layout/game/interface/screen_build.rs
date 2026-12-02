@@ -68,7 +68,7 @@ pub(crate) mod tests {
             game.pl.container = None;
             game.pl.craft_size = 2;
             game.client.title.0 = None;
-            game.potions.effects.list =
+            game.pl.potion_effects.list =
                 vec![sunrise_level::effects::EffectInstance::new("speed", 200, 0)];
             let batch = HudBatch::new(
                 [320, 240],
@@ -152,7 +152,7 @@ pub(crate) mod tests {
             check(game);
             game.level.recipe_book.open[0] = true;
             check(game);
-            game.potions.effects.list.clear();
+            game.pl.potion_effects.list.clear();
             check(game);
             game.pl.craft_size = 3;
             check(game);
@@ -216,7 +216,7 @@ pub(crate) mod tests {
                 game.client.screen = Screen::Inventory;
                 game.pl.container = None;
                 game.pl.craft_size = 2;
-                game.potions.effects.list =
+                game.pl.potion_effects.list =
                     vec![sunrise_level::effects::EffectInstance::new("speed", 200, 0)];
                 game.client.frames = 11;
                 game.build_screen();
@@ -577,7 +577,7 @@ pub(crate) mod tests {
 
                 // EffectsInInventory at 320 x 240: leftPos + imageWidth + 2,
                 // shifted five pixels right by the subscriber, one compact row.
-                game.potions.effects.list =
+                game.pl.potion_effects.list =
                     vec![sunrise_level::effects::EffectInstance::new("speed", 200, 0)];
                 game.build_screen_at(small);
                 let compact = ScreenRegion::new(Kind::Effects, [255.0, 37.0, 32.0, 32.0]);
@@ -619,7 +619,7 @@ pub(crate) mod tests {
                 // Switch directly from drawing the book to drawing Creative.
                 // Vanilla's painted 26 x 32 tabs are in two rows. The player
                 // can use the operator utilities, including the tab in column five.
-                game.potions.effects.list.clear();
+                game.pl.potion_effects.list.clear();
                 game.set_local_mode(sunrise_command::args::GameMode::Creative);
                 game.ui.registries.permission = 2;
                 game.client.settings.operator_items_tab = true;
@@ -641,7 +641,7 @@ pub(crate) mod tests {
 
                 // AnvilScreen does not paint the inventory's EffectsInInventory panel.
                 game.set_local_mode(sunrise_command::args::GameMode::Survival);
-                game.potions.effects.list =
+                game.pl.potion_effects.list =
                     vec![sunrise_level::effects::EffectInstance::new("speed", 200, 0)];
                 game.remote_open_station(
                     1,

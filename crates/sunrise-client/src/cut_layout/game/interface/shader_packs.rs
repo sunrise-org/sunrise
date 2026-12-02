@@ -66,8 +66,8 @@ pub(crate) mod player_status_tests {
             flags(game, 0x40);
             assert!(game.pack_player_status().glowing, "flag 6");
             flags(game, 0);
-            game.potions
-                .effects
+            game.pl
+                .potion_effects
                 .add(EffectInstance::new("glowing", 200, 0));
             assert!(
                 !game.pack_player_status().glowing,
