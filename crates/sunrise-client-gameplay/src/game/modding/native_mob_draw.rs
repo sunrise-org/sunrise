@@ -221,7 +221,7 @@ impl crate::game::ClientGame<'_> {
     /// [`Game::mob_render_listened`].
     #[allow(clippy::too_many_arguments)]
     pub(in crate::game::client_side) fn mod_render_pre<'m>(
-        &'m self, lp: &mut crate::game::ClientTurn,
+        &'m self, lp: &crate::game::ClientTurn,
         mob: &'m Mob,
         who: Option<PlayerRender<'_>>,
         listened: bool,
@@ -286,7 +286,7 @@ impl crate::game::ClientGame<'_> {
     /// and entity layers share one extraction and run render-state modifiers once per view.
     #[allow(clippy::too_many_arguments)]
     pub(in crate::game) fn mod_living_renderer_geometry_with_state(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         mob: &Mob,
         partial: f32,
         render_origin: DVec3,
@@ -336,7 +336,7 @@ impl crate::game::ClientGame<'_> {
     /// for a player, and `model` lends the final model as the vanilla draw posed it, if one ran.
     #[allow(clippy::too_many_arguments)]
     pub fn mod_layer_geometry(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         mob: &Mob,
         who: Option<PlayerRender<'_>>,
         model: Option<&dyn FrameModel>,
@@ -355,7 +355,7 @@ impl crate::game::ClientGame<'_> {
     /// [`Self::mod_layer_geometry`] with an explicit [`mod_api::WorldRenderView`].
     #[allow(clippy::too_many_arguments)]
     pub(in crate::game) fn mod_layer_geometry_with_view(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         mob: &Mob,
         who: Option<PlayerRender<'_>>,
         model: Option<&dyn FrameModel>,
@@ -386,7 +386,7 @@ impl crate::game::ClientGame<'_> {
     /// [`mod_api::EntityRenderState`] shared with any replacement renderer on the same entity.
     #[allow(clippy::too_many_arguments)]
     pub(in crate::game) fn mod_layer_geometry_with_state(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         mob: &Mob,
         who: Option<PlayerRender<'_>>,
         model: Option<&dyn FrameModel>,
@@ -547,7 +547,7 @@ impl crate::game::ClientGame<'_> {
 
 use sunrise_gameplay_common::game::player_identity::PlayerIdentityGameExt1 as _;
 
-impl render::ModelPosed for crate::game::client_side::ClientAt<'_, '_> {
+impl render::ModelPosed for crate::game::client_side::ClientAtRef<'_, '_> {
     fn posed(
         &self,
         mob: &Mob,
@@ -568,7 +568,7 @@ impl render::ModelPosed for crate::game::client_side::ClientAt<'_, '_> {
                 DVec3::from,
             )
         });
-        let id = render_id(mob.core.id, mob.core.id == 0, self.g.own_entity_id(&*self.lp));
+        let id = render_id(mob.core.id, mob.core.id == 0, self.g.own_entity_id(self.lp));
         let entity = entity_render_state(mob, id, partial, camera);
         render::native_living_model_posed(&self.g.common.loop_context, &entity, layer, model);
     }

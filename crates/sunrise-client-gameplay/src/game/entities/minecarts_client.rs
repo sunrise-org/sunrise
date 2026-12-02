@@ -488,6 +488,7 @@ impl ClientGame<'_> {
             let has_display = shown.as_ref().is_some_and(Option::is_some)
                 || (shown.is_none() && self.display_state(c).is_some());
             let culling = self.entity_cull_decision_in_bounds(
+                lp,
                 c,
                 cart_render_bounds(render_position, display_offset(c), has_display),
             );
@@ -575,7 +576,7 @@ impl ClientGame<'_> {
             let m = base * glam::Mat4::from_scale(glam::Vec3::new(-1.0, -1.0, 1.0));
             let poses = Poses::new(model);
             sunrise_client::mobs::render::draw(model, m, &poses, uv, 0xFFFF_FFFF, packed, 0, out);
-            self.finish_entity_occlusion(culling, c, out, entity_start);
+            self.finish_entity_occlusion(lp, culling, c, out, entity_start);
         }
     }
     /// `BlockTintSource.color(state)` with no level: each tinted face's default colour.

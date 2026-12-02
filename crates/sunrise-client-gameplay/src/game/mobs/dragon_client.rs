@@ -147,7 +147,7 @@ impl ClientGame<'_> {
     }
     /// `EnderDragonRenderer.submit` and `EnderDragonModel.setupAnim`, from the real dragon's slot.
     pub(in crate::game::client_side) fn dragon_geometry(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         d: &Dragon,
         camera: glam::DVec3,
         alpha: f64,
@@ -167,7 +167,7 @@ impl ClientGame<'_> {
     /// Draws the full-bright GUI dragon body and additive eyes at the supplied orientation.
     #[inline(always)]
     pub(in crate::game) fn gui_dragon_geometry(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         preview: DragonPreview,
         look: GuiDragonLook,
         out: &mut Vec<Vertex>,
@@ -179,7 +179,7 @@ impl ClientGame<'_> {
     /// `dragon_geometry` specialised by `GUI` so world draws drop GUI branches and add no slot.
     #[inline(always)]
     fn dragon_geometry_as<const GUI: bool>(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         world: Option<&Dragon>,
         preview: DragonPreview,
         view: (glam::DVec3, f64),

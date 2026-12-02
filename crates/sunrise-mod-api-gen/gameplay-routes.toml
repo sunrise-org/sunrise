@@ -2918,6 +2918,13 @@ owner = "crate::game::ClientGame"
 borrow = "mutable"
 kind = "local"
 owner = "crate::game::ClientGame"
+view = true
+
+[host.client."ScoreboardClientHost::client_scoreboard"]
+borrow = "shared"
+kind = "local"
+owner = "crate::game::ClientGame"
+view = true
 
 [host.client."ConfigClientHost::set_translations"]
 borrow = "shared"

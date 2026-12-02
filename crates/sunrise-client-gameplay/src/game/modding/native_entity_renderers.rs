@@ -367,7 +367,7 @@ impl crate::game::ClientGame<'_> {
     /// returns an `Err` (which does not disable it for later draws) or panics (which disables only
     /// this renderer for the rest of the session through its [`CallbackOwner`]).
     pub(in crate::game) fn mod_entity_renderer_geometry(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         resolved: &RegisteredEntityRenderer,
         entity: &EntityRenderState,
         entity_type: &str,
@@ -398,7 +398,7 @@ impl crate::game::ClientGame<'_> {
     /// (for screen scenes, GUI entity previews, and secondary views).
     #[allow(clippy::too_many_arguments)]
     pub(in crate::game) fn mod_entity_renderer_geometry_with_view(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         resolved: &RegisteredEntityRenderer,
         entity: &EntityRenderState,
         entity_type: &str,

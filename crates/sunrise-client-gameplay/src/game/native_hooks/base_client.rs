@@ -657,7 +657,7 @@ impl crate::game::ClientGame<'_> {
     /// `size` GUI pixels square, when the caller has already verified `stack.item`
     /// exists in `self.common.res.items()`. False for an empty stack (air or count 0).
     pub(in crate::game) fn native_item_stack_registered(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         batch: &mut HudBatch,
         stack: &ItemStack,
         at: [f32; 2],

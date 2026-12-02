@@ -876,9 +876,13 @@ fn render_forwarders(
                 }
                 ForwarderCall::Refusal => {
                     let args = signature_args(&entry.sig, name)?;
+                    let shared_view = matches!(plan_target, ForwarderTarget::ServerRef | ForwarderTarget::ClientRef);
                     let value = match side_refusal(entry) {
+                        Ok(value) if shared_view && value == "Err(NoBackend::wrong_side())" => {
+                            "unreachable!(\"a shared view of the game cannot write\")".to_owned()
+                        }
                         Ok(value) => value.to_owned(),
-                        Err(_) if matches!(plan_target, ForwarderTarget::ServerRef | ForwarderTarget::ClientRef) => {
+                        Err(_) if shared_view => {
                             "unreachable!(\"a shared view of the game cannot write\")".to_owned()
                         }
                         Err(error) => return Err(error),
@@ -947,7 +951,8 @@ fn render_forwarders(
                     }
                 }
                 ForwarderCall::Routed(route) => {
-                    route.call(split.expect("routed layout").1, &method, &args)?
+                    let call = route.call(split.expect("routed layout").1, &method, &args)?;
+                    if route.view { lend_view(entry, &call)? } else { call }
                 }
                 ForwarderCall::Inherent { owner, receiver } => {
                     let owner = if split.is_some() && !owner.contains("::") {
@@ -1713,6 +1718,49 @@ fn standard_imports(file: &syn::File) -> String {
         imports.push_str("use std::sync::Arc;\n");
     }
     imports
+}
+
+/// A call that answers whether the view is lent, as the view itself: the forwarder's own `self`.
+fn lend_view(entry: &Entry, call: &str) -> Result<String, String> {
+    let name = &entry.name;
+    let syn::ReturnType::Type(_, ty) = &entry.sig.output else {
+        return Err(format!("{name}: a lent view returns it"));
+    };
+    let borrowed = |ty: &Type| -> Option<String> {
+        let Type::Path(path) = ty else { return None };
+        let segment = path.path.segments.last()?;
+        let syn::PathArguments::AngleBracketed(arguments) = &segment.arguments else { return None };
+        match arguments.args.first()? {
+            syn::GenericArgument::Type(Type::Reference(reference))
+                if matches!(&*reference.elem, Type::TraitObject(_)) =>
+            {
+                Some(reference.to_token_stream().to_string())
+            }
+            _ => None,
+        }
+    };
+    let Type::Path(outer) = &**ty else {
+        return Err(format!("{name}: cannot lend its return type"));
+    };
+    match outer.path.segments.last().map(|segment| segment.ident.to_string()).as_deref() {
+        Some("Option") => {
+            let view = borrowed(ty).ok_or_else(|| format!("{name}: cannot lend its return type"))?;
+            Ok(format!("{call}.map(|()| self as {view})"))
+        }
+        Some("Result") => {
+            let syn::PathArguments::AngleBracketed(arguments) =
+                &outer.path.segments.last().expect("segment").arguments
+            else {
+                return Err(format!("{name}: cannot lend its return type"));
+            };
+            let Some(syn::GenericArgument::Type(inner)) = arguments.args.first() else {
+                return Err(format!("{name}: cannot lend its return type"));
+            };
+            let view = borrowed(inner).ok_or_else(|| format!("{name}: cannot lend its return type"))?;
+            Ok(format!("{call}.map(|gate| gate.map(|()| self as {view}))"))
+        }
+        _ => Err(format!("{name}: cannot lend its return type")),
+    }
 }
 
 fn signature_args(sig: &syn::Signature, name: &str) -> Result<String, String> {

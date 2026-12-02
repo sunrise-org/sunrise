@@ -74,7 +74,7 @@ impl crate::game::ClientGame<'_> {
     /// Draws `mob` into `out` as the frame's mob pass does, or nothing when it is out of range,
     /// out of view, hidden or culled.
     pub(in crate::game) fn living_geometry<const PRECHECK: bool>(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         mob: &Mob,
         frame: &LivingFrame<'_>,
         out: &mut Vec<Vertex>,
@@ -170,7 +170,7 @@ impl crate::game::ClientGame<'_> {
             ) else {
                 return;
             };
-            self.entity_cull_decision_in_bounds(mob, bounds)
+            self.entity_cull_decision_in_bounds(lp, mob, bounds)
         } else {
             EntityCullDecision::CheckVertices
         };
@@ -204,7 +204,7 @@ impl crate::game::ClientGame<'_> {
             out,
         ) {
             // What the mods drew in its place is culled as the entity's own would be.
-            self.cull_entity_vertices(out, entity_start);
+            self.cull_entity_vertices(lp, out, entity_start);
             return;
         }
         // AvatarRenderer.shouldRenderLayers: a spectator draws no layers.
@@ -421,7 +421,7 @@ impl crate::game::ClientGame<'_> {
         // of whether the body is hidden behind terrain.
         if outline.is_none() && culling.checks_vertices() && beam.is_none() {
             // What the GPU draws of the mob counts by its bounds' corners.
-            self.cull_skinned(out, entity_start, skinned);
+            self.cull_skinned(lp, out, entity_start, skinned);
         }
         // GuardianRenderer: the laser to the locked target.
         if let Some((time, scale)) = beam

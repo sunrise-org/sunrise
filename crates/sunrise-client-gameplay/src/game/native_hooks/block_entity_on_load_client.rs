@@ -31,11 +31,7 @@ impl crate::game::ClientGame<'_> {
                 [pos.0, pos.1, pos.2],
                 generation,
             );
-            let mut access = ClientBlockEntityAccess {
-                game: self,
-                subject,
-                kind: Some(id), lp: &mut *lp
-            };
+            let mut access = ClientBlockEntityAccess::new(&mut *lp, &mut *self, subject, Some(id));
             sunrise_gameplay_common::game::native_hooks::native_block_entity_on_load(
                 mod_api::__private::BlockEntityOnLoadCall {
                     id,

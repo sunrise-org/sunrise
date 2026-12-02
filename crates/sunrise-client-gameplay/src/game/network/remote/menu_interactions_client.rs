@@ -272,7 +272,7 @@ impl crate::game::ClientGame<'_> {
                 Some(commit)
             });
         } else {
-            self.menu_session_with_game(lp, |game, m, env, _| {
+            self.menu_session_with_game(lp, |game, _, m, env, _| {
                 let Some((predicted, dropped)) = predict_clicks(m, env, &clicks) else {
                     // The server throws on it too: nothing is predicted.
                     return Some(false);

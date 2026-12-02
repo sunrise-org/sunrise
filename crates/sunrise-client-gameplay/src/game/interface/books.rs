@@ -956,7 +956,7 @@ impl ClientGame<'_> {
             .map_or([1, 1], |r| [r.config.width, r.config.height]);
         let b = HudBatch::new(size, self.client.settings.gui_scale_inputs());
         let left = ((b.width - 192.0) / 2.0).floor();
-        let click = |game: &mut Self| game.play_audio(lp, "minecraft:ui.button.click", None, 0.25, 1.0);
+        let click = |game: &mut Self, lp: &mut crate::game::ClientTurn| game.play_audio(lp, "minecraft:ui.button.click", None, 0.25, 1.0);
         match tag {
             0 => {
                 // Page forward
@@ -997,7 +997,7 @@ impl ClientGame<'_> {
                     Some(BookScreen::Edit { signing: true, title, .. }) if !title.trim().is_empty()
                 );
                 if ok {
-                    click(self);
+                    click(self, lp);
                     self.save_book(lp, true);
                 }
                 ok
@@ -1008,7 +1008,7 @@ impl ClientGame<'_> {
                     &self.client.book,
                     Some(BookScreen::Edit { signing: true, .. })
                 ) {
-                    click(self);
+                    click(self, lp);
                     self.set_book_signing(lp, false);
                     true
                 } else {
@@ -1021,7 +1021,7 @@ impl ClientGame<'_> {
                     &self.client.book,
                     Some(BookScreen::Edit { signing: false, .. })
                 ) {
-                    click(self);
+                    click(self, lp);
                     self.set_book_signing(lp, true);
                     true
                 } else {
@@ -1034,7 +1034,7 @@ impl ClientGame<'_> {
                     &self.client.book,
                     Some(BookScreen::Edit { signing: false, .. })
                 ) {
-                    click(self);
+                    click(self, lp);
                     self.save_book(lp, false);
                     true
                 } else {
@@ -1044,7 +1044,7 @@ impl ClientGame<'_> {
             6 => {
                 // BookViewScreen / LecternScreen: Done
                 if matches!(&self.client.book, Some(BookScreen::View { .. })) {
-                    click(self);
+                    click(self, lp);
                     self.close_book(lp);
                     true
                 } else {
@@ -1059,7 +1059,7 @@ impl ClientGame<'_> {
                     && self.may_build(lp)
                 {
                     let key = *key;
-                    click(self);
+                    click(self, lp);
                     self.take_lectern_book(lp, key);
                     true
                 } else {
@@ -1112,7 +1112,7 @@ impl ClientGame<'_> {
         self.client.book_last_click = Some(now);
         let inside =
             |x: f32, y: f32, bw: f32, bh: f32| mx >= x && my >= y && mx < x + bw && my < y + bh;
-        let click = |game: &mut Self| game.play_audio(lp, "minecraft:ui.button.click", None, 0.25, 1.0);
+        let click = |game: &mut Self, lp: &mut crate::game::ClientTurn| game.play_audio(lp, "minecraft:ui.button.click", None, 0.25, 1.0);
         match &self.client.book {
             Some(BookScreen::Edit {
                 signing: true,
@@ -1121,11 +1121,11 @@ impl ClientGame<'_> {
             }) => {
                 let blank = title.trim().is_empty();
                 if inside(w / 2.0 - 100.0, 196.0, 98.0, 20.0) && !blank {
-                    click(self);
+                    click(self, lp);
                     self.save_book(lp, true);
                     return true;
                 } else if inside(w / 2.0 + 2.0, 196.0, 98.0, 20.0) {
-                    click(self);
+                    click(self, lp);
                     self.set_book_signing(lp, false);
                     return true;
                 } else if inside(left + 36.0, 50.0, 114.0, 9.0) {
@@ -1142,11 +1142,11 @@ impl ClientGame<'_> {
                     self.turn_page(lp, false);
                     return true;
                 } else if inside(w / 2.0 - 100.0, 196.0, 98.0, 20.0) {
-                    click(self);
+                    click(self, lp);
                     self.set_book_signing(lp, true);
                     return true;
                 } else if inside(w / 2.0 + 2.0, 196.0, 98.0, 20.0) {
-                    click(self);
+                    click(self, lp);
                     self.save_book(lp, false);
                     return true;
                 } else if inside(left + 36.0, 32.0, 114.0, 14.0 * 9.0) {
@@ -1172,16 +1172,16 @@ impl ClientGame<'_> {
                     return true;
                 } else if let Some(key) = lectern.filter(|_| self.may_build(lp)) {
                     if inside(w / 2.0 - 100.0, 196.0, 98.0, 20.0) {
-                        click(self);
+                        click(self, lp);
                         self.close_book(lp);
                         return true;
                     } else if inside(w / 2.0 + 2.0, 196.0, 98.0, 20.0) {
-                        click(self);
+                        click(self, lp);
                         self.take_lectern_book(lp, key);
                         return true;
                     }
                 } else if inside((w - 200.0) / 2.0, 196.0, 200.0, 20.0) {
-                    click(self);
+                    click(self, lp);
                     self.close_book(lp);
                     return true;
                 }

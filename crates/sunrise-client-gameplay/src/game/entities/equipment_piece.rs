@@ -156,7 +156,7 @@ fn resolve_piece<'a>(
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
     pub(in crate::game::client_side) fn mob_equipment_layers(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         mob: &Mob,
         pass: EquipmentPass,
         hidden_layers: StockLayerMask,
@@ -317,7 +317,7 @@ pub(in crate::game) struct ResolvedEquipmentLayer<'a> {
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
     pub(in crate::game::client_side) fn equipment_materials<'a>(
-        &'a self, lp: &mut crate::game::ClientTurn,
+        &'a self, lp: &crate::game::ClientTurn,
         piece: &EquipmentPiece<'_>,
         read: &EquipmentRead<'_>,
         pass: EquipmentPass,

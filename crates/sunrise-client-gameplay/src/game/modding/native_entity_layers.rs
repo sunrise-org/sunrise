@@ -999,7 +999,7 @@ impl ClientGame<'_> {
     /// [`Self::registered_layer_geometry_with_view`] reading an already-extracted
     /// [`mod_api::EntityRenderState`] when provided, or extracting once otherwise.
     pub(in crate::game) fn registered_layer_geometry_with_state(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         draw: RegisteredLayerDraw<'_>,
         out: &mut Vec<Vertex>,
     ) -> Option<Range<usize>> {

@@ -309,7 +309,7 @@ pub(in crate::game) fn loading_frame(hud: &HudBatch) -> Frame<'_> {
 /// and the options, packs, mods, control socket, benchmark and world selection the old `run`
 /// did after loading. `None` means a startup fixture finished here instead.
 #[allow(clippy::too_many_arguments)]
-pub fn start_client_game<'a>(lp: &mut crate::game::ClientTurn, 
+pub fn start_client_game<'a>(
     res: &'a Arc<Resources>,
     client_res: Arc<std::sync::OnceLock<ClientResources>>,
     pack: PackResources,
@@ -380,18 +380,18 @@ pub fn start_client_game<'a>(lp: &mut crate::game::ClientTurn,
         game.client.settings.inactivity_fps_limit = "minimized".into();
         game.options.no_pause = true;
     }
-    game.apply_settings(lp);
+    game.with_here(|game, lp| game.apply_settings(lp));
     // Benchmarks measure the game alone.
     if game.options.benchmark.is_none() {
         game.start_mods();
     }
-    game.refresh_loop_context(lp)?;
+    game.with_here(|game, lp| game.refresh_loop_context(lp))?;
     // After the mods: their templates are among the ids it lists.
     game.preload_registries();
     // NeoForge `ClientCommandHandler`: build the client command tree once after mods load so
     // client commands (such as `/pad ...`) work on title and options screens before joining a world.
     if game.options.benchmark.is_none() {
-        let _ = game.chat_tree_for(lp, None);
+        let _ = game.with_here(|game, lp| game.chat_tree_for(lp, None));
     }
     game.start_agent_control()?;
     if let Some(scenario) = game.options.benchmark.clone() {
@@ -428,10 +428,10 @@ pub fn start_client_game<'a>(lp: &mut crate::game::ClientTurn,
     if let Some((window, renderer)) = window {
         game.client.resize_state = Some(game.resize_state_of(window.inner_size()));
         game.client.window.0 = Some(window);
-        let ready = game.apply_pending_client_start(lp, 
-            pending.expect("loading screen has a client"),
-            Ok(Some(Box::new(renderer))),
-        )?;
+        let pending = pending.expect("loading screen has a client");
+        let ready = game.with_here(|game, lp| {
+            game.apply_pending_client_start(lp, pending, Ok(Some(Box::new(renderer))))
+        })?;
         Ok(ready.then_some(game))
     } else if let Some(pending) = pending {
         // These synchronous fixtures finish inside startup; they never enter a window loop.
@@ -450,14 +450,14 @@ pub fn start_client_game<'a>(lp: &mut crate::game::ClientTurn,
                 && std::env::var_os("SUNRISE_COMMAND_OUTPUT").is_some())
             || (game.options.server.is_some() && std::env::var_os("SUNRISE_NET_REPORT").is_some());
         if game.options.headless || startup_fixture {
-            let ready = game.apply_pending_client_start(lp, pending, Ok(None))?;
+            let ready = game.with_here(|game, lp| game.apply_pending_client_start(lp, pending, Ok(None)))?;
             Ok(ready.then_some(game))
         } else {
             game.client.pending_initial_models.0 = Some(Box::new(pending));
             Ok(Some(game))
         }
     } else {
-        let ready = game.finish_start_game(lp, pack_error, handoff)?;
+        let ready = game.with_here(|game, lp| game.finish_start_game(lp, pack_error, handoff))?;
         Ok(ready.then_some(game))
     }
 }

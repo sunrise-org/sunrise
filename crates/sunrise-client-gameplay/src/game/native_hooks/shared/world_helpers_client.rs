@@ -145,7 +145,7 @@ impl<'g> crate::game::ClientGame<'g> {
                 // A wrapper that set the heights before `draw_previous` moves this row.
                 self.apply_gui_status_heights();
                 if let Some(draw) = vanilla {
-                    CallbackOwner::call_engine(|| draw(self, batch));
+                    CallbackOwner::call_engine(|| draw(self, lp, batch));
                 }
             }
             GuiLayerBody::Native { owner, draw } => {
@@ -203,7 +203,7 @@ impl<'g> crate::game::ClientGame<'g> {
         &mut self, lp: &mut crate::game::ClientTurn,
         layer: VanillaGuiLayer,
         batch: &mut HudBatch,
-        draw: &mut dyn FnMut(&mut crate::game::ClientGame<'g>, &mut HudBatch),
+        draw: &mut dyn FnMut(&mut crate::game::ClientGame<'g>, &mut crate::game::ClientTurn, &mut HudBatch),
     ) {
         self.draw_mod_gui_layers(lp, Some(layer), batch);
         sunrise_client::spans::time(layer.span_name(), || {
@@ -255,7 +255,7 @@ impl<'g> crate::game::ClientGame<'g> {
 // The vanilla paint procedure belongs to the caller's frame, not the frozen layer order.
 #[cfg(feature = "client")]
 pub(in crate::game) type VanillaGuiDraw<'p, 'g> =
-    dyn FnMut(&mut crate::game::ClientGame<'g>, &mut HudBatch) + 'p;
+    dyn FnMut(&mut crate::game::ClientGame<'g>, &mut crate::game::ClientTurn, &mut HudBatch) + 'p;
 
 #[cfg(feature = "client")]
 pub(in crate::game) struct GuiLayerWrapFrame<'a, 'p, 'g> {

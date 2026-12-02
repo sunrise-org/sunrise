@@ -55,3 +55,11 @@ macro_rules! impl_client_session {
 impl_client_session!(crate::game::client_side::ClientAt<'_, '_>);
 #[cfg(feature = "client")]
 impl_client_session!(crate::game::client_side::ClientAtRef<'_, '_>);
+
+#[cfg(feature = "client")]
+impl ClientGame<'_> {
+    /// No board is lent until this window has a logged-in client world.
+    pub(in crate::game) fn client_scoreboard(&self) -> Result<Option<()>, ClientSessionReadError> {
+        Ok(self.native_session().map(|_| ()))
+    }
+}

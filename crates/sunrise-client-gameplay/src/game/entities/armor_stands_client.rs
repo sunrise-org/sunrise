@@ -358,7 +358,7 @@ impl ClientGame<'_> {
             ) {
                 continue;
             }
-            let culling = self.entity_cull_decision(a, alpha);
+            let culling = self.entity_cull_decision(lp, a, alpha);
             if culling.hides_entity() {
                 continue;
             }
@@ -448,7 +448,7 @@ impl ClientGame<'_> {
                 );
             }
             if !self.tracked_entity_glowing(a.core.id) {
-                self.cull_skinned(out, entity_start, skinned);
+                self.cull_skinned(lp, out, entity_start, skinned);
             }
         }
     }

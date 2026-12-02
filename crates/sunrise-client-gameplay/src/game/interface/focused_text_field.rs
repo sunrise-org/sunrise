@@ -129,11 +129,11 @@ impl crate::game::ClientGame<'_> {
     /// the copy goes back to the box. `hear`'s answer is handed back.
     pub fn with_focused_text_edit(
         &mut self, lp: &mut crate::game::ClientTurn,
-        hear: impl FnOnce(&mut Self, &mut Option<TextEdit>) -> bool,
+        hear: impl FnOnce(&mut Self, &mut crate::game::ClientTurn, &mut Option<TextEdit>) -> bool,
     ) -> bool {
         let before = self.focused_text_edit(lp, None);
         let mut field = before.clone();
-        let answer = hear(self, &mut field);
+        let answer = hear(self, lp, &mut field);
         if before.is_some()
             && field != before
             && let Some(edited) = &field

@@ -255,7 +255,7 @@ impl SideOps for crate::game::client_side::ClientState {
     ) -> Option<bool> {
         game.client_level_is_raining_at(lp, level, pos)
     }
-    fn side_client_view_world_result<'a>(lp: &crate::game::ClientTurn, 
+    fn side_client_view_world_result<'a>(lp: &'a crate::game::ClientTurn, 
         game: &'a Self::Game<'_>,
         level: LevelRef,
     ) -> Result<&'a World, LevelReadError> {

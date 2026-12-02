@@ -162,7 +162,7 @@ impl crate::game::ClientGame<'_> {
             ) {
                 continue;
             }
-            let culling = self.entity_cull_decision(b, alpha);
+            let culling = self.entity_cull_decision(lp, b, alpha);
             if culling.hides_entity() {
                 continue;
             }
@@ -289,7 +289,7 @@ impl crate::game::ClientGame<'_> {
                     out,
                 );
             }
-            self.finish_entity_occlusion(culling, b, out, entity_start);
+            self.finish_entity_occlusion(lp, culling, b, out, entity_start);
         }
     }
 

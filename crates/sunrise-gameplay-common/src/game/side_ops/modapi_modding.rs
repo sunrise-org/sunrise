@@ -268,7 +268,7 @@ pub trait ModapiModdingSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
         <Self::State as SideOps>::side_level_is_raining_at(lp, self, level, pos)
     }
 
-    fn side_client_view_world_result(&self, lp: &crate::game::Turn<Self::TurnSide>, level: LevelRef) -> Result<&World, LevelReadError> {
+    fn side_client_view_world_result<'a>(&'a self, lp: &'a crate::game::Turn<Self::TurnSide>, level: LevelRef) -> Result<&'a World, LevelReadError> {
         <Self::State as SideOps>::side_client_view_world_result(lp, self, level)
     }
 
@@ -608,7 +608,7 @@ pub trait SideOps: Sized + crate::game::HasTurn {
         level: LevelRef,
         pos: [i32; 3],
     ) -> Option<bool>;
-    fn side_client_view_world_result<'a>(lp: &crate::game::Turn<Self::TurnSide>, 
+    fn side_client_view_world_result<'a>(lp: &'a crate::game::Turn<Self::TurnSide>, 
         game: &'a Self::Game<'_>,
         level: LevelRef,
     ) -> Result<&'a World, LevelReadError>;

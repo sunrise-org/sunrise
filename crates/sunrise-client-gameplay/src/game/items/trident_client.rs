@@ -10,7 +10,7 @@ use sunrise_sim::{entities::arrows::back_off, projectiles::ProjectileWorld};
 impl ClientGame<'_> {
     /// ThrownTridentRenderer.
     pub(in crate::game) fn trident_geometry(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         camera: glam::DVec3,
         alpha: f64,
         out: &mut Vec<Vertex>,
@@ -48,7 +48,7 @@ impl ClientGame<'_> {
         self.draw_tridents(lp, camera, live, out);
     }
     pub(in crate::game::client_side) fn draw_tridents<'a>(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         camera: glam::DVec3,
         tridents: impl Iterator<Item = (&'a ThrownTrident, [f64; 3])>,
         out: &mut Vec<Vertex>,
@@ -148,7 +148,7 @@ impl ClientGame<'_> {
         self.mark_motion(out.len(), 0);
     }
     pub(in crate::game::client_side) fn pickup_trident_geometry(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         camera: glam::DVec3,
         alpha: f64,
         out: &mut Vec<Vertex>,

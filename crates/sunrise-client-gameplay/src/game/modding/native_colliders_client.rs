@@ -162,19 +162,19 @@ impl ClientGame<'_> {
     /// Runs `f` with the client's moving colliders and collision parts scoped (no history).
     pub(in crate::game) fn client_in_this_levels_colliders<R>(
         &mut self, lp: &mut crate::game::ClientTurn,
-        f: impl FnOnce(&mut Self) -> R,
+        f: impl FnOnce(&mut Self, &mut crate::game::ClientTurn) -> R,
     ) -> R {
         use sunrise_world::moving_colliders::{HistoryScope, Scope};
 
         let level = self.client_collider_level();
         if level.is_some_and(Scope::covers) {
-            return f(self);
+            return f(self, lp);
         }
         let placed = self.client_placed_moving_colliders(lp);
         let _parts = self.common.collision_parts(&lp.common);
         let _history = HistoryScope::replace(None);
         let _scope = Scope::enter_level(level, placed);
-        f(self)
+        f(self, lp)
     }
 }
 

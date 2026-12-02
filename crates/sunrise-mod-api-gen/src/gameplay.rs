@@ -109,6 +109,9 @@ pub(crate) struct HostRoute {
     pub(crate) kind: RouteKind,
     pub(crate) owner: String,
     pub(crate) borrow: Borrow,
+    /// The callee only decides whether the view is lent (`()` for the view); the forwarder lends `self`.
+    #[serde(default)]
+    pub(crate) view: bool,
 }
 
 thread_local! {

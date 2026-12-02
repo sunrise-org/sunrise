@@ -126,7 +126,7 @@ impl ClientGame<'_> {
     /// and fades, and forgets the instances the engine let go. A play ended before this update
     /// never reaches the engine. Called from the audio update
     /// (`tick_sound_engine`), before the engine's own tick.
-    pub(in crate::game::client_side) fn apply_mod_sounds(&mut self) {
+    pub(in crate::game::client_side) fn apply_mod_sounds(&mut self, lp: &mut crate::game::ClientTurn) {
         let stopped: Vec<u64> = self
             .client
             .mod_sounds

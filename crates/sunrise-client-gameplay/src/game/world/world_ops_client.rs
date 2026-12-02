@@ -691,7 +691,7 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game) fn orb_geometry<'a>(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         camera: glam::DVec3,
         frame: &OrbFrame,
         orbs: impl Iterator<Item = (&'a sunrise_sim::entities::ExperienceOrb, [f64; 3], f32)>,

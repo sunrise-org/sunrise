@@ -362,7 +362,7 @@ impl Loading {
     }
     #[cfg(feature = "client")]
     pub(in crate::game::client_side) fn finish(
-        &mut self, lp: &mut crate::game::ClientTurn,
+        &mut self,
         mut loaded: Loaded,
     ) -> Result<Option<crate::game::ClientGame<'static>>> {
         let handoff_at = Instant::now();
@@ -428,7 +428,7 @@ impl Loading {
         let res: &'static Arc<Resources> = Box::leak(Box::new(loaded.resources));
         let game_at = Instant::now();
         let game_step = startup::step("handoff.start_game");
-        let Some(mut game) = start_client_game(lp, 
+        let Some(mut game) = start_client_game(
             res,
             client_res,
             loaded.pack,
@@ -458,11 +458,13 @@ impl Loading {
         game.client.fullscreen = self.fullscreen;
         game.client.panorama_rotation = self.panorama_rotation;
         *game.client.native_shaders.pick_hdr.get_mut() = pick_hdr;
-        self.menu.handoff(lp, &mut game);
-        game.apply_settings(lp);
-        if let Err(error) = required {
-            game.selection_reload_failed(lp, &error);
-        }
+        game.with_here(|game, lp| {
+            self.menu.handoff(lp, game);
+            game.apply_settings(lp);
+            if let Err(error) = required {
+                game.selection_reload_failed(lp, &error);
+            }
+        });
         game.previous = Instant::now();
         // Minecraft.onGameLoadFinished: a start that made it this far is clean.
         game.client.settings.file.set(
@@ -533,7 +535,7 @@ impl ApplicationHandler for App {
                 } {
                     None => Step::Waiting,
                     Some(Err(e)) => Step::Failed(e),
-                    Some(Ok(loaded)) => match loading.finish(self.lp, loaded) {
+                    Some(Ok(loaded)) => match loading.finish(loaded) {
                         Ok(Some(game)) => Step::Ready(Box::new(game)),
                         Ok(None) => Step::Done,
                         Err(e) => Step::Failed(e),

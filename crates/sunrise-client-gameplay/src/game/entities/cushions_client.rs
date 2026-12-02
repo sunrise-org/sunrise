@@ -35,7 +35,7 @@ impl crate::game::ClientGame<'_> {
             else {
                 continue;
             };
-            let culling = self.entity_cull_decision(c, 1.0);
+            let culling = self.entity_cull_decision(lp, c, 1.0);
             if culling.hides_entity() {
                 continue;
             }
@@ -62,7 +62,7 @@ impl crate::game::ClientGame<'_> {
                 0,
                 out,
             );
-            self.finish_entity_occlusion(culling, c, out, entity_start);
+            self.finish_entity_occlusion(lp, culling, c, out, entity_start);
         }
     }
     /// `BlockState.isViewBlocking(level, pos, nearPlaneBox)`: stairs and

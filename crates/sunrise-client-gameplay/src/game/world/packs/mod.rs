@@ -344,7 +344,7 @@ impl crate::game::ClientGame<'_> {
     /// `ReloadableResourceManager.createReload`'s background executor), so
     /// the window keeps drawing; `drive_pack_reload` applies it.
     pub(in crate::game) fn reload_packs(&mut self, lp: &mut crate::game::ClientTurn) {
-        if let Err(e) = self.spawn_pack_reload(ReloadKind::Selection) {
+        if let Err(e) = self.spawn_pack_reload(lp, ReloadKind::Selection) {
             self.selection_reload_failed(lp, &format!("could not start the pack reload: {e}"));
         }
     }
@@ -360,7 +360,7 @@ impl crate::game::ClientGame<'_> {
         );
         if packs::has_optional_pack(&packs::enabled(&all, &self.client.settings.resource_packs)) {
             clear_selection(&mut self.client.settings);
-            if self.spawn_pack_reload(ReloadKind::Selection).is_ok() {
+            if self.spawn_pack_reload(lp, ReloadKind::Selection).is_ok() {
                 // addResourcePackLoadFailToast(null), SystemToast.addOrUpdate.
                 let title = sunrise_game_data::text::Text::translate("resourcePack.load_fail", &[]);
                 self.add_or_update_system_toast(lp, 
@@ -382,7 +382,7 @@ impl crate::game::ClientGame<'_> {
     /// worker (`createReload`'s background executor); the frame draws its
     /// progress meanwhile, and the overlay takes no input (`LoadingOverlay`),
     /// so what is held is released (`KeyMapping.releaseAll`).
-    pub fn spawn_pack_reload(&mut self, kind: ReloadKind) -> std::io::Result<()> {
+    pub fn spawn_pack_reload(&mut self, lp: &mut crate::game::ClientTurn, kind: ReloadKind) -> std::io::Result<()> {
         // A selection reload, including startup rollback, needs tail-owned mob metadata.
         // An in-flight reload finishes first (vanilla's `pendingReload`).
         if kind == ReloadKind::Selection
@@ -454,7 +454,7 @@ impl crate::game::ClientGame<'_> {
             .common
             .capture_candidate_settings(&self.common.options.resources)
             .map_err(|error| std::io::Error::other(error.to_string()))?;
-        let client_listeners = self.register_client_reload_listeners(&captured);
+        let client_listeners = self.register_client_reload_listeners(lp, &captured);
         let texture_atlases = super::client_reload::collect_texture_atlases();
         let emissive_sprites = super::client_reload::collect_emissive_sprites();
         crate::game::client_side::mods_client::register_fluid_models(
@@ -550,7 +550,7 @@ impl crate::game::ClientGame<'_> {
                 if let Err(e) = &result {
                     log::warn!("Sunrise: server resource pack reload failed: {e}");
                 }
-                self.finish_pack_reload(result.is_ok());
+                self.finish_pack_reload(lp, result.is_ok());
             }
         }
     }

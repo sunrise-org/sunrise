@@ -1164,7 +1164,14 @@ pub(super) fn emit<'a>(
                                     "{name}: a drawing hook takes &self and its surface as &mut"
                                 ));
                             }
-                            let turn = if host_takes_turn && package == Some(crate::GameplayPackage::Client) {
+                            let context_reads_turn = !matches!(
+                                draw.trait_name.as_str(),
+                                "FrameGraphContext" | "RenderLevelStageContext"
+                            );
+                            let turn = if host_takes_turn
+                                && context_reads_turn
+                                && package == Some(crate::GameplayPackage::Client)
+                            {
                                 "lp, "
                             } else {
                                 ""

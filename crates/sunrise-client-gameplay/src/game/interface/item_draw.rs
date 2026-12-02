@@ -48,6 +48,7 @@ struct ItemEntityDraw<'a> {
 pub struct Env<'a, 'g> {
     game: &'a crate::game::ClientGame<'g>,
     pub lp: &'a crate::game::ClientTurn,
+    at: crate::game::client_side::ClientAtRef<'a, 'g>,
 }
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
@@ -64,7 +65,7 @@ impl item_render::ItemDrawEnv for Env<'_, '_> {
         stack: &StackView,
         context: &sunrise_assets::item_model::Context<'_>,
     ) -> Option<item_render::SpecialModelInput<'_>> {
-        super::native_special_renderers::draw_input(self.lp, self.game, stack, context)
+        super::native_special_renderers::draw_input(&self.at, self.game, stack, context)
     }
 
     fn render_type(
@@ -484,7 +485,7 @@ fn use_duration(components: ComponentsView<'_>) -> i32 {
 #[cfg(feature = "client")]
 impl<'g> crate::game::ClientGame<'g> {
     pub fn item_env<'a>(&'a self, lp: &'a crate::game::ClientTurn) -> Env<'a, 'g> {
-        Env { game: self, lp }
+        Env { game: self, lp, at: crate::game::client_side::ClientAtRef { g: self, lp } }
     }
     pub(in crate::game::client_side) fn item_host(&self) -> Host<'_> {
         Host {
@@ -1371,6 +1372,7 @@ impl<'g> crate::game::ClientGame<'g> {
                         .posed_bounds(&copies)
                         .map(|(lo, hi)| {
                             self.entity_cull_decision_in_bounds(
+                                lp,
                                 item,
                                 Aabb::new(
                                     Vec3::new(
@@ -1386,7 +1388,7 @@ impl<'g> crate::game::ClientGame<'g> {
                                 ),
                             )
                         })
-                        .unwrap_or_else(|| self.entity_cull_decision(item, f64::from(partial)))
+                        .unwrap_or_else(|| self.entity_cull_decision(lp, item, f64::from(partial)))
                 });
                 if culling.is_some_and(|decision| decision.hides_entity()) {
                     continue;
@@ -1423,7 +1425,7 @@ impl<'g> crate::game::ClientGame<'g> {
                             .outline_since(first, color);
                     }
                 } else if let Some(culling) = culling {
-                    self.finish_entity_occlusion(culling, item, out, entity_start);
+                    self.finish_entity_occlusion(lp, culling, item, out, entity_start);
                 } else {
                     self.cull_skinned(out, entity_start, skinned);
                 }

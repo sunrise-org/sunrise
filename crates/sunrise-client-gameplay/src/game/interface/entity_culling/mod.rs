@@ -31,10 +31,11 @@ impl crate::game::ClientGame<'_> {
 
     pub(in crate::game::client_side) fn cull_entity_vertices(
         &self,
+        lp: &crate::game::client_side::ClientTurn,
         vertices: &mut Vec<Vertex>,
         start: usize,
     ) -> bool {
-        let hidden = self.occlusion_hidden(Some(vertices), start, None);
+        let hidden = self.occlusion_hidden(lp, Some(vertices), start, None);
         if hidden
             && !(self.client.occlusion.0.shadow_casters.0
                 && self.hide_spans_from(start, vertices.len()))
@@ -72,17 +73,18 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// Pre-model visibility hook for dynamic block-entity geometry.
-    pub(in crate::game::client_side) fn block_entity_occluded(&self, bounds: Aabb) -> bool {
-        self.occlusion_hidden(None, 0, Some(bounds))
+    pub(in crate::game::client_side) fn block_entity_occluded(&self, lp: &crate::game::client_side::ClientTurn, bounds: Aabb) -> bool {
+        self.occlusion_hidden(lp, None, 0, Some(bounds))
     }
 
     /// Cull from the shared entity AABB before generating its model vertices.
     pub(in crate::game) fn entity_cull_decision<T: RenderEntityBounds>(
         &self,
+        lp: &crate::game::client_side::ClientTurn,
         entity: &T,
         alpha: f64,
     ) -> EntityCullDecision {
-        self.entity_cull_decision_in_bounds(entity, entity.render_bounds(alpha))
+        self.entity_cull_decision_in_bounds(lp, entity, entity.render_bounds(alpha))
     }
 
     /// Cull from a renderer-computed envelope when the rendered transform has
@@ -176,6 +178,7 @@ impl crate::game::ClientGame<'_> {
     /// Refine an AABB-visible result with the exact bounds of the rendered mesh.
     pub(in crate::game) fn finish_entity_occlusion<T: RenderEntity>(
         &self,
+        lp: &crate::game::client_side::ClientTurn,
         decision: EntityCullDecision,
         entity: &T,
         vertices: &mut Vec<Vertex>,
@@ -185,7 +188,7 @@ impl crate::game::ClientGame<'_> {
             && !self.client.occlusion.0.shadow_casters.0
             && !entity.render_glowing(self)
         {
-            self.cull_entity_vertices(vertices, start);
+            self.cull_entity_vertices(lp, vertices, start);
         }
     }
 

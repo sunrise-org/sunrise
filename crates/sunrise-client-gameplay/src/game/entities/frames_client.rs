@@ -124,7 +124,7 @@ impl ClientGame<'_> {
             if !self.entity_in_view(camera, (lo + hi) / 2.0, range, lo, hi) {
                 continue;
             }
-            let culling = self.entity_cull_decision(f, 1.0);
+            let culling = self.entity_cull_decision(lp, f, 1.0);
             if culling.hides_entity() {
                 continue;
             }
@@ -207,7 +207,7 @@ impl ClientGame<'_> {
                         packed,
                         out,
                     ) {
-                        self.finish_entity_occlusion(culling, f, out, entity_start);
+                        self.finish_entity_occlusion(lp, culling, f, out, entity_start);
                         continue;
                     }
                 }
@@ -298,7 +298,7 @@ impl ClientGame<'_> {
                     v.layer |= u32::from(sunrise_client::mesher::INCANDESCENT) << 16;
                 }
             }
-            self.finish_entity_occlusion(culling, f, out, entity_start);
+            self.finish_entity_occlusion(lp, culling, f, out, entity_start);
             let cull_contents = culling.checks_vertices();
             if let Some(stack) = &f.item {
                 let mut canceled = false;
@@ -369,7 +369,7 @@ impl ClientGame<'_> {
                 self.submit_item_world(lp, &state, item.matrix, light, out);
             }
             if item.cull {
-                self.cull_skinned(out, entity_start, skinned);
+                self.cull_skinned(lp, out, entity_start, skinned);
             }
         }
         // Maps: keyed by their map id, which several frames can show, so they stay unmarked.
@@ -396,7 +396,7 @@ impl ClientGame<'_> {
                         ..bytemuck::Zeroable::zeroed()
                     });
                 }
-                self.cull_entity_vertices(out, entity_start);
+                self.cull_entity_vertices(lp, out, entity_start);
                 if out.len() == entity_start {
                     continue;
                 }
@@ -404,7 +404,7 @@ impl ClientGame<'_> {
             }
             self.map_vertices(lp, id, true, m, light, out);
             if cull {
-                self.cull_entity_vertices(out, entity_start);
+                self.cull_entity_vertices(lp, out, entity_start);
             }
         }
     }

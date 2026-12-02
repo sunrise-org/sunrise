@@ -47,9 +47,9 @@ impl ClientGame<'_> {
     }
     /// `ClientLevel.playLocalSound`: the sound's seed is the level random's next long, drawn
     /// in turn with the particles' (`Particles::level_random`).
-    fn local_sound(&mut self, name: &str, pos: [i32; 3], volume: f32, pitch: f32) {
+    fn local_sound(&mut self, lp: &mut crate::game::ClientTurn, name: &str, pos: [i32; 3], volume: f32, pitch: f32) {
         let seed = self.client.particles.0.level_random().next_long();
-        self.play_audio_seeded(lp, 
+        self.play_audio_seeded(lp,
             &format!("minecraft:{name}"),
             Some(center(pos)),
             volume,
@@ -65,18 +65,18 @@ impl ClientGame<'_> {
         } else {
             T::Flame
         };
-        let sound = |game: &mut Self, name: &str, volume: f32| {
+        let sound = |game: &mut Self, lp: &mut crate::game::ClientTurn, name: &str, volume: f32| {
             let pitch = event_pitch(game.client.particles.0.level_random());
-            game.local_sound(name, pos, volume, pitch);
+            game.local_sound(lp, name, pos, volume, pitch);
         };
         match id {
             3011 => self.trial_spawn_particles(pos, spawn_flame),
             3012 => {
-                sound(self, "block.trial_spawner.spawn_mob", 1.0);
+                sound(self, lp, "block.trial_spawner.spawn_mob", 1.0);
                 self.trial_spawn_particles(pos, spawn_flame);
             }
             3013 | 3019 => {
-                sound(self, "block.trial_spawner.detect_player", 1.0);
+                sound(self, lp, "block.trial_spawner.detect_player", 1.0);
                 let ty = if id == 3013 {
                     T::TrialSpawnerDetection
                 } else {
@@ -85,7 +85,7 @@ impl ClientGame<'_> {
                 self.detect_player_particles(pos, data, ty);
             }
             3014 => {
-                sound(self, "block.trial_spawner.eject_item", 1.0);
+                sound(self, lp, "block.trial_spawner.eject_item", 1.0);
                 self.eject_item_particles(pos);
             }
             3015 => {
@@ -94,7 +94,7 @@ impl ClientGame<'_> {
                     Some(BlockEntity::Vault(_))
                 ) {
                     self.vault_activation_particles(lp, pos, data != 0);
-                    sound(self, "block.vault.activate", 1.0);
+                    sound(self, lp, "block.vault.activate", 1.0);
                 }
             }
             3016 => {
@@ -107,7 +107,7 @@ impl ClientGame<'_> {
                     let at = std::array::from_fn(|i| f64::from(pos[i]) + p[i]);
                     self.particle(ty, at, v);
                 }
-                sound(self, "block.vault.deactivate", 1.0);
+                sound(self, lp, "block.vault.deactivate", 1.0);
             }
             3017 => self.eject_item_particles(pos),
             3018 => {
@@ -117,11 +117,12 @@ impl ClientGame<'_> {
                     let at = pos.map(|c| f64::from(c) + random.next_double());
                     self.particle(T::Poof, at, v);
                 }
-                sound(self, "block.cobweb.place", 1.0);
+                sound(self, lp, "block.cobweb.place", 1.0);
             }
             3020 => {
                 sound(
                     self,
+                    lp,
                     "block.trial_spawner.ominous_activate",
                     if data == 0 { 0.3 } else { 1.0 },
                 );
@@ -136,7 +137,7 @@ impl ClientGame<'_> {
                 }
             }
             3021 => {
-                sound(self, "block.trial_spawner.spawn_item", 1.0);
+                sound(self, lp, "block.trial_spawner.spawn_item", 1.0);
                 self.trial_spawn_particles(pos, spawn_flame);
             }
             _ => {}
@@ -252,7 +253,7 @@ impl ClientGame<'_> {
             } else {
                 "block.trial_spawner.ambient"
             };
-            self.local_sound(name, pos, volume, pitch);
+            self.local_sound(lp, name, pos, volume, pitch);
         }
         self.update_spawner_display(lp, key);
     }
@@ -291,7 +292,7 @@ impl ClientGame<'_> {
             if random.next_float() <= 0.02 {
                 let volume = random.next_float() * 0.25 + 0.75;
                 let pitch = random.next_float() + 0.5;
-                self.local_sound("block.vault.ambient", pos, volume, pitch);
+                self.local_sound(lp, "block.vault.ambient", pos, volume, pitch);
             }
         }
     }

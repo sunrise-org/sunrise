@@ -212,7 +212,7 @@ impl crate::game::ClientGame<'_> {
     /// within the budget a fresh scene prepares its remaining entities once (reusing the
     /// already-prepared `Existing` actors in their original slots) and refuses if one fails.
     pub fn native_draw_scene(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         batch: &mut HudBatch,
         rect: [f32; 4],
         blocks: &[SceneBlock<'_>],

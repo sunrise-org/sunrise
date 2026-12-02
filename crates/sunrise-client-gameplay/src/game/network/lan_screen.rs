@@ -1246,7 +1246,7 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// The mouse wheel over the screen (ScrollableLayout, 10 pixels a step).
-    pub(in crate::game::client_side) fn world_options_scroll(&mut self, delta: f32) -> bool {
+    pub(in crate::game::client_side) fn world_options_scroll(&mut self, lp: &mut crate::game::ClientTurn, delta: f32) -> bool {
         let (w, h) = self.gui_size();
         match self.client.world_options.0.as_mut() {
             Some(o) if o.view == View::Options => {

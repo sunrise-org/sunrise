@@ -121,7 +121,9 @@ impl InstanceGroupStorage {
     }
 }
 
-impl InstanceGroups for crate::game::client_side::ClientAt<'_, '_> {
+macro_rules! impl_instance_groups {
+    ($view:ty) => {
+impl InstanceGroups for $view {
     fn create_group(&self, model: ModelRef, capacity: u32) -> Result<InstanceGroupRef, GroupError> {
         let fields = model.fields();
         if fields.generation != self.g.client.standalone_geometry.generation() {
@@ -178,6 +180,11 @@ impl InstanceGroups for crate::game::client_side::ClientAt<'_, '_> {
         Ok(handle)
     }
 }
+    };
+}
+
+impl_instance_groups!(crate::game::client_side::ClientAt<'_, '_>);
+impl_instance_groups!(crate::game::client_side::ClientAtRef<'_, '_>);
 
 impl ClientGame<'_> {
     pub(in crate::game) fn instance_group_write(

@@ -10,6 +10,7 @@ impl crate::game::ClientGame<'_> {
     /// native action tag without coordinate re-hit-testing.
     pub(in crate::game) fn creative_press_child(
         &mut self,
+        lp: &mut crate::game::ClientTurn,
         tag: u64,
         right: bool,
         mapped_cursor: (f32, f32),

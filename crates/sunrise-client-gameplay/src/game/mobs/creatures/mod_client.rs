@@ -87,6 +87,7 @@ impl crate::game::ClientGame<'_> {
     /// Client-side arrow particles and local sounds.
     pub(in crate::game) fn client_arrow_event(
         &mut self,
+        lp: &mut crate::game::ClientTurn,
         at: Vec3,
         event: sunrise_sim::entities::arrows::ArrowEvent,
     ) {
@@ -174,7 +175,7 @@ impl crate::game::ClientGame<'_> {
         }
     }
     pub fn mob_run_geometry(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         frame: &MobDrawFrame<'_>,
         range: std::ops::Range<usize>,
         out: &mut Vec<Vertex>,
@@ -186,7 +187,7 @@ impl crate::game::ClientGame<'_> {
         }
     }
     pub(in crate::game) fn mob_run<const PRECHECK: bool>(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         frame: &LivingFrame<'_>,
         range: std::ops::Range<usize>,
         out: &mut Vec<Vertex>,
@@ -276,6 +277,7 @@ impl crate::game::ClientGame<'_> {
     /// posed draws since `skinned`'s mark are taken back.
     pub(in crate::game::client_side) fn cull_skinned(
         &self,
+        lp: &crate::game::ClientTurn,
         out: &mut Vec<Vertex>,
         entity_start: usize,
         skinned: Skinned,
@@ -283,7 +285,7 @@ impl crate::game::ClientGame<'_> {
         let corners = skinned.and_then(|(_, bounds)| bounds);
         if out.len() == entity_start {
             if let Some((lo, hi)) = corners
-                && self.cull_entity_camera_bounds(lo, hi)
+                && self.cull_entity_camera_bounds(lp, lo, hi)
                 && let Some((mark, _)) = skinned
             {
                 if self.client.occlusion.0.shadow_casters.0 {
@@ -307,7 +309,7 @@ impl crate::game::ClientGame<'_> {
             }));
         }
         let len = out.len();
-        let hidden = self.cull_entity_vertices(out, entity_start);
+        let hidden = self.cull_entity_vertices(lp, out, entity_start);
         if out.len() < len {
             if let Some((mark, _)) = skinned {
                 self.client.skin_frame.borrow_mut().truncate(mark);

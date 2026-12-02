@@ -27,7 +27,7 @@ impl crate::game::ClientGame<'_> {
             if !self.entity_in_view(camera, (lo + hi) / 2.0, range, lo, hi) {
                 continue;
             }
-            let culling = self.entity_cull_decision(p, 1.0);
+            let culling = self.entity_cull_decision(lp, p, 1.0);
             if culling.hides_entity() {
                 continue;
             }
@@ -100,7 +100,7 @@ impl crate::game::ClientGame<'_> {
                         packed,
                         out,
                     ) {
-                        self.finish_entity_occlusion(culling, p, out, entity_start);
+                        self.finish_entity_occlusion(lp, culling, p, out, entity_start);
                         continue;
                     }
                 }
@@ -241,7 +241,7 @@ impl crate::game::ClientGame<'_> {
                 strip,
                 0.6,
             );
-            self.finish_entity_occlusion(culling, p, out, entity_start);
+            self.finish_entity_occlusion(lp, culling, p, out, entity_start);
         }
     }
 }

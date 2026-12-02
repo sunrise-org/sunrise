@@ -1748,7 +1748,7 @@ impl crate::game::ClientGame<'_> {
                     }
                     screen_scrolled |= match self.client.screen {
                         Screen::Stats if d != 0.0 => self.stats_scroll(lp, d),
-                        Screen::WorldOptions if d != 0.0 => self.world_options_scroll(d),
+                        Screen::WorldOptions if d != 0.0 => self.world_options_scroll(lp, d),
                         Screen::ServerLinks if d != 0.0 => self.server_links_scroll(d),
                         Screen::DebugOptions if d != 0.0 => self.debug_options_scroll(d),
                         Screen::Advancements => self.advancements_scroll(lp, scroll[0] as f32, d),
@@ -3411,7 +3411,7 @@ impl crate::game::ClientGame<'_> {
                 // EnderDragonFight.spawnNewGateway: an always-visible burst
                 // and a sound at the gateway for every nearby player.
                 LevelEvent::LevelEvent { id: 3000, pos, .. } => {
-                    self.process_level_events_end_gateway_client(pos);
+                    self.process_level_events_end_gateway_client(lp, pos);
                 }
                 // LevelEventHandler 3009: a sniffer egg cracking.
                 LevelEvent::LevelEvent { id: 3009, pos, .. } => {
@@ -3431,7 +3431,7 @@ impl crate::game::ClientGame<'_> {
                 // so a positional play would not be heard; at None is the
                 // relative sound, and it is not captured for other players.
                 LevelEvent::LevelEvent { id: 1032, .. } => {
-                    self.process_level_events_portal_travel_client();
+                    self.process_level_events_portal_travel_client(lp);
                 }
                 // LevelEventHandler dispenser/crafter sounds and directional smoke.
                 LevelEvent::LevelEvent {
@@ -3751,7 +3751,7 @@ impl crate::game::ClientGame<'_> {
         }
     }
     #[inline(always)]
-    pub(in crate::game) fn process_level_events_end_gateway_client(&mut self, pos: BlockPos) {
+    pub(in crate::game) fn process_level_events_end_gateway_client(&mut self, lp: &mut crate::game::ClientTurn, pos: BlockPos) {
         let at = [
             f64::from(pos.x) + 0.5,
             f64::from(pos.y) + 0.5,
@@ -3772,7 +3772,7 @@ impl crate::game::ClientGame<'_> {
         self.play_audio_unshared(lp, "minecraft:block.end_gateway.spawn", Some(at), 10.0, pitch);
     }
     #[inline(always)]
-    pub(in crate::game) fn process_level_events_portal_travel_client(&mut self) {
+    pub(in crate::game) fn process_level_events_portal_travel_client(&mut self, lp: &mut crate::game::ClientTurn) {
         let pitch = self.client.particles.0.level_random().next_float() * 0.4 + 0.8;
         self.play_audio_on(lp, 
             sunrise_game_data::sound_source::AMBIENT,

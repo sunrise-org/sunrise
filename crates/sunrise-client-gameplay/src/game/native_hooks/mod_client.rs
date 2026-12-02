@@ -1207,9 +1207,9 @@ impl crate::game::ClientGame<'_> {
     /// sets the overlay and `screen_init_post` follows. Returns whether
     /// `open` ran. With no mod loaded, on a server's `Game` and on a guest's
     /// behalf, `open` just runs.
-    pub fn open_screen_overlay(&mut self, lp: &mut crate::game::ClientTurn, id: &'static str, open: impl FnOnce(&mut Self)) -> bool {
+    pub fn open_screen_overlay(&mut self, lp: &mut crate::game::ClientTurn, id: &'static str, open: impl FnOnce(&mut Self, &mut crate::game::ClientTurn)) -> bool {
         if !self.screen_hooks_heard() {
-            open(self);
+            open(self, lp);
             self.release_mappings_on_screen_open();
             self.client.screen_state.0.build.reopened();
             self.commit_screen_transition(lp);
@@ -1243,7 +1243,7 @@ impl crate::game::ClientGame<'_> {
             }
             ScreenDecision::Open => {}
         }
-        open(self);
+        open(self, lp);
         self.release_mappings_on_screen_open();
         self.client.screen_state.0.build.reopened();
         self.commit_screen_transition(lp);
@@ -1727,11 +1727,11 @@ impl crate::game::ClientGame<'_> {
     /// printable one snapshots the current receiving screen, is offered to
     /// `native_screen_char_typed_pre`, and `take` gets it unless cancelled,
     /// before the next is offered. A control character goes straight to `take`.
-    pub(crate) fn screen_text_each(&mut self, lp: &mut crate::game::ClientTurn, text: &str, mut take: impl FnMut(&mut Self, &str)) {
+    pub(crate) fn screen_text_each(&mut self, lp: &mut crate::game::ClientTurn, text: &str, mut take: impl FnMut(&mut Self, &mut crate::game::ClientTurn, &str)) {
         let mut encoded = [0; 4];
         for c in text.chars() {
             if c.is_control() {
-                take(self, c.encode_utf8(&mut encoded));
+                take(self, lp, c.encode_utf8(&mut encoded));
                 continue;
             }
             let receiver = self.observed_input_screen(lp);
@@ -1739,7 +1739,7 @@ impl crate::game::ClientGame<'_> {
             if !self.screen_char_canceled_on(lp, receiver.as_ref(), c)
                 && self.client.screen_state.0.screen_instance == initial_instance
             {
-                take(self, c.encode_utf8(&mut encoded));
+                take(self, lp, c.encode_utf8(&mut encoded));
             }
         }
     }
@@ -1766,9 +1766,9 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game) fn set_screen_with(
         &mut self, lp: &mut crate::game::ClientTurn,
         screen: Screen,
-        before: impl FnOnce(&mut Self),
+        before: impl FnOnce(&mut Self, &mut crate::game::ClientTurn),
     ) {
-        self.transition_screen(lp, screen, false, |game, _| before(game));
+        self.transition_screen(lp, screen, false, |game, lp, _| before(game, lp));
     }
 
     /// Dismisses the current screen without a vetoable opening.
@@ -1794,7 +1794,7 @@ impl crate::game::ClientGame<'_> {
         &mut self, lp: &mut crate::game::ClientTurn,
         screen: Screen,
         new_instance: bool,
-        before: impl FnOnce(&mut Self, Option<Screen>),
+        before: impl FnOnce(&mut Self, &mut crate::game::ClientTurn, Option<Screen>),
     ) {
         let opening_native =
             screen == Screen::Inventory && self.active_native_screen().is_some_and(|s| !s.shown);
@@ -1844,7 +1844,7 @@ impl crate::game::ClientGame<'_> {
                     if new_instance {
                         self.remove_replaced_overlays(lp);
                     }
-                    before(self, None);
+                    before(self, lp, None);
                     if opening_native && self.active_native_screen().is_some() {
                         self.remote_close_container(lp);
                     }
@@ -1861,7 +1861,7 @@ impl crate::game::ClientGame<'_> {
             self.remove_replaced_overlays(lp);
             self.client.screen_state.0.build.reopened();
         }
-        before(self, Some(screen));
+        before(self, lp, Some(screen));
         if self.client.screen == Screen::Options {
             self.client.chat_ui.options.discard_draw();
         }
@@ -2134,7 +2134,7 @@ impl crate::game::ClientGame<'_> {
     }
     /// Opens `screen` (`Gui.setScreen`; `Screen::Playing` is vanilla's null).
     pub fn set_screen(&mut self, lp: &mut crate::game::ClientTurn, screen: Screen) {
-        self.set_screen_with(lp, screen, |_| {});
+        self.set_screen_with(lp, screen, |_, _| {});
     }
     /// Runs `screen_change` from `current` to `new`, then resolves the hooks' decision.
     pub(in crate::game) fn decide_screen(

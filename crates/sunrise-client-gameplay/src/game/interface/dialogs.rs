@@ -1543,7 +1543,7 @@ impl ClientGame<'_> {
         }
     }
 
-    pub(in crate::game) fn dialog_release_child(&mut self, tag: u64) -> bool {
+    pub(in crate::game) fn dialog_release_child(&mut self, lp: &mut crate::game::ClientTurn, tag: u64) -> bool {
         if self.client.dialogs.0.warning || self.client.dialogs.0.waiting.is_some() {
             return false;
         }
@@ -1581,7 +1581,7 @@ impl ClientGame<'_> {
     }
 
     /// The left button released: a held slider lets go and clicks.
-    pub(in crate::game::client_side) fn dialog_release(&mut self) -> bool {
+    pub(in crate::game::client_side) fn dialog_release(&mut self, lp: &mut crate::game::ClientTurn) -> bool {
         if self.client.dialogs.0.warning || self.client.dialogs.0.waiting.is_some() {
             return false;
         }

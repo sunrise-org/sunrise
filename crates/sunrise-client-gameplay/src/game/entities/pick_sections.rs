@@ -1472,7 +1472,7 @@ impl crate::game::ClientGame<'_> {
     /// visits ordinary entities in `EntitySectionStorage` order (filtered by raw box),
     /// then appends live dragon parts (unless spectating that dragon).
     pub fn for_each_pickable_in_bounds(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         search_box: Aabb,
         mut visit: impl FnMut(u32, Aabb, f64),
     ) {

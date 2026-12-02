@@ -105,7 +105,7 @@ impl crate::game::ClientGame<'_> {
                 self.client.demo_intro = Some(intro);
                 self.commit_screen_transition(lp);
             } else {
-                self.set_screen_with(lp, Screen::DemoIntro, |game| {
+                self.set_screen_with(lp, Screen::DemoIntro, |game, _lp| {
                     game.client.demo_intro = Some(intro)
                 });
             }

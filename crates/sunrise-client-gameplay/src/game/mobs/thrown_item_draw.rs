@@ -11,7 +11,7 @@ impl ClientGame<'_> {
     /// to the camera), lit by `packed` as the entity pass packs it: true when it was one and is
     /// drawn.
     pub(in crate::game) fn thrown_item_geometry(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         a: &Projectile,
         alpha: f64,
         at: [f64; 3],

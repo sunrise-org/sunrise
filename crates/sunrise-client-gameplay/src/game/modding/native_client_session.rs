@@ -240,7 +240,9 @@ impl crate::game::ClientGame<'_> {
     }
 }
 
-impl ClientTabList for crate::game::client_side::ClientAt<'_, '_> {
+macro_rules! impl_client_tab_list {
+    ($view:ty) => {
+impl ClientTabList for $view {
     fn visit_entries(
         &self,
         visit: &mut dyn FnMut(&dyn ClientTabListEntry) -> ControlFlow<()>,
@@ -275,6 +277,11 @@ impl ClientTabList for crate::game::client_side::ClientAt<'_, '_> {
             .transpose()
     }
 }
+    };
+}
+
+impl_client_tab_list!(crate::game::client_side::ClientAt<'_, '_>);
+impl_client_tab_list!(crate::game::client_side::ClientAtRef<'_, '_>);
 
 // Keep the overlay's ordering and cap, lending one stack-scoped row at a time.
 fn visit_tab_entries<'a>(

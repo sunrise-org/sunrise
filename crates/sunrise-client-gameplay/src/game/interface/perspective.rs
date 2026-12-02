@@ -1382,7 +1382,7 @@ impl crate::game::ClientGame<'_> {
     /// `CapeLayer` for a player wearing `chest`: no cape under an elytra's
     /// wings, and moved out over a chestplate.
     pub(in crate::game::client_side) fn player_cape_geometry(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         m: &Mob,
         chest: Option<&str>,
         camera: glam::DVec3,
@@ -1434,7 +1434,7 @@ impl crate::game::ClientGame<'_> {
     /// `Deadmau5EarsLayer` (`AbstractClientPlayer.showExtraEars`): the ears
     /// of a player whose profile name is `deadmau5`, in the player's skin.
     pub(in crate::game::client_side) fn player_ears_geometry(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         m: &Mob,
         name: &str,
         camera: glam::DVec3,

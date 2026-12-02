@@ -430,7 +430,7 @@ impl crate::game::ClientGame<'_> {
                 self.start_pack_downloads(tick.download);
             }
             if let Some(load) = tick.reload {
-                self.start_pack_reload(&load);
+                self.start_pack_reload(lp, &load);
             }
         }
         self.send_pack_replies();
@@ -478,26 +478,26 @@ impl crate::game::ClientGame<'_> {
     /// own, staged on a worker (`Minecraft.reloadResourcePacks` under a
     /// `LoadingOverlay`); `drive_pack_reload` applies it. A pack with no
     /// readable `pack.mcmeta` fails the reload at once, as `onFailure`.
-    fn start_pack_reload(&mut self, load: &[(u128, PathBuf)]) {
+    fn start_pack_reload(&mut self, lp: &mut crate::game::ClientTurn, load: &[(u128, PathBuf)]) {
         let server: Option<Vec<_>> = load
             .iter()
             .map(|(id, path)| packs::server_pack(*id, path))
             .collect();
         let Some(server) = server else {
             log::warn!("Sunrise: invalid pack metadata in a server pack, ignoring all");
-            self.finish_pack_reload(false);
+            self.finish_pack_reload(lp, false);
             return;
         };
         self.client.server_packs.0.active = server;
-        if let Err(e) = self.spawn_pack_reload(ReloadKind::Server) {
+        if let Err(e) = self.spawn_pack_reload(lp, ReloadKind::Server) {
             log::error!("Sunrise: could not start the pack reload worker: {e}");
-            self.finish_pack_reload(false);
+            self.finish_pack_reload(lp, false);
         }
     }
     /// `ServerPacks::reloaded` and the recovery reload it can ask for.
-    pub(in crate::game::client_side) fn finish_pack_reload(&mut self, ok: bool) {
+    pub(in crate::game::client_side) fn finish_pack_reload(&mut self, lp: &mut crate::game::ClientTurn, ok: bool) {
         if let Some(recovery) = self.client.server_packs.0.packs.reloaded(ok) {
-            self.start_pack_reload(&recovery);
+            self.start_pack_reload(lp, &recovery);
         }
     }
 

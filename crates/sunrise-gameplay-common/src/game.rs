@@ -1522,9 +1522,9 @@ pub trait Side:
     type Nominal<'g>;
 
     const IS_SERVER: bool;
-    fn streaming_state<'a>(&self, lp: &'a crate::game::Turn<Self::TurnSide>) -> &'a sunrise_level::chunk_streamer::ChunkState;
+    fn streaming_state<'a>(&'a self, lp: &'a crate::game::Turn<Self::TurnSide>) -> &'a sunrise_level::chunk_streamer::ChunkState;
     fn shulkers<'a>(
-        &self, lp: &'a crate::game::Turn<Self::TurnSide>,
+        &'a self, lp: &'a crate::game::Turn<Self::TurnSide>,
     ) -> &'a sunrise_level::fast_hash::FxHashMap<[i32; 3], sunrise_level::shulker_box::Shulker>;
     fn auto_jump(&self) -> bool;
     fn main_hand_left(&self) -> bool;

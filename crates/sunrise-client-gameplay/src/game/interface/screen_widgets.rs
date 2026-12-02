@@ -1915,7 +1915,7 @@ impl crate::game::ClientGame<'_> {
             super::Screen::Creative => {
                 let right = button == MouseButton::Right;
                 let handled = (left || right)
-                    && self.creative_press_child(tag, right, mapped_cursor, original_rect);
+                    && self.creative_press_child(lp, tag, right, mapped_cursor, original_rect);
                 // Creative page buttons (`tag` 1 | 2) sit outside the container panel: even when
                 // a physical right-click or boundary press declines activation, arm `skip_release`
                 // so the matching release over the button never throws a carried stack.
@@ -1987,7 +1987,7 @@ impl crate::game::ClientGame<'_> {
     fn dispatch_selected_child_release(&mut self, lp: &mut crate::game::ClientTurn, tag: u64, button: MouseButton) -> Result<bool> {
         let left = button == MouseButton::Left;
         if self.dialog_open() {
-            return Ok(left && self.dialog_release_child(tag));
+            return Ok(left && self.dialog_release_child(lp, tag));
         }
         match self.client.screen {
             super::Screen::BlockEditor => Ok(left && self.block_editor_release_child(tag)),
@@ -4171,7 +4171,7 @@ impl ScreenWidgets for crate::game::client_side::ClientAt<'_, '_> {
         match target {
             None => false,
             Some(TargetKind::MountedButton(idx)) => {
-                self.g.play_audio_button_click(lp);
+                self.g.play_audio_button_click(&mut *self.lp);
                 let accepted =
                     self.g.with_mounted_widget(idx, |game, entry| entry.press_button(&mut *self.lp, game));
                 if self.g.client.screen_state.0.widgets.generation() == generation {

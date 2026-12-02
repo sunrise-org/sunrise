@@ -25,7 +25,7 @@ impl crate::game::ClientGame<'_> {
                     positions: Vec::new(),
                 },
             );
-            self.with_break_progress_positions(lp, pos, stage, |game, positions| {
+            self.with_break_progress_positions(lp, pos, stage, |game, _lp, positions| {
                 if let Some(crack) = game.client.destroying.get_mut(&breaker)
                     && crack.pos == pos
                     && crack.stage == stage

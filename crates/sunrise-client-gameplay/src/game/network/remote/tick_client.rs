@@ -1457,7 +1457,7 @@ impl crate::game::ClientGame<'_> {
             .retain(|_, (_, steps)| *steps > 0);
         let mut entered = Vec::new();
         if running {
-            entity_section_steps::tick_items(self, &mut entered);
+            entity_section_steps::tick_items(lp, self, &mut entered);
         }
         // Entity.doWaterSplashEffect on this window: Level.addParticle draws
         // the bubbles and splashes. ClientLevel.playSeededSound drops
