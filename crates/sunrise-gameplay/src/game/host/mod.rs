@@ -29,7 +29,7 @@ impl ServerHost for crate::game::server_side::ServerAt<'_, '_> {
         callback: &mut dyn for<'loan> FnMut(&'loan mut dyn ServerHost, &'loan TransactionContext),
     ) -> Result<(), TransactionUnavailable> {
         let frame = self.g.current_storage_frame().ok_or(TransactionUnavailable)?;
-        frame.lend(|tx| callback(self.g, tx));
+        frame.lend(|tx| callback(self, tx));
         Ok(())
     }
 
