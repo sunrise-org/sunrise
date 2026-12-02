@@ -166,9 +166,9 @@ fn displaced_player_seats<'a>(
         .0
         .iter()
         .filter_map(move |frame| {
-            if frame.uuid.is_none()
-                && frame.riding == Some(vehicle)
-                && let Some(body) = &frame.body
+            if frame.boxes.server.lan_acting_uuid.is_none()
+                && frame.boxes.common.riding == Some(vehicle)
+                && let Some(body) = &frame.boxes.common.player
             {
                 Some((game.server.riding_order, body.entity_id as u32))
             } else {
@@ -421,9 +421,14 @@ impl ServerGame<'_> {
             return guest.vehicle;
         }
         if let Some(frame) = self.server.lan_displaced_players.0.iter().find(|f| {
-            f.uuid.is_none() && f.body.as_ref().is_some_and(|b| b.entity_id as u32 == rider)
+            f.boxes.server.lan_acting_uuid.is_none()
+                && f.boxes
+                    .common
+                    .player
+                    .as_ref()
+                    .is_some_and(|b| b.entity_id as u32 == rider)
         }) {
-            return frame.riding;
+            return frame.boxes.common.riding;
         }
         self.vehicle_of_any(rider)
     }

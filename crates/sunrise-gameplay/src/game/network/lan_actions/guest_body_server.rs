@@ -14,10 +14,13 @@ impl crate::game::ServerGame<'_> {
         let host = self.server.lan.as_mut()?;
         host.hub.update_guest(conn, install)?;
         let play = host.play.entry(conn).or_default();
-        play.last_equipment = None;
-        play.potions = Default::default();
-        play.sculk = Default::default();
-        play.score_recorded = Default::default();
+        play.server.last_equipment = None;
+        play.common.potion_protection_for = Default::default();
+        play.common.potion_enchant_modifiers = Default::default();
+        play.server.sculk_steps = Default::default();
+        play.server.sculk_last_health = Default::default();
+        play.server.sculk_mount = Default::default();
+        play.server.score_recorded = Default::default();
         self.server.guest_combat.0.remove(&conn);
         Some(())
     }
@@ -42,8 +45,11 @@ impl crate::game::ServerGame<'_> {
                 Some(guest.armor.to_vec())
             });
             if let Some(Some(armor)) = armor {
-                host.play.entry(conn).or_default().potions.protection_for =
-                    Some((generation, armor));
+                host.play
+                    .entry(conn)
+                    .or_default()
+                    .common
+                    .potion_protection_for = Some((generation, armor));
             }
         }
     }
@@ -237,7 +243,7 @@ impl crate::game::ServerGame<'_> {
                 .lan
                 .as_ref()
                 .and_then(|host| host.play.get(&conn))
-                .is_some_and(|play| play.marks.fall.is_some())
+                .is_some_and(|play| play.common.adv_marks.fall.is_some())
         {
             self.as_guest(conn, |game| {
                 if let Some(start) = game.common.pl.adv_marks.fall.take()

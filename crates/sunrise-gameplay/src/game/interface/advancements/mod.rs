@@ -489,7 +489,7 @@ impl crate::game::ServerGame<'_> {
         else {
             return adv::PlayerFacts::default();
         };
-        let stats = (host.play.get(&conn).map(|p| &p.stats)).filter(|s| s.loaded);
+        let stats = (host.play.get(&conn).map(|p| &p.common.stats)).filter(|s| s.loaded);
         adv::PlayerFacts {
             level: asked.level.then_some(g.xp_level),
             // The guest's food as last written back from its body.
@@ -536,26 +536,35 @@ impl crate::game::ServerGame<'_> {
         let here = frame.dimension == self.common.lv.dim;
         let mut view = self.player_entity_from(PlayerEntityState {
             body,
-            name: frame.name.as_deref().unwrap_or(PLAYER_NAME),
-            mode: frame.mode,
+            name: frame
+                .boxes
+                .server
+                .lan_acting_name
+                .as_deref()
+                .unwrap_or(PLAYER_NAME),
+            mode: frame.boxes.common.mode,
             input_sneak: frame.input_sneak,
             main_hand: record
                 .inventory
-                .get(frame.selected)
+                .get(frame.boxes.common.selected)
                 .and_then(Option::as_ref),
             off_hand: record.offhand.as_ref(),
             armor: &record.armor,
             effects: &record.effects,
-            riding: frame.riding.filter(|_| here),
+            riding: frame.boxes.common.riding.filter(|_| here),
             look: (here && self.common.adv.tree.may_look(trigger))
-                .then_some((frame.yaw, frame.pitch)),
+                .then_some((frame.boxes.common.yaw, frame.boxes.common.pitch)),
         });
         view.player_facts = self.player_facts_from(
             self.common.adv.tree.player_facts_asked(trigger),
             body,
-            frame.experience.level,
-            &frame.stats,
-            frame.adv_loaded.then_some(&record.advancements),
+            frame.boxes.common.experience.level,
+            &frame.boxes.common.stats,
+            frame
+                .boxes
+                .common
+                .adv_loaded
+                .then_some(&record.advancements),
             &record.recipe_book.recipes,
         );
         Some(view)

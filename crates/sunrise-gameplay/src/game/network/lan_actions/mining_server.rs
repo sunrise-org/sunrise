@@ -7,7 +7,7 @@ impl crate::game::ServerGame<'_> {
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };
-        let Some((pos, start)) = host.play.get(&conn).and_then(|p| p.delayed) else {
+        let Some((pos, start)) = host.play.get(&conn).and_then(|p| p.server.delayed) else {
             return;
         };
         let ticks = host.hub.ticks;
@@ -29,7 +29,7 @@ impl crate::game::ServerGame<'_> {
             .as_mut()
             .and_then(|host| host.play.get_mut(&conn))
         {
-            play.delayed = None;
+            play.server.delayed = None;
         }
         if done {
             self.guest_destroy(conn, pos);
@@ -63,27 +63,27 @@ impl crate::game::ServerGame<'_> {
         let Some(play) = host.play.get_mut(&conn) else {
             return;
         };
-        let Some((pos, _)) = play.digging else {
+        let Some((pos, _)) = play.server.digging else {
             return;
         };
-        if play.last_progress >= 0
+        if play.server.last_progress >= 0
             && self
                 .common
                 .res
                 .facts()
                 .is_air(self.common.lv.world.block(pos[0], pos[1], pos[2]))
         {
-            play.last_progress = -1;
+            play.server.last_progress = -1;
             self.guest_crack_gone(conn, pos);
             return;
         }
-        let Some(mining) = play.mining.as_ref() else {
+        let Some(mining) = play.common.mining.as_ref() else {
             return;
         };
         let progress =
-            (mining.per_tick * (host.hub.ticks - play.dig_start + 1) as f32 * 10.0) as i32;
-        if progress != play.last_progress && progress >= 0 {
-            play.last_progress = progress;
+            (mining.per_tick * (host.hub.ticks - play.server.dig_start + 1) as f32 * 10.0) as i32;
+        if progress != play.server.last_progress && progress >= 0 {
+            play.server.last_progress = progress;
             if mod_api::__private::listened(mod_api::HookId::BlockBreakProgressUpdate) {
                 let Some(guest) = host.hub.guest(conn) else {
                     return;
@@ -135,8 +135,8 @@ impl crate::game::ServerGame<'_> {
             StopDig::Break => self.guest_destroy(conn, pos),
             StopDig::Delay(start) => {
                 let play = host.play.entry(conn).or_default();
-                if play.delayed.is_none() {
-                    play.delayed = Some((pos, start));
+                if play.server.delayed.is_none() {
+                    play.server.delayed = Some((pos, start));
                 }
             }
         }

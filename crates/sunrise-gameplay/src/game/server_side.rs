@@ -1295,6 +1295,7 @@ pub struct ServerState {
 }
 
 /// The server's half of the acting player: what a player's turn exchanges as a whole.
+#[derive(Default)]
 pub struct ServerPlayer {
     /// The crafting table the 3x3 grid belongs to (`CraftingMenu.access`).
     pub craft_table: Option<[i32; 3]>,
@@ -1366,6 +1367,58 @@ pub struct ServerPlayer {
     /// The active player's movement-emission state (mobs keep their own).
     pub(in crate::game) sculk_steps: Option<sunrise_sim::mobs::MovementEmission>,
     pub(in crate::game) sculk_last_health: Option<f32>,
+    /// `ServerGamePacketListenerImpl.dropSpamThrottler` (`TickThrottler(20, 1480)`): 20 for each
+    /// item a creative player drops from the creative screen, one less each tick.
+    pub(in crate::game) creative_drops: u32,
+    /// `ServerGamePacketListenerImpl.chatSpamThrottler`: 20 for each chat message, one less each tick.
+    pub chat_spam: u32,
+    /// `commandSpamThrottler`: 20 for each command, one less each tick.
+    pub(in crate::game) command_spam: u32,
+    /// `sunrise:recipe_check` requests still counting against the burst limit.
+    pub(in crate::game) recipe_checks: u32,
+    /// `ServerCommandSuggestionsProvider`: the latest suggestion request not answered yet (a
+    /// newer one replaces it, which then never gets an answer), and whether this tick's one
+    /// answer is still free.
+    pub(in crate::game) suggestion: Option<Vec<u8>>,
+    pub(in crate::game) suggestion_budget: bool,
+    /// The block being dug and the face the client aimed at.
+    pub digging: Option<([i32; 3], [i32; 3])>,
+    /// The server tick the digging started (ServerPlayerGameMode.destroyProgressStart).
+    pub dig_start: u64,
+    /// The block that clock is for (ServerPlayerGameMode.destroyPos). A START is the only writer
+    /// that names one (death, a new ServerPlayerGameMode, clears it), so an abort, or a STOP that
+    /// arrives out of reach, leaves it: the STOP of a dig resumed on the same block is still
+    /// measured from the first START's ticks (#4124).
+    pub(in crate::game) destroy_pos: Option<[i32; 3]>,
+    /// A block the client stopped digging before the server's time was up: it breaks once
+    /// its progress since `dig_start` is complete (ServerPlayerGameMode.hasDelayedDestroy).
+    pub(in crate::game) delayed: Option<([i32; 3], u64)>,
+    pub(in crate::game) last_progress: i32,
+    /// Swings the guest's actions started this tick, for the players around
+    /// (`LivingEntity.swing` sends ClientboundSwingAnimationPacket).
+    pub(in crate::game) swings: u32,
+    /// The mount inventory the guest has open (game/network/lan_mount_menu.rs).
+    pub(in crate::game) mount_window: Option<lan_mount_menu::GuestMount>,
+    /// The lectern the guest reads (game/network/lan_stations.rs).
+    pub(in crate::game) lectern: Option<lan_stations::GuestLectern>,
+    /// The equipment `LivingEntity.detectEquipmentUpdates` /
+    /// `collectEquipmentChanges` last saw this guest wear (`lastEquipmentItems`),
+    /// by `EquipmentSlot` ordinal (`mainhand` through `saddle`). Shared between
+    /// equipment attribute refreshes and `living_equipment_change`; allocated
+    /// only while non-empty.
+    pub last_equipment: Option<Box<sunrise_items::equipment::Equipment>>,
+    /// The slots of the guest's inventories the mods last heard (`native_players_inventory_changes`),
+    /// in player inventory, ender chest, cursor and crafting order.
+    pub(in crate::game) inventory_heard:
+        Option<Box<[Vec<Option<sunrise_items::items::ItemStack>>; 4]>>,
+    /// `Stats.LEAVE_GAME` is counted: a guest is saved more than once on the
+    /// way out, the statistic is awarded once (`Game::award_leave_game`).
+    pub left_game: bool,
+    /// What `ServerPlayer` last recorded for the guest's scoreboard criteria
+    /// (`lastRecordedHealthAndAbsorption` and the others).
+    pub(in crate::game) score_recorded: sunrise_gameplay_common::game::scoreboard_common::Recorded,
+    /// The guest's player-mount entry of the sculk tables (`SculkState::mounts`), while it is out of them.
+    pub(in crate::game) sculk_mount: Option<(u32, [f64; 3])>,
 }
 
 impl ServerState {
@@ -1527,6 +1580,25 @@ impl ServerState {
                 combat: ws.combat,
                 sculk_steps: Default::default(),
                 sculk_last_health: Default::default(),
+                creative_drops: Default::default(),
+                chat_spam: Default::default(),
+                command_spam: Default::default(),
+                recipe_checks: Default::default(),
+                suggestion: Default::default(),
+                suggestion_budget: Default::default(),
+                digging: Default::default(),
+                dig_start: Default::default(),
+                destroy_pos: Default::default(),
+                delayed: Default::default(),
+                last_progress: Default::default(),
+                swings: Default::default(),
+                mount_window: Default::default(),
+                lectern: Default::default(),
+                last_equipment: Default::default(),
+                inventory_heard: Default::default(),
+                left_game: Default::default(),
+                score_recorded: Default::default(),
+                sculk_mount: Default::default(),
             }),
             be_anims,
             settings,
@@ -1668,6 +1740,7 @@ impl ServerState {
 }
 
 #[allow(dead_code)]
+#[derive(Default)]
 #[repr(transparent)]
 pub struct ServerOnly<T>(pub T);
 

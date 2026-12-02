@@ -176,7 +176,7 @@ impl crate::game::ServerGame<'_> {
                 .lan
                 .as_ref()
                 .and_then(|host| host.play.get(&conn))
-                .and_then(|p| p.death_cause.as_deref())
+                .and_then(|p| p.common.death_cause.as_deref())
         };
         let (damage_type, attacker) = match cause {
             Some("death.attack.genericKill") => ("minecraft:generic_kill", 0),
@@ -307,8 +307,8 @@ impl crate::game::ServerGame<'_> {
                 self.server.lan.as_mut().and_then(|host| {
                     host.hub.guests.update(gi, |g| g.last_death = last_death);
                     host.play.get_mut(&conn).and_then(|play| {
-                        play.hook.discard();
-                        play.death_cause.take()
+                        play.common.hook.discard();
+                        play.common.death_cause.take()
                     })
                 })
             };
@@ -588,8 +588,8 @@ impl crate::game::ServerGame<'_> {
         if let Some(host) = self.server.lan.as_mut()
             && let Some(play) = host.play.get_mut(&conn)
         {
-            play.inventory_heard = None;
-            play.level_up_sound = Default::default();
+            play.server.inventory_heard = None;
+            play.server.level_up_sound = Default::default();
         }
         let keep_inventory_rule = self
             .common

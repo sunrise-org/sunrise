@@ -928,7 +928,7 @@ pub(in crate::game) mod families {
                 game.lv.entities.mobs.push(horse);
                 game.lan_open_mount(12, 60);
                 let host = game.server.lan.as_ref().unwrap();
-                window.set(host.play[&12].mount_window.as_ref().unwrap().window);
+                window.set(host.play[&12].server.mount_window.as_ref().unwrap().window);
             },
             |game, _| game.lan_guest_packet(12, packet(window.get(), 1)),
             // The stone is no horse armor: the slot refuses it and the cursor keeps it.
@@ -1032,6 +1032,7 @@ pub(in crate::game) mod families {
                     game.lan_open_mount(12, id);
                     let _ = menu_packets();
                     game.server.lan.as_ref().unwrap().play[&12]
+                        .server
                         .mount_window
                         .as_ref()
                         .unwrap()
@@ -2408,6 +2409,7 @@ pub mod item_part_tests {
                     game.lv.entities.mobs.push(horse);
                     game.lan_open_mount(12, 62);
                     let mount_win = game.server.lan.as_ref().unwrap().play[&12]
+                        .server
                         .mount_window
                         .as_ref()
                         .unwrap()

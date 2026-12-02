@@ -1755,7 +1755,7 @@ pub struct CommonPlayer {
     pub equipment: sunrise_items::equipment::Equipment,
     /// `Player.getCooldowns()`: the `use_cooldown` component's entries, what
     /// `itemDecorations` shades a slot by. A server's players have their own
-    /// (`GuestPlay::cooldowns`), swapped in for their turn.
+    /// (`PlayerBoxes`), swapped in for their turn.
     pub cooldowns: sunrise_items::cooldowns::Cooldowns,
     pub experience: Experience,
     /// `Player.DATA_SCORE_ID`, independent of `totalExperience`.
@@ -1801,6 +1801,64 @@ pub struct CommonPlayer {
     pub player_attachments: sunrise_mod_runtime::attachments::ResidentAttachments,
     /// Death message key set by the cause of death (e.g. /kill).
     pub death_cause: Option<String>,
+}
+
+/// A player with nothing in it: what a guest's boxes hold before their first turn, where every
+/// field the turn sets from the hub row is overwritten and the rest starts as the types default.
+impl Default for CommonPlayer {
+    fn default() -> Self {
+        Self {
+            player: Default::default(),
+            spawn: Default::default(),
+            eye: Default::default(),
+            yaw: Default::default(),
+            pitch: Default::default(),
+            inventory: Default::default(),
+            selected: Default::default(),
+            carried: Default::default(),
+            craft_grid: Default::default(),
+            craft_size: Default::default(),
+            container: Default::default(),
+            station: Default::default(),
+            mining: Default::default(),
+            use_delay: Default::default(),
+            creative: Default::default(),
+            mode: sunrise_command::args::GameMode::Survival,
+            using: Default::default(),
+            use_duration: Default::default(),
+            use_start: Default::default(),
+            armor: Default::default(),
+            offhand: Default::default(),
+            equipment: Default::default(),
+            cooldowns: Default::default(),
+            experience: Default::default(),
+            player_score: Default::default(),
+            swing: Default::default(),
+            swings_started: Default::default(),
+            sleeping: Default::default(),
+            sleep_timer: Default::default(),
+            portal_player: Default::default(),
+            riding: Default::default(),
+            hook: Default::default(),
+            previous_mode: Default::default(),
+            entity_reach: Default::default(),
+            block_reach: Default::default(),
+            mount: Default::default(),
+            stats: Default::default(),
+            adv_progress: Default::default(),
+            adv_loaded: Default::default(),
+            adv_last_inventory: Default::default(),
+            adv_levitation: Default::default(),
+            adv_marks: Default::default(),
+            adv_changed: Default::default(),
+            adv_unlocked: Default::default(),
+            potion_effects: Default::default(),
+            potion_protection_for: Default::default(),
+            potion_enchant_modifiers: Default::default(),
+            player_attachments: Default::default(),
+            death_cause: Default::default(),
+        }
+    }
 }
 
 impl CommonPlayer {

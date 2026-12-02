@@ -170,8 +170,18 @@ pub(crate) mod tests {
         with_resident_guests(|game| {
             // Players keep their own state: in place during their turn, beside the hub otherwise.
             let host = game.server.lan.as_mut().unwrap();
-            host.play.entry(12).or_default().portal.cooldown = 7;
-            host.play.entry(13).or_default().portal.cooldown = 4;
+            host.play
+                .entry(12)
+                .or_default()
+                .common
+                .portal_player
+                .cooldown = 7;
+            host.play
+                .entry(13)
+                .or_default()
+                .common
+                .portal_player
+                .cooldown = 4;
             game.pl.portal_player.cooldown = 99;
             let (acting, other) = (game.entity(12).unwrap(), game.entity(13).unwrap());
             assert_eq!(acting.portal_cooldown(game), Some(7));
@@ -344,7 +354,12 @@ pub(crate) mod tests {
 
         with_resident_guests(|game| {
             let host = game.server.lan.as_mut().unwrap();
-            host.play.entry(12).or_default().portal.cooldown = 7;
+            host.play
+                .entry(12)
+                .or_default()
+                .common
+                .portal_player
+                .cooldown = 7;
             let guest = game.entity(12).unwrap();
             assert!(!guest.set_portal_cooldown(game, 40));
             assert_eq!(
@@ -355,7 +370,8 @@ pub(crate) mod tests {
                     .play
                     .get(&12)
                     .unwrap()
-                    .portal
+                    .common
+                    .portal_player
                     .cooldown,
                 7
             );

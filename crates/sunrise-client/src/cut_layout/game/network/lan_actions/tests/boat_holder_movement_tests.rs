@@ -25,7 +25,7 @@ pub(in crate::game) fn snapshot(g: &sunrise_gameplay::game::ServerGame<'_>) -> S
         previous: p.previous_position,
         position: p.position,
         moved: p.position_this_tick,
-        using: h.play.get(&1).and_then(|p| p.using),
+        using: h.play.get(&1).and_then(|p| p.common.using),
         yaw: p.yaw,
         pitch: p.pitch,
         hand: p.inventory[0].clone(),
@@ -133,7 +133,12 @@ pub(in crate::game) fn walk_stop(assert_trajectory: bool) {
         g.tick_boats();
     }
     assert!(g.lv.entities.boats[0].leash.is_some());
-    assert!(g.server.lan.as_ref().unwrap().play[&1].using.is_none());
+    assert!(
+        g.server.lan.as_ref().unwrap().play[&1]
+            .common
+            .using
+            .is_none()
+    );
     if assert_trajectory {
         let p = g.lv.entities.boats[0].core.position;
         let rounded = [p.x, p.y, p.z].map(|v| format!("{v:.4}").parse::<f64>().unwrap());

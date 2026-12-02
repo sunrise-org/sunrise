@@ -888,6 +888,7 @@ pub(crate) mod fake_action_tests {
                 .play
                 .get_mut(&conn)
                 .unwrap()
+                .common
                 .cooldowns
                 .add("minecraft:bucket".into(), 100);
             let kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
@@ -944,6 +945,7 @@ pub(crate) mod fake_action_tests {
             // The original cooldown is still in force, not the temporary action's timer.
             assert!(
                 game.server.lan.as_ref().unwrap().play[&conn]
+                    .common
                     .cooldowns
                     .is_on_cooldown("minecraft:bucket")
             );

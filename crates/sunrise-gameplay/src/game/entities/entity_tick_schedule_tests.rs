@@ -2746,7 +2746,7 @@ fn assert_guest_resume_pair(case: &str, expected_loans: usize, edit: impl Fn(&mu
                 game.common.pl.hook.as_ref().map(|hook| hook.id),
                 host.play
                     .get(&1)
-                    .and_then(|p| p.hook.as_ref().map(|hook| hook.id)),
+                    .and_then(|p| p.common.hook.as_ref().map(|hook| hook.id)),
             );
             let outcome = (
                 format!("{views:?}"),
@@ -2955,6 +2955,7 @@ fn parked_guest_fallback_edits_match_full_turns() {
                         .play
                         .get_mut(&1)
                         .unwrap()
+                        .common
                         .craft_grid[0] = Some(ItemStack::new("minecraft:stick", 1));
                 }),
                 ("teleport note", |g| {
@@ -2980,6 +2981,7 @@ fn parked_guest_fallback_edits_match_full_turns() {
                         .play
                         .get_mut(&1)
                         .unwrap()
+                        .common
                         .stats
                         .events
                         .push((
@@ -3010,6 +3012,7 @@ fn parked_guest_fallback_edits_match_full_turns() {
                         .play
                         .get_mut(&1)
                         .unwrap()
+                        .common
                         .craft_grid
                         .pop();
                 }),
@@ -3096,9 +3099,9 @@ fn parked_guest_fallback_edits_match_full_turns() {
                     })
                     .unwrap();
                     let play = game.server.lan.as_mut().unwrap().play.get_mut(&1).unwrap();
-                    assert!(play.hook.is_some());
+                    assert!(play.common.hook.is_some());
                     if outer {
-                        std::mem::swap(&mut game.common.pl.hook, &mut play.hook);
+                        std::mem::swap(&mut game.common.pl.hook, &mut play.common.hook);
                     }
                 });
             }

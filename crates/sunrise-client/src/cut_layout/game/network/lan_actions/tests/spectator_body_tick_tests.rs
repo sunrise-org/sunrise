@@ -50,6 +50,7 @@ pub(crate) fn pearl_left(game: &sunrise_gameplay::game::ServerGame<'_>) -> Vec<i
         .iter()
         .map(|g| {
             host.play[&g.conn]
+                .common
                 .cooldowns
                 .remaining()
                 .find(|(group, _)| &***group == "minecraft:ender_pearl")
@@ -97,6 +98,7 @@ fn a_spectator_touching_an_unloaded_chunk_skips_its_tick_and_its_hooks() {
                     .play
                     .entry(conn)
                     .or_default()
+                    .common
                     .cooldowns
                     .add("minecraft:ender_pearl".into(), 5);
             }

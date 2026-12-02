@@ -578,7 +578,13 @@ impl crate::game::ServerGame<'_> {
                 }
                 CombatPlayer::Displaced(depth, _) => {
                     let frame = &self.server.lan_displaced_players.0[depth];
-                    let killer = frame.name.as_deref().unwrap_or(PLAYER_NAME).to_owned();
+                    let killer = frame
+                        .boxes
+                        .server
+                        .lan_acting_name
+                        .as_deref()
+                        .unwrap_or(PLAYER_NAME)
+                        .to_owned();
                     self.award_displaced_stat(depth, "player_kills", 1);
                     self.score_player_kill_for(&killer, Some(&name), true);
                 }

@@ -69,7 +69,10 @@ pub(crate) mod tests {
             );
             // The countdown goes on in the player's record between its turns.
             assert_eq!(
-                game.server.lan.as_ref().unwrap().play[&12].portal.cooldown,
+                game.server.lan.as_ref().unwrap().play[&12]
+                    .common
+                    .portal_player
+                    .cooldown,
                 7
             );
         });

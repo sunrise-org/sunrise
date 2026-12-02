@@ -1,7 +1,7 @@
 use super::{
     commands::Target,
     lan::LanSettings,
-    lan_actions_server::GuestPlay,
+    lan_actions_server::PlayerBoxes,
     natural_spawning::NaturalAdmission,
     resident_walk::{
         MembershipBody, MembershipScratch, MembershipSources, ProjectionMode, WalkEntry, WalkError,
@@ -909,18 +909,18 @@ fn raw_storage_census(
                 ),
                 _ => (MembershipAvailability::Taken, None),
             }
-        } else if let Some(displaced) = game
-            .server
-            .lan_displaced_players
-            .0
-            .iter()
-            .find(|d| d.body.as_ref().is_some_and(|b| b.entity_id as u32 == id))
-        {
+        } else if let Some(displaced) = game.server.lan_displaced_players.0.iter().find(|d| {
+            d.boxes
+                .common
+                .player
+                .as_ref()
+                .is_some_and(|b| b.entity_id as u32 == id)
+        }) {
             (
                 MembershipAvailability::Present,
                 Some((
                     BodyTag::DisplacedPlayer,
-                    displaced.body.as_ref().unwrap().entity_id as u32,
+                    displaced.boxes.common.player.as_ref().unwrap().entity_id as u32,
                     JoinSeq::UNJOINED,
                 )),
             )
@@ -983,18 +983,18 @@ fn raw_storage_census(
                     _ => (MembershipAvailability::Taken, None),
                 }
             } else if game.server.lan_guest_swaps.contains(&guest.conn) {
-                match game
-                    .server
-                    .lan_displaced_players
-                    .0
-                    .iter()
-                    .find(|d| d.body.as_ref().is_some_and(|b| b.entity_id as u32 == id))
-                {
+                match game.server.lan_displaced_players.0.iter().find(|d| {
+                    d.boxes
+                        .common
+                        .player
+                        .as_ref()
+                        .is_some_and(|b| b.entity_id as u32 == id)
+                }) {
                     Some(displaced) => (
                         MembershipAvailability::Present,
                         Some((
                             BodyTag::DisplacedPlayer,
-                            displaced.body.as_ref().unwrap().entity_id as u32,
+                            displaced.boxes.common.player.as_ref().unwrap().entity_id as u32,
                             JoinSeq::UNJOINED,
                         )),
                     ),
@@ -1089,8 +1089,8 @@ fn raw_storage_census(
             if game.server.pl.lan_acting == Some(conn) {
                 continue;
             }
-            if let Some(hook) = play.hook.as_ref()
-                && let Some(loc) = play.hook.resident_location()
+            if let Some(hook) = play.common.hook.as_ref()
+                && let Some(loc) = play.common.hook.resident_location()
                 && loc.owner.dimension == key
             {
                 let non_zero = NonZeroU32::new(hook.id());
@@ -1949,10 +1949,10 @@ fn all_bound_families_and_actors_match_raw_storage_oracle() {
                 [3.5, 64.0, 3.5],
                 fake_motion,
             ));
-            let mut play = GuestPlay::default();
+            let mut play = PlayerBoxes::default();
             let mut hook = Hook::remote(guest_hook_id, pos, [30, 31, 32, 33]);
             hook.caster = Some(7);
-            play.hook.replace(hook);
+            play.common.hook.replace(hook);
             host.play.insert(7, play);
         }
         game.reset_entity_residency();
@@ -1964,6 +1964,7 @@ fn all_bound_families_and_actors_match_raw_storage_oracle() {
             host.play
                 .get_mut(&7)
                 .unwrap()
+                .common
                 .hook
                 .as_mut()
                 .unwrap()
@@ -2598,7 +2599,7 @@ fn policy_routes_match_production_predicates_across_subtypes_and_states() {
             released.placed = false;
             released.released = true;
             host.hub.guests.push(released);
-            host.play.insert(10, GuestPlay::default());
+            host.play.insert(10, PlayerBoxes::default());
         }
         game.reset_entity_residency();
 
@@ -2668,7 +2669,7 @@ fn policy_routes_match_production_predicates_across_subtypes_and_states() {
                 "nested",
                 [0.5, 64.0, 0.5],
             ));
-            host.play.insert(conn, GuestPlay::default());
+            host.play.insert(conn, PlayerBoxes::default());
         }
         game.reset_entity_residency();
         let hook_a = game.take_entity_id();
@@ -2780,7 +2781,7 @@ fn policy_routes_match_production_predicates_across_subtypes_and_states() {
             "dedicated",
             [0.5, 64.0, 0.5],
         ));
-        host.play.insert(19, GuestPlay::default());
+        host.play.insert(19, PlayerBoxes::default());
         game.reset_entity_residency();
         game.with_guest_swap(19, Dim::Overworld, |game| {
             let mut scratch = MembershipScratch::default();

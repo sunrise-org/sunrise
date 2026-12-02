@@ -2885,8 +2885,8 @@ pub(crate) mod tests {
                 .or_default();
             game.award_leave_game_to_all();
             let host = game.server.lan.as_mut().unwrap();
-            assert!(!host.play.get(&fake_id).unwrap().left_game);
-            assert!(host.play.get(&real_id).unwrap().left_game);
+            assert!(!host.play.get(&fake_id).unwrap().server.left_game);
+            assert!(host.play.get(&real_id).unwrap().server.left_game);
             host.hub.ticks = 2401;
             assert_eq!(game.ban_ip_target("fake"), None);
             assert_eq!(game.ban_ip_target("real").as_deref(), Some("127.0.0.1"));

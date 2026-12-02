@@ -38,6 +38,7 @@ fn a_guest_stonecutter_take_counts_the_item_crafted() {
         .play
         .get(&conn)
         .expect("the guest")
+        .common
         .stats;
     assert_eq!(took, Some(Some(3)), "the take used one stone");
     assert_eq!(

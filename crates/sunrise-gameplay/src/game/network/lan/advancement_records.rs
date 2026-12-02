@@ -47,7 +47,8 @@ impl crate::game::ServerGame<'_> {
         };
         self.save_guest_advancements(host, guest);
         if let Some(play) = host.play.get(&guest.conn) {
-            play.stats
+            play.common
+                .stats
                 .write(&sunrise_gameplay_common::stats::player_json(
                     &self.server.world_root,
                     "stats",

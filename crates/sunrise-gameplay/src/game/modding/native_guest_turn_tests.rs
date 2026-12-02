@@ -188,3 +188,101 @@ pub fn with_command_guests(name: &str, body: impl FnOnce(&mut crate::game::Serve
         },
     );
 }
+
+/// What every player's boxes hold at a guest's first turn after joining, and what a respawned
+/// body resets: the values the guest's own fields had when they were a struct of their own.
+#[test]
+#[ignore = "daily"]
+fn a_guests_first_and_respawned_turns_start_from_fresh_values() {
+    fn assert_fresh_twins(game: &crate::game::ServerGame<'_>) {
+        let (c, s) = (&game.common.pl, &game.server.pl);
+        assert!(c.mining.is_none() && c.using.is_none() && c.death_cause.is_none());
+        assert!(c.adv_levitation.is_none() && s.attack_item.is_none() && s.digging.is_none());
+        assert!(s.suggestion.is_none() && s.destroy_pos.is_none() && s.delayed.is_none());
+        assert!(s.mount_window.is_none() && s.lectern.is_none() && s.inventory_heard.is_none());
+        assert_eq!([c.use_duration, s.attack_ticks, s.last_progress], [0, 0, 0]);
+        assert_eq!(
+            [c.use_delay, s.destroy_delay, s.shield_cooldown, s.xp_delay],
+            [0, 0, 0, 0]
+        );
+        assert_eq!(
+            [
+                s.creative_drops,
+                s.chat_spam,
+                s.command_spam,
+                s.recipe_checks,
+                s.swings
+            ],
+            [0, 0, 0, 0, 0]
+        );
+        assert_eq!((s.dig_start, c.adv_last_inventory), (0, 0));
+        assert!(!s.suggestion_budget && !s.left_game);
+        assert_eq!(c.craft_grid.len(), 9);
+    }
+    fn assert_fresh_body(
+        c: &sunrise_gameplay_common::game::CommonPlayer,
+        s: &crate::game::server_side::ServerPlayer,
+    ) {
+        assert!(s.last_equipment.is_none() && c.potion_protection_for.is_none());
+        assert!(c.potion_enchant_modifiers.is_empty());
+        assert!(
+            s.sculk_steps.is_none() && s.sculk_last_health.is_none() && s.sculk_mount.is_none()
+        );
+        assert_eq!(s.score_recorded.health_and_absorption, None);
+    }
+    fn assert_fresh_sculk(s: &crate::game::server_side::ServerPlayer) {
+        assert!(
+            s.sculk_steps.is_none() && s.sculk_last_health.is_none() && s.sculk_mount.is_none()
+        );
+        assert_eq!(s.score_recorded.health_and_absorption, None);
+    }
+    with_guests(|game| {
+        game.as_guest(12, |game| {
+            assert_fresh_twins(game);
+            assert_fresh_sculk(&game.server.pl);
+            let (c, s) = (&mut game.common.pl, &mut game.server.pl);
+            c.use_delay = 4;
+            c.adv_last_inventory = 77;
+            c.death_cause = Some("kill".into());
+            c.potion_protection_for = Some((1, Vec::new()));
+            c.potion_enchant_modifiers.push(Default::default());
+            s.destroy_delay = 9;
+            s.chat_spam = 2;
+            s.suggestion_budget = true;
+            s.left_game = true;
+            s.last_equipment = Some(Default::default());
+            s.sculk_last_health = Some(1.0);
+            s.sculk_mount = Some((5, [0.0; 3]));
+        })
+        .unwrap();
+        // Nothing resets between turns of the same body.
+        game.as_guest(12, |game| {
+            let (c, s) = (&game.common.pl, &game.server.pl);
+            assert_eq!((c.use_delay, c.adv_last_inventory), (4, 77));
+            assert_eq!(c.death_cause.as_deref(), Some("kill"));
+            assert_eq!((s.destroy_delay, s.chat_spam), (9, 2));
+            assert!(s.suggestion_budget && s.left_game);
+            assert!(s.last_equipment.is_some() && c.potion_protection_for.is_some());
+        })
+        .unwrap();
+        // A new body clears what the body was given, and only that.
+        game.install_guest_body(12, |g| g.motion = None).unwrap();
+        let play = &game.server.lan.as_ref().unwrap().play[&12];
+        assert_fresh_body(&play.common, &play.server);
+        game.as_guest(12, |game| {
+            assert_fresh_sculk(&game.server.pl);
+            let (c, s) = (&game.common.pl, &game.server.pl);
+            assert_eq!((c.use_delay, c.adv_last_inventory), (4, 77));
+            assert_eq!(c.death_cause.as_deref(), Some("kill"));
+            assert_eq!((s.destroy_delay, s.chat_spam), (9, 2));
+            assert!(s.suggestion_budget && s.left_game);
+        })
+        .unwrap();
+        // Another guest's first turn is untouched by all of it.
+        game.as_guest(13, |game| {
+            assert_fresh_twins(game);
+            assert_fresh_sculk(&game.server.pl);
+        })
+        .unwrap();
+    });
+}

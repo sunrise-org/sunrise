@@ -102,20 +102,20 @@ impl crate::game::ServerGame<'_> {
             (g.conn, g.entity_id, g.position, g.uuid, g.name.clone());
         let unable = g.spectator() || g.dead || g.health <= 0.0;
         let play = host.play.entry(conn).or_default();
-        let cooldown = if play.xp_delay > 0 {
-            play.xp_delay -= 1;
-            Some(play.xp_delay)
+        let cooldown = if play.server.xp_delay > 0 {
+            play.server.xp_delay -= 1;
+            Some(play.server.xp_delay)
         } else {
             None
         };
         if let Some(cooldown) = cooldown {
             self.native_player_exp_cooldown_change(player, &name, cooldown);
         }
-        let delayed = self
-            .server
-            .lan
-            .as_ref()
-            .is_none_or(|host| host.play.get(&conn).is_some_and(|play| play.xp_delay > 0));
+        let delayed = self.server.lan.as_ref().is_none_or(|host| {
+            host.play
+                .get(&conn)
+                .is_some_and(|play| play.server.xp_delay > 0)
+        });
         if unable || delayed {
             return;
         }
@@ -219,7 +219,7 @@ impl crate::game::ServerGame<'_> {
             // In the guest's own turn its `takeXpDelay` is in place; the turn's end saves it.
             self.server.pl.xp_delay = 2;
         } else if let Some(host) = self.server.lan.as_mut() {
-            host.play.entry(conn).or_default().xp_delay = 2;
+            host.play.entry(conn).or_default().server.xp_delay = 2;
         }
         self.native_player_exp_cooldown_change(player, name, 2);
         if let Some(host) = self.server.lan.as_ref() {

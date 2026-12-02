@@ -212,11 +212,11 @@ impl ServerGame<'_> {
             || !self.server.interrupted_turns.is_empty()
             || self.server.pl.ender_open.is_some()
             || self.common.pl.hook.is_some()
-            || play.hook.is_some()
+            || play.common.hook.is_some()
             || (self.common.adv.remote_tree.is_none() && self.common.adv.tree.list.is_empty())
-            || play.craft_grid.len() != 9
-            || play.craft_grid.iter().any(Option::is_some)
-            || !play.stats.events.is_empty()
+            || play.common.craft_grid.len() != 9
+            || play.common.craft_grid.iter().any(Option::is_some)
+            || !play.common.stats.events.is_empty()
             || g.respawn_elsewhere.is_some()
             || g.sleeping != g.bed.is_some()
             || (g.vehicle.is_none() && g.vehicle_good.is_some())
@@ -459,7 +459,7 @@ impl ServerGame<'_> {
                 .guests
                 .simulation_iter()
                 .filter(|g| host.hub.here(g) && g.loaded && !g.dead && !g.spectator())
-                .filter_map(|g| host.play.get(&g.conn)?.hook.as_ref())
+                .filter_map(|g| host.play.get(&g.conn)?.common.hook.as_ref())
                 .map(|hook| (hook.bounds(), hook.applies_block_effects())),
         );
     }

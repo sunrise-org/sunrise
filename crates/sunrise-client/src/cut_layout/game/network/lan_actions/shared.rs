@@ -367,6 +367,7 @@ pub(in crate::game) mod item_on_block_cooldown_tests {
             );
             assert!(
                 !game.server.lan.as_mut().unwrap().play[&2]
+                    .common
                     .cooldowns
                     .is_on_cooldown("probe:group")
             );
@@ -410,6 +411,7 @@ pub(in crate::game) mod item_on_block_cooldown_tests {
         if check_start == Some(true) {
             assert!(
                 game.server.lan.as_mut().unwrap().play[&2]
+                    .common
                     .cooldowns
                     .is_on_cooldown("probe:group"),
                 "successful use starts the actual guest's group"

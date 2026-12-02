@@ -654,7 +654,7 @@ impl crate::game::ServerGame<'_> {
                     // creative or restricted START leaves it alone, its mining record included.
                     let previous = self.server.lan.as_ref().and_then(|host| {
                         let play = host.play.get(&conn)?;
-                        Some((play.digging, play.destroy_pos))
+                        Some((play.server.digging, play.server.destroy_pos))
                     });
                     enum StartDig {
                         Creative,
@@ -698,13 +698,13 @@ impl crate::game::ServerGame<'_> {
                             return;
                         };
                         let play = host.play.entry(conn).or_default();
-                        play.digging = Some((pos, face));
-                        play.dig_start = host.hub.ticks;
-                        play.last_progress = -1;
+                        play.server.digging = Some((pos, face));
+                        play.server.dig_start = host.hub.ticks;
+                        play.server.last_progress = -1;
                         // The pause between blocks is the client's destroyDelay.
-                        play.destroy_delay = 0;
+                        play.server.destroy_delay = 0;
                         if matches!(start, Some(StartDig::Air)) {
-                            play.destroy_pos = Some(pos);
+                            play.server.destroy_pos = Some(pos);
                         }
                     }
                     // ServerPlayerGameMode.handleBlockBreakAction writes `destroyPos`
@@ -737,14 +737,17 @@ impl crate::game::ServerGame<'_> {
                             if let Some(host) = self.server.lan.as_mut()
                                 && let Some(play) = host.play.get_mut(&conn)
                             {
-                                (play.digging, play.mining, play.destroy_pos) =
-                                    (digging, earlier, destroy_pos);
+                                (
+                                    play.server.digging,
+                                    play.common.mining,
+                                    play.server.destroy_pos,
+                                ) = (digging, earlier, destroy_pos);
                             }
                         } else {
                             if let Some(host) = self.server.lan.as_mut()
                                 && let Some(play) = host.play.get_mut(&conn)
                             {
-                                play.destroy_pos = Some(pos);
+                                play.server.destroy_pos = Some(pos);
                             }
                             self.guest_dig_feedback(conn);
                         }
@@ -842,18 +845,18 @@ impl crate::game::ServerGame<'_> {
                         return;
                     }
                     let changed = chosen != heard;
-                    let used =
-                        host.play
-                            .get(&conn)
-                            .and_then(|play| play.using)
-                            .and_then(|(slot, _)| {
-                                let guest = &host.hub.guests[gi];
-                                if slot == crate::game::shield::OFFHAND_SLOT {
-                                    guest.offhand.clone()
-                                } else {
-                                    guest.inventory[slot].clone()
-                                }
-                            });
+                    let used = host
+                        .play
+                        .get(&conn)
+                        .and_then(|play| play.common.using)
+                        .and_then(|(slot, _)| {
+                            let guest = &host.hub.guests[gi];
+                            if slot == crate::game::shield::OFFHAND_SLOT {
+                                guest.offhand.clone()
+                            } else {
+                                guest.inventory[slot].clone()
+                            }
+                        });
                     let (offhand, main) = host.hub.guests.update(gi, |g| {
                         let slot = g.selected;
                         std::mem::swap(&mut g.inventory[slot], &mut g.offhand);
@@ -1044,14 +1047,14 @@ impl crate::game::ServerGame<'_> {
                     return;
                 };
                 let play = host.play.entry(conn).or_default();
-                if play.creative_drops >= 1480 {
+                if play.server.creative_drops >= 1480 {
                     eprintln!(
                         "Player {} was dropping items too fast in creative mode, ignoring.",
                         host.hub.guests[gi].name
                     );
                     return;
                 }
-                play.creative_drops += 20;
+                play.server.creative_drops += 20;
                 self.as_guest(conn, |g| g.player_drop(stack));
             }
             S::SetCreativeModeSlot(p) => {
@@ -1444,7 +1447,7 @@ impl crate::game::ServerGame<'_> {
                 let Some(host) = self.server.lan.as_mut() else {
                     return;
                 };
-                host.play.entry(conn).or_default().suggestion = Some(payload);
+                host.play.entry(conn).or_default().server.suggestion = Some(payload);
                 self.guest_try_suggestions(conn);
             }
             S::PlaceRecipe(p) => self.lan_place_recipe(conn, &p),
@@ -1458,7 +1461,7 @@ impl crate::game::ServerGame<'_> {
                 let stats = host
                     .play
                     .get_mut(&conn)
-                    .map(|p| p.stats.take_dirty())
+                    .map(|p| p.common.stats.take_dirty())
                     .unwrap_or_default();
                 host.hub.send_stats(conn, &stats);
             }

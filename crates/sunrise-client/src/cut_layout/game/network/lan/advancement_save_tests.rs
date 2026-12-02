@@ -386,6 +386,7 @@ pub(in crate::game) mod connected_advancement_preservation_tests {
         host.play
             .get_mut(&1)
             .unwrap()
+            .common
             .stats
             .add("used", "minecraft:stick", 2);
         // The old disconnect wrapper still writes advancement THEN statistics.

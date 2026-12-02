@@ -179,7 +179,7 @@ fn player_tick_hooks_observe_advanced_dig_progress_and_skipped_body_still_ticks_
                         host.hub.guests.push(player);
                         let play = host.play.entry(conn).or_default();
                         if spec {
-                            play.destroy_delay = 5;
+                            play.server.destroy_delay = 5;
                         } else {
                             play.arm_mining_for_test(
                                 pos,
@@ -214,12 +214,12 @@ fn player_tick_hooks_observe_advanced_dig_progress_and_skipped_body_still_ticks_
                     );
                 }
                 for conn in [1, 2] {
-                    let mining = host.play[&conn].mining.as_ref().unwrap();
+                    let mining = host.play[&conn].common.mining.as_ref().unwrap();
                     assert_eq!(mining.ticks, 2);
                     assert!(mining.progress > 0.0);
                 }
-                assert_eq!(host.play[&4].mining.as_ref().unwrap().ticks, 1);
-                assert_eq!(host.play[&3].destroy_delay, 4);
+                assert_eq!(host.play[&4].common.mining.as_ref().unwrap().ticks, 1);
+                assert_eq!(host.play[&3].server.destroy_delay, 4);
                 use Event::*;
                 assert_eq!(
                     *heard.lock().unwrap(),

@@ -208,7 +208,7 @@ impl crate::game::ServerGame<'_> {
         host.hub.guests.push(guest);
         host.play.insert(
             conn,
-            crate::game::server_side::lan_actions_server::GuestPlay::default(),
+            crate::game::server_side::lan_actions_server::PlayerBoxes::default(),
         );
         self.server.next_entity = id;
         Some(mod_api::__private::game::player_ref(

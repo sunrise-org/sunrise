@@ -289,8 +289,8 @@ impl crate::game::ServerGame<'_> {
             }
             if let Some(stats) = &done.stats {
                 let play = host.play.entry(g.conn).or_default();
-                play.stats = crate::game::stats::Stats::from_json(stats);
-                play.stats.mark_all_dirty();
+                play.common.stats = crate::game::stats::Stats::from_json(stats);
+                play.common.stats.mark_all_dirty();
             }
         });
     }
@@ -436,7 +436,7 @@ impl crate::game::ServerGame<'_> {
         let stats = host
             .play
             .get(&conn)
-            .map_or(Value::Null, |p| p.stats.to_json());
+            .map_or(Value::Null, |p| p.common.stats.to_json());
         let records = arrivals::Records {
             advancements,
             stats,

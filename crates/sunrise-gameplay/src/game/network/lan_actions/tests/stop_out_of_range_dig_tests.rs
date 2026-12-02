@@ -59,10 +59,20 @@ fn issue_6853_out_of_range_stop_keeps_the_active_dig() {
     let start_tick = {
         let host = game.server.lan.as_ref().unwrap();
         let play = host.play.get(&1).expect("the START ran for the guest");
-        assert!(play.digging.is_some(), "the in-reach START began a dig");
-        assert_eq!(play.destroy_pos, Some(pos), "the START wrote destroyPos");
-        assert!(play.mining.is_some(), "the guest's mining state is kept");
-        play.dig_start
+        assert!(
+            play.server.digging.is_some(),
+            "the in-reach START began a dig"
+        );
+        assert_eq!(
+            play.server.destroy_pos,
+            Some(pos),
+            "the START wrote destroyPos"
+        );
+        assert!(
+            play.common.mining.is_some(),
+            "the guest's mining state is kept"
+        );
+        play.server.dig_start
     };
 
     // The block becomes instant after START (a hardness-0 block here), which
@@ -87,17 +97,20 @@ fn issue_6853_out_of_range_stop_keeps_the_active_dig() {
         assert_eq!(host.hub.guests[0].ack_up_to.get(), 2, "STOP queued its ACK");
         let play = host.play.get(&1).expect("the STOP ran for the guest");
         assert!(
-            play.digging.is_some(),
+            play.server.digging.is_some(),
             "an out-of-range STOP must not end the dig"
         );
         assert_eq!(
-            play.destroy_pos,
+            play.server.destroy_pos,
             Some(pos),
             "the dig's clock survives the refused STOP"
         );
-        assert_eq!(play.dig_start, start_tick, "START's tick is unchanged");
+        assert_eq!(
+            play.server.dig_start, start_tick,
+            "START's tick is unchanged"
+        );
         assert!(
-            play.mining.is_some(),
+            play.common.mining.is_some(),
             "the guest's mining record survives the refused STOP"
         );
     }
@@ -117,7 +130,11 @@ fn issue_6853_out_of_range_stop_keeps_the_active_dig() {
     game.tick_guests();
     let host = game.server.lan.as_ref().unwrap();
     let play = host.play.get(&1).unwrap();
-    let mining = play.mining.as_ref().expect("the tick kept the active dig");
+    let mining = play
+        .common
+        .mining
+        .as_ref()
+        .expect("the tick kept the active dig");
     assert_eq!(mining.pos, pos);
     assert_eq!(mining.ticks, 1, "the retained dig received its first tick");
     assert_eq!(
@@ -182,7 +199,10 @@ fn issue_7119_a_guest_turned_creative_keeps_its_dig_and_breaks_nothing_on_the_ti
     game.lv.world.set(pos[0], pos[1], pos[2], stone).unwrap();
     action(game, 0, pos, 1);
     assert!(
-        game.server.lan.as_ref().unwrap().play[&1].digging.is_some(),
+        game.server.lan.as_ref().unwrap().play[&1]
+            .server
+            .digging
+            .is_some(),
         "the survival START began a dig"
     );
     game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
@@ -198,7 +218,7 @@ fn issue_7119_a_guest_turned_creative_keeps_its_dig_and_breaks_nothing_on_the_ti
     );
     let play = &game.server.lan.as_ref().unwrap().play[&1];
     assert_eq!(
-        play.digging.map(|(at, _)| at),
+        play.server.digging.map(|(at, _)| at),
         Some(pos),
         "the begun dig stays"
     );
@@ -236,9 +256,9 @@ fn issue_7119_an_instant_start_arms_no_dig() {
     {
         let host = game.server.lan.as_ref().unwrap();
         let play = &host.play[&1];
-        assert!(play.digging.is_none(), "no active dig");
-        assert!(play.mining.is_none(), "no mining record");
-        assert_eq!(play.destroy_pos, None, "no destroyPos");
+        assert!(play.server.digging.is_none(), "no active dig");
+        assert!(play.common.mining.is_none(), "no mining record");
+        assert_eq!(play.server.destroy_pos, None, "no destroyPos");
     }
     // A torch planted in the same place survives the guest's STOP and the next ticks.
     game.lv.world.set(pos[0], pos[1], pos[2], torch).unwrap();
@@ -292,13 +312,13 @@ fn issue_7119_an_instant_start_keeps_an_earlier_dig() {
     );
     let play = &game.server.lan.as_ref().unwrap().play[&1];
     assert_eq!(
-        play.digging.map(|(at, _)| at),
+        play.server.digging.map(|(at, _)| at),
         Some(dug),
         "the begun dig stays"
     );
-    assert_eq!(play.destroy_pos, Some(dug), "its destroyPos stays");
+    assert_eq!(play.server.destroy_pos, Some(dug), "its destroyPos stays");
     assert_eq!(
-        play.mining.as_ref().map(|m| m.pos),
+        play.common.mining.as_ref().map(|m| m.pos),
         Some(dug),
         "its mining record stays"
     );

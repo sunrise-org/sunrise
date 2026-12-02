@@ -155,8 +155,8 @@ fn lan_guest_awards_and_leave_game_apply_the_edited_amount() {
             game.award_leave_game(12, 12, "guest12");
             game.award_leave_game(12, 12, "guest12");
             let play = game.server.lan.as_mut().unwrap().play.get_mut(&12).unwrap();
-            assert_eq!(play.stats.get("custom", "minecraft:leave_game"), 2);
-            assert!(play.stats.take_dirty().contains(&(
+            assert_eq!(play.common.stats.get("custom", "minecraft:leave_game"), 2);
+            assert!(play.common.stats.take_dirty().contains(&(
                 "minecraft:custom".into(),
                 "minecraft:leave_game".into(),
                 2
@@ -194,6 +194,7 @@ fn deferred_award_rewrites_only_after_outer_commit_and_abort_emits_nothing() {
                 });
                 assert_eq!(
                     game.server.lan.as_ref().unwrap().play[&12]
+                        .common
                         .stats
                         .get("custom", "minecraft:jump"),
                     0
@@ -204,6 +205,7 @@ fn deferred_award_rewrites_only_after_outer_commit_and_abort_emits_nothing() {
             });
             assert_eq!(
                 game.server.lan.as_ref().unwrap().play[&12]
+                    .common
                     .stats
                     .get("custom", "minecraft:jump"),
                 0
@@ -222,6 +224,7 @@ fn deferred_award_rewrites_only_after_outer_commit_and_abort_emits_nothing() {
             });
             assert_eq!(
                 game.server.lan.as_ref().unwrap().play[&12]
+                    .common
                     .stats
                     .get("custom", "minecraft:jump"),
                 0
@@ -236,6 +239,7 @@ fn deferred_award_rewrites_only_after_outer_commit_and_abort_emits_nothing() {
             });
             assert_eq!(
                 game.server.lan.as_ref().unwrap().play[&12]
+                    .common
                     .stats
                     .get("custom", "minecraft:jump"),
                 2
@@ -442,6 +446,7 @@ fn lan_real_break_and_jump(mods: mod_api::Mods, custom: &str, mode: Option<&Atom
                 .play
                 .get_mut(&12)
                 .unwrap()
+                .common
                 .stats
                 .take_dirty();
             assert!(dirty.contains(&("minecraft:mined".into(), "minecraft:stone".into(), 2)));
@@ -453,6 +458,7 @@ fn lan_real_break_and_jump(mods: mod_api::Mods, custom: &str, mode: Option<&Atom
                     .play
                     .get_mut(&12)
                     .unwrap()
+                    .common
                     .stats
                     .take_dirty()
                     .is_empty()
@@ -472,15 +478,28 @@ fn lan_real_break_and_jump(mods: mod_api::Mods, custom: &str, mode: Option<&Atom
             game.guest_jump(12, [4.5, 64.0, 4.5], 0.0);
             game.tick_guests();
             let play = &mut game.server.lan.as_mut().unwrap().play.get_mut(&12).unwrap();
-            assert_eq!(play.stats.get("custom", custom), 3);
-            assert_eq!(play.stats.get("custom", "minecraft:jump"), 0);
+            assert_eq!(play.common.stats.get("custom", custom), 3);
+            assert_eq!(play.common.stats.get("custom", "minecraft:jump"), 0);
             if mode.is_some() {
-                assert_eq!(play.stats.get("custom", "minecraft:play_time"), 1);
-                assert_eq!(play.stats.get("custom", "minecraft:total_world_time"), 1);
-                assert_eq!(play.stats.get("custom", "minecraft:time_since_death"), 1);
-                assert_eq!(play.stats.get("custom", "minecraft:time_since_rest"), 1);
+                assert_eq!(play.common.stats.get("custom", "minecraft:play_time"), 1);
+                assert_eq!(
+                    play.common
+                        .stats
+                        .get("custom", "minecraft:total_world_time"),
+                    1
+                );
+                assert_eq!(
+                    play.common
+                        .stats
+                        .get("custom", "minecraft:time_since_death"),
+                    1
+                );
+                assert_eq!(
+                    play.common.stats.get("custom", "minecraft:time_since_rest"),
+                    1
+                );
             }
-            let dirty = play.stats.take_dirty();
+            let dirty = play.common.stats.take_dirty();
             assert!(dirty.contains(&("minecraft:custom".into(), custom.into(), 3)));
             game.server.lan.as_ref().unwrap().hub.send_stats(12, &dirty);
             assert_dirty_packet(

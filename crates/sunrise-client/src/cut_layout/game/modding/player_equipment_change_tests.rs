@@ -121,6 +121,7 @@ fn a_players_hotbar_selection_pickup_and_helmet_are_each_one_change() {
         assert_eq!(take(heard), Heard::new());
         assert!(
             game.server.lan.as_ref().unwrap().play[&12]
+                .server
                 .last_equipment
                 .is_none()
         );
@@ -147,6 +148,7 @@ fn a_players_hotbar_selection_pickup_and_helmet_are_each_one_change() {
         );
         assert!(
             game.server.lan.as_ref().unwrap().play[&12]
+                .server
                 .last_equipment
                 .is_none()
         );
@@ -239,6 +241,7 @@ fn item_use_completion_reports_equipment_change_in_same_server_tick() {
         );
         assert!(
             game.server.lan.as_ref().unwrap().play[&12]
+                .server
                 .last_equipment
                 .is_none()
         );
@@ -267,6 +270,7 @@ fn spectator_touching_unloaded_chunk_skips_equipment_change_hook() {
         assert_eq!(take(heard), Heard::new());
         assert!(
             game.server.lan.as_ref().unwrap().play[&12]
+                .server
                 .last_equipment
                 .is_none()
         );
@@ -279,6 +283,7 @@ fn spectator_touching_unloaded_chunk_skips_equipment_change_hook() {
         assert_eq!(take(heard), player(EquipmentSlot::Head, None, api(&helmet)));
         assert!(
             game.server.lan.as_ref().unwrap().play[&12]
+                .server
                 .last_equipment
                 .is_some()
         );
@@ -305,6 +310,7 @@ fn players_advance_equipment_history_without_a_subscriber() {
                 .play
                 .get(&12)
                 .unwrap()
+                .server
                 .last_equipment
                 .is_some()
         );

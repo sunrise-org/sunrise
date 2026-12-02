@@ -176,6 +176,7 @@ impl crate::game::ServerGame<'_> {
                 };
                 let guest = &host.hub.guests[index];
                 let (owner, source) = play
+                    .common
                     .hook
                     .resident_location()
                     .map(|at| (at.owner, at.source))
@@ -186,7 +187,7 @@ impl crate::game::ServerGame<'_> {
                         },
                         Source::Hook { caster: Some(conn) },
                     ));
-                play.hook.bind_residency_specialized(
+                play.common.hook.bind_residency_specialized(
                     journal,
                     owner,
                     |hook| (hook.id(), hook.join_seq()),
@@ -230,7 +231,14 @@ impl crate::game::ServerGame<'_> {
                     self.common.pl.hook.as_mut()
                 } else {
                     caster.and_then(|conn| {
-                        self.server.lan.as_mut()?.play.get_mut(&conn)?.hook.as_mut()
+                        self.server
+                            .lan
+                            .as_mut()?
+                            .play
+                            .get_mut(&conn)?
+                            .common
+                            .hook
+                            .as_mut()
                     })
                 };
                 let Some(hook) = hook else {
@@ -333,7 +341,7 @@ impl crate::game::ServerGame<'_> {
                             {
                                 return None;
                             }
-                            host.play.get(&conn)?.hook.as_ref()?
+                            host.play.get(&conn)?.common.hook.as_ref()?
                         };
                         if guest
                             .is_some_and(|guest| hook.caster_generation != guest.residency.join())

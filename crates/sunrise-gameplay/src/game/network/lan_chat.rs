@@ -94,9 +94,9 @@ impl crate::game::ServerGame<'_> {
         let uuid = host.hub.guests[i].uuid;
         let play = host.play.entry(conn).or_default();
         let count = if command {
-            &mut play.command_spam
+            &mut play.server.command_spam
         } else {
-            &mut play.chat_spam
+            &mut play.server.chat_spam
         };
         *count = count.saturating_add(20);
         // TickThrottler.isUnderThreshold: a threshold of 0 or less never kicks.

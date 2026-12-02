@@ -1694,7 +1694,7 @@ impl crate::game::ServerGame<'_> {
         if !play.recipe_check_available() {
             return;
         }
-        play.recipe_checks += RECIPE_CHECK_COST;
+        play.server.recipe_checks += RECIPE_CHECK_COST;
         // A mod menu's part answers with its own cells; the grid's check names the
         // missing ones with `Missing` and never craftable ones.
         let answered = self.guest_menu_transfer(gi, container, &id, false, true);

@@ -233,6 +233,7 @@ fn wolf_owner_rejoining_receives_the_kill_statistic() {
                 .play
                 .get(&12)
                 .unwrap()
+                .common
                 .stats;
             assert_eq!(stats.get("custom", "minecraft:mob_kills"), 1);
             game.server
@@ -253,7 +254,13 @@ fn wolf_owner_rejoining_receives_the_kill_statistic() {
             );
             game.as_guest(12, |game| game.mob_die(&second)).unwrap();
             let host = game.server.lan.as_ref().unwrap();
-            assert_eq!(host.play[&12].stats.get("custom", "minecraft:mob_kills"), 2);
+            assert_eq!(
+                host.play[&12]
+                    .common
+                    .stats
+                    .get("custom", "minecraft:mob_kills"),
+                2
+            );
             assert!(host.hub.guests[0].advancements.has("test:catalyst", "kill"));
             {
                 let value = "minecraft:the_nether".into();
@@ -272,7 +279,13 @@ fn wolf_owner_rejoining_receives_the_kill_statistic() {
             game.server.last_hurt_by_player.insert(103, credit);
             game.mob_die(&third);
             let host = game.server.lan.as_ref().unwrap();
-            assert_eq!(host.play[&12].stats.get("custom", "minecraft:mob_kills"), 3);
+            assert_eq!(
+                host.play[&12]
+                    .common
+                    .stats
+                    .get("custom", "minecraft:mob_kills"),
+                3
+            );
             game.lv.entities.mobs[0].extra.owner = None;
             game.resolve_player_responsible(101, Damage::mob(100, [0.0; 3]));
             assert!(!game.server.last_hurt_by_player.contains_key(&101));

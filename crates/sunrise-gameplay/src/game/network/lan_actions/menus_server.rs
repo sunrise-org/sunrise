@@ -195,13 +195,13 @@ impl crate::game::ServerGame<'_> {
             && menus
                 .and_then(|m| m.station.as_ref())
                 .is_none_or(|s| self.lan_station_valid(g, s))
-            && p.and_then(|p| p.lectern.as_ref())
+            && p.and_then(|p| p.server.lectern.as_ref())
                 .is_none_or(|l| self.lan_lectern_valid(g, l.key))
             && menus
                 .and_then(|m| m.merchant.as_ref())
                 .and_then(|m| m.merchant.mob)
                 .is_none_or(|id| self.lan_merchant_valid(g, id))
-            && p.and_then(|p| p.mount_window.as_ref())
+            && p.and_then(|p| p.server.mount_window.as_ref())
                 .is_none_or(|m| self.lan_mount_valid(g, m.mob))
     }
     /// The check before a menu click: a menu that is no longer valid closes

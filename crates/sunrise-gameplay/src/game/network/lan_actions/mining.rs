@@ -67,14 +67,18 @@ impl crate::game::ServerGame<'_> {
         else {
             return;
         };
-        let cracked = play.digging.take().filter(|_| play.last_progress >= 0);
-        play.mining = None;
-        play.delayed = None;
+        let cracked = play
+            .server
+            .digging
+            .take()
+            .filter(|_| play.server.last_progress >= 0);
+        play.common.mining = None;
+        play.server.delayed = None;
         // Respawning gives it a new ServerPlayerGameMode: the clock goes with the body.
-        play.destroy_pos = None;
-        play.destroy_delay = 0;
-        play.using = None;
-        play.last_progress = -1;
+        play.server.destroy_pos = None;
+        play.server.destroy_delay = 0;
+        play.common.using = None;
+        play.server.last_progress = -1;
         if let Some((pos, _)) = cracked {
             self.guest_crack_gone(conn, pos);
         }

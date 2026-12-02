@@ -179,7 +179,8 @@ fn a_hold_places_the_player_once_the_chunks_are_lit() {
             .play
             .entry(CONN)
             .or_default()
-            .portal
+            .common
+            .portal_player
             .cooldown,
         0
     );

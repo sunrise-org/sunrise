@@ -244,8 +244,9 @@ fn another_guest_and_online_players_are_visible_during_a_turn() {
     });
 }
 
-/// The acting player's fields live in one box per half: a nested guest turn leaves both
-/// boxes where they were, and each turn sees its own player's values in them.
+/// Each player's two boxes rest in the host between turns and are the same allocations every
+/// turn: a nested turn puts the guest's boxes in the game's place and leaves them in their slot
+/// afterwards, with the outer player's boxes and values back.
 #[test]
 #[ignore = "daily"]
 fn nested_guest_turns_keep_the_player_boxes_and_restore_the_outer_values() {
@@ -258,6 +259,7 @@ fn nested_guest_turns_keep_the_player_boxes_and_restore_the_outer_values() {
                 .hub
                 .update_guest(conn, |guest| guest.selected = selected)
                 .unwrap();
+            game.as_guest(conn, |_| {}).unwrap();
         }
         game.common.pl.selected = 4;
         game.common.pl.yaw = 33.0;
@@ -265,15 +267,25 @@ fn nested_guest_turns_keep_the_player_boxes_and_restore_the_outer_values() {
         game.common.pl.adv_last_inventory = 77;
         game.common.pl.death_cause = Some("host".into());
         game.common.pl.potion_effects.changes = 5;
-        let boxes = |game: &sunrise_gameplay::game::ServerGame<'_>| {
+        let in_game = |game: &sunrise_gameplay::game::ServerGame<'_>| {
             (
                 &*game.common.pl as *const sunrise_gameplay_common::game::CommonPlayer,
                 &*game.server.pl as *const sunrise_gameplay::game::server_side::ServerPlayer,
             )
         };
-        let outer = boxes(game);
+        let resting = |game: &sunrise_gameplay::game::ServerGame<'_>, conn: u32| {
+            let play = &game.server.lan.as_ref().unwrap().play[&conn];
+            (
+                &*play.common as *const sunrise_gameplay_common::game::CommonPlayer,
+                &*play.server as *const sunrise_gameplay::game::server_side::ServerPlayer,
+            )
+        };
+        let outer = in_game(game);
+        let (slot12, slot13) = (resting(game, 12), resting(game, 13));
+        assert_ne!(slot12, slot13);
+        assert_ne!(slot12, outer);
         game.as_guest(12, |game| {
-            assert_eq!(boxes(game), outer);
+            assert_eq!(in_game(game), slot12);
             assert_eq!(game.common.pl.selected, 2);
             assert_eq!(game.server.pl.lan_acting, Some(12));
             assert_ne!(game.server.pl.shield_cooldown, 7);
@@ -281,17 +293,19 @@ fn nested_guest_turns_keep_the_player_boxes_and_restore_the_outer_values() {
             assert_ne!(game.common.pl.death_cause.as_deref(), Some("host"));
             assert_ne!(game.common.pl.potion_effects.changes, 5);
             game.as_guest(13, |game| {
-                assert_eq!(boxes(game), outer);
+                assert_eq!(in_game(game), slot13);
                 assert_eq!(game.common.pl.selected, 6);
                 assert_eq!(game.server.pl.lan_acting, Some(13));
             })
             .unwrap();
-            assert_eq!(boxes(game), outer);
+            assert_eq!(in_game(game), slot12);
             assert_eq!(game.common.pl.selected, 2);
             assert_eq!(game.server.pl.lan_acting, Some(12));
         })
         .unwrap();
-        assert_eq!(boxes(game), outer);
+        assert_eq!(in_game(game), outer);
+        assert_eq!(resting(game, 12), slot12);
+        assert_eq!(resting(game, 13), slot13);
         assert_eq!(game.common.pl.selected, 4);
         assert_eq!(game.common.pl.yaw, 33.0);
         assert_eq!(game.server.pl.shield_cooldown, 7);

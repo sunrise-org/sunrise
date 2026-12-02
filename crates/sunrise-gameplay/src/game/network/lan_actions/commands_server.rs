@@ -229,13 +229,13 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let play = host.play.entry(conn).or_default();
-        if !play.suggestion_budget {
+        if !play.server.suggestion_budget {
             return;
         }
-        let Some(payload) = play.suggestion.take() else {
+        let Some(payload) = play.server.suggestion.take() else {
             return;
         };
-        play.suggestion_budget = false;
+        play.server.suggestion_budget = false;
         self.guest_suggestions(conn, &payload);
     }
     /// One guest's command as that guest, its feedback sent to them; false

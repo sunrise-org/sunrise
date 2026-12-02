@@ -186,7 +186,7 @@ pub fn guest_stats<'a>(
     game: &'a sunrise_gameplay::game::ServerGame<'_>,
     conn: u32,
 ) -> &'a sunrise_gameplay::game::stats::Stats {
-    &game.server.lan.as_ref().unwrap().play[&conn].stats
+    &game.server.lan.as_ref().unwrap().play[&conn].common.stats
 }
 
 fn assert_player_kill(game: &sunrise_gameplay::game::ServerGame<'_>, killer: &str) {

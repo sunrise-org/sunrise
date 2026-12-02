@@ -201,7 +201,7 @@ impl crate::game::ServerGame<'_> {
         n: i32,
     ) {
         let frame = &self.server.lan_displaced_players.0[depth];
-        if frame.fake {
+        if frame.boxes.server.lan_acting_fake {
             return;
         }
         namespaced(key, |key| {
@@ -211,17 +211,24 @@ impl crate::game::ServerGame<'_> {
                 n,
                 |game| {
                     let frame = &game.server.lan_displaced_players.0[depth];
-                    frame.uuid.map(|uuid| {
+                    frame.boxes.server.lan_acting_uuid.map(|uuid| {
                         (
                             uuid,
                             frame
-                                .name
+                                .boxes
+                                .server
+                                .lan_acting_name
                                 .clone()
                                 .unwrap_or_else(|| super::chat_common::PLAYER_NAME.to_owned()),
                         )
                     })
                 },
-                |game| &mut game.server.lan_displaced_players.0[depth].stats,
+                |game| {
+                    &mut game.server.lan_displaced_players.0[depth]
+                        .boxes
+                        .common
+                        .stats
+                },
             );
         });
     }
@@ -419,7 +426,7 @@ impl crate::game::ServerGame<'_> {
                     && g.dimension == level
                     && g.game_mode != sunrise_sim::lan::guest::SPECTATOR
             }) {
-                let since = host.play.get(&g.conn).map_or(0, |p| rest(&p.stats));
+                let since = host.play.get(&g.conn).map_or(0, |p| rest(&p.common.stats));
                 players.push(PhantomTarget {
                     position: Vec3::new(g.position[0], g.position[1], g.position[2]),
                     since_rest: since,

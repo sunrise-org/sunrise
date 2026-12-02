@@ -94,7 +94,8 @@ impl crate::game::ServerGame<'_> {
                         || m.station.is_open()
                         || m.merchant.is_open()
                 })
-                || play.is_some_and(|p| p.lectern.is_some() || p.mount_window.is_some())
+                || play
+                    .is_some_and(|p| p.server.lectern.is_some() || p.server.mount_window.is_some())
             {
                 return None;
             }

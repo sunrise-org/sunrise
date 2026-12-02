@@ -140,7 +140,7 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         host.hub.guests.update_all(|g| {
-            let using = host.play.get(&g.conn).and_then(GuestPlay::using);
+            let using = host.play.get(&g.conn).and_then(PlayerBoxes::using);
             let spinning = g
                 .motion
                 .as_ref()
@@ -201,7 +201,7 @@ impl crate::game::ServerGame<'_> {
         let (Some(g), Some(play)) = (host.hub.guest(conn), host.play.get(&conn)) else {
             return;
         };
-        if let Some(c) = play.swing.current {
+        if let Some(c) = play.common.swing.current {
             host.hub
                 .send_to(conn, &swing_packet(g.entity_id, c.hand, c.animation));
         }
@@ -219,12 +219,12 @@ impl crate::game::ServerGame<'_> {
             };
             let (id, at, here) = (g.entity_id, g.position, host.hub.here(g));
             let play = host.play.get_mut(&conn).expect("play");
-            let swung = std::mem::take(&mut play.swings) > 0;
-            if let (true, true, Some(c)) = (swung, here, play.swing.current) {
+            let swung = std::mem::take(&mut play.server.swings) > 0;
+            if let (true, true, Some(c)) = (swung, here, play.common.swing.current) {
                 let packet = swing_packet(id, c.hand, c.animation);
                 host.hub.broadcast_near(at, 128.0, &packet, Some(conn));
             }
-            play.swing.tick();
+            play.common.swing.tick();
         }
     }
     pub(in crate::game::server_side) fn send_captured_level_sound(

@@ -54,7 +54,7 @@ pub struct LanHost {
     /// The mods heard that everyone still here leaves with the server.
     pub players_told_left: bool,
     pub settings: LanSettings,
-    pub play: HashMap<u32, crate::game::server_side::lan_actions_server::GuestPlay>,
+    pub play: HashMap<u32, crate::game::server_side::lan_actions_server::PlayerBoxes>,
     /// Each guest's menu owners, outside `play` (`as_guest` lifts that).
     pub menus: HashMap<u32, super::lan_menus::GuestMenus>,
     /// Blocks broken this tick (their sound is a level event for the guests).
@@ -134,13 +134,13 @@ impl crate::game::ServerGame<'_> {
         else {
             return;
         };
-        if std::mem::replace(&mut play.left_game, true) {
+        if std::mem::replace(&mut play.server.left_game, true) {
             return;
         }
         let award = if mod_api::__private::listened(mod_api::HookId::PlayerStatAward) {
             self.edited_stat_award(player, name, "minecraft:custom", "minecraft:leave_game", 1)
         } else {
-            play.stats.custom("leave_game", 1);
+            play.common.stats.custom("leave_game", 1);
             return;
         };
         if let Some((ty, key, n)) = award
@@ -150,7 +150,8 @@ impl crate::game::ServerGame<'_> {
                 .as_mut()
                 .and_then(|host| host.play.get_mut(&conn))
         {
-            play.stats
+            play.common
+                .stats
                 .add(ty.strip_prefix("minecraft:").unwrap_or(&ty), &key, n);
         }
     }
@@ -278,7 +279,7 @@ impl crate::game::ServerGame<'_> {
                     "loaded": g.loaded,
                     "game_mode": g.game_mode,
                     // ItemCooldowns: the ticks the shield an axe disabled stays down.
-                    "shield_cooldown": h.play.get(&g.conn).map_or(0, |p| p.shield_cooldown),
+                    "shield_cooldown": h.play.get(&g.conn).map_or(0, |p| p.server.shield_cooldown),
                     // The item the server has this guest using: its slot and ticks.
                     "using": h.play.get(&g.conn).and_then(|p| p.using())
                         .map(|(slot, ticks)| json!({ "slot": slot, "ticks": ticks })),
@@ -757,7 +758,8 @@ impl crate::game::ServerGame<'_> {
                 continue;
             };
             if let Some(play) = host.play.get(&guest.conn) {
-                play.stats
+                play.common
+                    .stats
                     .write(&sunrise_gameplay_common::stats::player_json(
                         &self.server.world_root,
                         "stats",
@@ -795,7 +797,7 @@ impl crate::game::ServerGame<'_> {
                 .to_json(&self.common.adv.tree, sunrise_world::DATA_VERSION),
         )?;
         if let Some(play) = host.play.get(&guest.conn) {
-            write("stats", &play.stats.to_json())?;
+            write("stats", &play.common.stats.to_json())?;
         }
         Ok(())
     }
@@ -846,7 +848,7 @@ impl crate::game::ServerGame<'_> {
             ),
         );
         stats.mark_all_dirty();
-        host.play.entry(conn).or_default().stats = stats;
+        host.play.entry(conn).or_default().common.stats = stats;
     }
     /// The integrated server's owner into the world's player, for `Level::write`.
     /// Returns the owner's uuid and name when they were stored.
@@ -2732,7 +2734,12 @@ impl crate::game::ServerGame<'_> {
         }) else {
             return;
         };
-        host.play.entry(conn).or_default().portal.cooldown = cooldown;
+        host.play
+            .entry(conn)
+            .or_default()
+            .common
+            .portal_player
+            .cooldown = cooldown;
         self.refresh_parked_guest_protection(conn);
         self.native_player_load_from_file(uuid, &name, &playerdata::directory(&root));
         let Some(host) = self.server.lan.as_mut() else {

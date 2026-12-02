@@ -156,7 +156,7 @@ fn check_actor_sources(ctx: &ActorCtx<'_, '_, '_>) -> Result<(), WalkError> {
                 && let Some(play) = host.play.get(&guest.conn)
             {
                 check_hook(
-                    &play.hook,
+                    &play.common.hook,
                     guest.dimension == ctx.dim.id(),
                     Some(guest.conn),
                 )?;
@@ -379,11 +379,11 @@ fn project_recorder_actors(
             let Some(play) = host.play.get(&guest.conn) else {
                 continue;
             };
-            let Some(hook) = play.hook.as_ref() else {
+            let Some(hook) = play.common.hook.as_ref() else {
                 continue;
             };
             let record =
-                recorder_hook_record(ctx.dim, ctx.view, &play.hook, hook, Some(guest.conn));
+                recorder_hook_record(ctx.dim, ctx.view, &play.common.hook, hook, Some(guest.conn));
             let qualifiers = actor_qualifiers(
                 ctx.sources,
                 ctx.dim,
@@ -421,7 +421,7 @@ fn resolve_local_player_source<'a>(
         let Some(frame) = game.server.lan_displaced_players.0.first() else {
             return Ok(absent_actor(None));
         };
-        let Some(body) = frame.body.as_ref() else {
+        let Some(body) = frame.boxes.common.player.as_ref() else {
             return Ok(absent_actor(None));
         };
         let observed = bound_address(
@@ -439,7 +439,9 @@ fn resolve_local_player_source<'a>(
             .and_then(|identity| identity.details.known_uuid);
         if game.server.lan_guest_swaps.first().copied() != Some(frame.record_conn)
             || frame
-                .uuid
+                .boxes
+                .server
+                .lan_acting_uuid
                 .map(uuid_ints)
                 .is_some_and(|uuid| known_uuid != Some(uuid))
         {
@@ -508,7 +510,7 @@ fn resolve_guest_player_source<'a>(
         let Some(frame) = game.server.lan_displaced_players.0.get(depth) else {
             return Ok(absent_actor(info));
         };
-        let Some(body) = frame.body.as_ref() else {
+        let Some(body) = frame.boxes.common.player.as_ref() else {
             return Ok(absent_actor(info));
         };
         let observed = bound_address(
@@ -522,7 +524,7 @@ fn resolve_guest_player_source<'a>(
             body.entity_id as u32,
         );
         if game.server.lan_guest_swaps.get(depth).copied() != Some(frame.record_conn)
-            || frame.uuid != Some(guest.uuid)
+            || frame.boxes.server.lan_acting_uuid != Some(guest.uuid)
         {
             return Err(source_mismatch(member_addr, observed));
         }
@@ -573,7 +575,7 @@ fn resolve_hook_source<'a>(
                 let Some(play) = host.play.get(&conn) else {
                     return Ok(absent_actor(None));
                 };
-                &play.hook
+                &play.common.hook
             };
             (slot, expected)
         }

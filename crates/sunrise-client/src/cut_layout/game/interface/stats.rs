@@ -30,8 +30,8 @@ pub(crate) mod tests {
             guests.update(index, |g| g.position = [1000.0, 100.0, 0.0]);
             for guest in &host.hub.guests {
                 let mut play =
-                    sunrise_gameplay::game::server_side::lan_actions_server::GuestPlay::default();
-                play.stats.custom("time_since_rest", 200_000);
+                    sunrise_gameplay::game::server_side::lan_actions_server::PlayerBoxes::default();
+                play.common.stats.custom("time_since_rest", 200_000);
                 host.play.insert(guest.conn, play);
             }
             game.lv.world.random = sunrise_core::random::LevelRandom::for_level(
@@ -100,7 +100,7 @@ pub(crate) mod tests {
             let host = game.server.lan.as_mut().unwrap();
             host.play.insert(
                 12,
-                sunrise_gameplay::game::server_side::lan_actions_server::GuestPlay::default(),
+                sunrise_gameplay::game::server_side::lan_actions_server::PlayerBoxes::default(),
             );
             let save = |game: &sunrise_gameplay::game::ServerGame<'_>| {
                 game.save_stats();

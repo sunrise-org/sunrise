@@ -1415,7 +1415,7 @@ fn a_partial_mod_craft_keeps_crafting_bookkeeping_but_not_item_crafted() {
             );
             let host = game.server.lan.as_ref().unwrap();
             assert_eq!(
-                host.play[&12].stats.get("crafted", PLANKS),
+                host.play[&12].common.stats.get("crafted", PLANKS),
                 if success { 2 } else { 0 }
             );
             assert_eq!(host.hub.guests[0].advancements.has(ID, CRITERION), success);

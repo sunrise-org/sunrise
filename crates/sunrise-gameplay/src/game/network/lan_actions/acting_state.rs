@@ -127,18 +127,6 @@ impl ServerGame<'_> {
         self.server.pl.acting_input = ServerActingInput::default();
     }
 
-    #[inline(always)]
-    pub(in crate::game::server_side) fn server_replace_acting_input(
-        &mut self,
-        next: ServerActingInput,
-    ) -> ServerActingInput {
-        assert!(
-            self.is_logical_server(),
-            "server_replace_acting_input called on Client role"
-        );
-        std::mem::replace(&mut self.server.pl.acting_input, next)
-    }
-
     #[allow(dead_code)]
     #[inline(always)]
     pub(in crate::game) fn server_take_pending_guest_ui(&mut self) -> ServerPendingGuestUi {

@@ -1678,7 +1678,7 @@ impl crate::game::ServerGame<'_> {
                         && self.server.pl.lan_acting != Some(g.conn)
                         && !self.server.lan_guest_swaps.contains(&g.conn)
                 })
-                .filter_map(|g| Some((host.play.get(&g.conn)?.hook.as_ref()?, g.conn)))
+                .filter_map(|g| Some((host.play.get(&g.conn)?.common.hook.as_ref()?, g.conn)))
                 .map(|(hook, conn)| (hook, Target::Guest(conn)))
         });
         own.chain(guests)
@@ -1695,7 +1695,7 @@ impl crate::game::ServerGame<'_> {
                 .lan
                 .as_mut()
                 .and_then(|host| host.play.get_mut(&conn))
-                .and_then(|play| play.hook.as_mut()),
+                .and_then(|play| play.common.hook.as_mut()),
             Target::Player | Target::Guest(_) => self.common.pl.hook.as_mut(),
             _ => None,
         }
@@ -1754,7 +1754,7 @@ impl crate::game::ServerGame<'_> {
         } else if let Some(play) =
             caster.and_then(|conn| self.server.lan.as_mut()?.play.get_mut(&conn))
         {
-            play.hook.discard();
+            play.common.hook.discard();
         }
     }
 }
@@ -1813,7 +1813,7 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         for g in host.hub.guests.iter().filter(|g| host.hub.here(g)) {
-            if let Some(h) = host.play.get(&g.conn).and_then(|p| p.hook.as_ref()) {
+            if let Some(h) = host.play.get(&g.conn).and_then(|p| p.common.hook.as_ref()) {
                 track(h, g.entity_id, out);
             }
         }

@@ -216,7 +216,7 @@ macro_rules! server_ctx {
 /// the blocks of the level the guest arrives in.
 fn drop_hook(host: &mut LanHost, conn: u32) {
     if let Some(play) = host.play.get_mut(&conn) {
-        play.hook.discard();
+        play.common.hook.discard();
     }
 }
 
@@ -476,7 +476,8 @@ impl crate::game::ServerGame<'_> {
                 .play
                 .entry(conn)
                 .or_default()
-                .portal,
+                .common
+                .portal_player,
         )
     }
 
@@ -1538,7 +1539,12 @@ impl crate::game::ServerGame<'_> {
                 return;
             };
             if !trip.hold {
-                host.play.entry(trip.conn).or_default().portal.cooldown = 10;
+                host.play
+                    .entry(trip.conn)
+                    .or_default()
+                    .common
+                    .portal_player
+                    .cooldown = 10;
             }
             let at = position.components();
             if portal {
@@ -1770,7 +1776,12 @@ impl crate::game::ServerGame<'_> {
             if missing {
                 host.hub.missing_respawn_block(t.conn);
             }
-            host.play.entry(t.conn).or_default().portal.cooldown = PLAYER_DELAY;
+            host.play
+                .entry(t.conn)
+                .or_default()
+                .common
+                .portal_player
+                .cooldown = PLAYER_DELAY;
             if source == t.dim {
                 // ServerPlayer.teleport within a level applies the absolute destination
                 // and sends only the position packet (no Respawn or command notification).
@@ -1819,7 +1830,10 @@ impl crate::game::ServerGame<'_> {
         let guest = &host.hub.guests[i];
         let [yaw, pitch] = t.rotation.unwrap_or([guest.yaw, guest.pitch]);
         let origin = guest.position;
-        let cooldown = host.play.get(&t.conn).map_or(0, |p| p.portal.cooldown);
+        let cooldown = host
+            .play
+            .get(&t.conn)
+            .map_or(0, |p| p.common.portal_player.cooldown);
         let mut change = host
             .hub
             .begin_level_change(i, t.at, yaw, Some(pitch), cooldown, &ctx);

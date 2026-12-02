@@ -330,7 +330,7 @@ impl ServerGame<'_> {
                 return;
             };
             if let Some(host) = game.server.lan.as_mut() {
-                host.play.entry(conn).or_default().lectern = Some(GuestLectern {
+                host.play.entry(conn).or_default().server.lectern = Some(GuestLectern {
                     window,
                     state: 0,
                     key,
@@ -351,7 +351,7 @@ impl ServerGame<'_> {
             .lan
             .as_ref()
             .and_then(|host| host.play.get(&conn))
-            .and_then(|p| p.lectern.as_ref())
+            .and_then(|p| p.server.lectern.as_ref())
             .map(|gl| (gl.key, gl.window, &gl.sent))
         else {
             return;
@@ -372,7 +372,10 @@ impl ServerGame<'_> {
         let now = Some((book.clone(), page));
         if let Some(host) = self.server.lan.as_mut()
             && let Some(gi) = host.hub.guests.connection_index(conn)
-            && let Some(gl) = host.play.get_mut(&conn).and_then(|p| p.lectern.as_mut())
+            && let Some(gl) = host
+                .play
+                .get_mut(&conn)
+                .and_then(|p| p.server.lectern.as_mut())
         {
             gl.sent = now;
             gl.state = (gl.state + 1) & 0x7FFF;
@@ -415,7 +418,7 @@ impl ServerGame<'_> {
             .lan
             .as_ref()
             .and_then(|host| host.play.get(&conn))
-            .and_then(|p| p.lectern.as_ref())
+            .and_then(|p| p.server.lectern.as_ref())
             .filter(|l| l.window == window)
             .map(|l| (l.key, l.drag.clone()))
         else {
@@ -456,7 +459,7 @@ impl ServerGame<'_> {
                     .lan
                     .as_mut()
                     .and_then(|host| host.play.get_mut(&conn))
-                    .and_then(|p| p.lectern.as_mut())
+                    .and_then(|p| p.server.lectern.as_mut())
                 {
                     gl.drag = menu.quick_craft_state();
                 }
@@ -989,10 +992,11 @@ impl ServerGame<'_> {
         let Some(host) = self.server.lan.as_mut() else {
             return false;
         };
-        let lectern = host
-            .play
-            .get_mut(&conn)
-            .and_then(|p| p.lectern.take_if(|l| window.is_none_or(|w| l.window == w)));
+        let lectern = host.play.get_mut(&conn).and_then(|p| {
+            p.server
+                .lectern
+                .take_if(|l| window.is_none_or(|w| l.window == w))
+        });
         if let Some(lectern) = lectern {
             // AbstractContainerMenu.removed: the carried stack goes back.
             if let Some(gi) = host.hub.guests.connection_index(conn)
@@ -1214,7 +1218,7 @@ impl ServerGame<'_> {
         let Some((window, key)) = host
             .play
             .get(&conn)
-            .and_then(|p| p.lectern.as_ref())
+            .and_then(|p| p.server.lectern.as_ref())
             .map(|l| (l.window, l.key))
         else {
             return;

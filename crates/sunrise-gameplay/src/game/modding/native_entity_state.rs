@@ -253,7 +253,7 @@ impl crate::game::ServerGame<'_> {
             Target::Player => return Some(self.common.pl.portal_player.cooldown),
             Target::Guest(conn) => {
                 let play = self.server.lan.as_ref()?.play.get(&conn);
-                return Some(play.map_or(0, |p| p.portal.cooldown));
+                return Some(play.map_or(0, |p| p.common.portal_player.cooldown));
             }
             Target::Falling(id) => {
                 return Some(

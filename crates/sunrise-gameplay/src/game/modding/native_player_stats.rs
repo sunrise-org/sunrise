@@ -24,7 +24,7 @@ impl crate::game::ServerGame<'_> {
                     .as_ref()?
                     .play
                     .get(&g.conn)
-                    .map(|p| &p.stats),
+                    .map(|p| &p.common.stats),
             ),
             Some(PlayerRead::Acting { .. }) => Some(Some(&self.common.pl.stats)),
             None => {
@@ -38,7 +38,8 @@ impl crate::game::ServerGame<'_> {
                     return None;
                 };
                 let frame = &self.server.lan_displaced_players.0[depth];
-                (frame.uuid == Some(player.uuid())).then_some(Some(&frame.stats))
+                (frame.boxes.server.lan_acting_uuid == Some(player.uuid()))
+                    .then_some(Some(&frame.boxes.common.stats))
             }
         }
     }
@@ -83,7 +84,9 @@ impl crate::game::ServerGame<'_> {
                     return None;
                 };
                 let frame = &self.server.lan_displaced_players.0[depth];
-                if frame.uuid != Some(player.uuid()) || !frame.adv_loaded {
+                if frame.boxes.server.lan_acting_uuid != Some(player.uuid())
+                    || !frame.boxes.common.adv_loaded
+                {
                     return None;
                 }
                 Some(

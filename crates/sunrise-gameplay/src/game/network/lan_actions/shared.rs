@@ -2,7 +2,7 @@
 use sunrise_gameplay_common::game::Mining;
 
 #[cfg(any(test, feature = "test-support"))]
-impl crate::game::server_side::lan_actions_server::GuestPlay {
+impl crate::game::server_side::lan_actions_server::PlayerBoxes {
     #[cfg(any(test, feature = "test-support"))]
     pub fn arm_mining_for_test(
         &mut self,
@@ -10,16 +10,16 @@ impl crate::game::server_side::lan_actions_server::GuestPlay {
         start: u64,
         delayed: Option<([i32; 3], u64)>,
     ) {
-        self.digging = Some((pos, [0, 1, 0]));
-        self.dig_start = start;
-        self.mining = Some(Mining {
+        self.server.digging = Some((pos, [0, 1, 0]));
+        self.server.dig_start = start;
+        self.common.mining = Some(Mining {
             pos,
             progress: 0.0,
             per_tick: 0.0,
             ticks: 1,
         });
-        self.delayed = delayed;
-        self.last_progress = -1;
+        self.server.delayed = delayed;
+        self.server.last_progress = -1;
     }
 }
 
@@ -876,24 +876,22 @@ pub mod tests {
     /// block or new body inherits the clock.
     #[test]
     fn a_stop_after_a_fall_is_measured_from_the_starts_clock() {
-        use crate::game::server_side::lan_actions_server::{GuestPlay, StopDig, stop_dig};
+        use crate::game::server_side::lan_actions_server::{PlayerBoxes, StopDig, stop_dig};
         use sunrise_gameplay_common::game::Mining;
         let pos = [12, 70, -5];
-        let mut play = GuestPlay {
-            digging: Some((pos, [0, 1, 0])),
-            mining: Some(Mining {
-                pos,
-                progress: 0.5,
-                per_tick: 0.0,
-                ticks: 8,
-            }),
-            destroy_pos: Some(pos),
-            dig_start: 1000,
-            ..GuestPlay::default()
-        };
+        let mut play = PlayerBoxes::default();
+        play.server.digging = Some((pos, [0, 1, 0]));
+        play.common.mining = Some(Mining {
+            pos,
+            progress: 0.5,
+            per_tick: 0.0,
+            ticks: 8,
+        });
+        play.server.destroy_pos = Some(pos);
+        play.server.dig_start = 1000;
         // The landing: the dig the button held is gone, the clock the START set is not.
         play.dig_ended();
-        assert!(play.digging.is_none() && play.mining.is_none());
+        assert!(play.server.digging.is_none() && play.common.mining.is_none());
         // 13 ticks of 0.05: 65 % of the dig, so the server finishes it from tick 1000 itself.
         assert_eq!(
             stop_dig(&play, pos, false, 1012, 0.05),
@@ -908,7 +906,7 @@ pub mod tests {
         );
         assert_eq!(stop_dig(&play, pos, true, 1015, 0.05), StopDig::Gone);
         // A respawn's new ServerPlayerGameMode starts from no clock at all.
-        play.destroy_pos = None;
+        play.server.destroy_pos = None;
         assert_eq!(stop_dig(&play, pos, false, 1015, 0.05), StopDig::Other);
     }
 
@@ -1299,7 +1297,7 @@ pub(in crate::game) mod pickup_xp_tests {
                 let state = surviving.map(|o| (o.value, o.count));
                 let host = game.server.lan.as_ref().unwrap();
                 let xp = host.hub.guests[0].xp_total;
-                let delay = host.play.get(&1).map_or(0, |p| p.xp_delay);
+                let delay = host.play.get(&1).map_or(0, |p| p.server.xp_delay);
                 out = (state, xp, delay, saved);
             });
         });
@@ -1524,19 +1522,28 @@ pub(in crate::game) mod pickup_xp_tests {
                 game.guest_orbs(0);
                 assert_eq!(calls.load(Ordering::Relaxed), 1);
                 assert_eq!(game.server.lan.as_ref().unwrap().hub.guests[0].xp_total, 7);
-                assert_eq!(game.server.lan.as_ref().unwrap().play[&1].xp_delay, 2);
+                assert_eq!(
+                    game.server.lan.as_ref().unwrap().play[&1].server.xp_delay,
+                    2
+                );
 
                 // Tick while delayed: takeXpDelay drops 2 -> 1 and pickup_xp does not fire.
                 game.guest_orbs(0);
                 assert_eq!(calls.load(Ordering::Relaxed), 1);
                 assert_eq!(game.server.lan.as_ref().unwrap().hub.guests[0].xp_total, 7);
-                assert_eq!(game.server.lan.as_ref().unwrap().play[&1].xp_delay, 1);
+                assert_eq!(
+                    game.server.lan.as_ref().unwrap().play[&1].server.xp_delay,
+                    1
+                );
 
                 // Next tick: takeXpDelay drops 1 -> 0, pickup_xp fires and takes the last orb.
                 game.guest_orbs(0);
                 assert_eq!(calls.load(Ordering::Relaxed), 2);
                 assert_eq!(game.server.lan.as_ref().unwrap().hub.guests[0].xp_total, 14);
-                assert_eq!(game.server.lan.as_ref().unwrap().play[&1].xp_delay, 2);
+                assert_eq!(
+                    game.server.lan.as_ref().unwrap().play[&1].server.xp_delay,
+                    2
+                );
                 assert!(game.lv.entities.orbs.is_empty());
             });
         });

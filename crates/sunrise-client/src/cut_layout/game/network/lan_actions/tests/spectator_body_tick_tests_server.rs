@@ -115,6 +115,7 @@ fn pre_teleport_to_unloaded_edge_keeps_the_resolved_body_tick() {
                     .play
                     .entry(1)
                     .or_default()
+                    .common
                     .cooldowns
                     .add("minecraft:ender_pearl".into(), 5);
                 game.tick_guests();

@@ -161,14 +161,6 @@ pub fn area_effect_cloud_to_nbt(c: &Breath, uuid: [i32; 4], raw: Option<&Tag>) -
     tag
 }
 
-/// What a player's body was last given for its effects and enchantments:
-/// a guest keeps their own while the host's are in `PotionState`.
-#[derive(Default)]
-pub struct BodyPotions {
-    pub protection_for: Option<(u64, Vec<Option<ItemStack>>)>,
-    pub enchant_modifiers: Vec<(String, String, f64, String)>,
-}
-
 /// Effects, thrown potions and the cached armor and enchantment modifiers.
 #[derive(Default)]
 pub struct PotionState {

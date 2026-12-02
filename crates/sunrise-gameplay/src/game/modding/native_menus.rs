@@ -539,14 +539,14 @@ pub fn open_menu_of(host: &LanHost, conn: u32) -> Option<(i32, &str, Option<[i32
             sunrise_gameplay_common::game::lan_station_data::menu_of(st.kind)?.0,
             Some(st.pos),
         )
-    } else if let Some(l) = play.and_then(|p| p.lectern.as_ref()) {
+    } else if let Some(l) = play.and_then(|p| p.server.lectern.as_ref()) {
         (
             l.window,
             "minecraft:lectern",
             Some([l.key.0, l.key.1, l.key.2]),
         )
     } else {
-        let m = play.and_then(|p| p.mount_window.as_ref())?;
+        let m = play.and_then(|p| p.server.mount_window.as_ref())?;
         (m.window, MOUNT_MENU, None)
     };
     Some((window, menu, pos))

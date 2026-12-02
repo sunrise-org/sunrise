@@ -409,7 +409,9 @@ impl ServerGame<'_> {
             }
             Some(CombatPlayer::Displaced(depth, _)) => {
                 return self.server.lan_displaced_players.0[depth]
-                    .body
+                    .boxes
+                    .common
+                    .player
                     .as_mut()
                     .map(|p| effect(&mut p.random));
             }

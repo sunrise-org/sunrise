@@ -9,7 +9,7 @@ use sunrise_core::{
 use sunrise_gameplay::particle_options::custom_particle_options;
 use sunrise_gameplay_common::game::dragon_common::Breath;
 use sunrise_gameplay_common::game::potions_common::{
-    BodyPotions, CloudParticle, CloudSettings, PotionCloud, PotionState, Victim,
+    CloudParticle, CloudSettings, PotionCloud, PotionState, Victim,
 };
 use sunrise_sim::health::{Attack, DirectEntity};
 use {
@@ -2673,21 +2673,6 @@ pub(in crate::game) fn sound_on_added(effect: &str) -> Option<&'static str> {
         "raid_omen" => Some("minecraft:event.mob_effect.raid_omen"),
         _ => None,
     }
-}
-
-/// Trade the player's own state (effects and what their body was given)
-/// with a guest's, around `as_guest`. Potions in flight stay.
-pub(in crate::game) fn swap_player(
-    player: &mut sunrise_gameplay_common::game::CommonPlayer,
-    effects: &mut PlayerEffects,
-    body: &mut BodyPotions,
-) {
-    std::mem::swap(&mut player.potion_effects, effects);
-    std::mem::swap(&mut player.potion_protection_for, &mut body.protection_for);
-    std::mem::swap(
-        &mut player.potion_enchant_modifiers,
-        &mut body.enchant_modifiers,
-    );
 }
 
 /// Their entity ids, for a server to number them.

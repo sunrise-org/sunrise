@@ -179,18 +179,21 @@ mod connected_statistics_save_tests {
         let path = stats::player_json(&dir, "stats", [0, 0, 0, 1]);
         assert!(!path.exists());
         let play = host.play.entry(1).or_default();
-        play.stats.loaded = true;
+        play.common.stats.loaded = true;
         if stale {
-            play.stats.add("used", "minecraft:diamond_sword", 4);
-            play.stats.write(&path);
+            play.common.stats.add("used", "minecraft:diamond_sword", 4);
+            play.common.stats.write(&path);
         }
-        play.stats.add("used", "minecraft:diamond_sword", 1);
+        play.common.stats.add("used", "minecraft:diamond_sword", 1);
         let expected = if stale { 5 } else { 1 };
         // Packet dirty state is not the file's authority: a stats response can
         // consume it before the connected player's next server save.
-        assert!(!play.stats.take_dirty().is_empty());
-        assert_eq!(play.stats.get("used", "minecraft:diamond_sword"), expected);
-        assert!(play.stats.take_dirty().is_empty());
+        assert!(!play.common.stats.take_dirty().is_empty());
+        assert_eq!(
+            play.common.stats.get("used", "minecraft:diamond_sword"),
+            expected
+        );
+        assert!(play.common.stats.take_dirty().is_empty());
         for command in ["save-all", "save-all flush"] {
             game.server.chat_capture = Some(Vec::new());
             // Match dedicated registration without changing the process-wide
@@ -211,7 +214,10 @@ mod connected_statistics_save_tests {
             let host = game.server.lan.as_ref().unwrap();
             assert_eq!(host.hub.guests.len(), 1, "saved while still connected");
             assert_eq!(
-                host.play[&1].stats.get("used", "minecraft:diamond_sword"),
+                host.play[&1]
+                    .common
+                    .stats
+                    .get("used", "minecraft:diamond_sword"),
                 expected
             );
             let raw = fs::read_to_string(&path)
@@ -262,6 +268,7 @@ mod connected_statistics_save_exclusion_tests {
         host.play
             .entry(1)
             .or_default()
+            .common
             .stats
             .add("used", "minecraft:diamond_sword", 1);
         host.hub.guests.update(0, |guest| guest.placed = false);
@@ -298,7 +305,10 @@ mod connected_statistics_save_exclusion_tests {
         game.save_game_metadata().unwrap();
         assert!(!path.exists(), "no hub: no substituted record");
         assert_eq!(
-            host.play[&1].stats.get("used", "minecraft:diamond_sword"),
+            host.play[&1]
+                .common
+                .stats
+                .get("used", "minecraft:diamond_sword"),
             1
         );
     }

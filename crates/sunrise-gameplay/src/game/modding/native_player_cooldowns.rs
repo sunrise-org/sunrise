@@ -28,7 +28,7 @@ impl ServerGame<'_> {
                     .as_ref()?
                     .play
                     .get(&g.conn)
-                    .map_or(&EMPTY, |p| &p.cooldowns),
+                    .map_or(&EMPTY, |p| &p.common.cooldowns),
             ),
         }
     }
@@ -92,7 +92,7 @@ impl ServerGame<'_> {
                     .as_ref()?
                     .play
                     .get(&g.conn)
-                    .map_or(0, |p| p.xp_delay),
+                    .map_or(0, |p| p.server.xp_delay),
             ),
         }
     }

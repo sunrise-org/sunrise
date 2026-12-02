@@ -113,6 +113,7 @@ fn guest_ticks_before_player_loaded_and_after_its_timeout() {
             host.play
                 .entry(1)
                 .or_default()
+                .common
                 .cooldowns
                 .add("minecraft:ender_pearl".into(), 3);
 
@@ -175,6 +176,7 @@ fn guest_tick_brackets_sleep_cooldowns_pickups_and_death() {
             host.play
                 .entry(1)
                 .or_default()
+                .common
                 .cooldowns
                 .add("minecraft:ender_pearl".into(), 3);
             let diamond = ItemStack::new("minecraft:diamond", 2);

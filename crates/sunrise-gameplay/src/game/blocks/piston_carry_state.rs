@@ -68,7 +68,7 @@ impl ServerGame<'_> {
                                             .as_ref()
                                             .is_some_and(|s| s.pos == [from.0, from.1, from.2])
                                     }) || h.play.get(&g.conn).is_some_and(|p| {
-                                        p.lectern.as_ref().is_some_and(|l| l.key == from)
+                                        p.server.lectern.as_ref().is_some_and(|l| l.key == from)
                                     })
                                 })
                                 .map(|g| g.conn)

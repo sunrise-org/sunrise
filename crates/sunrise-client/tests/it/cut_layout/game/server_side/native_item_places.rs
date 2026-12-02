@@ -2323,6 +2323,7 @@ pub(crate) mod tests {
                     .play
                     .get(&conn)
                     .unwrap()
+                    .common
                     .stats
                     .get("crafted", "minecraft:filled_map"),
                 0
@@ -2353,6 +2354,7 @@ pub(crate) mod tests {
                     .play
                     .get(&conn)
                     .unwrap()
+                    .common
                     .stats
                     .get("crafted", "minecraft:filled_map"),
                 3
@@ -2384,6 +2386,7 @@ pub(crate) mod tests {
                     .play
                     .get(&conn)
                     .unwrap()
+                    .common
                     .stats
                     .get("crafted", "minecraft:stick"),
                 2
@@ -2726,6 +2729,7 @@ pub(crate) mod tests {
             assert_eq!(game.map(source).unwrap().scale, 1);
             assert_eq!(
                 game.server.lan.as_ref().unwrap().play[&12]
+                    .common
                     .stats
                     .get("crafted", "minecraft:filled_map"),
                 3
@@ -2761,7 +2765,9 @@ pub(crate) mod tests {
                 .unwrap()
                 .play
                 .get(&12)
-                .map_or(0, |play| play.stats.get("crafted", "minecraft:filled_map"));
+                .map_or(0, |play| {
+                    play.common.stats.get("crafted", "minecraft:filled_map")
+                });
             assert_eq!(crafted, 0);
         });
     }
@@ -2827,6 +2833,7 @@ pub(crate) mod tests {
                 assert_eq!(game.peek_map_id(), source + 1);
                 assert_eq!(
                     game.server.lan.as_ref().unwrap().play[&12]
+                        .common
                         .stats
                         .get("crafted", "minecraft:filled_map"),
                     0
@@ -2864,7 +2871,9 @@ pub(crate) mod tests {
                 .unwrap()
                 .play
                 .get(&12)
-                .map_or(0, |play| play.stats.get("crafted", "minecraft:filled_map"));
+                .map_or(0, |play| {
+                    play.common.stats.get("crafted", "minecraft:filled_map")
+                });
             assert_eq!(crafted, 0);
             assert!(receive.try_recv().is_err());
         });

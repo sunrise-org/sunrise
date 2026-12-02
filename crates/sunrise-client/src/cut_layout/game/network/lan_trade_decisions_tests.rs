@@ -1159,6 +1159,7 @@ pub(crate) fn dirt(game: &sunrise_gameplay::game::ServerGame<'_>) -> u32 {
 }
 pub(crate) fn stat(game: &sunrise_gameplay::game::ServerGame<'_>) -> i32 {
     game.server.lan.as_ref().unwrap().play[&12]
+        .common
         .stats
         .values
         .get("minecraft:custom")

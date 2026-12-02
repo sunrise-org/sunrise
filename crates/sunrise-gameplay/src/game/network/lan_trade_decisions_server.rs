@@ -451,7 +451,7 @@ pub(in crate::game) fn rollback_trade_journal(
                 .merchant
                 .restore(Some(merchant));
             if let Some(stats) = stats {
-                host.play.entry(conn).or_default().stats = stats;
+                host.play.entry(conn).or_default().common.stats = stats;
             }
             if let Some(gi) = host.hub.guests.iter().position(|g| g.conn == conn) {
                 host.hub.guests.update(gi, |g| {

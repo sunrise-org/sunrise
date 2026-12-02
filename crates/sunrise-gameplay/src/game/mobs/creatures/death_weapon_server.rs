@@ -116,7 +116,7 @@ impl crate::game::ServerGame<'_> {
                 self.command_guest(frame.record_conn).and_then(|guest| {
                     crate::game::native_living_refs::player_slot(
                         &guest.inventory,
-                        frame.selected,
+                        frame.boxes.common.selected,
                         &guest.armor,
                         &guest.offhand,
                         &guest.equipment,

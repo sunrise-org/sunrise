@@ -44,13 +44,6 @@ pub(in crate::game) struct Tables {
     pub(in crate::game) climbable: Vec<bool>,
     pub(in crate::game) redstone_ore: Vec<bool>,
 }
-#[derive(Default)]
-pub(in crate::game) struct PlayerEvents {
-    pub(in crate::game) steps: Option<Steps>,
-    pub(in crate::game) last_health: Option<f32>,
-    pub(in crate::game) mount: Option<(u32, [f64; 3])>,
-}
-
 /// Per-level sculk state exchanged on level swap.
 #[derive(Default)]
 pub struct SculkLevelState {
@@ -105,18 +98,16 @@ pub(in crate::game) struct MobSlots {
 }
 
 impl SculkState {
-    pub(in crate::game::server_side) fn swap_player(
+    /// The table's player entry goes into `from_table`, the entry in `into_table` takes its place.
+    pub(in crate::game::server_side) fn exchange_player_mount(
         &mut self,
-        pl: &mut crate::game::server_side::ServerPlayer,
-        other: &mut PlayerEvents,
+        into_table: &mut Option<(u32, [f64; 3])>,
+        from_table: &mut Option<(u32, [f64; 3])>,
     ) {
-        std::mem::swap(&mut pl.sculk_steps, &mut other.steps);
-        let mount = self.mounts.remove(&Who::Player);
-        if let Some(guest) = other.mount.take() {
-            self.mounts.insert(Who::Player, guest);
+        *from_table = self.mounts.remove(&Who::Player);
+        if let Some(entry) = into_table.take() {
+            self.mounts.insert(Who::Player, entry);
         }
-        other.mount = mount;
-        std::mem::swap(&mut pl.sculk_last_health, &mut other.last_health);
     }
 
     /// A state and the level half that used to sit between its `tables` and `known_revision`,

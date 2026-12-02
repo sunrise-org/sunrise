@@ -83,13 +83,18 @@ mod tests {
                 assert_eq!(serde_json::from_str::<Value>(&before).unwrap(), empty);
 
                 let host = game.server.lan.as_mut().unwrap();
-                let stats = &mut host.play.get_mut(&12).unwrap().stats;
+                let stats = &mut host.play.get_mut(&12).unwrap().common.stats;
                 stats.add("mined", "minecraft:stone", 6);
                 stats.custom("jump", 3);
                 stats.custom("deaths", 2);
                 stats.events.clear();
                 stats.take_dirty();
-                host.play.entry(13).or_default().stats.custom("jump", 17);
+                host.play
+                    .entry(13)
+                    .or_default()
+                    .common
+                    .stats
+                    .custom("jump", 17);
                 let other_before = other.statistics(game).unwrap();
                 let board = &mut game.score.board;
                 for (name, criteria, score) in [
@@ -281,8 +286,8 @@ mod tests {
             let host = game.server.lan.as_mut().unwrap();
             host.hub.guests.push(guest);
             let mut play =
-                sunrise_gameplay::game::server_side::lan_actions_server::GuestPlay::default();
-            play.stats.add("custom", "minecraft:jump", 7);
+                sunrise_gameplay::game::server_side::lan_actions_server::PlayerBoxes::default();
+            play.common.stats.add("custom", "minecraft:jump", 7);
             host.play.insert(1, play);
             game.pl.stats.add("custom", "minecraft:jump", 3);
 
