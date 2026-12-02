@@ -30,7 +30,7 @@ pub(in crate::game) fn leave_fullscreen_after(
 }
 
 #[cfg(feature = "client")]
-pub fn run_event_loop(lp: &mut crate::game::ClientTurn, mut game: crate::game::ClientGame<'_>) -> Result<()> {
+pub fn run_event_loop(mut game: crate::game::ClientGame<'_>) -> Result<()> {
     // Minecraft.onGameLoadFinished: a start that made it this far is clean.
     if is_client_start(&game.options) && game.options.headless {
         game.client.settings.file.set(
@@ -42,29 +42,34 @@ pub fn run_event_loop(lp: &mut crate::game::ClientTurn, mut game: crate::game::C
             .save(&sunrise_gameplay_common::game::options_path());
     }
     if game.options.headless {
-        // No display to open winit's loop on: the game's own loop.
-        game.run_headless(lp);
-        // narrator::start ran for it too (options.txt's narrator setting).
-        narrator::stop();
-        let result = write_report(lp, &game).and_then(|()| game.error.take().map_or(Ok(()), Err));
-        if is_client_start(&game.options) {
-            game.native_client_stopped(lp);
-            game.native_game_shutting_down(lp);
-        }
-        return result;
+        return game.with_here(|game, lp| {
+            // No display to open winit's loop on: the game's own loop.
+            game.run_headless(lp);
+            // narrator::start ran for it too (options.txt's narrator setting).
+            narrator::stop();
+            let result =
+                write_report(lp, game).and_then(|()| game.error.take().map_or(Ok(()), Err));
+            if is_client_start(&game.options) {
+                game.native_client_stopped(lp);
+                game.native_game_shutting_down(lp);
+            }
+            result
+        });
     }
     let result = EventLoop::new()?.run_app(&mut game);
     narrator::stop();
     leave_fullscreen_after(&result, &mut game.client.settings);
-    let result = result
-        .map_err(Into::into)
-        .and_then(|()| write_report(lp, &game))
-        .and_then(|()| game.error.take().map_or(Ok(()), Err));
-    if is_client_start(&game.options) {
-        game.native_client_stopped(lp);
-        game.native_game_shutting_down(lp);
-    }
-    result
+    game.with_here(|game, lp| {
+        let result = result
+            .map_err(Into::into)
+            .and_then(|()| write_report(lp, game))
+            .and_then(|()| game.error.take().map_or(Ok(()), Err));
+        if is_client_start(&game.options) {
+            game.native_client_stopped(lp);
+            game.native_game_shutting_down(lp);
+        }
+        result
+    })
 }
 
 /// The loading screen's state while the worker loads the resources.

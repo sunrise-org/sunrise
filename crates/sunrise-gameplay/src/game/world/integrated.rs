@@ -894,7 +894,7 @@ impl crate::game::ServerGame<'_> {
 
 /// The server thread: a game of its own over the shared resources.
 #[expect(clippy::too_many_arguments)]
-pub fn serve_with_ticket_activation(lp: &mut crate::game::server_side::ServerTurn, 
+pub fn serve_with_ticket_activation(
     res: &Arc<Resources>,
     pack: PackResources,
     options: Options,
@@ -906,7 +906,7 @@ pub fn serve_with_ticket_activation(lp: &mut crate::game::server_side::ServerTur
     profile_resolver: ProfileResolverFactory,
     ticket_activation: &'static mod_api::__private::game::TicketActivation,
 ) -> Result<()> {
-    serve_inner(lp, 
+    serve_inner(
         res,
         pack,
         options,
@@ -948,7 +948,7 @@ pub fn serve(
 }
 
 #[expect(clippy::too_many_arguments)]
-fn serve_inner(lp: &mut crate::game::server_side::ServerTurn, 
+fn serve_inner(
     res: &Arc<Resources>,
     pack: PackResources,
     options: Options,
@@ -1000,7 +1000,7 @@ fn serve_inner(lp: &mut crate::game::server_side::ServerTurn,
         }
     };
     server.server.ticket_activation = ticket_activation;
-    server.run_integrated(lp, launch, flags, tasks, ready, opening)
+    server.with_turn(|server, lp| server.run_integrated(lp, launch, flags, tasks, ready, opening))
 }
 
 /// What `serve` starts beside the server's own Game.

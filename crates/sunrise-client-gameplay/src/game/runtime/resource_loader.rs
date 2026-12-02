@@ -561,7 +561,7 @@ pub(in crate::game) fn write_report(lp: &crate::game::ClientTurn, game: &crate::
 /// The ordinary launch: load the resources on a worker while the window shows
 /// the loading screen, then swap in the game on the main thread.
 #[cfg(feature = "client")]
-pub fn run_loading(lp: &mut crate::game::ClientTurn, 
+pub fn run_loading(
     options: Options,
     settings: Settings,
     vanilla_root: PathBuf,
@@ -625,7 +625,7 @@ pub fn run_loading(lp: &mut crate::game::ClientTurn,
     result?;
     match app {
         App::Ready(mut game) => {
-            write_report(lp, &game)?;
+            game.with_here(|game, lp| write_report(lp, game))?;
             if let Some(e) = game.error.take() {
                 return Err(e);
             }
