@@ -195,6 +195,10 @@ impl crate::game::ServerGame<'_> {
                     None,
                     Some(|hook| Some(hook.uuid)),
                 );
+                // A guest suspended in a turn has its hook on loan, as its entry left it.
+                if self.server.lan_guest_swaps.contains(&conn) {
+                    play.common.hook.begin_loan();
+                }
             }
         }
     }

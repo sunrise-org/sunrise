@@ -1081,7 +1081,9 @@ fn raw_storage_census(
     // Guest fishing hooks in `lan.play[conn].hook`.
     if let Some(host) = game.server.lan.as_ref() {
         for (&conn, play) in &host.play {
-            if game.server.pl.lan_acting == Some(conn) {
+            if game.server.pl.lan_acting == Some(conn)
+                || game.server.lan_guest_swaps.contains(&conn)
+            {
                 continue;
             }
             if let Some(hook) = play.common.hook.as_ref()
@@ -2702,6 +2704,23 @@ fn policy_routes_match_production_predicates_across_subtypes_and_states() {
                     assert_eq!(hook.availability, MembershipAvailability::Taken);
                     assert_eq!(hook.member.state, MembershipState::ActorOwned);
                 }
+                // A residency reset in the middle of the nested turn keeps both hooks on loan.
+                game.reset_entity_residency();
+                let rows = project_membership_sources(
+                    game,
+                    Dim::Overworld,
+                    ProjectionMode::Walk,
+                    &mut scratch,
+                    &mut |_, _| {},
+                )
+                .unwrap();
+                // The host's own hook, in the spare boxes, is not rebound by a reset (as before).
+                let hook = rows
+                    .iter()
+                    .find(|row| row.member.id == NonZeroU32::new(hook_a))
+                    .unwrap();
+                assert_eq!(hook.availability, MembershipAvailability::Taken);
+                assert_eq!(hook.member.state, MembershipState::ActorOwned);
             })
             .unwrap();
         })
