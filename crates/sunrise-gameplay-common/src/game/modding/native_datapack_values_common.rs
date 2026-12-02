@@ -636,7 +636,7 @@ pub struct DatapackReadWorld<'a, 'g, G: DatapackValuesSide<'g>> {
     dimension: LevelDimension,
     sea_level: i32,
     _marker: std::marker::PhantomData<&'g ()>,
-    pub lp: &'a crate::game::CommonTurn,
+    pub lp: &'a crate::game::Turn<G::TurnSide>,
 }
 
 impl<'g, G: DatapackValuesSide<'g>> FeatureWorld for DatapackReadWorld<'_, 'g, G> {
@@ -698,7 +698,7 @@ impl<'g, G: DatapackValuesSide<'g>> PlacementContext for DatapackReadWorld<'_, '
 
     fn unobstructed_block(&mut self, position: [i32; 3]) -> Result<bool, PlacementQueryError> {
         self.game
-            .is_datapack_block_unobstructed(self.level, self.world, position)
+            .is_datapack_block_unobstructed(self.lp, self.level, self.world, position)
     }
 
     fn biome_identity(&mut self, position: [i32; 3]) -> Result<BiomeId, PlacementQueryError> {
@@ -796,7 +796,8 @@ pub trait GameDatapackValues<'g>: DatapackValuesSide<'g> {
             block_tags,
             dimension,
             sea_level,
-            _marker: std::marker::PhantomData, lp: &lp.common
+            _marker: std::marker::PhantomData,
+            lp,
         })
     }
 

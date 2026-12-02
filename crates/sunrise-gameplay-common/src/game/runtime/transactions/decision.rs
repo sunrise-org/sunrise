@@ -437,13 +437,13 @@ struct ActionGuard<'a, H: ActionHost> {
     host: &'a mut H,
     savepoint: TransactionFrame,
     closed: bool,
-    pub lp: &'a mut crate::game::CommonTurn,
+    lp: &'a mut H::Turn,
 }
 
 impl<H: ActionHost> Drop for ActionGuard<'_, H> {
     fn drop(&mut self) {
         if !self.closed {
-            self.host.close_action(self.lp, self.savepoint, false);
+            self.host.close_action(&mut *self.lp, self.savepoint, false);
         }
     }
 }
@@ -472,12 +472,12 @@ pub fn run<H: ActionHost, T: ActionTarget<H>>(lp: &mut H::Turn,
         }
     }
     let savepoint = host.open_action(lp, menu.id());
-    let guard = ActionGuard {
+    let mut guard = ActionGuard {
         host,
         savepoint,
-        closed: false, lp: &mut lp.common
+        closed: false,
+        lp,
     };
-    let mut guard = guard;
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let reads = match menu.capture(guard.host) {
             Ok(reads) => reads,
@@ -502,21 +502,21 @@ pub fn run<H: ActionHost, T: ActionTarget<H>>(lp: &mut H::Turn,
             return Outcome::Canceled;
         }
         // First validation happens before dispatch.
-        if let Err(outcome) = token.0.validate(lp, guard.host) {
+        if let Err(outcome) = token.0.validate(&*guard.lp, guard.host) {
             return outcome;
         }
         guard.host.dispatched();
         let failures = mod_api::runtime::isolated_failures();
-        let reply = fire(guard.host, lp);
+        let reply = fire(guard.host, &mut *guard.lp);
         if mod_api::runtime::isolated_failures() != failures {
             return Outcome::ListenerFailed;
         }
-        apply(lp, guard.host, token, reply)
+        apply(&mut *guard.lp, guard.host, token, reply)
     }))
     .unwrap_or(Outcome::ListenerFailed);
     guard
         .host
-        .close_action(&mut lp.common, savepoint, outcome == Outcome::Applied);
+        .close_action(&mut *guard.lp, savepoint, outcome == Outcome::Applied);
     guard.closed = true;
     Ok(outcome)
 }

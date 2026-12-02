@@ -35,7 +35,7 @@ impl crate::game::ServerGame<'_> {
             .collect()
     }
     fn select_contents_item(
-        &mut self,
+        &mut self, lp: &mut crate::game::server_side::ServerTurn,
         candidate: &SlotCandidate,
         selected: &mut usize,
         stack: Option<&ItemStack>,
@@ -48,7 +48,7 @@ impl crate::game::ServerGame<'_> {
         if !candidate
             .filters
             .iter()
-            .all(|f| self.loot_item_filter(f, stack.unwrap_or(&air)))
+            .all(|f| self.loot_item_filter(lp, f, stack.unwrap_or(&air)))
         {
             return false;
         }
@@ -106,7 +106,7 @@ impl crate::game::ServerGame<'_> {
         let mut slots = component.items(self.res.items(), &stack);
         let mut changed = 0;
         for i in 0..slots.len() {
-            if !self.select_contents_item(candidate, selected, slots[i].as_ref(), true) {
+            if !self.select_contents_item(lp, candidate, selected, slots[i].as_ref(), true) {
                 continue;
             }
             let Some(current) = slots[i].clone() else {
@@ -149,7 +149,7 @@ impl crate::game::ServerGame<'_> {
             if !has_next(items, *position, mode) {
                 break;
             }
-            if !self.select_contents_item(candidate, selected, slots[i].as_ref(), false) {
+            if !self.select_contents_item(lp, candidate, selected, slots[i].as_ref(), false) {
                 continue;
             }
             let next = next_item(items, position, mode);
@@ -159,7 +159,7 @@ impl crate::game::ServerGame<'_> {
             }
         }
         while has_next(items, *position, mode) && self.contents_can_grow(component, &slots) {
-            if !self.select_contents_item(candidate, selected, None, false) {
+            if !self.select_contents_item(lp, candidate, selected, None, false) {
                 break;
             }
             if component != Component::Container && !find_nonempty(items, position, mode) {

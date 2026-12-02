@@ -97,8 +97,8 @@ pub trait SideOps: Sized + crate::game::HasTurn {
 
     fn side_redirectable_projectile_tag(&self, kind: &str) -> Option<bool>;
     fn side_remote_owns_bobber_target(&self, id: u32) -> bool;
-    fn side_command_hook_rotation(game: &Self::Game<'_>, id: u32) -> Option<[f32; 2]>;
-    fn side_fishing_hook_on_ground(game: &Self::Game<'_>, id: u32) -> Option<bool>;
+    fn side_command_hook_rotation(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>, id: u32) -> Option<[f32; 2]>;
+    fn side_fishing_hook_on_ground(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>, id: u32) -> Option<bool>;
 
     fn side_emit_consume(lp: &mut crate::game::Turn<Self::TurnSide>, 
         game: &mut Self::Game<'_>,

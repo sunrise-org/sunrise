@@ -1321,17 +1321,18 @@ impl<'g, S: crate::game::SideGame<'g>> StorageScope<'_, 'g, S> {
     pub fn close(mut self, lp: &mut crate::game::Turn<S::TurnSide>, commit: bool) -> Option<StorageSettlement> {
         self.frame
             .take()
-            .and_then(|frame| self.game.close_storage_frame(lp, frame, commit))
+            .and_then(|frame| self.game.close_storage_frame(&mut *self.lp, frame, commit))
     }
 }
 
 impl<'a, 'g, S: crate::game::SideGame<'g>> StorageScope<'a, 'g, S> {
     #[inline(always)]
-    pub(in crate::game) fn new(lp: &mut 'a crate::game::Turn<S::TurnSide>, game: &'a mut S, frame: Option<TransactionFrame>) -> Self {
+    pub(in crate::game) fn new(game: &'a mut S, lp: &'a mut crate::game::Turn<S::TurnSide>, frame: Option<TransactionFrame>) -> Self {
         Self {
             game,
             frame,
-            resource: std::marker::PhantomData, lp: &mut *lp
+            resource: std::marker::PhantomData,
+            lp,
         }
     }
 }
@@ -1339,7 +1340,7 @@ impl<'a, 'g, S: crate::game::SideGame<'g>> StorageScope<'a, 'g, S> {
 impl<'g, S: crate::game::SideGame<'g>> Drop for StorageScope<'_, 'g, S> {
     fn drop(&mut self) {
         if let Some(frame) = self.frame.take() {
-            let _ = self.game.close_storage_frame(self.lp, frame, false);
+            let _ = self.game.close_storage_frame(&mut *self.lp, frame, false);
         }
     }
 }
@@ -1426,9 +1427,9 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         })
     }
     /// An engine batch opens a frame only when it has a callback to journal.
-    fn storage_scope_guard<'a>(&mut self, lp: &'a mut crate::game::Turn<Self::TurnSide>, open: bool) -> StorageScope<'_, 'g, Self> {
-        let frame = open.then(|| self.open_storage_transaction(lp));
-        StorageScope::new(lp, self, frame)
+    fn storage_scope_guard<'a>(&'a mut self, lp: &'a mut crate::game::Turn<Self::TurnSide>, open: bool) -> StorageScope<'a, 'g, Self> {
+        let frame = open.then(|| self.open_storage_transaction(&mut *lp));
+        StorageScope::new(self, lp, frame)
     }
 
     /// The trident tick opens a frame at contact, then closes it after applying the
@@ -1438,7 +1439,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         f: impl FnOnce(&mut Self, &mut crate::game::Turn<Self::TurnSide>, &mut Option<TransactionFrame>) -> R,
     ) -> R {
         let mut scope = self.storage_scope_guard(lp, false);
-        f(&mut *scope.game, lp, &mut scope.frame)
+        f(&mut *scope.game, &mut *scope.lp, &mut scope.frame)
     }
 
     /// Runs `f` inside a new (or nested) storage transaction, committing iff `f` returns
@@ -1453,8 +1454,8 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         f: impl FnOnce(&mut Self, &mut crate::game::Turn<Self::TurnSide>, TransactionFrame) -> (R, bool),
     ) -> (R, StorageSettlement) {
         let frame = self.open_storage_transaction(lp);
-        let guard = StorageScope::new(lp, self, Some(frame));
-        let (out, commit) = f(&mut *guard.game, lp, frame);
+        let mut guard = StorageScope::new(self, lp, Some(frame));
+        let (out, commit) = f(&mut *guard.game, &mut *guard.lp, frame);
         let settled = guard.close(lp, commit).unwrap_or(if commit {
             StorageSettlement::Refused
         } else {

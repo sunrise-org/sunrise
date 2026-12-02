@@ -367,8 +367,8 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// A `ContextAwarePredicate` for `this` at `origin`.
-    pub fn conditions_hold(&self, v: &Value, this: Option<&EntityView>, origin: [f64; 3]) -> bool {
-        self.conditions_hold_in(
+    pub fn conditions_hold(&self, lp: &crate::game::server_side::ServerTurn, v: &Value, this: Option<&EntityView>, origin: [f64; 3]) -> bool {
+        self.conditions_hold_in(lp, 
             v,
             &adv::Entities {
                 this,

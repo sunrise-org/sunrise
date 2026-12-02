@@ -797,7 +797,7 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
                 .find(|a| a.id == id)
                 .map_or([0.0; 2], |a| [a.yaw, saved_rotation(id)[1]]),
             Target::Hook(id) => {
-                <Self::State as crate::game::side_ops::items::SideOps>::side_command_hook_rotation(
+                <Self::State as crate::game::side_ops::items::SideOps>::side_command_hook_rotation(lp, 
                     self, id,
                 )
                 .unwrap_or([0.0; 2])

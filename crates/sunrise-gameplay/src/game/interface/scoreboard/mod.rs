@@ -375,7 +375,7 @@ impl crate::game::ServerGame<'_> {
                         ok = false;
                         break;
                     };
-                    let matches = self.conditions_hold(json, Some(&view), origin);
+                    let matches = self.conditions_hold(lp, json, Some(&view), origin);
                     if matches == *negated {
                         ok = false;
                     }

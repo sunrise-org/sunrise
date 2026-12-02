@@ -56,7 +56,7 @@ impl crate::game::ServerGame<'_> {
             Value::Object(_) => {
                 let mut stack = stack?;
                 // 26.3 item modifiers: a single `condition`, dispatched on `type`.
-                if !m["condition"].is_null() && !self.conditions_hold(&m["condition"], this, origin)
+                if !m["condition"].is_null() && !self.conditions_hold(lp, &m["condition"], this, origin)
                 {
                     return Some(stack);
                 }
@@ -276,7 +276,7 @@ impl crate::game::ServerGame<'_> {
                         });
                     }
                     "minecraft:filtered" => {
-                        let pass = self.loot_item_filter(&m["item_filter"], &stack);
+                        let pass = self.loot_item_filter(lp, &m["item_filter"], &stack);
                         let branch = if pass { &m["on_pass"] } else { &m["on_fail"] };
                         if branch.is_null() {
                             return Some(stack);

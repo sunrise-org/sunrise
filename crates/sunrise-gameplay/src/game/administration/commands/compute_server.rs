@@ -86,7 +86,7 @@ impl crate::game::ServerGame<'_> {
                     target.as_ref(),
                     interacting.as_ref(),
                 );
-                self.conditions_hold_in(cond, &entities)
+                self.conditions_hold_in(lp, cond, &entities)
             }
         }
     }

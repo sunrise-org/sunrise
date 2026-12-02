@@ -76,7 +76,7 @@ pub trait SprintGameExt<'g>: crate::game::SideGame<'g> {
                         .player
                         .as_ref()
                         .is_some_and(|p| p.fluid_height(sunrise_sim::motion::WATER) > 0.0)
-                        && game.side_ask_swim_eligibility(lp, SwimmingCheck::ShallowWater)
+                        && game.side_ask_swim_eligibility(&*turn.borrow(), SwimmingCheck::ShallowWater)
                             == Some(false))
             },
             |game, value| {

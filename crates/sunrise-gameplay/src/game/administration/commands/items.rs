@@ -295,7 +295,7 @@ impl crate::game::ServerGame<'_> {
         let stack = self
             .slot_get(lp, slot)
             .unwrap_or_else(|| ItemStack::new("minecraft:air", 0));
-        self.loot_item_filter(filter, &stack)
+        self.loot_item_filter(lp, filter, &stack)
     }
     /// `SlotCollection.modifySlots` / `replaceSlotItems`: filters inspect the
     /// live stack when visited. Limits share the command's TrackingSelector
