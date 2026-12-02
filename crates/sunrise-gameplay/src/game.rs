@@ -1092,22 +1092,68 @@ pub use server_side::fireworks_server::impact::ROCKET_IMPACT_PREPARES;
 pub use server_side::native_guest_turn_tests;
 
 impl ServerGame<'_> {
-    /// Runs `f` with the turn the game holds between turns: the one entry into gameplay for the shell and for tests.
-    /// The turn is back in the slot on every exit, also when `f` panics and a caller above goes on to save the world.
+    /// Takes the last released level and the resting player into a turn, runs `f`, and puts both back, on unwind too.
     pub fn with_turn<R>(
         &mut self,
         f: impl FnOnce(&mut Self, &mut server_side::ServerTurn) -> R,
     ) -> R {
-        let mut turn = self
-            .server
-            .turn
-            .take()
-            .expect("no turn in the slot: this call is already inside a turn");
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(self, &mut turn)));
-        self.server.turn = Some(turn);
-        match result {
-            Ok(result) => result,
-            Err(payload) => std::panic::resume_unwind(payload),
+        let mut turn = self.take_turn();
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(self, &mut turn))) {
+            Ok(result) => {
+                self.release_turn(turn);
+                #[cfg(debug_assertions)]
+                self.server.levels.0.assert_at_rest();
+                result
+            }
+            Err(payload) => {
+                self.server.levels.0.note_unwound();
+                self.release_turn_after_unwind(turn);
+                std::panic::resume_unwind(payload)
+            }
         }
+    }
+
+    fn take_turn(&mut self) -> server_side::ServerTurn {
+        // Check both before taking either, so a nested call loses nothing.
+        assert!(
+            self.server.own_player.is_some() && self.server.levels.0.has_last(),
+            "no level at rest: this call is already inside a turn"
+        );
+        let (server, lv) = self.server.levels.0.take_last();
+        let player = self.server.own_player.take().expect("checked above");
+        server_side::ServerTurn {
+            common: sunrise_gameplay_common::game::CommonTurn {
+                lv,
+                pl: player.common,
+            },
+            lv: server,
+            pl: player.server,
+        }
+    }
+
+    pub(in crate::game) fn release_turn(&mut self, turn: server_side::ServerTurn) {
+        let server_side::ServerTurn {
+            common: sunrise_gameplay_common::game::CommonTurn { lv, pl },
+            lv: server,
+            pl: server_pl,
+        } = turn;
+        self.server.levels.0.rest(server, lv);
+        self.server.own_player = Some(server_side::lan_actions_server::PlayerBoxes {
+            common: pl,
+            server: server_pl,
+        });
+    }
+
+    fn release_turn_after_unwind(&mut self, turn: server_side::ServerTurn) {
+        let server_side::ServerTurn {
+            common: sunrise_gameplay_common::game::CommonTurn { lv, pl },
+            lv: server,
+            pl: server_pl,
+        } = turn;
+        self.server.levels.0.rest_after_unwind(server, lv);
+        self.server.own_player = Some(server_side::lan_actions_server::PlayerBoxes {
+            common: pl,
+            server: server_pl,
+        });
     }
 }

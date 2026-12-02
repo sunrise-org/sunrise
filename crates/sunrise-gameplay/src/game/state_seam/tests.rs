@@ -950,7 +950,12 @@ fn falling_continuation_in_a_moving_level(level_closes: bool) {
                 }
                 Some((owner, 7))
             });
-            let home = &game.server.levels.0.parked[&Dim::Overworld]
+            let home = &game
+                .server
+                .levels
+                .0
+                .parked(Dim::Overworld)
+                .unwrap()
                 .lv
                 .entities
                 .falling;
@@ -1026,7 +1031,11 @@ fn mounted_vehicle_arrival(stale_source: bool) {
                 .any(|cart| cart.core.id == id);
             assert_eq!(arrived, !stale_source);
             assert!(
-                game.server.levels.0.parked[&Dim::Overworld]
+                game.server
+                    .levels
+                    .0
+                    .parked(Dim::Overworld)
+                    .unwrap()
                     .lv
                     .entities
                     .carts

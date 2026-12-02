@@ -2269,8 +2269,7 @@ impl<'a> crate::game::ServerGame<'a> {
                     .server
                     .levels
                     .0
-                    .parked
-                    .get(level)
+                    .parked(*level)
                     .and_then(|owner| owner.natural_spawn_mob(*id, *join))
                     .map(|(mob, _)| (mob, Some(*id))),
                 NaturalAdmission::Detached(candidate) => {

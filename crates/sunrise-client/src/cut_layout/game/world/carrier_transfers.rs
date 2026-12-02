@@ -1203,16 +1203,8 @@ pub(crate) mod tests {
                 game.server
                     .levels
                     .0
-                    .parked
-                    .remove(&sunrise_gameplay_common::game::Dim::Nether);
-                assert!(
-                    !game
-                        .server
-                        .levels
-                        .0
-                        .parked
-                        .contains_key(&crate::game::Dim::Nether)
-                );
+                    .drop_parked_slot_for_test(sunrise_gameplay_common::game::Dim::Nether);
+                assert!(!game.server.levels.0.is_parked(crate::game::Dim::Nether));
                 game.carrier_recover_all_levels(lp).unwrap();
                 assert_eq!(
                     lp.common.lv.dim,

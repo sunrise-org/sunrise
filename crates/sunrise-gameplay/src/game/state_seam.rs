@@ -333,8 +333,7 @@ impl<'a> LevelWrite<'a> {
                     .server
                     .levels
                     .0
-                    .parked
-                    .get_mut(&dim)?
+                    .parked_mut(dim)?
                     .server
                     .chunk_ticking
                     .tickets
@@ -362,9 +361,7 @@ impl<'a> EntitiesWrite<'a> {
     ) -> Option<Self> {
         let entities = match level.residence(lp, game)? {
             LevelResidence::Installed => &mut lp.common.lv.entities,
-            LevelResidence::Parked(dim) => {
-                &mut game.server.levels.0.parked.get_mut(&dim)?.lv.entities
-            }
+            LevelResidence::Parked(dim) => &mut game.server.levels.0.parked_mut(dim)?.lv.entities,
         };
         Some(Self { entities })
     }

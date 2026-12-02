@@ -1752,7 +1752,7 @@ impl crate::game::ServerGame<'_> {
                 Err(LevelReadError::Stale)
             };
         }
-        for (dim, parked) in &self.server.levels.0.parked {
+        for (dim, parked) in self.server.levels.0.parked_levels() {
             if let Some(orb) = parked.lv.entities.orbs.iter().find(|o| o.core.id == id) {
                 return if self.resident_source_target_visible(lp, dim.key(), target) {
                     Ok(orb)
@@ -1797,9 +1797,8 @@ impl crate::game::ServerGame<'_> {
             .server
             .levels
             .0
-            .parked
-            .iter()
-            .find_map(|(&dim, parked)| {
+            .parked_levels()
+            .find_map(|(dim, parked)| {
                 parked
                     .lv
                     .entities
@@ -1817,8 +1816,7 @@ impl crate::game::ServerGame<'_> {
         self.server
             .levels
             .0
-            .parked
-            .get_mut(&dim)
+            .parked_mut(dim)
             .and_then(|parked| parked.lv.entities.orbs.iter_mut().find(|o| o.core.id == id))
             .ok_or(ExperienceOrbWriteError::Stale)
     }

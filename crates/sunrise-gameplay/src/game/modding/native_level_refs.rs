@@ -613,7 +613,7 @@ impl<'g> ServerGame<'g> {
     /// server shutdown reads as stale.
     pub(in crate::game) fn server_level_handle_current(
         &self,
-        lp: &crate::game::server_side::ServerTurn,
+        _lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
     ) -> bool {
         self.common.native_lifecycle.epoch() == Some(level.epoch())
@@ -625,8 +625,12 @@ impl<'g> ServerGame<'g> {
                     .runtime
                     .generation_of(level.dimension_id())
             && !(self.common.is_logical_server()
-                && self.server.levels.0.active_closed
-                && level.dimension() == lp.common.lv.dim.key())
+                && self
+                    .server
+                    .levels
+                    .0
+                    .closed_shell
+                    .is_some_and(|shell| level.dimension() == shell.key()))
     }
 
     pub(in crate::game) fn level_handle_current(

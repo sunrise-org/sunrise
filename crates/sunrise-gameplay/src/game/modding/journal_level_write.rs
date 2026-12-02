@@ -621,8 +621,7 @@ impl ServerGame<'_> {
         if lp.common.lv.dim == level {
             return Some(f(self, lp));
         }
-        if self.common.options.execution_role.is_client()
-            || !self.server.levels.0.parked.contains_key(&level)
+        if self.common.options.execution_role.is_client() || !self.server.levels.0.is_parked(level)
         {
             return None;
         }

@@ -1063,8 +1063,8 @@ pub struct ServerState {
     /// This game is that server thread's (game/world/integrated.rs).
     pub serving: Option<integrated::Serving>,
     pub(in crate::game::server_side) dedicated_services: Option<dedicated::Services>,
-    /// The turn between turns; empty while a turn is running (`with_turn`).
-    pub turn: Option<ServerTurn>,
+    /// The player's boxes between turns; empty while a turn is running (`with_turn`).
+    pub(in crate::game) own_player: Option<lan_actions_server::PlayerBoxes>,
     pub be_anims: sunrise_level::block_entity_ticks::BlockEntityTicks,
     pub settings: sunrise_level::sim_settings::SimSettings,
     pub(in crate::game) profile: crate::game::server_side::profile_capture_server::ServerProfile,
@@ -1326,7 +1326,6 @@ pub struct ServerState {
     /// Must precede session_lock: dropping the writer drains writes while the world is locked.
     pub(in crate::game::server_side) player_autosaves:
         ServerOnly<sunrise_sim::lan::playerdata::Autosaves>,
-    pub session_lock: ServerShared<Option<sunrise_sim::save::SessionLock>>,
     pub paused_mob_hurt: ServerOnly<Option<Box<sunrise_sim::mobs::PausedMobHurt>>>,
     pub raiding: ServerOnly<raids::Raiding>,
     /// The world's data packs' content tables, when it has packs (`None`
@@ -1334,8 +1333,10 @@ pub struct ServerState {
     pub world_tables: ServerShared<Option<WorldTables>>,
     /// Server-owned loot and item snapshots, independent of client preloads.
     pub server_loot: ServerOnly<sunrise_sim::structure_blocks::LootSnapshot>,
-    /// A server's levels other than the one in place (game/world/levels.rs).
+    /// Every open level of the server (game/world/levels.rs); the one a turn holds is in that turn.
     pub levels: ServerOnly<levels::Levels>,
+    /// After levels: while the lock is still stored, a level's SaveDir dropped with the game drains before the world unlocks.
+    pub session_lock: ServerShared<Option<sunrise_sim::save::SessionLock>>,
     /// Item entities spawned and block entities removed while the block
     /// behaviour ran (spilled contents, popped resources).
     pub spill: ServerOnly<spill_common::Spill>,
@@ -1807,7 +1808,7 @@ impl ServerState {
             fns: ws.fns,
             exec: ws.exec,
             profile_resolver,
-            turn: None,
+            own_player: None,
         });
         (server, lv, pl)
     }
@@ -2140,7 +2141,9 @@ impl<'a> ServerGame<'a> {
             pl,
         };
         game.reset_entity_residency(&mut turn);
-        game.server.turn = Some(turn);
+        game.release_turn(turn);
+        #[cfg(debug_assertions)]
+        game.server.levels.0.assert_at_rest();
         game
     }
 }

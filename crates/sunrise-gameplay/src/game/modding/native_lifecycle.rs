@@ -17,7 +17,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         epoch: WorldEpoch,
     ) {
-        self.server.levels.0.active_closed = false;
+        self.server.levels.0.closed_shell = None;
         if self.server.levels.0.incarnation(lp.common.lv.dim).is_none() {
             self.server.levels.0.open_incarnation(lp.common.lv.dim);
         }

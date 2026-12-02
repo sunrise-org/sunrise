@@ -3,7 +3,11 @@ impl SideOps for crate::game::server_side::ServerState {
     type Game<'g> = crate::game::ServerGame<'g>;
 
     fn side_visit_parked_dimensions(&self, visit: impl FnMut(Dim)) {
-        self.levels.0.parked.keys().copied().for_each(visit);
+        self.levels
+            .0
+            .parked_levels()
+            .map(|(d, _)| d)
+            .for_each(visit);
     }
     fn side_open_server_data_resource<'a>(
         &'a self,

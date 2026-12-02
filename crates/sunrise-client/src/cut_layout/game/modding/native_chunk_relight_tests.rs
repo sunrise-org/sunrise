@@ -186,8 +186,7 @@ fn parked_level_relights_on_the_owning_dimension() {
                 .server
                 .levels
                 .0
-                .parked
-                .get(&Dim::Overworld)
+                .parked(Dim::Overworld)
                 .unwrap()
                 .server
                 .streaming
@@ -196,8 +195,7 @@ fn parked_level_relights_on_the_owning_dimension() {
                         .server
                         .levels
                         .0
-                        .parked
-                        .get(&Dim::Overworld)
+                        .parked(Dim::Overworld)
                         .unwrap()
                         .lv
                         .world,

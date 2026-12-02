@@ -834,11 +834,21 @@ fn the_idle_close_keeps_a_runtime_level_open_until_its_unload() {
                 stone
             );
             assert_eq!(save.load_entities(0, 0).unwrap().len(), 1);
-            assert!(game.server.levels.0.parked[&dim].lv.world.chunks.is_empty());
+            assert!(
+                game.server
+                    .levels
+                    .0
+                    .parked(dim)
+                    .unwrap()
+                    .lv
+                    .world
+                    .chunks
+                    .is_empty()
+            );
             assert!(seen.unloads.lock().unwrap().is_empty());
             assert!(game.runtime_level_is_open("idle:a"));
             assert!(game.level_handle_current(lp, handle));
-            assert!(game.server.levels.0.parked.contains_key(&dim));
+            assert!(game.server.levels.0.is_parked(dim));
             game.enter_level(lp, dim).unwrap();
             assert_eq!(*seen.loads.lock().unwrap(), ["idle:a"]);
             game.enter_level(lp, Dim::Overworld).unwrap();
@@ -983,7 +993,7 @@ fn an_idle_level_aborts_an_abandoned_chunk_unload_transaction_before_it_closes()
                         assert!(storage_transaction_open(game, lp));
 
                         game.close_parked_level(lp, dim).unwrap();
-                        assert!(!game.server.levels.0.parked.contains_key(&dim));
+                        assert!(!game.server.levels.0.is_parked(dim));
                         // `chunk_unload` runs after the abandoned frame is aborted; `level_unload` runs in its own frame.
                         assert_eq!(*open_frames.lock().unwrap(), [false, true]);
                         assert!(!storage_transaction_open(game, lp));
@@ -1249,7 +1259,7 @@ fn an_unload_drops_a_save_waiting_for_its_level() {
             assert!(!game.server.levels.0.save_pending(dim));
             game.run_requested_saves(lp);
             assert!(!game.runtime_level_is_open("saved:a"));
-            assert!(!game.server.levels.0.parked.contains_key(&dim));
+            assert!(!game.server.levels.0.is_parked(dim));
             assert_eq!(*seen.loads.lock().unwrap(), ["saved:a"]);
         });
     });

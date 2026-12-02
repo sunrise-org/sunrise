@@ -117,8 +117,7 @@ impl ServerGame<'_> {
             self.server
                 .levels
                 .0
-                .parked
-                .get(&dim)
+                .parked(dim)
                 .map(|p| (&p.server.streaming, &p.lv.world))
         }
     }
@@ -134,8 +133,7 @@ impl ServerGame<'_> {
             self.server
                 .levels
                 .0
-                .parked
-                .get_mut(&dim)
+                .parked_mut(dim)
                 .map(|p| &mut p.server.streaming)
         }
     }
@@ -396,7 +394,7 @@ impl ServerGame<'_> {
         self.server.async_chunk_requests.holders.clear();
         self.server.async_chunk_requests.completed.clear();
         lp.lv.streaming.clear_async_requests();
-        for parked in self.server.levels.0.parked.values_mut() {
+        for parked in self.server.levels.0.parked_levels_mut().map(|(_, p)| p) {
             parked.server.streaming.clear_async_requests();
         }
     }
@@ -892,7 +890,7 @@ mod tests {
                 // Parked level must have released its level-33 ticket immediately so it is no longer
                 // stuck in `tickets` when parked.
                 assert!(!game.has_async_chunk_requests(Dim::Nether));
-                if let Some(parked) = game.server.levels.0.parked.get(&Dim::Nether) {
+                if let Some(parked) = game.server.levels.0.parked(Dim::Nether) {
                     assert!(!parked.server.streaming.has_async_requests());
                 }
                 game.enter_level(lp, Dim::Nether).unwrap();

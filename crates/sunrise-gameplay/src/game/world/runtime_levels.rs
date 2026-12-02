@@ -1007,7 +1007,7 @@ impl crate::game::ServerGame<'_> {
         }
         let mut parked = self.open_runtime_level(lp, dim)?;
         parked.lv.world.game_time = lp.common.lv.world.game_time;
-        self.server.levels.0.parked.insert(dim, parked);
+        self.server.levels.0.park(dim, *parked);
         self.server.levels.0.runtime.mark_open(id);
         self.native_level_opened(lp, dim);
         self.validate_mod_chunk_tickets(lp, dim);
@@ -1028,7 +1028,7 @@ impl crate::game::ServerGame<'_> {
         if lp.common.lv.dim == dim {
             self.enter_level(lp, Dim::Overworld)?;
         }
-        if self.server.levels.0.parked.contains_key(&dim)
+        if self.server.levels.0.is_parked(dim)
             && let Err(why) = self.close_parked_level(lp, dim)
         {
             // The level stays as it was, and in place if it was.

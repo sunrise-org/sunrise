@@ -11,9 +11,8 @@ impl crate::game::ServerGame<'_> {
             .server
             .levels
             .0
-            .parked
-            .keys()
-            .copied()
+            .parked_levels()
+            .map(|(d, _)| d)
             .map(|dim| {
                 (
                     dim,
@@ -22,7 +21,7 @@ impl crate::game::ServerGame<'_> {
             })
             .collect();
         for (dim, set) in parked {
-            let world = &mut self.server.levels.0.parked.get_mut(&dim).unwrap().lv.world;
+            let world = &mut self.server.levels.0.parked_mut(dim).unwrap().lv.world;
             world.infiniburn = Some(set);
             world.golem_heads = Some(golem_heads.clone());
         }

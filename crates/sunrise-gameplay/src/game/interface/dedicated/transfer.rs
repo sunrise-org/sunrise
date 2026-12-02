@@ -215,7 +215,7 @@ impl crate::game::ServerGame<'_> {
             .find(|g| g.uuid == uuid && g.held && !g.placed)
             .map_or_else(|| hub.config.dimension.clone(), |g| g.dimension.clone());
         let parked = (dimension != hub.config.dimension)
-            .then(|| self.server.levels.0.parked.get(&Dim::from_id(&dimension)))
+            .then(|| self.server.levels.0.parked(Dim::from_id(&dimension)))
             .flatten();
         let ticking = parked.map_or_else(
             || lp.lv.chunk_ticking.tickets.levels(),

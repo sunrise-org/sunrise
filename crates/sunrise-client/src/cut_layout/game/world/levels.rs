@@ -309,7 +309,7 @@ pub(crate) mod tests {
                     lp.common.lv.world.layout(),
                 ));
                 lp.lv.save.0.flush().unwrap();
-                let nether = &game.server.levels.0.parked[&Dim::Nether];
+                let nether = game.server.levels.0.parked(Dim::Nether).unwrap();
                 nether.server.streaming.save_finished(Chunk::with_layout(
                     -4,
                     5,
@@ -431,7 +431,11 @@ pub(crate) mod tests {
             assert!(!saw_end.load(Ordering::Relaxed), "validation has not run");
             game.with_turn(|game, lp| {
                 assert!(
-                    game.server.levels.0.parked[&end]
+                    game.server
+                        .levels
+                        .0
+                        .parked(end)
+                        .unwrap()
                         .server
                         .streaming
                         .commanded()
@@ -446,7 +450,7 @@ pub(crate) mod tests {
                     "Nether validator sees the End"
                 );
                 assert_eq!(lp.common.lv.dim, Dim::Overworld);
-                let nether_level = &game.server.levels.0.parked[&nether];
+                let nether_level = game.server.levels.0.parked(nether).unwrap();
                 assert_eq!(
                     nether_level
                         .server
@@ -456,7 +460,7 @@ pub(crate) mod tests {
                         .next(),
                     Some(&ticket)
                 );
-                let end_level = &game.server.levels.0.parked[&end];
+                let end_level = game.server.levels.0.parked(end).unwrap();
                 assert!(
                     end_level
                         .server
@@ -471,7 +475,7 @@ pub(crate) mod tests {
                     let world = if dim == lp.common.lv.dim {
                         &lp.common.lv.world
                     } else {
-                        &game.server.levels.0.parked[&dim].lv.world
+                        &game.server.levels.0.parked(dim).unwrap().lv.world
                     };
                     sunrise_gameplay_common::game::ticking_chunk(world, x, z)
                 };
@@ -727,17 +731,11 @@ pub(crate) mod tests {
                 let mut loaded = false;
                 for _ in 0..2000 {
                     game.tick_server(lp, false).unwrap();
-                    let nether_ready =
-                        game.server
-                            .levels
-                            .0
-                            .parked
-                            .get(&Dim::Nether)
-                            .is_some_and(|p| {
-                                p.lv.world.chunks.contains_key(&(0, 0))
-                                    && p.lv.world.entities_pending.is_empty()
-                            });
-                    let end_ready = game.server.levels.0.parked.get(&Dim::End).is_some_and(|p| {
+                    let nether_ready = game.server.levels.0.parked(Dim::Nether).is_some_and(|p| {
+                        p.lv.world.chunks.contains_key(&(0, 0))
+                            && p.lv.world.entities_pending.is_empty()
+                    });
+                    let end_ready = game.server.levels.0.parked(Dim::End).is_some_and(|p| {
                         p.lv.world.chunks.contains_key(&(0, 0))
                             && p.lv.world.entities_pending.is_empty()
                     });
@@ -760,7 +758,11 @@ pub(crate) mod tests {
                     game.tick_server(lp, true).unwrap();
                 }
                 assert!(
-                    game.server.levels.0.parked[&Dim::Nether]
+                    game.server
+                        .levels
+                        .0
+                        .parked(Dim::Nether)
+                        .unwrap()
                         .lv
                         .world
                         .chunks
@@ -774,7 +776,11 @@ pub(crate) mod tests {
                     game.tick_server(lp, false).unwrap();
                 }
                 assert!(
-                    game.server.levels.0.parked[&Dim::Nether]
+                    game.server
+                        .levels
+                        .0
+                        .parked(Dim::Nether)
+                        .unwrap()
                         .lv
                         .world
                         .chunks
@@ -785,10 +791,14 @@ pub(crate) mod tests {
 
                 assert!(game.run_command(lp, "tick freeze"));
                 game.tick_server(lp, false).unwrap();
-                assert!(game.server.levels.0.parked.contains_key(&Dim::Nether));
-                assert!(game.server.levels.0.parked.contains_key(&Dim::End));
+                assert!(game.server.levels.0.is_parked(Dim::Nether));
+                assert!(game.server.levels.0.is_parked(Dim::End));
                 assert!(
-                    game.server.levels.0.parked[&Dim::Nether]
+                    game.server
+                        .levels
+                        .0
+                        .parked(Dim::Nether)
+                        .unwrap()
                         .lv
                         .world
                         .chunks
