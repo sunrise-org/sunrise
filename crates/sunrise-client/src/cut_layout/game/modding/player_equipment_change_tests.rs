@@ -87,8 +87,8 @@ fn with_counter(
                 for conn in [12, 13] {
                     host.play.entry(conn).or_default();
                 }
-                test(game, &heard)
-            })
+            });
+            test(game, &heard)
         })
     });
 }

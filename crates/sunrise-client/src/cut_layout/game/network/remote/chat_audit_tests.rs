@@ -30,8 +30,8 @@ pub(crate) fn with_delayed_chat(
                 game.init_remote_for_replay(lp).unwrap();
                 game.client.remote.as_mut().unwrap().has_logical_player = true;
                 game.client.settings.chat_delay = 1.0;
-                check(game);
             });
+            check(game);
         });
     });
 }

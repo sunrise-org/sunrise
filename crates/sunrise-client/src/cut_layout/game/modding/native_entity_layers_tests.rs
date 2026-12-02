@@ -515,8 +515,8 @@ fn in_scene(
         crate::game::server_side::native_entity_refs::tests::with_client_game(|game| {
             game.with_here(|game, lp| {
                 game.resolve_entity_renderers(lp);
-                check(game, &scene);
             });
+            check(game, &scene);
         });
     });
 }

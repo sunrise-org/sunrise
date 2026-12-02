@@ -270,7 +270,7 @@ fn with_pot_mod(
     crate::entry::install_client_hooks();
     mod_platform::testing::with_mods(mods, || {
         with_guests(|game| {
-            game.with_turn(|game, lp| {
+            let rx = game.with_turn(|game, lp| {
                 // The fixture bypasses production content loading. Resolve the pot's type in this
                 // scoped Parts table so quick moves reach its registered block-entity listener.
                 mod_api::__private::resolve_block_entity_types([POT_TYPE], |id| {
@@ -333,8 +333,9 @@ fn with_pot_mod(
                     // Within reach, so the menu stays valid for `menu_quick_move`.
                     guest.position = [1.5, 64.0, 2.5];
                 });
-                test(game, &rx);
+                rx
             });
+            test(game, &rx);
         });
     });
 }

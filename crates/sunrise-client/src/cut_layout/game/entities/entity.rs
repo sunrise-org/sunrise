@@ -89,8 +89,8 @@ pub(crate) mod vehicle_contact_hurt_tests {
                         .default_state("minecraft:stone")
                         .unwrap();
                     lp.common.lv.world.set(8, 63, 8, stone).unwrap();
-                    test(game);
                 });
+                test(game);
             });
         });
     }

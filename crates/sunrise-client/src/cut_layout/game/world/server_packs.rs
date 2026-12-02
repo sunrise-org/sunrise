@@ -75,7 +75,7 @@ mod tests {
         }
 
         with_client_game(|game| {
-            game.with_here(|game, lp| {
+            let mut peer = game.with_here(|game, lp| {
                 let mut peer = Connection::local(logged_client(game, lp));
                 peer.reader
                     .set_read_timeout(Some(Duration::from_secs(5)))
@@ -94,8 +94,9 @@ mod tests {
                         },
                     );
                 }
-                test(game, &mut peer, &file);
+                peer
             });
+            test(game, &mut peer, &file);
         });
     }
 

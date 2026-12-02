@@ -111,98 +111,109 @@ fn check(
     .into();
     mod_platform::testing::with_mods(mods, || {
         with_resident_game(|game| {
-            game.with_turn(|game, lp| {
-                // Server-level sounds need the live server hub's sound-seed stream.
-                game.lan_host(
-                    lp,
-                    sunrise_gameplay::game::lan::LanSettings {
-                        port: 0,
-                        guest_commands: false,
-                        force_game_mode: false,
-                    },
-                    sunrise_sim::lan::NetConfig {
-                        listen: false,
-                        announce: false,
-                        ..sunrise_sim::lan::NetConfig::lan(0, String::new(), 2)
-                    },
-                    sunrise_sim::lan::hub::HubConfig {
-                        default_game_mode: 0,
-                        guest_commands: false,
-                        force_game_mode: false,
-                        hardcore: false,
-                        view_distance: 2,
-                        simulation_distance: 2,
-                        dimension: lp.common.lv.dim.id().to_owned(),
-                        allow_flight: true,
-                        seed: 0,
-                        max_players: 2,
-                        integrated: true,
-                        levels: game.server.level_shapes.clone(),
-                        level_seeds: game.server.levels.0.runtime.seeds(),
-                    },
-                )
-                .unwrap();
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
-                bind_local_player(game, lp, 7, 7);
-                game.set_game_mode(lp, GameMode::Survival);
-                let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                for id in [300, 301, 302] {
-                    lp.common
-                        .lv
-                        .entities
-                        .mobs
-                        .push(Mob::new(id, kind.clone(), Vec3::ZERO, 0.0));
-                }
-                if attacker != 7 && !(300..=302).contains(&(attacker as u32)) {
-                    // The level allocates unsigned ids; one above `i32::MAX` still names this body.
-                    lp.common.lv.entities.mobs.push(Mob::new(
-                        attacker as u32,
-                        kind.clone(),
-                        Vec3::ZERO,
-                        0.0,
-                    ));
-                }
-                let epoch = game.entity(lp, 7).unwrap().epoch();
-                {
-                    let mut handles = handles.lock().unwrap();
-                    // The listener holds the attacker's own level handle, as a mod would after a
-                    // lookup: the epoch and the unsigned id are all a handle carries.
-                    handles.attacker = Some(EntityRef::new(
-                        WorldEpoch::new(epoch.get()),
-                        attacker as u32,
-                    ));
-                    handles.other = Some(EntityRef::new(WorldEpoch::new(epoch.get()), 301));
-                    handles.stale = Some(EntityRef::new(WorldEpoch::new(epoch.get() + 1), 7));
-                }
-                // Independently seeded expectations.
-                let mut attacker_random = if attacker == 7 {
-                    (*lp.common.pl.player.as_ref().unwrap().random).clone()
-                } else {
-                    lp.common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .find(|m| m.core.id as i32 == attacker)
+            let (mut attacker_random, expected_pitch, expected_seeds, mut level_random) = game
+                .with_turn(|game, lp| {
+                    // Server-level sounds need the live server hub's sound-seed stream.
+                    game.lan_host(
+                        lp,
+                        sunrise_gameplay::game::lan::LanSettings {
+                            port: 0,
+                            guest_commands: false,
+                            force_game_mode: false,
+                        },
+                        sunrise_sim::lan::NetConfig {
+                            listen: false,
+                            announce: false,
+                            ..sunrise_sim::lan::NetConfig::lan(0, String::new(), 2)
+                        },
+                        sunrise_sim::lan::hub::HubConfig {
+                            default_game_mode: 0,
+                            guest_commands: false,
+                            force_game_mode: false,
+                            hardcore: false,
+                            view_distance: 2,
+                            simulation_distance: 2,
+                            dimension: lp.common.lv.dim.id().to_owned(),
+                            allow_flight: true,
+                            seed: 0,
+                            max_players: 2,
+                            integrated: true,
+                            levels: game.server.level_shapes.clone(),
+                            level_seeds: game.server.levels.0.runtime.seeds(),
+                        },
+                    )
+                    .unwrap();
+                    lp.common.pl.player =
+                        Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+                    bind_local_player(game, lp, 7, 7);
+                    game.set_game_mode(lp, GameMode::Survival);
+                    let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
+                    for id in [300, 301, 302] {
+                        lp.common.lv.entities.mobs.push(Mob::new(
+                            id,
+                            kind.clone(),
+                            Vec3::ZERO,
+                            0.0,
+                        ));
+                    }
+                    if attacker != 7 && !(300..=302).contains(&(attacker as u32)) {
+                        // The level allocates unsigned ids; one above `i32::MAX` still names this body.
+                        lp.common.lv.entities.mobs.push(Mob::new(
+                            attacker as u32,
+                            kind.clone(),
+                            Vec3::ZERO,
+                            0.0,
+                        ));
+                    }
+                    let epoch = game.entity(lp, 7).unwrap().epoch();
+                    {
+                        let mut handles = handles.lock().unwrap();
+                        // The listener holds the attacker's own level handle, as a mod would after a
+                        // lookup: the epoch and the unsigned id are all a handle carries.
+                        handles.attacker = Some(EntityRef::new(
+                            WorldEpoch::new(epoch.get()),
+                            attacker as u32,
+                        ));
+                        handles.other = Some(EntityRef::new(WorldEpoch::new(epoch.get()), 301));
+                        handles.stale = Some(EntityRef::new(WorldEpoch::new(epoch.get() + 1), 7));
+                    }
+                    // Independently seeded expectations.
+                    let mut attacker_random = if attacker == 7 {
+                        (*lp.common.pl.player.as_ref().unwrap().random).clone()
+                    } else {
+                        lp.common
+                            .lv
+                            .entities
+                            .mobs
+                            .iter()
+                            .find(|m| m.core.id as i32 == attacker)
+                            .unwrap()
+                            .random
+                            .clone()
+                    };
+                    let expected_pitch = 0.8 + attacker_random.next_float() * 0.4;
+                    let _ = attacker_random.next_double();
+                    let mut seeds = LegacyRandom::new(0x5eed);
+                    let expected_seeds = [seeds.next_long(), seeds.next_long()];
+                    game.server
+                        .lan
+                        .as_ref()
                         .unwrap()
-                        .random
-                        .clone()
-                };
-                let expected_pitch = 0.8 + attacker_random.next_float() * 0.4;
-                let _ = attacker_random.next_double();
-                let mut seeds = LegacyRandom::new(0x5eed);
-                let expected_seeds = [seeds.next_long(), seeds.next_long()];
-                game.server
-                    .lan
-                    .as_ref()
-                    .unwrap()
-                    .hub
-                    .set_sound_seeds(LegacyRandom::new(0x5eed));
-                let mut level_random = lp.common.lv.world.random.clone();
-                game.server.pending_native_sounds.clear();
+                        .hub
+                        .set_sound_seeds(LegacyRandom::new(0x5eed));
+                    let level_random = lp.common.lv.world.random.clone();
+                    game.server.pending_native_sounds.clear();
+                    (
+                        attacker_random,
+                        expected_pitch,
+                        expected_seeds,
+                        level_random,
+                    )
+                });
 
-                hit(game);
+            hit(game);
 
+            game.with_turn(|game, lp| {
                 let sounds = &game.server.pending_native_sounds;
                 assert_eq!(sounds.len(), 2);
                 assert_eq!(sounds[0].sound, "minecraft:entity.player.attack.strong");

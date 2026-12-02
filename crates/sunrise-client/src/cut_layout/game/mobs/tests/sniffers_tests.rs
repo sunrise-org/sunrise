@@ -17,8 +17,8 @@ fn game(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>)) {
                 Vec3::new(8.5, 100.0, 8.5),
             )));
             lp.common.lv.entities.mobs.clear();
-            test(game);
         });
+        test(game);
     });
 }
 

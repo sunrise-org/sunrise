@@ -60,14 +60,14 @@ fn with_observer(
     .into();
     mod_platform::testing::with_mods(mods, || {
         with_game(|game| {
-            game.with_turn(|game, lp| {
+            game.with_turn(|_, lp| {
                 lp.common
                     .lv
                     .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                test(game, &state);
             });
+            test(game, &state);
         })
     });
 }

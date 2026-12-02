@@ -259,8 +259,8 @@ pub(crate) fn with_removal_test_hooks(
                 game.options.dedicated = Some(Vec::new());
                 tick_area(game, lp);
                 game.server.next_entity = 100;
-                test(game);
             });
+            test(game);
         });
     });
 }

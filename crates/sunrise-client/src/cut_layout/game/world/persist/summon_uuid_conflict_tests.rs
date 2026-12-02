@@ -484,7 +484,7 @@ fn dismount_uses_the_retained_vehicle_and_repairs_both_object_lists() {
 /// 100 and a live armor stand holding UUID 150.
 fn with_game(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>, u32)) {
     sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-        game.with_turn(|game, lp| {
+        let existing = game.with_turn(|game, lp| {
         game.options.game_dir = Some(
             std::path::PathBuf::from(std::env::var_os("SUNRISE_HOME").unwrap())
                 .join(format!("h160-{:?}", std::thread::current().id())),
@@ -513,8 +513,9 @@ fn with_game(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>, u32)
         let existing = live(game, lp, 100);
         assert_eq!(existing.len(), 1);
         assert_eq!(live(game, lp, 150).len(), 1);
-        test(game, existing[0]);
+        existing[0]
     });
+        test(game, existing);
     });
 }
 

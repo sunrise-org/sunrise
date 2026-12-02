@@ -107,8 +107,8 @@ mod tests {
                 game.options.headless = true;
                 lp.lv.streaming.paused = false;
                 lp.lv.streaming.radius = 0;
-                test(game);
             });
+            test(game);
         });
     }
 
@@ -3472,8 +3472,8 @@ mod tests {
         };
 
         with_client_game(|game| {
-            game.with_here(|game, lp| {
-                let (pipe, _server) = Pipe::pair();
+            let _server = game.with_here(|game, lp| {
+                let (pipe, server) = Pipe::pair();
                 game.connect_local(lp, pipe, "SkyDarkenReadTest").unwrap();
                 game.client.remote.as_mut().unwrap().logged_in = true;
                 let mut registries = (*game.client.remote.as_ref().unwrap().registries).clone();
@@ -3495,8 +3495,9 @@ mod tests {
                     }),
                 )
                 .unwrap();
-                test(game);
+                server
             });
+            test(game);
         });
     }
 

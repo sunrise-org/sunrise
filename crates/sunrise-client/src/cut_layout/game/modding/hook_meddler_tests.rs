@@ -119,8 +119,8 @@ pub(crate) fn with_meddler(
                 // grant permission, and this fixture has not opened a world with Allow Commands.
                 game.set_allow_commands(true);
                 game.build_registries();
-                test(game, &gate);
             });
+            test(game, &gate);
         })
     });
 }

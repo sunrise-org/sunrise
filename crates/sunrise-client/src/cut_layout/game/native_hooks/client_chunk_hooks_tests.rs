@@ -69,10 +69,10 @@ fn with_loopback(f: impl FnOnce(&mut sunrise_client_gameplay::game::ClientGame<'
         root.prepared().to_path_buf(),
         ExecutionRole::Client,
         |game| {
-            game.with_here(|game, lp| {
+            let _server = game.with_here(|game, lp| {
                 game.native_lifecycle =
                 sunrise_gameplay_common::game::native_lifecycle_common::NativeLifecycle::default();
-                let (client, _server) = sunrise_protocol::connection::Pipe::pair();
+                let (client, server) = sunrise_protocol::connection::Pipe::pair();
                 game.connect_local(lp, client, "ChunkProbe").unwrap();
                 game.enter_remote_dimension(
                     lp,
@@ -82,8 +82,9 @@ fn with_loopback(f: impl FnOnce(&mut sunrise_client_gameplay::game::ClientGame<'
                 );
                 game.client.remote.as_mut().unwrap().logged_in = true;
                 take_calls();
-                f(game);
+                server
             });
+            f(game);
         },
     );
 }

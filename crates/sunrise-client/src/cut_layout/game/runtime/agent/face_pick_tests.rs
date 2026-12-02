@@ -102,7 +102,7 @@ fn with_pig_and_server(
     .into();
     mod_platform::testing::with_mods(mods, || {
         with_client_game(|game| {
-            game.with_here(|game, lp| {
+            let mut server = game.with_here(|game, lp| {
                 let mut server = Connection::local(logged_client(game, lp));
                 server
                     .reader
@@ -155,8 +155,9 @@ fn with_pig_and_server(
                 // The player is loaded: the tick's keybinds act.
                 game.client.remote.as_mut().unwrap().loaded_sent = true;
                 listener.lock().unwrap().calls = 0;
-                run(game, &listener, &mut server);
+                server
             });
+            run(game, &listener, &mut server);
         })
     });
 }

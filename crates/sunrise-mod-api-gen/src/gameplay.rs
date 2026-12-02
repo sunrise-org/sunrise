@@ -198,28 +198,30 @@ fn scan_lp(text: &str, found: &mut std::collections::HashMap<String, bool>) {
         }
         let params = &text[open..close];
         let owner = enclosing_owner(text, start);
-        if params.contains("lp:") && !owner.is_empty() {
-            let after = params[params.find("lp:").unwrap() + 3..].trim_start();
-            if let Some(rest) = after.strip_prefix('&') {
+        let lp_mutable = |after: &str| {
+            let ty = after.split(',').next().unwrap_or(after).trim();
+            ty.strip_prefix('&').map(|rest| {
                 let rest = rest.trim_start();
-                found.insert(
-                    format!("{owner}::{name}"),
-                    rest.starts_with("mut ") || (rest.starts_with('\'') && after.contains("mut ")),
-                );
-            }
+                rest.starts_with("mut ") || (rest.starts_with('\'') && ty.contains("mut "))
+            })
+        };
+        if let Some(p) = params.find("lp:")
+            && !owner.is_empty()
+            && let Some(mutable) = lp_mutable(params[p + 3..].trim_start())
+        {
+            found.insert(format!("{owner}::{name}"), mutable);
         }
-        if params[1..].trim_start().starts_with("at:") {
+        let first_param = params[1..].split(',').next().unwrap_or("").trim();
+        if let Some(at_ty) = first_param.strip_prefix("at:")
+            && at_ty.contains("At")
+        {
             found.insert(format!("at:{name}"), true);
         }
-        if let Some(p) = params.find("lp:") {
-            let after = params[p + 3..].trim_start();
-            if let Some(rest) = after.strip_prefix('&') {
-                let rest = rest.trim_start();
-                let mutable =
-                    rest.starts_with("mut ") || (rest.starts_with('\'') && after.contains("mut "));
-                let entry = found.entry(name.to_owned()).or_insert(false);
-                *entry |= mutable;
-            }
+        if let Some(p) = params.find("lp:")
+            && let Some(mutable) = lp_mutable(params[p + 3..].trim_start())
+        {
+            let entry = found.entry(name.to_owned()).or_insert(false);
+            *entry |= mutable;
         }
     }
 }

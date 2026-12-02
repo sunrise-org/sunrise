@@ -83,8 +83,8 @@ pub(crate) fn with_hearts(
     let mods = vec![ModEntry::new("hearts", Box::new(Register(calls.clone())))];
     mod_platform::testing::with_mods(mods.into(), || {
         with_client_game(|game| {
-            game.with_here(|game, lp| {
-                let _server = logged_client(game, lp);
+            let _server = game.with_here(|game, lp| {
+                let server = logged_client(game, lp);
                 for cx in -2..=2 {
                     for cz in -2..=2 {
                         lp.common
@@ -98,8 +98,9 @@ pub(crate) fn with_hearts(
                     game.motion,
                     Vec3::new(8.5, 65.0, 8.5),
                 )));
-                test(game, &calls);
+                server
             });
+            test(game, &calls);
         })
     });
 }

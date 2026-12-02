@@ -114,9 +114,9 @@ fn run_in_child(test: &str) -> bool {
 /// A client of a server with the block entity types of `TYPES`, for `test`.
 fn with_remote_game(test: impl FnOnce(&mut sunrise_client_gameplay::game::ClientGame<'_>)) {
     sunrise_client_gameplay::game::native_entity_refs::tests::with_client_game(|game| {
-        game.with_here(|game, lp| {
+        let _server = game.with_here(|game, lp| {
             game.client.settings.render_distance = 32;
-            let (pipe, _server) = sunrise_protocol::connection::Pipe::pair();
+            let (pipe, server) = sunrise_protocol::connection::Pipe::pair();
             game.connect_local(lp, pipe, "ClientTick").unwrap();
             let remote = game.client.remote.as_mut().unwrap();
             remote.logged_in = true;
@@ -124,8 +124,9 @@ fn with_remote_game(test: impl FnOnce(&mut sunrise_client_gameplay::game::Client
                 "minecraft:block_entity_type".into(),
                 sunrise_protocol::registry::Ids::from_names(TYPES.map(str::to_owned).to_vec()),
             );
-            test(game);
+            server
         });
+        test(game);
     });
 }
 

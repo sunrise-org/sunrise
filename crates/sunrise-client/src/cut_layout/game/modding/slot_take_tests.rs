@@ -575,8 +575,8 @@ fn with_pot_parts(
                 CHANGED.set(0);
                 LINK_INSERTED.set(0);
                 heard();
-                test(game);
             });
+            test(game);
         });
     });
 }
@@ -1577,7 +1577,7 @@ fn with_owned_processor(
             )],
             || {
                 with_guests(|game| {
-                    game.with_turn(|game, lp| {
+                    let rx = game.with_turn(|game, lp| {
                         let (tx, rx) = mpsc::channel();
                         let host = game.server.lan.as_mut().unwrap();
                         host.hub.guests.update(0, |guest| {
@@ -1614,8 +1614,9 @@ fn with_owned_processor(
                         OWNED_CHANGED_CALLS.set(0);
                         heard();
                         let _ = rx.try_iter().count();
-                        test(game, rx);
+                        rx
                     });
+                    test(game, rx);
                 });
             },
         );

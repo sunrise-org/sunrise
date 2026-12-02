@@ -357,7 +357,7 @@ fn fixture(
     let mods: Mods = vec![ModEntry::new("storage_attempts", Box::new(probe.clone()))].into();
     mod_platform::testing::with_mods(mods, || {
         with_game(|game| {
-            game.with_turn(|game, lp| {
+            let level = game.with_turn(|game, lp| {
                 game.options.dedicated = Some(Vec::new());
                 lp.common
                     .lv
@@ -399,8 +399,9 @@ fn fixture(
                 );
                 game.transactions.trace = Some(probe.trace.clone());
                 probe.trace.lock().unwrap().clear();
-                test(game, level, probe);
+                level
             });
+            test(game, level, probe);
         })
     });
 }
@@ -422,8 +423,8 @@ fn default_fixture(name: &str, test: impl FnOnce(&mut sunrise_gameplay::game::Se
                 .block_ticks
                 .add_empty_chunk(ChunkPos::new(0, 0))
                 .unwrap();
-            test(game);
         });
+        test(game);
     });
 }
 

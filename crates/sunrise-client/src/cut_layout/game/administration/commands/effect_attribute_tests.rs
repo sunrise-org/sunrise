@@ -21,8 +21,8 @@ pub(crate) fn with_game(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGam
             assert!(game.run_command(lp, "forceload add 0 0"));
             // A zombie cannot be summoned in peaceful.
             assert!(game.run_command(lp, "difficulty normal"));
-            test(game);
         });
+        test(game);
     });
 }
 

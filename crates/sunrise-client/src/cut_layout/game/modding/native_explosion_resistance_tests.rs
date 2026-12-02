@@ -184,8 +184,8 @@ fn with_resisting_mod(
                 |game| {
                     game.with_turn(|game, lp| {
                         row(game, lp);
-                        test(game, &parts);
                     });
+                    test(game, &parts);
                 },
             );
         });

@@ -357,7 +357,7 @@ pub(crate) fn with_pick_game(
         sunrise_client_gameplay::game::client_side::native_client_session::tests::logged_client,
     };
     with_client_game(|game| {
-        game.with_here(|game, lp| {
+        let mut server = game.with_here(|game, lp| {
             let mut server =
                 sunrise_protocol::connection::Connection::local(logged_client(game, lp));
             server
@@ -406,8 +406,9 @@ pub(crate) fn with_pick_game(
                 }),
             )
             .unwrap();
-            run(game, &mut server);
+            server
         });
+        run(game, &mut server);
     });
 }
 

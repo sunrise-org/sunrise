@@ -47,7 +47,7 @@ pub(crate) fn with_fish(
             fish.extra.size = 2;
             fish.silent = silent;
             lp.common.lv.entities.mobs.push(fish);
-            test(game);
         });
+        test(game);
     });
 }

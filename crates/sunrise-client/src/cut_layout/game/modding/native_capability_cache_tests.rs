@@ -103,7 +103,7 @@ fn with_cache_mod(
             .prepared()
             .to_owned();
         sunrise_gameplay::game::native_entity_refs::tests::with_game_at(root, |game| {
-            game.with_turn(|game, lp| {
+            let level = game.with_turn(|game, lp| {
                 game.options.dedicated = Some(Vec::new());
                 lp.common
                     .lv
@@ -111,9 +111,9 @@ fn with_cache_mod(
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
                 place_holder(game, lp, "minecraft:stone");
-                let level = game.level(lp, "minecraft:overworld").unwrap();
-                test(game, level);
+                game.level(lp, "minecraft:overworld").unwrap()
             });
+            test(game, level);
         });
     });
 }

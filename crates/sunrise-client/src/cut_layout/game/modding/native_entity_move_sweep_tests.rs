@@ -721,7 +721,7 @@ fn with_general_level(
         vec![mod_api::ModEntry::new("mymod", Box::new(DeclareGeneral))].into();
     mod_platform::testing::with_mods(mods, || {
         with_game(|game| {
-            game.with_turn(|game, lp| {
+            let epoch = game.with_turn(|game, lp| {
                 game.options.dedicated = Some(Vec::new());
                 game.native_level_opened(lp, crate::game::Dim::Overworld);
                 game.build_registries();
@@ -746,9 +746,9 @@ fn with_general_level(
                     .world
                     .chunks
                     .insert((0, 0), std::sync::Arc::new(chunk));
-                let epoch = game.native_lifecycle.epoch().unwrap();
-                test(game, epoch);
+                game.native_lifecycle.epoch().unwrap()
             });
+            test(game, epoch);
         });
     });
 }

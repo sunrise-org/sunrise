@@ -81,7 +81,7 @@ pub(crate) fn with_player(
         ExecutionRole::DedicatedServer
     };
     with_game_role(fixture_root(), role, |game| {
-        game.with_turn(|game, lp| {
+        let rx = game.with_turn(|game, lp| {
             game.lan_host(
                 lp,
                 sunrise_gameplay::game::lan::LanSettings {
@@ -130,8 +130,9 @@ pub(crate) fn with_player(
             hub.ticks = 10;
             hub.singleplayer_owner = integrated.then_some(guest.uuid);
             hub.guests.push(guest);
-            run(game, rx);
+            rx
         });
+        run(game, rx);
     });
 }
 

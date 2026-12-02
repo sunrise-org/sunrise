@@ -84,13 +84,13 @@ mod tests {
         mod_platform::testing::with_mods(mods.clone(), || {
             sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
             with_game(|game| {
-                game.with_turn(|game, lp| {
+                game.with_turn(|_game, lp| {
                     lp.pl.lan_acting_uuid = Some(123);
                     lp.pl.lan_acting_entity = Some(20);
                     lp.pl.lan_acting_name = Some("Steve".into());
                     lp.pl.lan_acting_permission = Some(0);
-                    test(game, &log);
                 });
+                test(game, &log);
             })
         });
     }

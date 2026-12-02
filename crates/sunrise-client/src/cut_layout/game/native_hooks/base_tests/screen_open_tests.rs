@@ -195,8 +195,8 @@ pub(crate) fn with_game_of(
                     game.motion,
                     sunrise_core::geometry::Vec3::ZERO,
                 )));
-                test(game);
             });
+            test(game);
         });
     });
 }
@@ -821,7 +821,7 @@ fn with_sub_screen_game(
     .into();
     with_mods(mods, || {
         crate::game::server_side::native_entity_refs::tests::with_client_game(|game| {
-            game.with_here(|game, lp| {
+            let (mut reader, _writer) = game.with_here(|game, lp| {
                 let (mut reader, _writer) = crate::game::remote::tests::connect_menu_test(game, lp);
                 game.handle_packet(
                     lp,
@@ -867,8 +867,9 @@ fn with_sub_screen_game(
                 game.client.remote.as_mut().unwrap().level_load.finish();
                 sent_packets(&mut reader);
                 take(&log);
-                test(game, &mut reader, &log, &answer);
+                (reader, _writer)
             });
+            test(game, &mut reader, &log, &answer);
         });
     });
 }

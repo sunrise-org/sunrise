@@ -905,16 +905,19 @@ fn render_forwarders(
                 }
                 ForwarderCall::Refusal => {
                     let args = signature_args(&entry.sig, name)?;
-                    let shared_view = matches!(
-                        plan_target,
-                        ForwarderTarget::ServerRef | ForwarderTarget::ClientRef
-                    );
+                    let shared_view_write =
+                        matches!(
+                            plan_target,
+                            ForwarderTarget::ServerRef | ForwarderTarget::ClientRef
+                        ) && entry.sig.receiver().is_some_and(|r| r.mutability.is_some());
                     let value = match side_refusal(entry) {
-                        Ok(value) if shared_view && value == "Err(NoBackend::wrong_side())" => {
+                        Ok(value)
+                            if shared_view_write && value == "Err(NoBackend::wrong_side())" =>
+                        {
                             "unreachable!(\"a shared view of the game cannot write\")".to_owned()
                         }
                         Ok(value) => value.to_owned(),
-                        Err(_) if shared_view => {
+                        Err(_) if shared_view_write => {
                             "unreachable!(\"a shared view of the game cannot write\")".to_owned()
                         }
                         Err(error) => return Err(error),

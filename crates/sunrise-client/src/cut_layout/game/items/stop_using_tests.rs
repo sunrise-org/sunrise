@@ -57,8 +57,8 @@ fn eating(body: impl FnOnce(&mut ServerGame<'_>)) {
                 }
                 assert_eq!(lp.common.pl.using, Some((lp.common.pl.selected, 5)));
                 assert!(heard().is_empty(), "a use going on isn't a stop");
-                body(game);
             });
+            body(game);
         })
         .expect("prepared resources");
     });

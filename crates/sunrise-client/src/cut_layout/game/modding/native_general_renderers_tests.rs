@@ -311,8 +311,8 @@ fn in_scene(
         // A frame draws with a world open, as the window does.
         drop(registration);
         super::native_entity_refs::tests::with_client_game(|game| {
-            game.with_here(|game, lp| {
-                let (pipe, _server) = sunrise_protocol::connection::Pipe::pair();
+            let _server = game.with_here(|game, lp| {
+                let (pipe, server) = sunrise_protocol::connection::Pipe::pair();
                 game.connect_local(lp, pipe, "Steve").unwrap();
                 game.resolve_entity_renderers(lp);
                 // Logged in to the overworld: the client's level, whose rows its host names.
@@ -362,8 +362,9 @@ fn in_scene(
                 (row.previous, row.position) = ([0.0, 321.0, 0.0], [4.0, 321.0, 0.0]);
                 (row.previous_rotation, row.rotation) = ([0.0, -20.0], [90.0, 20.0]);
                 row.age = 40;
-                check(game, &held);
+                server
             });
+            check(game, &held);
         });
     });
 }

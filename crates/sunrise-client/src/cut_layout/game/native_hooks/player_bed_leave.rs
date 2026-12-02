@@ -32,13 +32,13 @@ pub(crate) mod player_bed_leave_tests {
 
     fn with_guests(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>)) {
         sunrise_gameplay::game::native_guest_turn_tests::with_guests(|game| {
-            game.with_turn(|game, lp| {
+            game.with_turn(|_game, lp| {
                 lp.common.lv.world.chunks.insert(
                     (0, 0),
                     std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
                 );
-                test(game);
             });
+            test(game);
         });
     }
 

@@ -349,25 +349,26 @@ fn with_order_probe(
 ) -> Vec<Seen> {
     let seen = Arc::new(Mutex::new(Vec::new()));
     with_game(|game| {
-        game.with_turn(|game, lp| {
+        let player = game.with_turn(|game, lp| {
             let (player, ..) = sunrise_gameplay::game::native_server::fake_action_tests::fake(
                 game,
                 lp,
                 Some(item),
                 0,
             );
-            let mods: mod_api::Mods = vec![mod_api::ModEntry::new(
-                "order",
-                Box::new(OrderProbe {
-                    breaker: player,
-                    seen: seen.clone(),
-                    replace,
-                    write,
-                }),
-            )]
-            .into();
-            mod_platform::testing::with_mods(mods, || test(game, player));
+            player
         });
+        let mods: mod_api::Mods = vec![mod_api::ModEntry::new(
+            "order",
+            Box::new(OrderProbe {
+                breaker: player,
+                seen: seen.clone(),
+                replace,
+                write,
+            }),
+        )]
+        .into();
+        mod_platform::testing::with_mods(mods, || test(game, player));
     });
     std::mem::take(&mut *seen.lock().unwrap())
 }

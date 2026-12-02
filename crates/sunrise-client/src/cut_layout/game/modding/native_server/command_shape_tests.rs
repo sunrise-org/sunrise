@@ -65,7 +65,7 @@ fn with_shaped_commands(
         .into(),
         || {
             with_guests(|game| {
-                game.with_turn(|game, lp| {
+                let rx = game.with_turn(|game, lp| {
                     game.build_registries();
                     let (tx, rx) = std::sync::mpsc::channel();
                     game.server
@@ -78,8 +78,9 @@ fn with_shaped_commands(
                             guest.permission = 2;
                         });
                     game.register_native_commands(lp);
-                    test(game, &calls, rx);
+                    rx
                 });
+                test(game, &calls, rx);
             });
         },
     );

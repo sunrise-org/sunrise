@@ -192,8 +192,8 @@ fn with_game(name: &str, test: impl FnOnce(&mut sunrise_gameplay::game::ServerGa
                     .block_ticks
                     .add_empty_chunk(ChunkPos::new(0, 0))
                     .unwrap();
-                test(game);
             });
+            test(game);
         });
     });
 }

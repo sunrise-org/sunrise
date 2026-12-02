@@ -290,18 +290,19 @@ pub(crate) fn with_input_game(
     .into();
     with_mods(mods, || {
         with_client_game(|game| {
-            game.with_here(|game, lp| {
-                let _peer = logged_client(game, lp);
+            let (_peer, _window_loop, id) = game.with_here(|game, lp| {
+                let peer = logged_client(game, lp);
                 // Keep the single-player pause layout while the redraw uses the local session.
                 game.client.integrated = Some(Integrated::stopped_for_test());
-                let (_window_loop, id) = attach_offscreen_window(game, lp);
-                test(game, id, &state);
-                assert!(
-                    game.error.is_none(),
-                    "window event failed: {:?}",
-                    game.error
-                );
+                let (window_loop, id) = attach_offscreen_window(game, lp);
+                (peer, window_loop, id)
             });
+            test(game, id, &state);
+            assert!(
+                game.error.is_none(),
+                "window event failed: {:?}",
+                game.error
+            );
         });
     });
 }

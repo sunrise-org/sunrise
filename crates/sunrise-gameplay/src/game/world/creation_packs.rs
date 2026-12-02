@@ -20,12 +20,9 @@ pub fn read_creation_packs(request: CreationPackRead<'_>) -> Result<()> {
                         None,
                         request.profile_resolver,
                     )?;
-                    let mut turn = server
-                        .server
-                        .turn
-                        .take()
-                        .expect("a new game holds its turn");
-                    server.validate_creation_packs(&mut turn, request.pack_dir, request.selected)
+                    server.with_turn(|server, lp| {
+                        server.validate_creation_packs(lp, request.pack_dir, request.selected)
+                    })
                 };
                 load().map_err(|error| error.to_string())
             })?

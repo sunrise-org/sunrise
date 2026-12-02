@@ -85,16 +85,16 @@ fn with_jar(jar: &Jar, test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame
     sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
     mod_platform::testing::with_mods(mods, || {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-            game.with_turn(|game, lp| {
+            let level = game.with_turn(|game, lp| {
                 game.options.dedicated = Some(Vec::new());
                 lp.common
                     .lv
                     .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                let level = game.level(lp, "minecraft:overworld").unwrap();
-                test(game, level);
+                game.level(lp, "minecraft:overworld").unwrap()
             });
+            test(game, level);
         });
     });
 }

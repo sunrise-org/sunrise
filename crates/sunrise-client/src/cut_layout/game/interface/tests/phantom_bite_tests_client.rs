@@ -10,8 +10,8 @@ pub(crate) fn with_game(test: impl FnOnce(&mut sunrise_client_gameplay::game::Cl
         g.with_here(|g, lp| {
             lp.common.lv.world = World::new(g.res.facts().air, 1);
             g.client.audio.0.capture = Some(Vec::new());
-            test(g);
         });
+        test(g);
     });
 }
 

@@ -859,8 +859,8 @@ mod baby_modifier_mutation_tests {
                 )));
                 lp.common.load_ticking_neighbourhood(0, 0);
                 lp.common.pl.creative = true;
-                test(game);
             });
+            test(game);
         });
     }
     fn zombie(
@@ -1170,8 +1170,8 @@ mod attribute_instance_save_tests {
                 )));
                 lp.common.load_ticking_neighbourhood(0, 0);
                 lp.common.pl.creative = true;
-                test(game);
             });
+            test(game);
         });
     }
     fn mob(
@@ -1391,8 +1391,8 @@ mod mob_inventory_merge_tests {
                 )));
                 lp.common.load_ticking_neighbourhood(0, 0);
                 lp.common.pl.creative = true;
-                test(game);
             });
+            test(game);
         });
     }
     fn mob(
@@ -1670,7 +1670,7 @@ mod invalid_passenger_tests {
 
     fn with_game(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>)) {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-            game.with_turn(|game, lp| {
+            let time = game.with_turn(|game, lp| {
                 game.options.game_dir = Some(
                     std::path::PathBuf::from(std::env::var_os("SUNRISE_HOME").unwrap())
                         .join(format!("h161-{:?}", std::thread::current().id())),
@@ -1694,8 +1694,10 @@ mod invalid_passenger_tests {
                 )));
                 lp.common.load_ticking_neighbourhood(0, 0);
                 lp.common.pl.creative = true;
-                let time = lp.common.lv.world.game_time;
-                test(game);
+                lp.common.lv.world.game_time
+            });
+            test(game);
+            game.with_turn(|_, lp| {
                 assert_eq!(lp.common.lv.world.game_time, time);
             });
         });
@@ -3023,8 +3025,8 @@ mod mob_hurt_cooldown_tests {
                 )));
                 lp.common.load_ticking_neighbourhood(0, 0);
                 lp.common.pl.creative = true;
-                test(game);
             });
+            test(game);
         });
     }
     /// The pig with `[I;0,248,0,n]`: its health and its hurt cooldown state

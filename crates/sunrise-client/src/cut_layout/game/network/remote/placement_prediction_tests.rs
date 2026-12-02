@@ -115,8 +115,8 @@ pub(crate) fn on_a_client(
             root,
             sunrise_gameplay_common::game::execution_role::ExecutionRole::Client,
             |game| {
-                game.with_here(|game, lp| {
-                    let (pipe, _server) = sunrise_protocol::connection::Pipe::pair();
+                let _server = game.with_here(|game, lp| {
+                    let (pipe, server) = sunrise_protocol::connection::Pipe::pair();
                     game.connect_local(lp, pipe, "PlacePrediction").unwrap();
                     lp.common
                         .lv
@@ -124,8 +124,9 @@ pub(crate) fn on_a_client(
                         .chunks
                         .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
                     game.set_local_mode(lp, sunrise_command::args::GameMode::Survival);
-                    test(game);
+                    server
                 });
+                test(game);
             },
         );
     });

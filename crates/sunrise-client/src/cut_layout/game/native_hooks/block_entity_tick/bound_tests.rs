@@ -145,8 +145,8 @@ fn with_bound(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>, &Ti
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             enable_block_ticks(game, lp);
-            test(game, &ticker);
         });
+        test(game, &ticker);
     });
 }
 

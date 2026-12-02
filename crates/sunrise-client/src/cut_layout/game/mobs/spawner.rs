@@ -156,8 +156,8 @@ pub(crate) mod tests {
                     game.motion,
                     Vec3::new(8.5, 77.0, 8.5),
                 )));
-                test(game);
             });
+            test(game);
         });
     }
 

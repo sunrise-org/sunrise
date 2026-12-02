@@ -342,8 +342,8 @@ pub(crate) mod tests {
                 );
                 cart.command.command = "origin".into();
                 lp.common.lv.entities.carts.push(cart);
-                test(game);
             });
+            test(game);
         });
     }
     /// `ChunkWatchEvent`: the hub's records reach the mods in order, each

@@ -173,33 +173,34 @@ fn run_group(scenarios: &[(&str, fn())]) {
 fn with_game(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>)) {
     sunrise_gameplay::game::native_guest_turn_tests::with_guests(|game| {
         game.with_turn(|game, lp| {
-        game.build_registries();
-        game.set_allow_commands(true);
-        lp.common.lv
-            .world
-            .chunks
-            .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-        let table = |item: &str, count: i32, bonus: i32| serde_json::json!({"pools":[{"rolls":1,"bonus_rolls":bonus,"entries":[{"type":"minecraft:item","name":item,"modifier":{"type":"minecraft:set_count","count":count}}]}]});
-        let files = [
-            ("loot_table/test:sequence_position".into(), vec![serde_json::to_vec(&serde_json::json!({"random_sequence":"test:seq","pools":[{"rolls":1,"entries":[{"type":"minecraft:item","name":"minecraft:diamond"}]}]})).unwrap()]),
-            ("loot_table/test:first_access".into(), vec![serde_json::to_vec(&table("minecraft:diamond",1,1)).unwrap()]),
-            ("loot_table/test:left".into(), vec![serde_json::to_vec(&table("minecraft:diamond",1,0)).unwrap()]),
-            ("loot_table/test:right".into(), vec![serde_json::to_vec(&table("minecraft:emerald",2,0)).unwrap()]),
-            ("loot_table/test:entity".into(), vec![serde_json::to_vec(&serde_json::json!({"pools":[{"rolls":1,"entries":[{"type":"minecraft:item","name":"minecraft:emerald","condition":{"type":"minecraft:entity_properties","entity":"this","predicate":{"minecraft:entity_type":"minecraft:player"}}}]}]})).unwrap()]),
-        ];
-        let loot = LootData::load(
-            &game.options.resources,
-            &PackOverlay {
-                files: &files,
-                ..PackOverlay::default()
-            },
-            game.res.item_defaults(),
-        )
-        .unwrap();
-        assert!(loot.has_table(TABLE));
-        game.server.server_loot.0.set(Some(Arc::new(loot)));
+            game.build_registries();
+            game.set_allow_commands(true);
+            lp.common
+                .lv
+                .world
+                .chunks
+                .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
+            let table = |item: &str, count: i32, bonus: i32| serde_json::json!({"pools":[{"rolls":1,"bonus_rolls":bonus,"entries":[{"type":"minecraft:item","name":item,"modifier":{"type":"minecraft:set_count","count":count}}]}]});
+            let files = [
+                ("loot_table/test:sequence_position".into(), vec![serde_json::to_vec(&serde_json::json!({"random_sequence":"test:seq","pools":[{"rolls":1,"entries":[{"type":"minecraft:item","name":"minecraft:diamond"}]}]})).unwrap()]),
+                ("loot_table/test:first_access".into(), vec![serde_json::to_vec(&table("minecraft:diamond",1,1)).unwrap()]),
+                ("loot_table/test:left".into(), vec![serde_json::to_vec(&table("minecraft:diamond",1,0)).unwrap()]),
+                ("loot_table/test:right".into(), vec![serde_json::to_vec(&table("minecraft:emerald",2,0)).unwrap()]),
+                ("loot_table/test:entity".into(), vec![serde_json::to_vec(&serde_json::json!({"pools":[{"rolls":1,"entries":[{"type":"minecraft:item","name":"minecraft:emerald","condition":{"type":"minecraft:entity_properties","entity":"this","predicate":{"minecraft:entity_type":"minecraft:player"}}}]}]})).unwrap()]),
+            ];
+            let loot = LootData::load(
+                &game.options.resources,
+                &PackOverlay {
+                    files: &files,
+                    ..PackOverlay::default()
+                },
+                game.res.item_defaults(),
+            )
+            .unwrap();
+            assert!(loot.has_table(TABLE));
+            game.server.server_loot.0.set(Some(Arc::new(loot)));
+        });
         test(game);
-    });
     });
 }
 

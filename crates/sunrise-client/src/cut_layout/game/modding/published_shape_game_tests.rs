@@ -62,8 +62,8 @@ pub(super) fn with_bus(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame
                     Vec3::new(8.5, 70.0, 8.5),
                 )));
                 game.update_chunk_tickets(lp);
-                test(game);
             });
+            test(game);
         });
     });
 }

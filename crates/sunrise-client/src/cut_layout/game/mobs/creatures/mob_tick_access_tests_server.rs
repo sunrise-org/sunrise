@@ -286,8 +286,8 @@ pub(crate) fn with_two_pigs(test: impl FnOnce(&mut sunrise_gameplay::game::Serve
                 mob.ground.on_ground = true;
                 lp.common.lv.entities.mobs.push(mob);
             }
-            test(game);
         });
+        test(game);
     });
     let _ = std::fs::remove_dir_all(&root);
 }

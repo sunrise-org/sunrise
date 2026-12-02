@@ -41,8 +41,8 @@ pub(crate) mod tests {
                     game.level_set_block(lp, level, AT, state, BlockUpdateFlags::NEIGHBORS),
                     Ok(true)
                 );
-                test(game);
             });
+            test(game);
         });
     }
 

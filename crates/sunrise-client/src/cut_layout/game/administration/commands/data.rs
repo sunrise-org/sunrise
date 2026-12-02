@@ -806,8 +806,8 @@ pub(crate) mod bell_command_identity_tests {
                 assert!(game.run_command(lp, "forceload add 0 0"));
                 assert!(game.run_command(lp, "tick freeze"));
                 assert!(game.run_command(lp, "fill 0 198 0 15 199 15 stone"));
-                test(game);
             });
+            test(game);
         });
     }
 

@@ -319,7 +319,7 @@ pub(crate) mod tests {
                 std::path::PathBuf::from(std::env::var_os("SUNRISE_TEST_RESOURCES").unwrap());
             let root = sunrise_gameplay_common::game::mods::content_root(&base, &sources).unwrap();
             fixture::with_game_at(root.prepared().to_owned(), |game| {
-                game.with_turn(|game, lp| {
+                let state = game.with_turn(|game, lp| {
                     game.options.dedicated = Some(Vec::new());
                     game.native_level_opened(lp, Dim::Overworld);
                     for x in -1..=1 {
@@ -336,8 +336,9 @@ pub(crate) mod tests {
                         .default_state("inert_test:machine")
                         .unwrap();
                     lp.common.lv.world.set(POS.x, POS.y, POS.z, state).unwrap();
-                    test(game, state, &probe);
+                    state
                 });
+                test(game, state, &probe);
             });
         });
     }

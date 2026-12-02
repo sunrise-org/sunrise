@@ -62,11 +62,12 @@ fn with_storage_game(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'
     .into();
     mod_platform::testing::with_mods(mods, || {
         with_game(|game| {
-            game.with_turn(|game, lp| {
+            let keys = game.with_turn(|game, lp| {
                 let keys = keys.lock().unwrap().clone().expect("StorageMod registered");
                 chunk_game(game, lp);
-                test(game, &keys);
+                keys
             });
+            test(game, &keys);
         });
     });
 }

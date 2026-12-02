@@ -1190,7 +1190,6 @@ pub(in crate::game) enum ParentScreen {
     Mod(String),
 }
 
-#[cfg(feature = "client")]
 /// The game and its turn together, mutably: what a mod's host and the slot rules ask of the client's game.
 #[cfg(feature = "client")]
 pub struct ClientAt<'a, 'g> {

@@ -85,7 +85,10 @@ fn a_bound_ridden_boat_commits_the_server_leash_tick() {
 
 fn bound_boat_server_case(tick: impl Fn(&mut sunrise_gameplay::game::ServerGame<'_>, i32)) {
     sunrise_gameplay::game::native_entity_refs::tests::with_resident_game(|game| {
-        game.with_turn(|game, lp| {
+        let index = Arc::new(Mutex::new(AttachmentIndex::default()));
+        let mut values = Attachments::default();
+        let key = ("test".into(), "boat_lifetime".into());
+        let (holder, original, before) = game.with_turn(|game, lp| {
             lp.lv.chunk_ticking.tickets.update(None);
             lp.common.lv.entities.boats.push(Boat::new(
                 71,
@@ -103,18 +106,18 @@ fn bound_boat_server_case(tick: impl Fn(&mut sunrise_gameplay::game::ServerGame<
                 let host: &dyn mod_api::ServerHost = &at;
                 host.entity(71).unwrap()
             };
-            let index = Arc::new(Mutex::new(AttachmentIndex::default()));
-            let mut values = Attachments::default();
             VALUE.set(&mut values, Holder::Entity(71), 10).unwrap();
             let original = lp.common.lv.entities.boats.update(0, |boat| {
                 boat.attachment_lifetime().bind(&mut values, &index, holder);
                 boat.attachment_lifetime().registration().unwrap()
             });
-            let key = ("test".into(), "boat_lifetime".into());
             let before = index.lock().unwrap().snapshot(&key);
             assert_eq!(before.len(), 1);
-            for step in 1..=3 {
-                tick(game, step);
+            (holder, original, before)
+        });
+        for step in 1..=3 {
+            tick(game, step);
+            game.with_turn(|_, lp| {
                 let current = lp
                     .common
                     .lv
@@ -124,7 +127,9 @@ fn bound_boat_server_case(tick: impl Fn(&mut sunrise_gameplay::game::ServerGame<
                 assert!(original.same_registration(&current));
                 assert_eq!(index.lock().unwrap().snapshot(&key).len(), 1);
                 assert_eq!(VALUE.get(&mut values, Holder::Entity(71)), Ok(10));
-            }
+            });
+        }
+        game.with_turn(|game, lp| {
             let taken = game.take_entities(lp);
             assert_eq!(index.lock().unwrap().snapshot(&key).len(), 1);
             game.restore_entities(lp, taken);
@@ -155,8 +160,11 @@ fn bound_boat_server_case(tick: impl Fn(&mut sunrise_gameplay::game::ServerGame<
 #[cfg(feature = "client")]
 fn bound_boat_client_case(tick: impl Fn(&mut sunrise_client_gameplay::game::ClientGame<'_>, i32)) {
     super::super::native_entity_refs::tests::with_client_game(|game| {
-        game.with_here(|game, lp| {
-            let (client, _server) = sunrise_protocol::connection::Pipe::pair();
+        let index = Arc::new(Mutex::new(AttachmentIndex::default()));
+        let mut values = Attachments::default();
+        let key = ("test".into(), "boat_lifetime".into());
+        let (_server, holder, original, before) = game.with_here(|game, lp| {
+            let (client, server) = sunrise_protocol::connection::Pipe::pair();
             game.connect_local(lp, client, "BoatLifetimeTest").unwrap();
             game.client.remote.as_mut().unwrap().joined = true;
             game.client.remote.as_mut().unwrap().first_passenger = true;
@@ -172,18 +180,18 @@ fn bound_boat_client_case(tick: impl Fn(&mut sunrise_client_gameplay::game::Clie
                 .boats
                 .update(0, |boat| boat.hurt_time = 6);
             let holder = mod_api::EntityRef::new(game.native_lifecycle.epoch().unwrap(), 71);
-            let index = Arc::new(Mutex::new(AttachmentIndex::default()));
-            let mut values = Attachments::default();
             VALUE.set(&mut values, Holder::Entity(71), 10).unwrap();
             let original = lp.common.lv.entities.boats.update(0, |boat| {
                 boat.attachment_lifetime().bind(&mut values, &index, holder);
                 boat.attachment_lifetime().registration().unwrap()
             });
-            let key = ("test".into(), "boat_lifetime".into());
             let before = index.lock().unwrap().snapshot(&key);
             assert_eq!(before.len(), 1);
-            for step in 1..=3 {
-                tick(game, step);
+            (server, holder, original, before)
+        });
+        for step in 1..=3 {
+            tick(game, step);
+            game.with_here(|_, lp| {
                 let current = lp
                     .common
                     .lv
@@ -193,7 +201,9 @@ fn bound_boat_client_case(tick: impl Fn(&mut sunrise_client_gameplay::game::Clie
                 assert!(original.same_registration(&current));
                 assert_eq!(index.lock().unwrap().snapshot(&key).len(), 1);
                 assert_eq!(VALUE.get(&mut values, Holder::Entity(71)), Ok(10));
-            }
+            });
+        }
+        game.with_here(|game, lp| {
             VALUE.set(&mut values, Holder::Entity(71), 20).unwrap();
             let after = index.lock().unwrap().snapshot(&key);
             assert_eq!(after.len(), 1);

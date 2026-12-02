@@ -459,8 +459,8 @@ fn with_world(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>)) {
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             lp.lv.streaming.forced.insert((0, 0));
             game.native_joins_skip(lp);
-            test(game);
         });
+        test(game);
     });
 }
 

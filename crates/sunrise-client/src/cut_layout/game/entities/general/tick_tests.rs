@@ -264,11 +264,11 @@ fn with_counter(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>, L
                     &mut lp.common.lv.world,
                     (0, 0),
                 );
-                // The registration phase ends before the test's own ticks: a
-                // part's writes are storage writes, which only a world's phases
-                // take, as the server's own tick runs in World.
-                test(game, levers)
-            })
+            });
+            // The registration phase ends before the test's own ticks: a
+            // part's writes are storage writes, which only a world's phases
+            // take, as the server's own tick runs in World.
+            test(game, levers)
         })
     });
 }

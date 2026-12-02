@@ -162,7 +162,7 @@ fn with_state_mod(
         let root =
             sunrise_gameplay_common::game::mods::content_root(&base, &Default::default()).unwrap();
         super::native_entity_refs::tests::with_game_at(root.prepared().to_owned(), |game| {
-            game.with_turn(|game, lp| {
+            let state_keys = game.with_turn(|game, lp| {
                 let state_keys = keys.lock().unwrap().clone().expect("StateMod registered");
                 game.options.dedicated = Some(Vec::new());
                 game.native_level_opened(lp, Dim::Overworld);
@@ -171,8 +171,9 @@ fn with_state_mod(
                     .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                test(game, &state_keys);
+                state_keys
             });
+            test(game, &state_keys);
         });
     });
 }

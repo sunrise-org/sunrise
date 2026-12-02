@@ -12,8 +12,8 @@ fn with_client_on_a_server_with_a_custom_enchantment(
     test: impl FnOnce(&mut sunrise_client_gameplay::game::ClientGame<'_>),
 ) {
     crate::game::native_entity_refs::tests::with_client_game(|game| {
-        game.with_here(|game, lp| {
-            let (client, _server) = Pipe::pair();
+        let _server = game.with_here(|game, lp| {
+            let (client, server) = Pipe::pair();
             game.connect_local(lp, client, "AnvilTest").unwrap();
             let definition = serde_json::json!({
                 "description": "Drill", "supported_items": "minecraft:diamond_pickaxe",
@@ -28,8 +28,9 @@ fn with_client_on_a_server_with_a_custom_enchantment(
                 .expect("fixture:drill is a valid enchantment")
                 .expect("the game's own table lacks fixture:drill");
             game.client.remote.as_mut().unwrap().enchantments = Some(Arc::new(synced));
-            test(game);
+            server
         });
+        test(game);
     });
 }
 

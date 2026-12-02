@@ -15,7 +15,7 @@ const AT: [i32; 3] = [2, 65, 2];
 /// A game with one empty chunk, a dirt floor at y 64 and the level's handle.
 fn with_level(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>, LevelRef)) {
     with_game(|game| {
-        game.with_turn(|game, lp| {
+        let level = game.with_turn(|game, lp| {
             lp.common
                 .lv
                 .world
@@ -29,9 +29,9 @@ fn with_level(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>, Lev
                     lp.common.lv.world.set(x, 64, z, dirt).unwrap();
                 }
             }
-            let level = game.level(lp, "minecraft:overworld").unwrap();
-            test(game, level);
+            game.level(lp, "minecraft:overworld").unwrap()
         });
+        test(game, level);
     });
 }
 
@@ -789,8 +789,8 @@ fn with_liquid_part(
                     .world
                     .set(AT[0], AT[1], AT[2], dandelion)
                     .unwrap();
-                test(game, level, &calls);
             });
+            test(game, level, &calls);
         })
     });
 }

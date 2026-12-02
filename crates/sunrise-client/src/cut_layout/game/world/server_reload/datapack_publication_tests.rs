@@ -576,8 +576,8 @@ fn with_membership_fixture(run: impl FnOnce(&mut sunrise_gameplay::game::ServerG
             with_game(|game| {
                 game.with_turn(|game, lp| {
                     game.load_world(lp, request(root)).unwrap();
-                    run(game, root);
                 });
+                run(game, root);
             })
         },
     );

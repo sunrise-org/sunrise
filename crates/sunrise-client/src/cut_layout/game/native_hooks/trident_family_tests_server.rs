@@ -45,8 +45,8 @@ pub(crate) fn fixture(
                     bind_local_player(game, lp, 11, 123);
                     game.set_mode_id(lp, 0);
                     game.server.next_entity = 100;
-                    run(game, &seen);
                 });
+                run(game, &seen);
             })
         },
     );

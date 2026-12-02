@@ -137,7 +137,7 @@ fn with_watches(
     sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
     let root = std::path::PathBuf::from(std::env::var_os("SUNRISE_TEST_RESOURCES").unwrap());
     with_game_at(root, |game| {
-        game.with_turn(|game, lp| {
+        let level = game.with_turn(|game, lp| {
             game.options.dedicated = Some(Vec::new());
             for x in [0, 1] {
                 lp.common
@@ -160,8 +160,9 @@ fn with_watches(
                 );
             }
             a.notices.lock().unwrap().clear();
-            test(game, level, a);
+            level
         });
+        test(game, level, a);
     });
 }
 

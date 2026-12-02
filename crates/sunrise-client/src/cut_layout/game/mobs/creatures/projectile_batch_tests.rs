@@ -144,7 +144,8 @@ pub(crate) fn with_batch(
     .into();
     mod_platform::testing::with_mods(mods, || {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-            game.with_turn(|game, lp| {
+            let key = ("test".into(), "projectile_lifetime".into());
+            let (ids, joins, bound, before, spawned, buffered) = game.with_turn(|game, lp| {
                 game.options.dedicated = Some(Vec::new());
                 lp.common
                     .lv
@@ -183,7 +184,6 @@ pub(crate) fn with_batch(
                 let joins = std::array::from_fn(|i| lp.common.lv.entities.projectiles[i].core.join);
                 let bound = BoundProjectiles::bind_two(game, lp);
                 let index = &bound.index;
-                let key = ("test".into(), "projectile_lifetime".into());
                 let before = index.lock().unwrap().snapshot(&key);
                 assert_eq!(before.len(), 2);
                 observed.lock().unwrap().remove = remove.then_some(ids[1]);
@@ -237,7 +237,11 @@ pub(crate) fn with_batch(
                     .unwrap();
                 assert_eq!(buffered.age, 0);
                 let buffered = buffered.core.id;
-                test(game, ids, joins, spawned, buffered);
+                (ids, joins, bound, before, spawned, buffered)
+            });
+            test(game, ids, joins, spawned, buffered);
+            let index = &bound.index;
+            game.with_turn(|_, lp| {
                 assert_eq!(
                     index.lock().unwrap().snapshot(&key).len(),
                     if remove { 1 } else { 2 }

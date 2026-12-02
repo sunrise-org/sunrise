@@ -249,8 +249,8 @@ mod tests {
                     game.level_set_block(lp, level, [1, 63, 1], stone, BlockUpdateFlags::NONE)
                         .unwrap();
                 }
-                f(game, log, replace, payloads);
             });
+            f(game, log, replace, payloads);
         });
     }
 

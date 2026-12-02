@@ -56,7 +56,7 @@ fn with_robot(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>, &At
     .into();
     mod_platform::testing::with_mods(mods, || {
         with_game(|game| {
-            game.with_turn(|game, lp| {
+            let value_key = game.with_turn(|game, lp| {
                 let value_key = value_slot
                     .lock()
                     .unwrap()
@@ -66,8 +66,9 @@ fn with_robot(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>, &At
                 game.native_level_opened(lp, sunrise_gameplay_common::game::Dim::Overworld);
                 game.build_registries();
                 game.reset_entity_residency(lp);
-                test(game, &value_key)
-            })
+                value_key
+            });
+            test(game, &value_key)
         })
     });
 }

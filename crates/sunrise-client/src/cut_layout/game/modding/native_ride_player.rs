@@ -45,23 +45,27 @@ mod tests {
             .into();
             mod_platform::testing::with_mods(mods, || {
                 super::super::native_entity_refs::tests::with_game(|game| {
-                    game.with_turn(|game, lp| {
-                    // `entity_mount` is heard on a server thread.
-                    game.options.dedicated = Some(Vec::new());
-                    fixture_resident_column(&mut lp.common.lv.world, (0, 0));
-                    let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                    lp.common.lv
-                        .entities
-                        .mobs
-                        .push(Mob::new(80, pig, Vec3::ZERO, 0.0));
-                    let player =
-                        sunrise_gameplay::game::native_player_death::tests::add_guest(game, lp)
-                            .entity();
-                    let pig = game.entity(lp, 80).unwrap();
-                    assert_eq!(game.entity_ride_player(lp, pig, player, false), Ok(()));
-                    heard.lock().unwrap().clear();
-                    let conn = game.server.lan.as_ref().unwrap().hub.guests[0].conn;
+                    let (player, conn) = game.with_turn(|game, lp| {
+                        // `entity_mount` is heard on a server thread.
+                        game.options.dedicated = Some(Vec::new());
+                        fixture_resident_column(&mut lp.common.lv.world, (0, 0));
+                        let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
+                        lp.common
+                            .lv
+                            .entities
+                            .mobs
+                            .push(Mob::new(80, pig, Vec3::ZERO, 0.0));
+                        let player =
+                            sunrise_gameplay::game::native_player_death::tests::add_guest(game, lp)
+                                .entity();
+                        let pig = game.entity(lp, 80).unwrap();
+                        assert_eq!(game.entity_ride_player(lp, pig, player, false), Ok(()));
+                        heard.lock().unwrap().clear();
+                        let conn = game.server.lan.as_ref().unwrap().hub.guests[0].conn;
+                        (player, conn)
+                    });
                     case(game, conn);
+                    game.with_turn(|game, lp| {
                     // The unload save takes the pig away with its chunk; every other case keeps it.
                     let mount = |_game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn| {
                         lp.common.lv

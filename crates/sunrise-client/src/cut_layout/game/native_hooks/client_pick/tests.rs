@@ -330,7 +330,7 @@ pub(crate) fn with_picked_cushion(
     .into();
     mod_platform::testing::with_mods(mods, || {
         with_pick_game("minecraft:cushion", 2.5, |game, server| {
-            game.with_here(|game, lp| {
+            let target = game.with_here(|game, lp| {
                 lp.common
                     .lv
                     .entities
@@ -350,8 +350,9 @@ pub(crate) fn with_picked_cushion(
                     point: [2.5, 2.6, 0.5],
                 };
                 *selected.lock().unwrap() = Some(target);
-                run(game, server, target)
-            })
+                target
+            });
+            run(game, server, target)
         })
     });
 }

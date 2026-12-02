@@ -53,8 +53,8 @@ fn with_scene(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>)) {
                 ticks: 0,
             });
             game.server.next_entity = game.server.next_entity.max(PIG);
-            test(game);
         });
+        test(game);
     });
 }
 

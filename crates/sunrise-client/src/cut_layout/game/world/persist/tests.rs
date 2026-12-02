@@ -352,14 +352,14 @@ mod transient_entities {
     fn with_server(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>)) {
         mod_platform::testing::with_mods(Default::default(), || {
             with_game(|game| {
-                game.with_turn(|game, lp| {
+                game.with_turn(|_game, lp| {
                     lp.common
                         .lv
                         .world
                         .chunks
                         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                    test(game);
                 });
+                test(game);
             });
         });
     }

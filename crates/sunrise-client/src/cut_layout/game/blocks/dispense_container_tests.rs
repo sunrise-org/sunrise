@@ -355,7 +355,7 @@ fn with_dispenser_notices(
     mod_platform::testing::with_mods(mods.clone(), || {
         sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-            game.with_turn(|game, lp| {
+            let level = game.with_turn(|game, lp| {
                 game.options.dedicated = Some(Vec::new());
                 lp.common
                     .lv
@@ -372,8 +372,9 @@ fn with_dispenser_notices(
                 }
                 let level = game.level(lp, "minecraft:overworld").unwrap();
                 place_dispenser(game, lp, level);
-                test(game, level, &notices);
+                level
             });
+            test(game, level, &notices);
         });
     });
 }
@@ -1359,7 +1360,7 @@ fn run_dispenser_replacement(
         ..Notices::default()
     };
     with_dispenser_notices(notices, |game, level, notices| {
-        game.with_turn(|game, lp| {
+        let original = game.with_turn(|game, lp| {
             lp.common
                 .lv
                 .world
@@ -1375,7 +1376,10 @@ fn run_dispenser_replacement(
                 .identity(SLOT_POS)
                 .unwrap();
             set_front(game, lp, "minecraft:water");
-            tick(game, level);
+            original
+        });
+        tick(game, level);
+        game.with_turn(|game, lp| {
             assert_eq!(front(game, lp), state(game, "minecraft:air"));
             let [x, y, z] = DISPENSER;
             assert_eq!(

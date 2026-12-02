@@ -92,8 +92,8 @@ mod tests {
                     body.entity_id = 7;
                     lp.common.pl.player = Some(Box::new(body));
                     game.bind_local_player_residency(lp);
-                    test(game, asked)
-                })
+                });
+                test(game, asked)
             });
         });
     }

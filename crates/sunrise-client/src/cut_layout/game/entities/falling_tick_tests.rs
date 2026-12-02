@@ -135,14 +135,14 @@ fn with_recorder(check: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>,
     mod_platform::testing::with_mods(mods.clone(), || {
         sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
         with_game(|game| {
-            game.with_turn(|game, lp| {
+            game.with_turn(|_, lp| {
                 lp.common
                     .lv
                     .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                check(game, &heard);
             });
+            check(game, &heard);
         });
     });
 }

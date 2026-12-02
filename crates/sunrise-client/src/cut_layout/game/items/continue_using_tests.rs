@@ -56,8 +56,8 @@ fn eating(body: impl FnOnce(&mut ServerGame<'_>)) {
                     game.tick_using_server(lp);
                 }
                 assert_eq!(lp.common.pl.using, Some((lp.common.pl.selected, 5)));
-                body(game);
             });
+            body(game);
         })
         .expect("prepared resources");
     });

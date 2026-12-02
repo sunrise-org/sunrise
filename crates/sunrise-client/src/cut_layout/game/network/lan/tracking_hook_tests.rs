@@ -127,7 +127,7 @@ pub(crate) fn with_two_items(
     .into();
     mod_platform::testing::with_mods(mods, || {
         with_game(|game| {
-            game.with_turn(|game, lp| {
+            let (_transport, readers, items) = game.with_turn(|game, lp| {
                 let transport = Transport::capture(
                     Side::Server,
                     crate::raw_payloads::connection::record_overhead(&[]),
@@ -164,14 +164,15 @@ pub(crate) fn with_two_items(
                     );
                     items[i] = lp.common.lv.entities.dropped.last().unwrap().core.id;
                 }
-                let (a, b) = (&readers[0], &readers[1]);
-                run(
-                    game,
-                    &heard,
-                    [&move || read(a()), &move || read(b())],
-                    items,
-                )
-            })
+                (transport, readers, items)
+            });
+            let (a, b) = (&readers[0], &readers[1]);
+            run(
+                game,
+                &heard,
+                [&move || read(a()), &move || read(b())],
+                items,
+            )
         })
     });
 }

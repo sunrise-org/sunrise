@@ -94,16 +94,16 @@ fn air_use_fires_once_and_passing_hands_fire_in_main_off_order() {
 
 pub(crate) fn with_packet_game(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>)) {
     with_game(|game| {
-        game.with_turn(|game, lp| {
+        let _receiver = game.with_turn(|game, lp| {
             game.options.dedicated = Some(Vec::new());
             lp.common
                 .lv
                 .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            let _receiver = setup_interaction_guest(game, lp);
-            test(game);
+            setup_interaction_guest(game, lp)
         });
+        test(game);
     });
 }
 

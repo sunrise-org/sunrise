@@ -19,7 +19,9 @@ fn credited_push(hit: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>)) 
             log.lock().unwrap().reduce_sword_credit = true;
             credit_pig(game, lp);
             sword_evoker(game, lp);
-            hit(game);
+        });
+        hit(game);
+        game.with_turn(|_, lp| {
             pushed = lp.common.lv.entities.mobs[0].core.velocity;
         });
     });

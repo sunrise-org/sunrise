@@ -156,7 +156,7 @@ fn with_state_mod(
             keys: keys.clone(),
         },
         |game| {
-            game.with_turn(|game, lp| {
+            let state_keys = game.with_turn(|game, lp| {
                 let state_keys = keys.lock().unwrap().clone().expect("StateMod registered");
                 // Registration is over once the game is built: the test runs in the world's phase.
                 game.options.dedicated = Some(Vec::new());
@@ -167,8 +167,9 @@ fn with_state_mod(
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
                 game.native_joins_skip(lp);
-                test(game, &state_keys);
+                state_keys
             });
+            test(game, &state_keys);
         },
     );
 }

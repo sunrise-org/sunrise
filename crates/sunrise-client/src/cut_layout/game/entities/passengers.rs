@@ -1059,8 +1059,8 @@ pub(crate) mod nested_vehicle_discard_tests {
                 // These manually installed owners bypass the normal allocator.
                 // Destruction drops must not reuse the removed vehicle's ID.
                 game.server.next_entity = game.server.next_entity.max(73);
-                test(game);
             });
+            test(game);
         });
     }
     #[test]

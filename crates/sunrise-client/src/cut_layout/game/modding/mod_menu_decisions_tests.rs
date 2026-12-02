@@ -861,8 +861,8 @@ fn with_live_depot_guests(test: impl FnOnce(&mut sunrise_gameplay::game::ServerG
                             guest.sender.menu_extra_rev =
                                 sunrise_protocol::menu_extra::LIVE_DATA_REVISION;
                         });
-                    test(game);
                 });
+                test(game);
             });
         },
     );

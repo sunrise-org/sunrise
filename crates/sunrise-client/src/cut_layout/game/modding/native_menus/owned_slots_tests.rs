@@ -347,15 +347,16 @@ fn with_owned_layout(
             )],
             || {
                 with_game(|game| {
-                    game.with_turn(|game, lp| {
+                    let (rx, key) = game.with_turn(|game, lp| {
                         let (rx, key) = mod_menu_guest(game, lp);
                         game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
                             g.sender.menu_extra_rev =
                                 sunrise_protocol::menu_extra::LIVE_DATA_REVISION;
                             g.offhand = Some(ItemStack::new("minecraft:paper", 2));
                         });
-                        test(game, rx, key);
+                        (rx, key)
                     });
+                    test(game, rx, key);
                 });
             },
         );
@@ -2894,15 +2895,16 @@ fn with_processing_owned_menu(
             )],
             || {
                 with_game(|game| {
-                    game.with_turn(|game, lp| {
+                    let (rx, key) = game.with_turn(|game, lp| {
                         let (rx, key) = mod_menu_guest(game, lp);
                         CHANGE_MODE.set(ChangeMode::Normal);
                         CANCEL_CLICK_MODE.set(CancelClickMode::Continue);
                         CHANGE_CALLS.set(0);
                         LAST_CHANGED_SLOTS.with(|slots| slots.borrow_mut().clear());
                         CLOSED_OWNED_LEN.set(None);
-                        test(game, rx, key);
+                        (rx, key)
                     });
+                    test(game, rx, key);
                 });
             },
         );
@@ -3546,8 +3548,8 @@ fn with_block_processor(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGam
                                 },
                             ))),
                         );
-                        test(game);
                     });
+                    test(game);
                 });
             },
         );

@@ -321,8 +321,8 @@ fn with_parts(
                     .chunks
                     .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
                 game.resolve_block_paths(lp);
-                test(game);
             });
+            test(game);
         })
     });
 }

@@ -48,12 +48,11 @@ mod biome_tint_tests {
                     }
                     lp.common.lv.world.chunks.insert((0, 0), Arc::new(chunk));
                     game.client.streaming.biome_blend = 1;
-
-                    // Stock server biome definitions do not install a world-specific table.
-                    assert!(game.world_biomes.is_none());
-                    test(game);
-                    assert!(game.world_biomes.is_none());
                 });
+                // Stock server biome definitions do not install a world-specific table.
+                assert!(game.world_biomes.is_none());
+                test(game);
+                assert!(game.world_biomes.is_none());
             });
         });
     }

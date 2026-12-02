@@ -674,10 +674,8 @@ fn heard(
         )];
         mod_platform::testing::with_mods(mods.into(), || {
             with_game(|game| {
-                game.with_turn(|game, lp| {
-                    floor(game, lp);
-                    test(game, &heard);
-                });
+                game.with_turn(|game, lp| floor(game, lp));
+                test(game, &heard);
             })
         });
     });
@@ -1124,8 +1122,11 @@ fn a_non_finite_radius_is_refused_and_one_of_zero_finds_no_blocks() {
 /// Runs with a still zombie and a placed server player on either side of a [`wind_blast`].
 fn heard_with_targets(
     flying: bool,
-    test: impl Fn(&mut sunrise_gameplay::game::ServerGame<'_>, &Arc<Mutex<Heard>>)
-    + Send
+    test: impl Fn(
+        &mut sunrise_gameplay::game::ServerGame<'_>,
+        &mut sunrise_gameplay::game::server_side::ServerTurn,
+        &Arc<Mutex<Heard>>,
+    ) + Send
     + Sync
     + 'static,
 ) {
@@ -1165,7 +1166,7 @@ fn heard_with_targets(
                 Vec3::new(11.5, 80.0, 8.5),
                 20.0,
             );
-            game.as_guest(lp, PLAYER, |game, _lp| test(game, events))
+            game.as_guest(lp, PLAYER, |game, lp| test(game, lp, events))
                 .unwrap();
         });
     });
@@ -1218,21 +1219,19 @@ fn pushes(
 #[ignore = "daily"]
 fn a_wind_charge_source_damages_neither_a_mob_nor_a_player() {
     for kind in [ProjectileKind::WindCharge, ProjectileKind::BreezeWindCharge] {
-        heard_with_targets(false, move |game, heard| {
-            game.with_turn(|game, lp| {
-                let source = wind_charge(game, lp, kind.clone());
-                explode(game, lp, wind_blast(source, None), Ok(()));
-                let player = lp.common.pl.player.as_ref().unwrap().health.health();
-                assert_eq!(
-                    (lp.common.lv.entities.mobs[0].health, player),
-                    (20.0, 20.0),
-                    "{kind:?}"
-                );
-                assert!(heard.lock().unwrap().damage.is_empty(), "{kind:?}");
-                // Knockback still applies.
-                let (zombie, player) = pushes(game, lp);
-                assert!(zombie.x > 0.0 && player.x < 0.0, "{kind:?}");
-            });
+        heard_with_targets(false, move |game, lp, heard| {
+            let source = wind_charge(game, lp, kind.clone());
+            explode(game, lp, wind_blast(source, None), Ok(()));
+            let player = lp.common.pl.player.as_ref().unwrap().health.health();
+            assert_eq!(
+                (lp.common.lv.entities.mobs[0].health, player),
+                (20.0, 20.0),
+                "{kind:?}"
+            );
+            assert!(heard.lock().unwrap().damage.is_empty(), "{kind:?}");
+            // Knockback still applies.
+            let (zombie, player) = pushes(game, lp);
+            assert!(zombie.x > 0.0 && player.x < 0.0, "{kind:?}");
         });
     }
 }
@@ -1245,23 +1244,21 @@ fn a_wind_charge_source_pushes_by_1_22_for_a_players_and_1_for_a_breezes() {
         (ProjectileKind::BreezeWindCharge, 1.0),
     ];
     for (kind, multiplier) in cases {
-        heard_with_targets(false, move |game, _| {
-            game.with_turn(|game, lp| {
-                explode(game, lp, wind_blast(None, unhurt()), Ok(()));
-                let plain = pushes(game, lp);
-                let source = wind_charge(game, lp, kind.clone());
-                explode(game, lp, wind_blast(source, None), Ok(()));
-                let wind = pushes(game, lp);
-                let m = f64::from(multiplier);
-                for (wind, plain) in [(wind.0, plain.0), (wind.1, plain.1)] {
-                    assert!(plain.x.abs() > 0.1, "{kind:?}: {plain:?}");
-                    let scaled = Vec3::new(plain.x * m, plain.y * m, plain.z * m);
-                    let off = (wind.x - scaled.x).abs()
-                        + (wind.y - scaled.y).abs()
-                        + (wind.z - scaled.z).abs();
-                    assert!(off < 1.0e-9, "{kind:?}: {wind:?} vs {scaled:?}");
-                }
-            })
+        heard_with_targets(false, move |game, lp, _| {
+            explode(game, lp, wind_blast(None, unhurt()), Ok(()));
+            let plain = pushes(game, lp);
+            let source = wind_charge(game, lp, kind.clone());
+            explode(game, lp, wind_blast(source, None), Ok(()));
+            let wind = pushes(game, lp);
+            let m = f64::from(multiplier);
+            for (wind, plain) in [(wind.0, plain.0), (wind.1, plain.1)] {
+                assert!(plain.x.abs() > 0.1, "{kind:?}: {plain:?}");
+                let scaled = Vec3::new(plain.x * m, plain.y * m, plain.z * m);
+                let off = (wind.x - scaled.x).abs()
+                    + (wind.y - scaled.y).abs()
+                    + (wind.z - scaled.z).abs();
+                assert!(off < 1.0e-9, "{kind:?}: {wind:?} vs {scaled:?}");
+            }
         });
     }
 }
@@ -1270,18 +1267,16 @@ fn a_wind_charge_source_pushes_by_1_22_for_a_players_and_1_for_a_breezes() {
 #[ignore = "daily"]
 fn a_flying_player_is_not_moved_by_a_wind_charge_source() {
     for kind in [ProjectileKind::WindCharge, ProjectileKind::BreezeWindCharge] {
-        heard_with_targets(true, move |game, _| {
-            game.with_turn(|game, lp| {
-                let source = wind_charge(game, lp, kind.clone());
-                explode(game, lp, wind_blast(source, None), Ok(()));
-                let (zombie, player) = pushes(game, lp);
-                assert!(zombie.x > 0.0, "{kind:?}: {zombie:?}");
-                assert_eq!(player, Vec3::new(0.0, 0.0, 0.0), "{kind:?}");
-                // The default calculator pushes a flying player like any other.
-                explode(game, lp, wind_blast(None, None), Ok(()));
-                let (_, player) = pushes(game, lp);
-                assert!(player.x < 0.0, "{kind:?}: {player:?}");
-            });
+        heard_with_targets(true, move |game, lp, _| {
+            let source = wind_charge(game, lp, kind.clone());
+            explode(game, lp, wind_blast(source, None), Ok(()));
+            let (zombie, player) = pushes(game, lp);
+            assert!(zombie.x > 0.0, "{kind:?}: {zombie:?}");
+            assert_eq!(player, Vec3::new(0.0, 0.0, 0.0), "{kind:?}");
+            // The default calculator pushes a flying player like any other.
+            explode(game, lp, wind_blast(None, None), Ok(()));
+            let (_, player) = pushes(game, lp);
+            assert!(player.x < 0.0, "{kind:?}: {player:?}");
         });
     }
 }
@@ -1289,25 +1284,23 @@ fn a_flying_player_is_not_moved_by_a_wind_charge_source() {
 #[test]
 #[ignore = "daily"]
 fn a_passed_calculator_replaces_a_wind_charges_entity_rules() {
-    heard_with_targets(false, |game, _| {
-        game.with_turn(|game, lp| {
-            explode(game, lp, wind_blast(None, unhurt()), Ok(()));
-            let (plain_zombie, plain_player) = pushes(game, lp);
-            assert!(plain_zombie.x > 0.0, "{plain_zombie:?}");
-            assert!(plain_player.x < 0.0, "{plain_player:?}");
-            assert_eq!(lp.common.lv.entities.mobs[0].health, 20.0);
-            assert_eq!(lp.common.pl.player.as_ref().unwrap().health.health(), 20.0);
-            let source = wind_charge(game, lp, ProjectileKind::WindCharge);
-            let calculator = Some(ExplosionCalculator::default());
-            explode(game, lp, wind_blast(source, calculator), Ok(()));
-            // The explicit calculator damages both targets and uses the ordinary push multiplier.
-            let player_health = lp.common.pl.player.as_ref().unwrap().health.health();
-            assert!(lp.common.lv.entities.mobs[0].health < 20.0);
-            assert!(player_health < 20.0, "{player_health}");
-            let (zombie, player) = pushes(game, lp);
-            assert_eq!(zombie, plain_zombie, "zombie knockback");
-            assert_eq!(player, plain_player, "player knockback");
-        });
+    heard_with_targets(false, |game, lp, _| {
+        explode(game, lp, wind_blast(None, unhurt()), Ok(()));
+        let (plain_zombie, plain_player) = pushes(game, lp);
+        assert!(plain_zombie.x > 0.0, "{plain_zombie:?}");
+        assert!(plain_player.x < 0.0, "{plain_player:?}");
+        assert_eq!(lp.common.lv.entities.mobs[0].health, 20.0);
+        assert_eq!(lp.common.pl.player.as_ref().unwrap().health.health(), 20.0);
+        let source = wind_charge(game, lp, ProjectileKind::WindCharge);
+        let calculator = Some(ExplosionCalculator::default());
+        explode(game, lp, wind_blast(source, calculator), Ok(()));
+        // The explicit calculator damages both targets and uses the ordinary push multiplier.
+        let player_health = lp.common.pl.player.as_ref().unwrap().health.health();
+        assert!(lp.common.lv.entities.mobs[0].health < 20.0);
+        assert!(player_health < 20.0, "{player_health}");
+        let (zombie, player) = pushes(game, lp);
+        assert_eq!(zombie, plain_zombie, "zombie knockback");
+        assert_eq!(player, plain_player, "player knockback");
     });
 }
 

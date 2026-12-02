@@ -713,8 +713,8 @@ pub(crate) fn with_consumer_game(
                     .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                test(game, &probe);
             });
+            test(game, &probe);
         });
     });
 }

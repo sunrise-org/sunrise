@@ -63,7 +63,7 @@ fn fixture(
         .into(),
         || {
             with_game(|game| {
-                game.with_turn(|game, lp| {
+                let (scratch, root, mut mob) = game.with_turn(|game, lp| {
                     let scratch = tempfile::tempdir().unwrap();
                     let root = scratch.path().to_owned();
                     game.load_world(lp, request(&root)).unwrap();
@@ -117,9 +117,11 @@ fn fixture(
                         memory(game, lp, &mut mob),
                         Some(vec![[0, 63, 1], [1, 63, 0]])
                     );
-                    run(game, &enabled, &mut mob);
-                    let _ = std::fs::remove_dir_all(root);
+                    (scratch, root, mob)
                 });
+                run(game, &enabled, &mut mob);
+                let _ = std::fs::remove_dir_all(root);
+                drop(scratch);
             });
         },
     );

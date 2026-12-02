@@ -44,16 +44,18 @@ pub(crate) mod player_leave_tests {
                         .world
                         .chunks
                         .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-                    prepare(game);
+                });
+                prepare(game);
+                let told = game.with_turn(|game, lp| {
                     let shared = &game.server.lan.as_ref().unwrap().hub.lan.shared;
                     shared
                         .events
                         .send(NetEvent::Left(12, "Disconnected".into()))
                         .unwrap();
                     game.tick_lan_packets(lp);
-                    let told = std::mem::take(&mut *heard.lock().unwrap());
-                    check(game, told);
+                    std::mem::take(&mut *heard.lock().unwrap())
                 });
+                check(game, told);
             });
         });
     }

@@ -136,8 +136,8 @@ fn with_watch(
                         .block_ticks
                         .add_empty_chunk(ChunkPos::new(0, 0))
                         .unwrap();
-                    test(game, &watch);
                 });
+                test(game, &watch);
             });
         });
     });

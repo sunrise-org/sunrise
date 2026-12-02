@@ -17,7 +17,7 @@ pub(crate) fn with_enchantments(
     test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>),
 ) {
     with_game(|game| {
-        game.with_turn(|game, lp| {
+        let root = game.with_turn(|game, lp| {
             let root = std::env::temp_dir().join(format!(
                 "sunrise-projectile-spawned-{}-{}",
                 std::process::id(),
@@ -70,9 +70,10 @@ pub(crate) fn with_enchantments(
                     "{name} did not load"
                 );
             }
-            test(game);
-            let _ = std::fs::remove_dir_all(root);
+            root
         });
+        test(game);
+        let _ = std::fs::remove_dir_all(root);
     });
 }
 

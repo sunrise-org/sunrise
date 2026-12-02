@@ -76,7 +76,7 @@ fn with_operators(
         vec![mod_api::ModEntry::new("announce", Box::new(Announce))].into(),
         || {
             super::native_guest_turn_tests::with_guests(|game| {
-                game.with_turn(|game, lp| {
+                let receivers = game.with_turn(|game, lp| {
                     let mut receivers = Vec::new();
                     // A dedicated server: its players' commands run at their ops.json level.
                     game.set_allow_commands(true);
@@ -151,8 +151,9 @@ fn with_operators(
                         game.native_run_command(lp, "announce"),
                         "the mod's command is registered"
                     );
-                    test(game, &receivers);
+                    receivers
                 });
+                test(game, &receivers);
             });
         },
     );

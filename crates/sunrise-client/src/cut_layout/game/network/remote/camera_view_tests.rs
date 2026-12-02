@@ -44,27 +44,29 @@ pub(crate) fn with_spectator(
     test: impl FnOnce(&mut sunrise_client_gameplay::game::ClientGame<'_>),
 ) {
     with_client_game(|game| {
-        game.with_here(|game, lp| {
-        let (client, _server) = Pipe::pair();
-        game.connect_local(lp, client, "CameraViewTest").unwrap();
-        game.enter_remote_dimension(
-            lp, &spawn("minecraft:overworld"),
-            sunrise_client_gameplay::game::client_side::remote_client::session_state::RemoteDimensionEntry::Login,
-            Reason::Other,
-        );
-        let remote = game.client.remote.as_mut().unwrap();
-        remote.logged_in = true;
-        remote.entity_id = OWN;
-        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-            game.motion,
-            Vec3::new(0.5, 64.0, 0.5),
-        )));
-        add(game, lp, ZOMBIE, "minecraft:zombie", [10.0, 64.0, 12.0]);
-        add(game, lp, BOAT, "minecraft:oak_boat", [-6.5, 64.0, 3.5]);
-        assert_eq!(lp.common.lv.entities.mobs.len(), 1);
-        assert_eq!(lp.common.lv.entities.boats.len(), 1);
+        let _server = game.with_here(|game, lp| {
+            let (client, server) = Pipe::pair();
+            game.connect_local(lp, client, "CameraViewTest").unwrap();
+            game.enter_remote_dimension(
+                lp,
+                &spawn("minecraft:overworld"),
+                sunrise_client_gameplay::game::client_side::remote_client::session_state::RemoteDimensionEntry::Login,
+                Reason::Other,
+            );
+            let remote = game.client.remote.as_mut().unwrap();
+            remote.logged_in = true;
+            remote.entity_id = OWN;
+            lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+                game.motion,
+                Vec3::new(0.5, 64.0, 0.5),
+            )));
+            add(game, lp, ZOMBIE, "minecraft:zombie", [10.0, 64.0, 12.0]);
+            add(game, lp, BOAT, "minecraft:oak_boat", [-6.5, 64.0, 3.5]);
+            assert_eq!(lp.common.lv.entities.mobs.len(), 1);
+            assert_eq!(lp.common.lv.entities.boats.len(), 1);
+            server
+        });
         test(game);
-    });
     });
 }
 

@@ -414,8 +414,8 @@ fn with_answers(answers: &Answers, test: impl FnOnce(&mut sunrise_gameplay::game
                     .world
                     .chunks
                     .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-                test(game);
             });
+            test(game);
         });
     });
 }

@@ -126,8 +126,8 @@ fn fixture(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>)) {
                     .world
                     .block_entities
                     .insert(TARGET, BlockEntity::Mod(Box::new(entity)));
-                test(game);
             });
+            test(game);
         });
     });
 }

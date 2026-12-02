@@ -512,13 +512,13 @@ mod tests {
     /// The guests of `with_guests`, in an empty chunk the blasts see through.
     fn with_two_guests(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>)) {
         super::super::native_guest_turn_tests::with_guests(|game| {
-            game.with_turn(|game, lp| {
+            game.with_turn(|_, lp| {
                 lp.common.lv.world.chunks.insert(
                     (0, 0),
                     std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
                 );
-                test(game);
             });
+            test(game);
         });
     }
 

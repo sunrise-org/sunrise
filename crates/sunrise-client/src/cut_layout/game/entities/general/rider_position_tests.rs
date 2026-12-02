@@ -81,8 +81,8 @@ fn with_cart(test: impl FnOnce(&mut ServerGame<'_>, Arc<Lever>)) {
                 game.build_registries();
                 game.reset_entity_residency(lp);
                 fixture_resident_column(&mut lp.common.lv.world, (0, 0));
-                test(game, lever)
-            })
+            });
+            test(game, lever)
         })
     });
 }

@@ -210,16 +210,16 @@ fn with_changes(
         .prepared()
         .to_path_buf();
     with_game_at(root, |game| {
-        game.with_turn(|game, lp| {
+        let level = game.with_turn(|game, lp| {
             game.options.dedicated = Some(Vec::new());
             lp.common
                 .lv
                 .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            let level = game.level(lp, "minecraft:overworld").unwrap();
-            test(game, level, changes);
+            game.level(lp, "minecraft:overworld").unwrap()
         });
+        test(game, level, changes);
     });
 }
 

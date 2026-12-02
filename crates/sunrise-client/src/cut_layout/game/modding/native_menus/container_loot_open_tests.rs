@@ -29,7 +29,7 @@ const LUCKY: &[u8] = br#"{"pools":[{"rolls":1,"bonus_rolls":1,"entries":[{"type"
 /// Sunrise guest with a luck of 3, on a server with no player of its own.
 fn with_pending_container(test: impl FnOnce(&mut ServerGame<'_>, &std::sync::mpsc::Receiver<Out>)) {
     with_mod_menu_game(|game| {
-        game.with_turn(|game, lp| {
+        let rx = game.with_turn(|game, lp| {
             let (rx, _) = mod_menu_guest(game, lp);
             lp.common
                 .lv
@@ -92,8 +92,9 @@ fn with_pending_container(test: impl FnOnce(&mut ServerGame<'_>, &std::sync::mps
             .unwrap();
             assert!(lp.common.pl.player.is_none(), "no host player stands in");
             sent(&rx);
-            test(game, &rx);
+            rx
         });
+        test(game, &rx);
     });
 }
 

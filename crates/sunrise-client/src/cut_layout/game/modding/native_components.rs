@@ -909,8 +909,8 @@ pub(crate) mod combat_query_tests {
                             ("test:random", &random),
                         ],
                     );
-                    test(game);
                 });
+                test(game);
             });
         });
     }

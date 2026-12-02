@@ -15,13 +15,13 @@ mod tests {
     /// entity in an accessible section (`LevelEntityGetter`), and every entity here stands in it.
     fn with_game(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>)) {
         super::super::native_entity_refs::tests::with_game(|game| {
-            game.with_turn(|game, lp| {
+            game.with_turn(|_, lp| {
                 lp.common.lv.world.chunks.insert(
                     (0, 0),
                     std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
                 );
-                test(game);
             });
+            test(game);
         });
     }
 

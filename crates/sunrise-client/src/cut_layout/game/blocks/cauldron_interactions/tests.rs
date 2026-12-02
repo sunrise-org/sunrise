@@ -351,8 +351,8 @@ pub(crate) fn fixture(
     fixture_mods(mods, |game| {
         game.with_turn(|game, lp| {
             setup(game, lp, "minecraft:cauldron", None, "test:syrup_bottle", 2);
-            test(game, &seen);
         });
+        test(game, &seen);
     });
 }
 pub(crate) fn setup_common<'g, G: sunrise_gameplay_common::game::SideGame<'g>>(

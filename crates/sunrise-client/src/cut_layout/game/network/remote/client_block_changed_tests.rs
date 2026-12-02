@@ -60,8 +60,8 @@ fn with_client(
     let mods: mod_api::Mods = vec![mod_api::ModEntry::new("map", Box::new(Map))].into();
     mod_platform::testing::with_mods(mods, || {
         with_client_game(|game| {
-            game.with_here(|game, lp| {
-                let (client, _server) = sunrise_protocol::connection::Pipe::pair();
+            let (stone, _server) = game.with_here(|game, lp| {
+                let (client, server) = sunrise_protocol::connection::Pipe::pair();
                 game.connect_local(lp, client, "BlockChangeMap").unwrap();
                 let spawn = play::SpawnInfo {
                     dimension_type: 0,
@@ -95,8 +95,9 @@ fn with_client(
                     .unwrap();
                 lp.common.lv.world.set(1, 64, 1, stone).unwrap();
                 heard();
-                test(game, stone);
+                (stone, server)
             });
+            test(game, stone);
         });
     });
 }

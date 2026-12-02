@@ -105,7 +105,7 @@ fn with_server_at(
     test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>),
 ) {
     with_game_role(root, role, |game| {
-        game.with_turn(|game, lp| {
+        let _rx = game.with_turn(|game, lp| {
             game.options.dedicated = Some(Vec::new());
             let config = HubConfig {
                 default_game_mode: 0,
@@ -165,8 +165,9 @@ fn with_server_at(
                 Vec3::new(3.5, 64.0, 5.5),
             )));
             game.server.lan.as_mut().unwrap().hub.guests.push(guest);
-            test(game);
+            _rx
         });
+        test(game);
     });
 }
 

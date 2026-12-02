@@ -66,8 +66,8 @@ fn with_client(
     mod_platform::testing::with_mods(mods.clone(), || {
         sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
         with_client_game(|game| {
-            game.with_here(|game, lp| {
-                let (client, _server) = sunrise_protocol::connection::Pipe::pair();
+            let (_server, stone) = game.with_here(|game, lp| {
+                let (client, server) = sunrise_protocol::connection::Pipe::pair();
                 game.connect_local(lp, client, "PredictionNotice").unwrap();
                 let spawn = play::SpawnInfo {
                     dimension_type: 0,
@@ -101,8 +101,9 @@ fn with_client(
                     .unwrap();
                 lp.common.lv.world.set(1, 64, 1, stone).unwrap();
                 lp.common.lv.world.set(2, 64, 2, stone).unwrap();
-                test(game, &observer, stone);
+                (server, stone)
             });
+            test(game, &observer, stone);
         });
     });
 }

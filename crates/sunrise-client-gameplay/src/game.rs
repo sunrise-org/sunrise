@@ -1600,8 +1600,11 @@ impl ClientGame<'_> {
             .here
             .take()
             .expect("no turn in `here`: this call is already inside a turn");
-        let r = f(self, &mut turn);
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(self, &mut turn)));
         self.here = Some(turn);
-        r
+        match r {
+            Ok(v) => v,
+            Err(payload) => std::panic::resume_unwind(payload),
+        }
     }
 }

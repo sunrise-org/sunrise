@@ -32,8 +32,8 @@ fn with_game<R>(f: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>) -> R
                 .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            answer = Some(f(game));
         });
+        answer = Some(f(game));
     });
     answer
 }

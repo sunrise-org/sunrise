@@ -171,8 +171,8 @@ pub(crate) fn observed(
                         .add_empty_chunk(ChunkPos::new(0, 0))
                         .unwrap();
                     assert!(game.run_command(lp, "fill 0 79 0 15 79 15 stone"));
-                    check(game, &seen);
                 });
+                check(game, &seen);
             })
         },
     );

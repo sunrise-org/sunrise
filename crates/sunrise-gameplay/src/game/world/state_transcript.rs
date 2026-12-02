@@ -108,7 +108,7 @@ pub(in crate::game) fn override_departure_reason(reason: &'static str) -> Reason
 }
 
 pub(in crate::game) fn record_vehicle_tree_departures(
-    game: &ServerGame<'_>,
+    _game: &ServerGame<'_>,
     lp: &crate::game::server_side::ServerTurn,
     ids: &[u32],
     reason: Option<&'static str>,
@@ -604,7 +604,7 @@ fn passive_player_uuid(
 }
 
 fn passive_uuid(
-    game: &ServerGame<'_>,
+    _game: &ServerGame<'_>,
     lp: &crate::game::server_side::ServerTurn,
     id: u32,
     live: Option<[i32; 4]>,
@@ -621,7 +621,7 @@ fn passive_uuid(
 }
 
 fn passive_saved_invulnerable_time(
-    game: &ServerGame<'_>,
+    _game: &ServerGame<'_>,
     lp: &crate::game::server_side::ServerTurn,
     id: u32,
 ) -> i32 {

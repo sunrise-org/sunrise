@@ -3076,7 +3076,7 @@ pub(crate) mod tests {
         sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
         mod_platform::testing::with_mods(mods, || {
             super::super::native_guest_turn_tests::with_guests(|game| {
-                game.with_turn(|game, lp| {
+                let (place, source, map) = game.with_turn(|game, lp| {
                     let source =
                         game.new_map_id(MapData::fresh(0.0, 0.0, 1, "minecraft:overworld"));
                     let mut map = ItemStack::new("minecraft:filled_map", 1);
@@ -3137,8 +3137,9 @@ pub(crate) mod tests {
                             .flatten(),
                         Some(map.clone())
                     );
-                    test(game, place, source, map);
+                    (place, source, map)
                 });
+                test(game, place, source, map);
             });
         });
     }
