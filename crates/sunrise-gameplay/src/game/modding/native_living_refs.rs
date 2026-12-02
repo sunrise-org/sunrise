@@ -513,7 +513,7 @@ impl ServerGame<'_> {
     /// mob's; a player's attack reach is another rule (the interaction range
     /// attribute), so a player answers None.
     pub(in crate::game) fn living_in_melee_range(
-        &self, lp: &mut crate::game::server_side::ServerTurn,
+        &self, lp: &crate::game::server_side::ServerTurn,
         living: LivingRef,
         target: EntityRef,
     ) -> Option<bool> {
@@ -539,7 +539,7 @@ impl ServerGame<'_> {
     /// `#freeze_immune_wearables` worn), a player's (`PlayerMotion::can_freeze`:
     /// not a spectator, no immune armor). None for a stale handle, an armor
     /// stand or the dragon.
-    pub(in crate::game) fn living_can_freeze(&self, lp: &mut crate::game::server_side::ServerTurn, living: LivingRef) -> Option<bool> {
+    pub(in crate::game) fn living_can_freeze(&self, lp: &crate::game::server_side::ServerTurn, living: LivingRef) -> Option<bool> {
         match self.native_living_read_target(lp, living)? {
             Target::Mob(id) => {
                 let m = lp.common.lv
@@ -580,7 +580,7 @@ impl ServerGame<'_> {
     /// the block at the sleeping position, its `facing` where that block is
     /// one of `#minecraft:beds`. None where the sleeper keeps no position,
     /// the block is not a bed, or the handle is stale.
-    pub(in crate::game) fn living_bed_orientation(&self, lp: &mut crate::game::server_side::ServerTurn, living: LivingRef) -> Option<Direction> {
+    pub(in crate::game) fn living_bed_orientation(&self, lp: &crate::game::server_side::ServerTurn, living: LivingRef) -> Option<Direction> {
         let pos = self.living_sleeping_pos(lp, living)?;
         let w = self.mob_world_base(lp, &[]);
         let name = w.block_name(pos[0], pos[1], pos[2]);

@@ -301,7 +301,7 @@ impl crate::game::ServerGame<'_> {
     /// out of `world.random` (`LevelRandomLent`) is refused too: the field holds a placeholder.
     #[inline(always)]
     pub fn level_check_spawn_rules(
-        &self, lp: &mut crate::game::server_side::ServerTurn,
+        &self, lp: &crate::game::server_side::ServerTurn,
         level: LevelRef,
         kind: &str,
         pos: [i32; 3],

@@ -94,11 +94,11 @@ impl ServerGame<'_> {
     /// synced changes are sent at the pass's end, or a client's copy of what
     /// its server synced.
     #[allow(dead_code)]
-    pub(in crate::game::server_side) fn attachment_map(
-        &mut self, lp: &mut crate::game::server_side::ServerTurn,
+    pub(in crate::game::server_side) fn attachment_map<'a>(
+        &mut self, lp: &'a mut crate::game::server_side::ServerTurn,
         holder: mod_api::Holder,
         access: AttachmentAccess,
-    ) -> Result<&mut mod_api::Attachments, mod_api::AttachmentError> {
+    ) -> Result<&'a mut mod_api::Attachments, mod_api::AttachmentError> {
         self.side_attachment_map(lp, holder, access)
     }
 

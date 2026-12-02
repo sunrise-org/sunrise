@@ -304,7 +304,7 @@ impl crate::game::ServerGame<'_> {
     /// unavailable mob or player binding, or a target without a living handle
     /// read as None. The dragon reads what a mod set, while it stays a valid
     /// target (`EnderDragon.canAttack`); its flight never sets one.
-    pub fn mob_target(&self, lp: &mut crate::game::server_side::ServerTurn, mob: MobRef) -> Option<LivingRef> {
+    pub fn mob_target(&self, lp: &crate::game::server_side::ServerTurn, mob: MobRef) -> Option<LivingRef> {
         let Target::Mob(id) = self.native_entity_target(lp, mob.entity())? else {
             return self.native_dragon_target(lp, mob.entity());
         };

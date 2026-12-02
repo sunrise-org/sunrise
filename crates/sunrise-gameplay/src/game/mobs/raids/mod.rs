@@ -1599,7 +1599,7 @@ impl crate::game::ServerGame<'_> {
         sunrise_gameplay::village_siege::is_village(centers, pos)
     }
     pub fn level_is_village(
-        &self, lp: &mut crate::game::server_side::ServerTurn,
+        &self, lp: &crate::game::server_side::ServerTurn,
         level: mod_api::LevelRef,
         pos: [i32; 3],
     ) -> Result<bool, mod_api::LevelReadError> {
