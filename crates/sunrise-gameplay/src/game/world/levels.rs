@@ -1,14 +1,4 @@
-//! A server's levels, one per dimension (`MinecraftServer.levels`).
-//!
-//! The game's tick code reads one level: the one in place, held by the running turn
-//! (the world, its streaming and save, block ticks, entities).
-//! A server (the dedicated server and single player's server thread) keeps
-//! every open level here, in a slot each; the one a turn holds leaves its slot empty.
-//! It ticks each level with players or forced chunks by swapping it into place
-//! (`enter_level`), the way `as_player` swaps a player in, so the tick code runs
-//! unchanged, one level at a time.
-//!
-//! Every level shares the Overworld's clocks, weather parameters, rules, scoreboard, maps and portal arrivals.
+//! A server's levels (`MinecraftServer.levels`), kept in deterministic slots while resting and swapped into the active turn one at a time.
 
 use super::entity_residency::{define_resident_access, resident_owners};
 #[cfg(any(test, feature = "state-digest"))]
@@ -751,6 +741,7 @@ pub struct Levels {
     reset_generation: u64,
     /// The level `close_loaded_levels_for_stop` closed while it was in place, wherever it now sits.
     pub(in crate::game) closed_shell: Option<Dim>,
+    shell_generation: u64,
     /// The levels a mod asked to have saved (`level_request_save`), each once, saved at the start
     /// of the next server tick.
     pub requested_saves: Vec<Dim>,
@@ -927,7 +918,7 @@ impl Levels {
             self.last.is_none(),
             "Levels::clear at rest would leave last naming a dropped level"
         );
-        self.slots.clear();
+        let detached = std::mem::take(&mut self.slots);
         self.slot_of.clear();
         self.held = None;
         self.order.clear();
@@ -940,6 +931,7 @@ impl Levels {
         self.closed_shell = None;
         self.requested_saves.clear();
         self.runtime.clear();
+        drop(detached);
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -1037,7 +1029,7 @@ impl Levels {
         self.last.is_some()
     }
 
-    fn put(&mut self, dim: Dim, level: Parked, strict: bool) {
+    fn put(&mut self, dim: Dim, level: Parked, strict: bool) -> Option<Parked> {
         if let Some(&index) = self.slot_of.get(&dim) {
             let slot = &mut self.slots[index as usize];
             if slot.level.is_some() {
@@ -1047,7 +1039,7 @@ impl Levels {
                     dim.id()
                 );
             }
-            slot.level = Some(level);
+            slot.level.replace(level)
         } else {
             self.slots.push(LevelSlot {
                 dim,
@@ -1055,14 +1047,18 @@ impl Levels {
             });
             self.slot_of.insert(dim, (self.slots.len() - 1) as u32);
             self.reorder();
+            None
         }
     }
 
     fn put_back(&mut self, level: Parked, now_held: Option<Dim>, strict: bool) {
         let label = level.lv.dim;
+        let displaced_slot;
+        let displaced_level;
         match self.held.filter(|home| self.slot_of.contains_key(home)) {
             Some(home) if home != label => {
-                if let Some(&other) = self.slot_of.get(&label) {
+                displaced_level = None;
+                displaced_slot = if let Some(&other) = self.slot_of.get(&label) {
                     debug_assert!(
                         !strict,
                         "{} was relabelled to {}, which is already open",
@@ -1074,23 +1070,37 @@ impl Levels {
                         home.id(),
                         label.id()
                     );
-                    self.slots.remove(other as usize);
-                }
+                    if self.closed_shell == Some(label) {
+                        self.closed_shell = None;
+                    }
+                    Some(self.slots.remove(other as usize))
+                } else {
+                    None
+                };
                 let slot = (self.slots.iter_mut().find(|slot| slot.dim == home))
                     .expect("the held slot exists");
                 slot.dim = label;
                 slot.level = Some(level);
+                if self.closed_shell == Some(home) {
+                    self.closed_shell = Some(label);
+                }
+                self.held = now_held;
                 self.reorder();
             }
-            _ => self.put(label, level, strict),
+            _ => {
+                displaced_slot = None;
+                displaced_level = self.put(label, level, strict);
+                self.held = now_held;
+            }
         }
-        self.held = now_held;
+        drop(displaced_slot);
+        drop(displaced_level);
     }
 
     /// Fills `dim`'s slot, creating and ranking it if missing: for a level that was never in hand.
     pub(in crate::game) fn park(&mut self, dim: Dim, level: Parked) {
         debug_assert!(self.held != Some(dim), "{} is the level in hand", dim.id());
-        self.put(dim, level, true);
+        drop(self.put(dim, level, true));
     }
 
     /// The level that just left the hand goes back to its own slot, relabelled in place if the turn relabelled it.
@@ -1138,10 +1148,31 @@ impl Levels {
 
     /// Marks `dim` as the one closed level; an earlier shell goes with its slot.
     pub(in crate::game) fn mark_closed_shell(&mut self, dim: Dim) {
-        if let Some(previous) = self.closed_shell.filter(|&previous| previous != dim) {
-            let _ = self.close_slot(previous);
-        }
+        let evicted = self
+            .closed_shell
+            .filter(|&previous| previous != dim)
+            .and_then(|previous| self.close_slot(previous));
         self.closed_shell = Some(dim);
+        self.shell_generation = self
+            .shell_generation
+            .checked_add(1)
+            .expect("closed shell generations exhausted");
+        drop(evicted);
+    }
+
+    /// Identity of the current closed shell instance, distinct across replacements and resets.
+    fn shell_identity(&self) -> (LevelRegistryScope, u64, u64) {
+        (self.scope, self.reset_generation, self.shell_generation)
+    }
+
+    /// Identity of a retired dimension's incarnation, distinct across reopens and resets.
+    fn retired_identity(&self, dim: Dim) -> (LevelRegistryScope, u64, u64) {
+        let generation = self
+            .incarnations
+            .iter()
+            .find(|level| level.dim == dim)
+            .map_or(0, |level| level.generation);
+        (self.scope, self.reset_generation, generation)
     }
 
     /// Puts the level a turn held back to rest and names it as the one the next turn takes.
@@ -1604,10 +1635,10 @@ pub(in crate::game) struct Origin {
 enum OriginOf {
     /// An open level, found again only by this identity.
     Open(LevelId),
-    /// The closed shell (`Levels.closed_shell`): only that same shell is a way back.
-    Shell,
+    /// The closed shell (`Levels.closed_shell`): only that same shell instance is a way back.
+    Shell((LevelRegistryScope, u64, u64)),
     /// An installed level retired without becoming the shell: unavailable, never re-entered by label.
-    Retired,
+    Retired((LevelRegistryScope, u64, u64)),
 }
 
 impl Origin {
@@ -1618,10 +1649,10 @@ impl Origin {
             OriginOf::Open(_) => {
                 format!("{back} closed while a switch was away from it; the turn stays in {here}")
             }
-            OriginOf::Shell => format!(
+            OriginOf::Shell(_) => format!(
                 "the closed level {back} was cleared or reopened while a switch was away from it; the turn stays in {here}"
             ),
-            OriginOf::Retired => format!(
+            OriginOf::Retired(_) => format!(
                 "{back} was retired before the switch began and cannot be returned to; the turn stays in {here}"
             ),
         }
@@ -2286,8 +2317,10 @@ impl crate::game::ServerGame<'_> {
         let dim = lp.common.lv.dim;
         let of = match LevelId::loaded(lp, self, dim) {
             Some(id) => OriginOf::Open(id),
-            None if self.server.levels.0.closed_shell == Some(dim) => OriginOf::Shell,
-            None => OriginOf::Retired,
+            None if self.server.levels.0.closed_shell == Some(dim) => {
+                OriginOf::Shell(self.server.levels.0.shell_identity())
+            }
+            None => OriginOf::Retired(self.server.levels.0.retired_identity(dim)),
         };
         Origin { dim, of }
     }
@@ -2300,10 +2333,10 @@ impl crate::game::ServerGame<'_> {
                 Some(LevelResidence::Parked(dim)) => Some(dim),
                 None => return false,
             },
-            // Began on the closed shell: only that same shell is a way back, never a reopened level.
-            OriginOf::Shell => {
+            // Began on the closed shell: only that same shell instance is a way back, never a replacement.
+            OriginOf::Shell(expected) => {
                 let levels = &self.server.levels.0;
-                if levels.closed_shell != Some(origin.dim) {
+                if levels.closed_shell != Some(origin.dim) || levels.shell_identity() != expected {
                     return false;
                 }
                 if lp.common.lv.dim == origin.dim {
@@ -2314,11 +2347,13 @@ impl crate::game::ServerGame<'_> {
                     return false;
                 }
             }
-            // No identity to find again: back only if the turn is still on it and nothing reopened under its label.
-            OriginOf::Retired => {
+            // No identity to find again: back only if still on the same retired instance with no reopen.
+            OriginOf::Retired(expected) => {
+                let levels = &self.server.levels.0;
                 if lp.common.lv.dim == origin.dim
-                    && self.server.levels.0.closed_shell != Some(origin.dim)
+                    && levels.closed_shell != Some(origin.dim)
                     && LevelId::loaded(lp, self, origin.dim).is_none()
+                    && levels.retired_identity(origin.dim) == expected
                 {
                     None
                 } else {
@@ -3755,7 +3790,118 @@ mod tests {
                                 Dim::Overworld,
                                 "the guard returned during the unwind"
                             );
+
+                            // Replaced shell under the same dimension must not pass as the original.
+                            game.native_level_closed(lp, Dim::Overworld);
+                            game.server.levels.0.mark_closed_shell(Dim::Overworld);
+                            let replaced_shell = game.returning(lp, |g, lp| {
+                                g.enter_level(lp, Dim::Nether).unwrap();
+                                g.native_level_closed(lp, Dim::Nether);
+                                g.server.levels.0.mark_closed_shell(Dim::Nether);
+                                g.enter_level(lp, Dim::Overworld).unwrap();
+                                g.native_level_closed(lp, Dim::Overworld);
+                                g.server.levels.0.mark_closed_shell(Dim::Overworld);
+                                g.enter_level(lp, Dim::End).unwrap();
+                            });
+                            assert!(matches!(
+                                replaced_shell,
+                                Err(LevelGone {
+                                    back: Dim::Overworld,
+                                    ..
+                                })
+                            ));
+                            assert_eq!(lp.common.lv.dim, Dim::End);
+
+                            // Re-retired origin under the same dimension must not pass as the original.
+                            game.enter_level(lp, Dim::Overworld).unwrap();
+                            game.server.levels.0.closed_shell = None;
+                            game.server.levels.0.close_incarnation(Dim::Overworld);
+                            let re_retired = game.returning(lp, |g, _| {
+                                g.server.levels.0.open_incarnation(Dim::Overworld);
+                                g.server.levels.0.close_incarnation(Dim::Overworld);
+                            });
+                            assert!(matches!(
+                                re_retired,
+                                Err(LevelGone {
+                                    back: Dim::Overworld,
+                                    ..
+                                })
+                            ));
+                            game.server
+                                .levels
+                                .0
+                                .reset_active_closed_for_test(Dim::Overworld);
                         });
+
+                        // Relabelling a closed shell moves the marker and keeps rest invariants intact.
+                        game.with_turn(|game, lp| {
+                            game.server.levels.0.clear();
+                            game.server.levels.0.open_incarnation(Dim::Overworld);
+                            game.server.levels.0.close_incarnation(Dim::Overworld);
+                            game.server.levels.0.mark_closed_shell(Dim::Overworld);
+                            lp.common.lv.dim = Dim::Overworld;
+                        });
+                        game.with_turn(|_, lp| {
+                            lp.common.lv.dim = Dim::End;
+                        });
+                        assert_eq!(game.server.levels.0.closed_shell, Some(Dim::End));
+                        game.with_turn(|game, lp| {
+                            assert!(
+                                game.server
+                                    .levels
+                                    .0
+                                    .locate_open(Dim::End, None, lp.common.lv.dim)
+                                    .is_none()
+                            );
+                            game.server.levels.0.reset_active_closed_for_test(Dim::End);
+                            lp.common.lv.dim = Dim::Overworld;
+                        });
+
+                        // A panicking destructor on a parked level during clear must preserve the original payload.
+                        struct PanicOnDrop;
+                        impl Drop for PanicOnDrop {
+                            fn drop(&mut self) {
+                                panic!("parked drop");
+                            }
+                        }
+                        let panic_key =
+                            sunrise_mod_runtime::attachments::CheckedAttachmentType::new(
+                                sunrise_mod_runtime::attachments::AttachmentType {
+                                    namespace: "test",
+                                    name: "parked_drop_panic",
+                                    default: || PanicOnDrop,
+                                    codec: None,
+                                    copy_on_death: false,
+                                    sync_codec: None,
+                                },
+                            )
+                            .unwrap();
+                        game.with_turn(|game, lp| {
+                            game.enter_level(lp, Dim::Nether).unwrap();
+                            lp.common.lv.world.attachments.unbind_index();
+                            panic_key
+                                .set(
+                                    &mut lp.common.lv.world.attachments,
+                                    sunrise_mod_runtime::attachments::Holder::Level,
+                                    PanicOnDrop,
+                                )
+                                .unwrap();
+                            game.enter_level(lp, Dim::Overworld).unwrap();
+                        });
+                        let clear_panic =
+                            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                game.with_turn(|game, _| {
+                                    game.server.levels.0.clear();
+                                });
+                            }));
+                        let payload = clear_panic.expect_err("parked destructor panicked");
+                        assert_eq!(
+                            payload.downcast_ref::<&str>().copied(),
+                            Some("parked drop"),
+                            "the parked destructor payload must not be masked by release"
+                        );
+                        let recovered_dim = game.with_turn(|_, lp| lp.common.lv.dim);
+                        assert_eq!(recovered_dim, Dim::Overworld);
                     });
                 });
             },
@@ -3934,6 +4080,25 @@ mod tests {
         levels.clear();
         assert!(levels.order.is_empty());
         assert_eq!(levels.parked_count(), 0);
+    }
+
+    #[test]
+    fn shell_and_retired_identities_change_across_replacement_and_reopen() {
+        let mut levels = Levels::default();
+        levels.mark_closed_shell(Dim::Overworld);
+        let first_shell = levels.shell_identity();
+        levels.mark_closed_shell(Dim::Nether);
+        levels.mark_closed_shell(Dim::Overworld);
+        assert_ne!(levels.shell_identity(), first_shell);
+
+        levels.open_incarnation(Dim::Overworld);
+        levels.close_incarnation(Dim::Overworld);
+        let first_retired = levels.retired_identity(Dim::Overworld);
+        levels.open_incarnation(Dim::Overworld);
+        levels.close_incarnation(Dim::Overworld);
+        assert_ne!(levels.retired_identity(Dim::Overworld), first_retired);
+        levels.clear();
+        assert_ne!(levels.retired_identity(Dim::Overworld), first_retired);
     }
 
     #[test]

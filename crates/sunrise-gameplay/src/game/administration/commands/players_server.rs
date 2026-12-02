@@ -36,7 +36,7 @@ impl crate::game::ServerGame<'_> {
         let back = lp.common.lv.dim;
         let theirs =
             super::super::Dim::from_id(&self.server.lan.as_ref()?.hub.guest(conn)?.dimension);
-        // One return scope around entry, swap and messages, so the caller's level always comes back.
+        // One return scope around entry, swap and messages so the caller's level restores if still open.
         let turn = self.returning(lp, |game, lp| -> Option<T> {
             let mut messages = Vec::new();
             let swapped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
