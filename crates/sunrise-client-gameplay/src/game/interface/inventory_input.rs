@@ -107,7 +107,7 @@ impl crate::game::ClientGame<'_> {
             if let Some(c) = lp.common.pl.carried.take() {
                 let _ = self.add_stack_to_inventory(lp, c);
             }
-            self.set_screen_with(lp, Screen::Playing, |g| g.close_creative_menu(lp));
+            self.set_screen_with(lp, Screen::Playing, |g, lp| g.close_creative_menu(lp));
         } else {
             self.close_container_client(lp);
             self.set_screen(lp, Screen::Playing);

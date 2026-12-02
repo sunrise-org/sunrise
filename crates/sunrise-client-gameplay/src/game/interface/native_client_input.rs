@@ -97,8 +97,8 @@ impl ClientGame<'_> {
         };
         let mods = client_modifiers_to_winit(modifiers);
         self.with_synthetic_input(|game| {
-            game.with_deferred_loop(|game, lp| {
-                game.inject_key_with_loop(lp, lp, code, pressed, repeat, mods)
+            game.with_deferred_loop(|game, event_loop| {
+                game.inject_key_with_loop(lp, event_loop, code, pressed, repeat, mods)
             })
         })
         .is_ok()
@@ -124,7 +124,7 @@ impl ClientGame<'_> {
             return false;
         }
         self.with_synthetic_input(|game| {
-            game.with_deferred_loop(|game, lp| game.inject_pointer_move_with_loop(lp, lp, (x, y)))
+            game.with_deferred_loop(|game, event_loop| game.inject_pointer_move_with_loop(lp, event_loop, (x, y)))
         });
         true
     }
@@ -144,8 +144,8 @@ impl ClientGame<'_> {
         };
         let mods = client_modifiers_to_winit(modifiers);
         self.with_synthetic_input(|game| {
-            game.with_deferred_loop(|game, lp| {
-                game.inject_pointer_button_with_loop(lp, lp, mouse_button, pressed, mods)
+            game.with_deferred_loop(|game, event_loop| {
+                game.inject_pointer_button_with_loop(lp, event_loop, mouse_button, pressed, mods)
             })
         });
         true
@@ -159,7 +159,7 @@ impl ClientGame<'_> {
             return false;
         }
         self.with_synthetic_input(|game| {
-            game.with_deferred_loop(|game, lp| game.inject_scroll_with_loop(lp, lp, (x, y), dx, dy))
+            game.with_deferred_loop(|game, event_loop| game.inject_scroll_with_loop(lp, event_loop, (x, y), dx, dy))
         });
         true
     }

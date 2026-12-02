@@ -11,7 +11,8 @@ impl ClientGame<'_> {
         cause: BlockSoundCause,
     ) -> BlockSound {
         let player = (self.own_entity_id(lp) as u32, "minecraft:player");
-        self.selected_block_sound(lp, lp, pos, state, Some(player), cause)
+        let view = crate::game::client_side::ClientAtRef { g: self, lp };
+        self.selected_block_sound(lp, &view, pos, state, Some(player), cause)
     }
     /// `LevelEventHandler`'s break sound (level event 2001, which a client's predicted break
     /// also plays): the block's break sound at its centre, at `(volume + 1) / 2` and pitch × 0.8.
@@ -20,7 +21,8 @@ impl ClientGame<'_> {
         if self.common.res.facts().is_air(state) || self.mod_play_break_sound(lp, state, pos) {
             return;
         }
-        let sound = self.selected_block_sound(lp, lp, pos, state, None, BlockSoundCause::Break);
+        let view = crate::game::client_side::ClientAtRef { g: &*self, lp: &*lp };
+        let sound = self.selected_block_sound(&*lp, &view, pos, state, None, BlockSoundCause::Break);
         self.play_audio_on(
             SoundSource::Blocks.index(),
             sound.event.as_str(),

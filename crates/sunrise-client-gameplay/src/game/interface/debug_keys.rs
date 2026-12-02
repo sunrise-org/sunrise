@@ -44,6 +44,7 @@ pub(in crate::game::client_side) fn warm_debug_cpu() {
 #[cfg(feature = "client")]
 pub struct Host<'g, 'a> {
     game: &'g mut crate::game::ClientGame<'a>,
+    lp: &'g mut crate::game::ClientTurn,
 }
 
 #[cfg(feature = "client")]
@@ -207,7 +208,7 @@ impl crate::game::ClientGame<'_> {
         let mut keys = std::mem::take(&mut self.client.debug_keys);
         let modifier_was_down = keys.modifier_down;
         let to_game = keys.key_press(
-            &mut Host { game: self },
+            &mut Host { game: self, lp: &mut *lp },
             &binds,
             name,
             action,

@@ -526,18 +526,18 @@ impl crate::game::ClientGame<'_> {
     /// BoatItem.use (a block or fluid surface with room for the boat).
     pub(in crate::game::client_side) fn use_finds_no_target(&self, lp: &mut crate::game::ClientTurn, held: &ItemStack) -> bool {
         let id = &*held.item;
-        let facts = |pos: [i32; 3]| {
+        let facts = |lp: &crate::game::ClientTurn, pos: [i32; 3]| {
             self.common
                 .res
                 .facts()
                 .get(lp.common.lv.world.block(pos[0], pos[1], pos[2]))
         };
-        let source = |want: Option<Fluid>| {
+        let source = |lp: &mut crate::game::ClientTurn, want: Option<Fluid>| {
             let fluid_hit = self.pick_fluid(lp);
             // pick_fluid steps through waterlogged blocks, but their water is
             // a source the SOURCE_ONLY ray stops at (and a BucketPickup).
             if let Some(hit) = self.pick(lp)
-                && facts(hit.pos).waterlogged
+                && facts(lp, hit.pos).waterlogged
             {
                 let eye = self.aim(lp).map_or(hit.point, |(eye, _)| eye);
                 let d = |p: [f64; 3]| (0..3).map(|a| (p[a] - eye[a]).powi(2)).sum::<f64>();
@@ -549,7 +549,7 @@ impl crate::game::ClientGame<'_> {
                 }
             }
             fluid_hit.is_some_and(|hit| {
-                let f = facts(hit.pos);
+                let f = facts(lp, hit.pos);
                 let fluid = f.fluid != Fluid::None && f.fluid_level == 8 && !f.fluid_falling;
                 match want {
                     Some(want) => fluid && f.fluid == want,
@@ -562,7 +562,7 @@ impl crate::game::ClientGame<'_> {
             return true;
         }
         if id == "minecraft:bucket" {
-            return !self.may_build(lp) || !source(None);
+            return !self.may_build(lp) || !source(lp, None);
         }
         if sunrise_items::items::bucket_contents(id).is_some() {
             return !self.may_build(lp) || self.pick(lp).is_none();
@@ -571,7 +571,7 @@ impl crate::game::ClientGame<'_> {
             // A dragon's breath cloud never counts here: its owner is not
             // synced, so this client's BottleItem.use finds none and PASSes;
             // the packet still goes and the server fills the bottle.
-            return !source(Some(Fluid::Water));
+            return !source(lp, Some(Fluid::Water));
         }
         if sunrise_gameplay_common::game::boats_common::any_boat_wood(id).is_some() {
             return self.boat_to_place(lp, held).is_none();

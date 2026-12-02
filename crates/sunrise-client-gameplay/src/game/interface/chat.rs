@@ -394,7 +394,7 @@ impl crate::game::ClientGame<'_> {
         if lp.common.pl.player.is_none() {
             return false;
         }
-        self.transition_screen(lp, Screen::Chat, true, |game, accepted| {
+        self.transition_screen(lp, Screen::Chat, true, |game, lp, accepted| {
             if accepted != Some(Screen::Chat) {
                 game.remove_chat_screen(ChatExit::Interrupted);
                 return;
@@ -1078,7 +1078,7 @@ impl crate::game::ClientGame<'_> {
             return;
         }
         if self.client.settings.chat_links_prompt {
-            self.open_screen_overlay(lp, "link_prompt", |game| {
+            self.open_screen_overlay(lp, "link_prompt", |game, _lp| {
                 game.client.link_prompt = Some(url.into())
             });
         } else {
@@ -1102,7 +1102,7 @@ impl crate::game::ClientGame<'_> {
         if !sunrise_core::text::untrusted_http_url(uri) {
             return Err(OpenLinkError::Invalid);
         }
-        self.open_screen_overlay(lp, "link_prompt", |game| {
+        self.open_screen_overlay(lp, "link_prompt", |game, _lp| {
             game.client.link_prompt = Some(LinkPrompt {
                 url: uri.to_owned(),
                 trusted,

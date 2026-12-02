@@ -40,7 +40,7 @@ impl crate::game::ClientGame<'_> {
         &self, lp: &'a crate::game::ClientTurn,
         living: LivingRef,
         slot: mod_api::EquipmentSlot,
-    ) -> Option<sunrise_sim::mobs::finalize::EquipmentRead<'_>> {
+    ) -> Option<sunrise_sim::mobs::finalize::EquipmentRead<'a>> {
         use mod_api::EquipmentSlot;
         let Target::Player = self.client_living_read_target(lp, living)? else {
             return None;

@@ -10,7 +10,7 @@ impl SideOps for crate::game::client_side::ClientState {
     ) -> std::result::Result<&'__side_g mut mod_api::Attachments, mod_api::AttachmentError> {
         game.client_attachment_map(lp, holder, access)
     }
-    fn side_attachment_codec_context(
+    fn side_attachment_codec_context(lp: &crate::game::ClientTurn,
         game: &Self::Game<'_>,
     ) -> sunrise_mod_runtime::attachments::SharedCodecContext {
         use std::sync::Arc;

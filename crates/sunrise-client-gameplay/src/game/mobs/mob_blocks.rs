@@ -197,7 +197,7 @@ impl ClientGame<'_> {
     /// The ominous banner a raid captain wears on its head: the banner model
     /// with its eight pattern layers (`CustomHeadLayer`).
     pub(super) fn captain_banner_geometry(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         mob: &Mob,
         camera: glam::DVec3,
         alpha: f64,
@@ -217,7 +217,7 @@ impl ClientGame<'_> {
             mob,
             alpha as f32,
             &origins[..origin_count],
-            &mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp },
+            &crate::game::client_side::ClientAtRef { g: self, lp },
             "head",
             &mut heads,
         );
@@ -283,7 +283,7 @@ impl ClientGame<'_> {
     }
     /// The blocks one mob holds or carries.
     pub(in crate::game::client_side) fn mob_block_geometry(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         mob: &Mob,
         view: MobView,
         hidden_layers: StockLayerMask,
@@ -323,7 +323,7 @@ impl ClientGame<'_> {
     /// the block's default state with the item's `block_state` component
     /// applied (`BlockItemStateProperties.apply`).
     fn antenna_block_geometry(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         mob: &Mob,
         camera: glam::DVec3,
         alpha: f64,
@@ -362,7 +362,7 @@ impl ClientGame<'_> {
                 }
             }
         }
-        let Some(head) = render::part_transform(mob, alpha as f32, camera, &mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp }, "head") else {
+        let Some(head) = render::part_transform(mob, alpha as f32, camera, &crate::game::client_side::ClientAtRef { g: self, lp }, "head") else {
             return;
         };
         // Only wildflowers and pink petals carry the flowerbed display shift.
@@ -419,7 +419,7 @@ impl ClientGame<'_> {
     /// `IronGolemFlowerLayer`: the poppy in the right arm while the golem
     /// offers it (`getOfferFlowerTick() > 0`), drawn with `NO_OVERLAY`.
     fn golem_flower_geometry(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         mob: &Mob,
         camera: glam::DVec3,
         alpha: f64,
@@ -439,7 +439,7 @@ impl ClientGame<'_> {
         else {
             return;
         };
-        let Some(arm) = render::part_transform(mob, alpha as f32, camera, &mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp }, "right_arm") else {
+        let Some(arm) = render::part_transform(mob, alpha as f32, camera, &crate::game::client_side::ClientAtRef { g: self, lp }, "right_arm") else {
             return;
         };
         let t = arm
@@ -453,7 +453,7 @@ impl ClientGame<'_> {
 
     /// `SnowGolemHeadLayer`: the carved pumpkin on a snow golem's head, as a baked block model.
     pub(super) fn snow_golem_head_geometry(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         mob: &Mob,
         camera: glam::DVec3,
         alpha: f64,
@@ -472,7 +472,7 @@ impl ClientGame<'_> {
         else {
             return;
         };
-        let Some(head) = render::part_transform(mob, alpha as f32, camera, &mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp }, "head") else {
+        let Some(head) = render::part_transform(mob, alpha as f32, camera, &crate::game::client_side::ClientAtRef { g: self, lp }, "head") else {
             return;
         };
         let t = head
@@ -492,7 +492,7 @@ impl ClientGame<'_> {
     /// on a snow golem's head, and the mushrooms on an adult mooshroom's back
     /// and head, as baked block models.
     fn worn_block_geometry(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         mob: &Mob,
         camera: glam::DVec3,
         alpha: f64,
@@ -521,7 +521,7 @@ impl ClientGame<'_> {
             return;
         };
         let alpha = alpha as f32;
-        let Some(head) = render::part_transform(mob, alpha, camera, &mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp }, "head") else {
+        let Some(head) = render::part_transform(mob, alpha, camera, &crate::game::client_side::ClientAtRef { g: self, lp }, "head") else {
             return;
         };
         let unit = Mat4::from_translation(Vec3::splat(-0.5));
@@ -553,7 +553,7 @@ impl ClientGame<'_> {
     /// draws take the held-item tint, level lighting and the mob's GPU path
     /// when supported. GUI previews light the projected quads themselves.
     pub(in crate::game::client_side) fn held_item_geometry(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         mob: &Mob,
         view: MobView,
         in_world: bool,
@@ -591,7 +591,7 @@ impl ClientGame<'_> {
                 && self.stack_scopes(lp, stack);
             let mut poses = [glam::Mat4::IDENTITY; sunrise_sim::mobs::illusioner::COPIES];
             let pose_count = if spyglass_to_eye {
-                let Some(t) = render::held_to_eye_matrix(mob, alpha as f32, camera, &mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp }, left)
+                let Some(t) = render::held_to_eye_matrix(mob, alpha as f32, camera, &crate::game::client_side::ClientAtRef { g: self, lp }, left)
                 else {
                     continue;
                 };
@@ -602,7 +602,7 @@ impl ClientGame<'_> {
                     mob,
                     alpha as f32,
                     &origins[..origin_count],
-                    &mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp },
+                    &crate::game::client_side::ClientAtRef { g: self, lp },
                     left,
                     &mut poses,
                 );
@@ -737,7 +737,7 @@ impl ClientGame<'_> {
     /// pumpkins, mob skulls and player heads, or custom blocks) on players
     /// and mobs.
     pub(in crate::game::client_side) fn head_item_geometry(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         mob: &Mob,
         camera: glam::DVec3,
         alpha: f64,
@@ -785,7 +785,7 @@ impl ClientGame<'_> {
             mob,
             alpha as f32,
             &origins[..origin_count],
-            &mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp },
+            &crate::game::client_side::ClientAtRef { g: self, lp },
             "head",
             &mut heads,
         );

@@ -38,7 +38,7 @@ struct HotbarItems<'a, 'g> {
     pub lp: &'a crate::game::ClientTurn,
 }
 impl HotbarItems<'_, '_> {
-    fn stack<'a>(&self, lp: &'a crate::game::ClientTurn, slot: u32) -> Option<&'a ItemStack> {
+    fn stack<'a>(&'a self, lp: &'a crate::game::ClientTurn, slot: u32) -> Option<&'a ItemStack> {
         match (self.source, slot) {
             (HotbarSource::Own, 40) => lp.common.pl.offhand.as_ref(),
             (HotbarSource::Own, 0..=8) => lp.common.pl.inventory.get(slot as usize)?.as_ref(),
@@ -60,13 +60,13 @@ impl GuiItems for HotbarItems<'_, '_> {
     fn item(&mut self, batch: &mut HudBatch, slot: u32, x: i32, y: i32, seed: i32) {
         if let Some(stack) = self.stack(self.lp, slot) {
             self.game
-                .draw_item_model(lp, batch, stack, x as f32, y as f32, seed);
+                .draw_item_model(self.lp, batch, stack, x as f32, y as f32, seed);
         }
     }
     fn decorations(&mut self, batch: &mut HudBatch, slot: u32, x: i32, y: i32) {
         if let Some(stack) = self.stack(self.lp, slot) {
             self.game
-                .draw_item_decorations(lp, batch, stack, x as f32, y as f32, None);
+                .draw_item_decorations(self.lp, batch, stack, x as f32, y as f32, None);
         }
     }
 }

@@ -51,7 +51,7 @@ pub(in crate::game::client_side) fn done_button(w: f32, h: f32) -> (f32, f32) {
 impl ClientGame<'_> {
     /// `SignBlock.openTextEdit` for the front side after placement.
     pub fn open_sign_editor(&mut self, lp: &mut crate::game::ClientTurn, pos: (i32, i32, i32), front: bool) {
-        self.open_screen_overlay(lp, "sign_editor", |game| {
+        self.open_screen_overlay(lp, "sign_editor", |game, lp| {
             // Minecraft.setScreen: the editor already open is removed first.
             game.close_sign_editor(lp);
             let lines = match lp.common.lv.world.block_entities.get(&pos) {

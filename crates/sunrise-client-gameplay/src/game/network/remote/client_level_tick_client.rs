@@ -89,7 +89,7 @@ impl crate::game::ClientGame<'_> {
     }
     pub fn tick_remote_level_with(
         &mut self, lp: &mut crate::game::ClientTurn,
-        body: impl FnOnce(&mut Self) -> Result<()>,
+        body: impl FnOnce(&mut Self, &mut crate::game::ClientTurn) -> Result<()>,
     ) -> Result<()> {
         let level = (mod_api::__private::listened(mod_api::HookId::LevelTickPre)
             || mod_api::__private::listened(mod_api::HookId::LevelTickPost))
@@ -98,7 +98,7 @@ impl crate::game::ClientGame<'_> {
         if let Some(level) = level {
             self.native_level_tick_pre(lp, level);
         }
-        let result = body(self);
+        let result = body(self, lp);
         // Each entity's own move this tick (`EntityEvent.EnteringSection`).
         self.client_entity_sections_stepped(lp);
         // `ClientLevel.tick`'s RETURN, which a failed tick does not reach.

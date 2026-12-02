@@ -8,9 +8,9 @@ pub(in crate::game) use sunrise_client_gameplay::particle_culling::{
 
 /// A `SectionScene` of the game's fields, so `async_particle_culler` can be borrowed beside it.
 macro_rules! section_scene {
-    ($game:expr) => {
+    ($lp:expr; $game:expr) => {
         sunrise_client_gameplay::section_scene::SectionScene {
-            world: &$game.lv.world,
+            world: &$lp.common.lv.world,
             facts: $game.res.facts(),
             renderer: $game.client.renderer.0.as_deref(),
             streaming: &$game.client.streaming,
@@ -21,10 +21,10 @@ macro_rules! section_scene {
 pub(in crate::game) use section_scene;
 
 impl ClientGame<'_> {
-    pub(in crate::game::client_side) fn particle_occlusion_context(
-        &self, lp: &crate::game::ClientTurn,
+    pub(in crate::game::client_side) fn particle_occlusion_context<'a>(
+        &'a self, lp: &'a crate::game::ClientTurn,
         camera: glam::DVec3,
-    ) -> ParticleOcclusionContext<'_> {
+    ) -> ParticleOcclusionContext<'a> {
         let at = camera.to_array().map(|value| value.floor() as i32);
         let camera_inside_opaque = state_is_opaque(
             self.common
@@ -41,7 +41,7 @@ impl ClientGame<'_> {
             ParticleCullingMode::Off
         };
         ParticleOcclusionContext::new(
-            section_scene!(self),
+            section_scene!(lp; self),
             &self.client.async_particle_culler.0,
             mode,
             camera,

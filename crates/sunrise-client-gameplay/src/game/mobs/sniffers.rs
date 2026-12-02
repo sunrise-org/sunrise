@@ -76,7 +76,7 @@ impl ClientGame<'_> {
                     if age.is_multiple_of(10) {
                         let sniffer = Some((id, lp.common.lv.entities.mobs[i].kind.id.as_str()));
                         let hit = self
-                            .selected_block_sound(lp, lp, 
+                            .selected_block_sound(lp, &crate::game::client_side::ClientAtRef { g: self, lp: &*lp },
                                 ground,
                                 below,
                                 sniffer,

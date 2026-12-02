@@ -436,7 +436,7 @@ impl crate::game::ClientGame<'_> {
         {
             return;
         }
-        self.with_lifted_rockets(lp, |game, rockets| {
+        self.with_lifted_rockets(lp, |game, lp, rockets| {
             #[cfg(test)]
             nested_spawn_tests::after_lift(game, nested_spawn_tests::Point::OwnRocket);
             for r in rockets.iter_mut().filter(|r| r.attached_to == Some(me)) {
@@ -505,7 +505,7 @@ impl crate::game::ClientGame<'_> {
                 .add(&smoke, [p.x, p.y + 0.5, p.z], [0.0; 3]);
         }
         // Clients simulate motion and drag; only the server places/removes the landing block.
-        self.with_lifted_falling(lp, |game, falling| {
+        self.with_lifted_falling(lp, |game, lp, falling| {
             #[cfg(test)]
             nested_spawn_tests::after_lift(game, nested_spawn_tests::Point::Falling);
             falling.for_each_mut(|f| {
@@ -523,7 +523,7 @@ impl crate::game::ClientGame<'_> {
         let mut bubbles = Vec::new();
         let mut arrow_events = Vec::new();
         self.with_lifted_remote_projectiles(lp, 
-            |_game, projectiles| {
+            |_game, _lp, projectiles| {
                 #[cfg(test)]
                 nested_spawn_tests::after_lift(_game, nested_spawn_tests::Point::Projectile);
                 bubbles = projectiles
@@ -531,7 +531,7 @@ impl crate::game::ClientGame<'_> {
                     .filter_map(Projectile::water_bubbles)
                     .collect();
             },
-            |game, mut projectiles, mut tridents| {
+            |game, lp, mut projectiles, mut tridents| {
                 #[cfg(test)]
                 nested_spawn_tests::after_lift(game, nested_spawn_tests::Point::Trident);
                 if told {
@@ -595,7 +595,7 @@ impl crate::game::ClientGame<'_> {
         // follows it, and every rocket leaves its spark trail on a client. One
         // boosting this client's own player ticks after it (`tick_own_rockets`).
         let me = self.remote_player_id();
-        self.with_lifted_rockets(lp, |game, rockets| {
+        self.with_lifted_rockets(lp, |game, lp, rockets| {
             #[cfg(test)]
             nested_spawn_tests::after_lift(game, nested_spawn_tests::Point::RemoteRocket);
             for r in rockets.iter_mut() {
@@ -709,8 +709,8 @@ impl crate::game::ClientGame<'_> {
                 let mut ticks = true;
                 let changed;
                 (projectiles, tridents, changed) =
-                    self.remote_projectiles_told(lp, projectiles, tridents, |game| {
-                        told_visit(game, id, |game| {
+                    self.remote_projectiles_told(lp, projectiles, tridents, |game, lp| {
+                        told_visit(game, lp, id, |game, lp| {
                             ticks = game.native_tick_pre_one(lp, round, id, kind);
                             ticks
                         });
@@ -744,7 +744,7 @@ impl crate::game::ClientGame<'_> {
             if round.post() {
                 let changed;
                 (projectiles, tridents, changed) =
-                    self.remote_projectiles_told(lp, projectiles, tridents, |game| {
+                    self.remote_projectiles_told(lp, projectiles, tridents, |game, lp| {
                         game.native_tick_post_one(lp, round, id, kind);
                     });
                 if changed.0 {
@@ -763,8 +763,8 @@ impl crate::game::ClientGame<'_> {
                 let mut ticks = true;
                 let changed;
                 (projectiles, tridents, changed) =
-                    self.remote_projectiles_told(lp, projectiles, tridents, |game| {
-                        told_visit(game, id, |game| {
+                    self.remote_projectiles_told(lp, projectiles, tridents, |game, lp| {
+                        told_visit(game, lp, id, |game, lp| {
                             ticks = game.native_tick_pre_one(lp, round, id, TRIDENT);
                             ticks
                         });
@@ -796,7 +796,7 @@ impl crate::game::ClientGame<'_> {
             if round.post() {
                 let changed;
                 (projectiles, tridents, changed) =
-                    self.remote_projectiles_told(lp, projectiles, tridents, |game| {
+                    self.remote_projectiles_told(lp, projectiles, tridents, |game, lp| {
                         game.native_tick_post_one(lp, round, id, TRIDENT);
                     });
                 if changed.1 {
@@ -827,7 +827,7 @@ impl crate::game::ClientGame<'_> {
         &mut self, lp: &mut crate::game::ClientTurn,
         projectiles: JoinList<Projectile, false>,
         tridents: JoinList<sunrise_sim::thrown_trident::ThrownTrident>,
-        tell: impl FnOnce(&mut Self),
+        tell: impl FnOnce(&mut Self, &mut crate::game::ClientTurn),
     ) -> (
         JoinList<Projectile, false>,
         JoinList<sunrise_sim::thrown_trident::ThrownTrident>,
@@ -847,7 +847,7 @@ impl crate::game::ClientGame<'_> {
             lp.common.lv.entities.projectiles.stamp(),
             lp.common.lv.entities.tridents.stamp(),
         );
-        tell(self);
+        tell(self, lp);
         let changed = (
             lp.common.lv.entities.projectiles.stamp() != stamps.0,
             lp.common.lv.entities.tridents.stamp() != stamps.1,
@@ -862,10 +862,10 @@ impl crate::game::ClientGame<'_> {
     #[inline(always)]
     fn with_lifted_falling(
         &mut self, lp: &mut crate::game::ClientTurn,
-        work: impl FnOnce(&mut Self, &mut JoinList<FallingBlock, false>),
+        work: impl FnOnce(&mut Self, &mut crate::game::ClientTurn, &mut JoinList<FallingBlock, false>),
     ) {
         let mut falling = lp.common.lv.entities.falling.lift();
-        work(self, &mut falling);
+        work(self, lp, &mut falling);
         lp.common.lv
             .entities
             .falling
@@ -873,9 +873,9 @@ impl crate::game::ClientGame<'_> {
     }
 
     #[inline(always)]
-    fn with_lifted_rockets(&mut self, lp: &mut crate::game::ClientTurn, work: impl FnOnce(&mut Self, &mut JoinList<Rocket>)) {
+    fn with_lifted_rockets(&mut self, lp: &mut crate::game::ClientTurn, work: impl FnOnce(&mut Self, &mut crate::game::ClientTurn, &mut JoinList<Rocket>)) {
         let mut rockets = lp.common.lv.entities.rockets.lift();
-        work(self, &mut rockets);
+        work(self, lp, &mut rockets);
         lp.common.lv
             .entities
             .rockets
@@ -885,9 +885,10 @@ impl crate::game::ClientGame<'_> {
     #[inline(always)]
     fn with_lifted_remote_projectiles(
         &mut self, lp: &mut crate::game::ClientTurn,
-        between_lifts: impl FnOnce(&mut Self, &JoinList<Projectile, false>),
+        between_lifts: impl FnOnce(&mut Self, &mut crate::game::ClientTurn, &JoinList<Projectile, false>),
         work: impl FnOnce(
             &mut Self,
+            &mut crate::game::ClientTurn,
             JoinList<Projectile, false>,
             JoinList<sunrise_sim::thrown_trident::ThrownTrident>,
         ) -> (
@@ -896,9 +897,9 @@ impl crate::game::ClientGame<'_> {
         ),
     ) {
         let projectiles = lp.common.lv.entities.projectiles.lift();
-        between_lifts(self, &projectiles);
+        between_lifts(self, lp, &projectiles);
         let tridents = lp.common.lv.entities.tridents.lift();
-        let (projectiles, tridents) = work(self, projectiles, tridents);
+        let (projectiles, tridents) = work(self, lp, projectiles, tridents);
         lp.common.lv
             .entities
             .projectiles
@@ -1418,14 +1419,15 @@ pub(in crate::game) mod tests {
 #[cfg(feature = "client")]
 pub(in crate::game::client_side) fn told_visit(
     game: &mut crate::game::ClientGame<'_>,
+    lp: &mut crate::game::ClientTurn,
     id: u32,
-    pre: impl FnOnce(&mut crate::game::ClientGame<'_>) -> bool,
+    pre: impl FnOnce(&mut crate::game::ClientGame<'_>, &mut crate::game::ClientTurn) -> bool,
 ) {
     let passenger = game.client_passenger(id);
     if passenger {
         game.count_client_tick(id);
     }
-    if pre(game) && !passenger {
+    if pre(game, lp) && !passenger {
         game.count_client_tick(id);
     }
 }

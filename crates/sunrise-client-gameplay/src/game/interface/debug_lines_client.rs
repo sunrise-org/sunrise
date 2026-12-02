@@ -33,7 +33,7 @@ impl ClientGame<'_> {
     /// crosshair before any block.
     pub(in crate::game::client_side) fn crosshair_entity_type(&self, lp: &mut crate::game::ClientTurn) -> Option<String> {
         let mut best: Option<(f64, String)> = None;
-        let mut offer = |hit: Option<(f64, String)>| {
+        let mut offer = |lp: &mut crate::game::ClientTurn, hit: Option<(f64, String)>| {
             if let Some((distance, kind)) = hit
                 && self.before_block(lp, distance)
                 && best.as_ref().is_none_or(|b| distance < b.0)
@@ -41,34 +41,34 @@ impl ClientGame<'_> {
                 best = Some((distance, kind));
             }
         };
-        offer(
-            self.mob_hit(lp)
-                .map(|(i, d, _)| (d, lp.common.lv.entities.mobs[i].kind.id.to_string())),
-        );
-        offer(
-            self.boat_hit(lp)
-                .map(|(i, d)| (d, lp.common.lv.entities.boats[i].entity_type())),
-        );
-        offer(
-            self.cart_hit(lp)
-                .map(|(i, d)| (d, lp.common.lv.entities.carts[i].kind.id().to_owned())),
-        );
-        offer(
-            self.armor_stand_hit(lp)
-                .map(|(_, d, _)| (d, "minecraft:armor_stand".to_owned())),
-        );
-        offer(
-            self.frame_hit(lp)
-                .map(|(i, d)| (d, lp.common.lv.entities.item_frames[i].kind().to_owned())),
-        );
-        offer(
-            self.painting_hit(lp)
-                .map(|(_, d)| (d, "minecraft:painting".to_owned())),
-        );
-        offer(
-            self.dragon_hit(lp)
-                .map(|(_, d)| (d, "minecraft:ender_dragon".to_owned())),
-        );
+        let hit = self
+            .mob_hit(lp)
+            .map(|(i, d, _)| (d, lp.common.lv.entities.mobs[i].kind.id.to_string()));
+        offer(lp, hit);
+        let hit = self
+            .boat_hit(lp)
+            .map(|(i, d)| (d, lp.common.lv.entities.boats[i].entity_type()));
+        offer(lp, hit);
+        let hit = self
+            .cart_hit(lp)
+            .map(|(i, d)| (d, lp.common.lv.entities.carts[i].kind.id().to_owned()));
+        offer(lp, hit);
+        let hit = self
+            .armor_stand_hit(lp)
+            .map(|(_, d, _)| (d, "minecraft:armor_stand".to_owned()));
+        offer(lp, hit);
+        let hit = self
+            .frame_hit(lp)
+            .map(|(i, d)| (d, lp.common.lv.entities.item_frames[i].kind().to_owned()));
+        offer(lp, hit);
+        let hit = self
+            .painting_hit(lp)
+            .map(|(_, d)| (d, "minecraft:painting".to_owned()));
+        offer(lp, hit);
+        let hit = self
+            .dragon_hit(lp)
+            .map(|(_, d)| (d, "minecraft:ender_dragon".to_owned()));
+        offer(lp, hit);
         best.map(|b| b.1)
     }
     /// `DebugEntryBiome`: the client level's biome at the feet, inside the
@@ -353,7 +353,7 @@ impl ClientGame<'_> {
         // A native mod's entries come after vanilla's, in registration order.
         for (group, lines) in debug_entries::mod_lines(
             &self.client.registered_debug_entries.0,
-            &mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp },
+            &crate::game::client_side::ClientAtRef { g: self, lp: &*lp },
             &self.client.debug_entries.0,
             self.client.debug,
             reduced,

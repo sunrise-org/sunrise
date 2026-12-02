@@ -41,7 +41,7 @@ impl ClientGame<'_> {
 
 #[cfg(feature = "client")]
 impl ClientGame<'_> {
-    pub(in crate::game::client_side) fn container_slot<'a>(&self, lp: &'a crate::game::ClientTurn, mut n: usize) -> &'a Option<ItemStack> {
+    pub(in crate::game::client_side) fn container_slot<'a>(&'a self, lp: &'a crate::game::ClientTurn, mut n: usize) -> &'a Option<ItemStack> {
         for (pos, size) in self.common.container_parts(&lp.common) {
             if n < size {
                 return lp.common.lv
@@ -57,7 +57,7 @@ impl ClientGame<'_> {
     }
     /// Container slot `n` (menu slot `300 + n`).
     pub(in crate::game::client_side) fn container_slot_mut<'a>(
-        &mut self, lp: &'a mut crate::game::ClientTurn,
+        &'a mut self, lp: &'a mut crate::game::ClientTurn,
         mut n: usize,
     ) -> &'a mut Option<ItemStack> {
         let mut target = None;

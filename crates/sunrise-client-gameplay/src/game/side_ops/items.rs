@@ -52,7 +52,7 @@ impl SideOps for crate::game::client_side::ClientState {
             game.client_consume_held_slot(lp, amount);
         }
     }
-    fn side_on_start_using_item(game: &mut Self::Game<'_>, stack: &ItemStack) {
+    fn side_on_start_using_item(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>, stack: &ItemStack) {
         {
             game.client_on_start_using_item(stack);
         }
@@ -71,16 +71,16 @@ impl SideOps for crate::game::client_side::ClientState {
     fn side_in_rain(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>, at: Vec3, top: f64) -> bool {
         game.client_in_rain(lp, at, top)
     }
-    fn side_projectile_player_uuid(game: &mut Self::Game<'_>) -> Option<u128> {
+    fn side_projectile_player_uuid(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>) -> Option<u128> {
         game.client_projectile_player_uuid()
     }
-    fn side_acting_player_ref(game: &Self::Game<'_>) -> Option<mod_api::PlayerRef> {
+    fn side_acting_player_ref(lp: &crate::game::ClientTurn, game: &Self::Game<'_>) -> Option<mod_api::PlayerRef> {
         game.client_acting_player_ref()
     }
-    fn side_destroy_progress_player_ref(game: &Self::Game<'_>) -> Option<mod_api::PlayerRef> {
+    fn side_destroy_progress_player_ref(lp: &crate::game::ClientTurn, game: &Self::Game<'_>) -> Option<mod_api::PlayerRef> {
         game.client_acting_player_ref()
     }
-    fn side_current_level_ref(game: &Self::Game<'_>) -> Option<mod_api::LevelRef> {
+    fn side_current_level_ref(lp: &crate::game::ClientTurn, game: &Self::Game<'_>) -> Option<mod_api::LevelRef> {
         game.client_current_level_ref()
     }
 }

@@ -13,24 +13,35 @@ use sunrise_level::{block_entities::Ticking, containers::BlockEntity};
 /// Shared sequential client block-entity view + mutable `ClientHost` backend.
 #[cfg(feature = "client")]
 pub(in crate::game) struct ClientBlockEntityAccess<'g, 'w> {
-    pub game: &'g mut crate::game::ClientGame<'w>,
+    pub at: crate::game::client_side::ClientAt<'g, 'w>,
     pub subject: BlockEntityRef,
     pub kind: Option<mod_api::BlockEntityTypeKey>,
-    pub lp: &'g mut crate::game::ClientTurn,
+}
+
+#[cfg(feature = "client")]
+impl<'g, 'w> ClientBlockEntityAccess<'g, 'w> {
+    pub fn new(
+        lp: &'g mut crate::game::ClientTurn,
+        game: &'g mut crate::game::ClientGame<'w>,
+        subject: BlockEntityRef,
+        kind: Option<mod_api::BlockEntityTypeKey>,
+    ) -> Self {
+        Self { at: crate::game::client_side::ClientAt { g: game, lp }, subject, kind }
+    }
 }
 
 #[cfg(feature = "client")]
 impl BlockEntityClientAccess for ClientBlockEntityAccess<'_, '_> {
-    fn route_kind<'a>(&self) -> Option<&'a str> {
+    fn route_kind(&self) -> Option<&str> {
         use mod_api::__private::game::Fields;
         let target = self.subject.fields();
         let pos = (target.position[0], target.position[1], target.position[2]);
-        if self.game.native_client_level() != Some(target.level)
-            || self.lp.common.lv.world.block_entities.generation(&pos) != Some(target.generation)
+        if self.at.g.native_client_level() != Some(target.level)
+            || self.at.lp.common.lv.world.block_entities.generation(&pos) != Some(target.generation)
         {
             return None;
         }
-        match self.lp.common.lv.world.block_entities.get(&pos) {
+        match self.at.lp.common.lv.world.block_entities.get(&pos) {
             Some(BlockEntity::Mod(entity)) => Some(entity.id()),
             _ => None,
         }
@@ -45,20 +56,20 @@ impl BlockEntityClientAccess for ClientBlockEntityAccess<'_, '_> {
         let target = self.subject.fields();
         let [x, y, z] = target.position;
         let pos = (x, y, z);
-        if self.game.native_client_level() != Some(target.level)
-            || !self.lp.common.lv.world.loaded(x, z)
-            || self.lp.common.lv.world.block_entities.generation(&pos) != Some(target.generation)
+        if self.at.g.native_client_level() != Some(target.level)
+            || !self.at.lp.common.lv.world.loaded(x, z)
+            || self.at.lp.common.lv.world.block_entities.generation(&pos) != Some(target.generation)
         {
             return;
         }
-        let Some(BlockEntity::Mod(entity)) = self.lp.common.lv.world.block_entities.get(&pos) else {
+        let Some(BlockEntity::Mod(entity)) = self.at.lp.common.lv.world.block_entities.get(&pos) else {
             return;
         };
-        let state_id = self.lp.common.lv.world.block(x, y, z);
+        let state_id = self.at.lp.common.lv.world.block(x, y, z);
         let Ok(state) = state_id.try_into_api() else {
             return;
         };
-        let slot_count = self.lp.common.lv
+        let slot_count = self.at.lp.common.lv
             .world
             .block_entities
             .mod_container(state_id.0)
@@ -67,8 +78,8 @@ impl BlockEntityClientAccess for ClientBlockEntityAccess<'_, '_> {
         call(BlockEntityReadView::new(self.subject, state, &data));
     }
 
-    fn host<'a>(&mut self) -> &'a mut dyn ClientHost {
-        &mut crate::game::client_side::ClientAt { g: &mut *self.game, lp: &mut *self.lp }
+    fn host(&mut self) -> &mut dyn ClientHost {
+        &mut self.at
     }
 }
 
@@ -201,11 +212,7 @@ impl crate::game::ClientGame<'_> {
             return;
         }
         let subject = mod_api::__private::game::block_entity_ref(level, [x, y, z], generation);
-        let mut access = ClientBlockEntityAccess {
-            game: self,
-            subject,
-            kind, lp: &mut *lp
-        };
+        let mut access = ClientBlockEntityAccess::new(lp, self, subject, kind);
         native_block_entity_client_tick(BlockEntityClientScope::new(&mut access));
     }
     /// Builds the table of the states that tick on the client (once), so a block entity's

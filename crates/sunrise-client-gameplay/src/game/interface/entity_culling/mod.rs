@@ -51,11 +51,12 @@ impl crate::game::ClientGame<'_> {
 
     pub(in crate::game::client_side) fn cull_entity_camera_bounds(
         &self,
+        lp: &crate::game::client_side::ClientTurn,
         lo: glam::Vec3,
         hi: glam::Vec3,
     ) -> bool {
         if self.client.occlusion.0.occlusion_hidden_camera_bounds(
-            &section_scene!(self),
+            &section_scene!(lp; self),
             self.client.settings.sunrise.entity_culling,
             lo,
             hi,
@@ -88,6 +89,7 @@ impl crate::game::ClientGame<'_> {
     /// extra offsets or model geometry that the entity type alone cannot see.
     pub(in crate::game::client_side) fn entity_cull_decision_in_bounds<T: RenderEntity>(
         &self,
+        lp: &crate::game::client_side::ClientTurn,
         entity: &T,
         render_bounds: Aabb,
     ) -> EntityCullDecision {
@@ -102,7 +104,7 @@ impl crate::game::ClientGame<'_> {
         // would make coarse walls falsely visible and force mesh generation.
         let margin = Vec3::new(1.0e-4, 1.0e-4, 1.0e-4);
         let bounds = render_bounds.inflate(margin);
-        let scene = section_scene!(self);
+        let scene = section_scene!(lp; self);
         if self
             .client
             .occlusion
@@ -189,12 +191,13 @@ impl crate::game::ClientGame<'_> {
 
     fn occlusion_hidden(
         &self,
+        lp: &crate::game::client_side::ClientTurn,
         vertices: Option<&[Vertex]>,
         start: usize,
         bounds: Option<Aabb>,
     ) -> bool {
         self.client.occlusion.0.occlusion_hidden(
-            &section_scene!(self),
+            &section_scene!(lp; self),
             self.client.settings.sunrise.entity_culling,
             vertices,
             start,

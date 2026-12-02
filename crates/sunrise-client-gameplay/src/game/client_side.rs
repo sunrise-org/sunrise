@@ -2480,14 +2480,18 @@ impl sunrise_gameplay_common::game::Side for ClientState {
     type Nominal<'g> = crate::game::ClientGame<'g>;
 
     #[inline(always)]
-    fn streaming_state(&self) -> &sunrise_level::chunk_streamer::ChunkState {
+    fn streaming_state<'a>(
+        &'a self,
+        _lp: &'a crate::game::ClientTurn,
+    ) -> &'a sunrise_level::chunk_streamer::ChunkState {
         self.streaming.chunks().state()
     }
 
     #[inline(always)]
-    fn shulkers(
-        &self,
-    ) -> &sunrise_level::fast_hash::FxHashMap<[i32; 3], sunrise_level::shulker_box::Shulker> {
+    fn shulkers<'a>(
+        &'a self,
+        _lp: &'a crate::game::ClientTurn,
+    ) -> &'a sunrise_level::fast_hash::FxHashMap<[i32; 3], sunrise_level::shulker_box::Shulker> {
         &self.be_anims.shulkers
     }
 

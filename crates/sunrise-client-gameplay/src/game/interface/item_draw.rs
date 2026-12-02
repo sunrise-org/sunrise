@@ -146,7 +146,7 @@ impl ItemEnv for Env<'_, '_> {
             .call(
                 "item model range property",
                 "item_model_range_property",
-                || (bound.eval.value())(&mut crate::game::client_side::ClientAt { g: &mut *self.game, lp: &mut *self.lp }, &input),
+                || (bound.eval.value())(&crate::game::client_side::ClientAtRef { g: self.game, lp: self.lp }, &input),
             )
             .unwrap_or(0.0)
     }
@@ -169,7 +169,7 @@ impl ItemEnv for Env<'_, '_> {
         let context = item_model_context(ctx);
         let input =
             mod_api::ItemModelPropertyInput::new(&snapshot, stack.bundle_selected, &context);
-        bound.select(&mut crate::game::client_side::ClientAt { g: &mut *self.game, lp: &mut *self.lp }, &input, keys)
+        bound.select(&crate::game::client_side::ClientAtRef { g: self.game, lp: self.lp }, &input, keys)
     }
     fn item_tint_source(&self, source: &RegisteredTintSource, stack: &StackView) -> i32 {
         let Some(bound) = source.0.downcast_ref::<item_render::BoundTintSource>() else {
@@ -186,7 +186,7 @@ impl ItemEnv for Env<'_, '_> {
             .eval
             .owner()
             .call("item tint source", "item_tint_source", || {
-                (bound.eval.value())(&mut crate::game::client_side::ClientAt { g: &mut *self.game, lp: &mut *self.lp }, &input)
+                (bound.eval.value())(&crate::game::client_side::ClientAtRef { g: self.game, lp: self.lp }, &input)
             })
             .map_or(-1, |color| color as i32)
     }
@@ -213,7 +213,7 @@ impl ItemEnv for Env<'_, '_> {
             .eval
             .owner()
             .call("item model", "item_model_update", || {
-                (bound.eval.value())(&mut crate::game::client_side::ClientAt { g: &mut *self.game, lp: &mut *self.lp }, &input, &mut layers);
+                (bound.eval.value())(&crate::game::client_side::ClientAtRef { g: self.game, lp: self.lp }, &input, &mut layers);
             })
             .is_err()
         {
@@ -482,9 +482,9 @@ fn use_duration(components: ComponentsView<'_>) -> i32 {
 }
 
 #[cfg(feature = "client")]
-impl crate::game::ClientGame<'_> {
-    pub fn item_env<'a>(&self, lp: &'a crate::game::ClientTurn) -> Env<'_, '_> {
-        Env { game: self, lp: &*lp }
+impl<'g> crate::game::ClientGame<'g> {
+    pub fn item_env<'a>(&'a self, lp: &'a crate::game::ClientTurn) -> Env<'a, 'g> {
+        Env { game: self, lp }
     }
     pub(in crate::game::client_side) fn item_host(&self) -> Host<'_> {
         Host {
@@ -1211,7 +1211,7 @@ impl crate::game::ClientGame<'_> {
 
     /// `ItemEntityRenderer.submit` for every dropped item.
     pub fn dropped_item_geometry(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         camera: glam::DVec3,
         alpha: f64,
         out: &mut Vec<Vertex>,
@@ -1221,7 +1221,7 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game::client_side) fn dropped_item_geometry_at(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         camera: glam::DVec3,
         alpha: f64,
         now: std::time::Instant,
@@ -1249,7 +1249,7 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game::client_side) fn pickup_item_geometry(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         camera: glam::DVec3,
         alpha: f64,
         out: &mut Vec<Vertex>,
@@ -1276,7 +1276,7 @@ impl crate::game::ClientGame<'_> {
     }
 
     fn item_entity_geometry<'a>(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         camera: glam::DVec3,
         live_visibility: Option<(f64, std::time::Instant)>,
         items: impl Iterator<Item = ItemEntityDraw<'a>>,

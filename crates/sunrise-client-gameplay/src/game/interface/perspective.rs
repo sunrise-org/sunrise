@@ -947,7 +947,7 @@ impl crate::game::ClientGame<'_> {
                 camera,
                 &lookup,
                 packed,
-                &mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp },
+                &crate::game::client_side::ClientAtRef { g: self, lp: &*lp },
                 &self.player_armor_layers(lp, hidden),
                 &mut frame_draw,
                 out,
@@ -959,7 +959,7 @@ impl crate::game::ClientGame<'_> {
                 camera,
                 &lookup,
                 packed,
-                &mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp },
+                &crate::game::client_side::ClientAtRef { g: self, lp: &*lp },
                 &self.player_armor_layers(lp, hidden),
                 &mut frame_draw,
                 out,
@@ -1042,7 +1042,7 @@ impl crate::game::ClientGame<'_> {
                     camera,
                     &lookup,
                     packed,
-                    &mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp },
+                    &crate::game::client_side::ClientAtRef { g: self, lp: &*lp },
                     &mut silhouette,
                 );
                 self.mark_outline(&silhouette, color);
@@ -1103,7 +1103,7 @@ impl crate::game::ClientGame<'_> {
         let layers = resolved.layers;
         let mut frame_draw = FrameDraw::new(layers.is_some());
         let (data, armour) = (
-            &mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp } as &dyn sunrise_client::mobs::render::RenderDataSource,
+            &crate::game::client_side::ClientAtRef { g: self, lp: &*lp } as &dyn sunrise_client::mobs::render::RenderDataSource,
             self.player_armor_layers(lp, hidden),
         );
         let light = 240 | 240 << 8;
@@ -1427,7 +1427,7 @@ impl crate::game::ClientGame<'_> {
             base,
             [rect.u0, rect.v0, rect.u1, rect.v1],
             light,
-            &mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp },
+            &crate::game::client_side::ClientAtRef { g: self, lp: &*lp },
             out,
         );
     }
@@ -1461,7 +1461,7 @@ impl crate::game::ClientGame<'_> {
             sunrise_client::mobs::render::base_transform(m, partial, camera),
             [rect.u0, rect.v0, rect.u1, rect.v1],
             light,
-            &mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp },
+            &crate::game::client_side::ClientAtRef { g: self, lp: &*lp },
             out,
         );
     }
@@ -1584,7 +1584,7 @@ impl crate::game::ClientGame<'_> {
                 id,
                 partial,
                 camera,
-                &mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp },
+                &crate::game::client_side::ClientAtRef { g: self, lp: &*lp },
                 count,
                 on_surface,
                 model,

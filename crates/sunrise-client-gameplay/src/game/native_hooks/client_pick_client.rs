@@ -61,8 +61,8 @@ impl crate::game::ClientGame<'_> {
         allowed: &mut bool,
     ) {
         let mut access = ClientPickEntityAccess {
-            game: self,
-            subject, lp: &mut *lp
+            at: crate::game::client_side::ClientAt { g: self, lp },
+            subject,
         };
         native_can_rider_interact(mod_api::__private::CanRiderInteractCall {
             subject: mod_api::EntityClientScope::new(&mut access),
@@ -107,25 +107,24 @@ impl mod_api::ResidentClientEntity for ResidentClientPickEntity {
 }
 
 pub(in crate::game) struct ClientPickEntityAccess<'g, 'w> {
-    pub(in crate::game) game: &'g mut crate::game::ClientGame<'w>,
+    pub(in crate::game) at: crate::game::client_side::ClientAt<'g, 'w>,
     pub(in crate::game) subject: mod_api::EntityRef,
-    pub lp: &'g mut crate::game::ClientTurn,
 }
 
 impl mod_api::EntityClientAccess for ClientPickEntityAccess<'_, '_> {
     fn route_kind(&self) -> Option<mod_api::EntityTypeKey> {
-        self.game.client_pick_route_kind(&*self.lp, self.subject)
+        self.at.g.client_pick_route_kind(&*self.at.lp, self.subject)
     }
 
     fn with_view(&mut self, call: &mut dyn FnMut(mod_api::EntityClientView<'_>)) {
-        let Some(data) = self.game.client_pick_entity_view(self.lp, self.subject) else {
+        let Some(data) = self.at.g.client_pick_entity_view(&*self.at.lp, self.subject) else {
             return;
         };
         call(mod_api::EntityClientView::new(self.subject, &data));
     }
 
-    fn host<'a>(&mut self) -> &'a mut dyn mod_api::ClientHost {
-        &mut crate::game::client_side::ClientAt { g: &mut *self.game, lp: &mut *self.lp }
+    fn host(&mut self) -> &mut dyn mod_api::ClientHost {
+        &mut self.at
     }
 }
 impl crate::game::ClientGame<'_> {
@@ -179,7 +178,7 @@ impl crate::game::ClientGame<'_> {
         };
     }
 
-    fn client_target_kind_name<'a>(&self, lp: &'a crate::game::ClientTurn, target: Target) -> Option<&'a str> {
+    fn client_target_kind_name<'a>(&'a self, lp: &'a crate::game::ClientTurn, target: Target) -> Option<&'a str> {
         Some(match target {
             Target::Player | Target::Guest(_) => {
                 sunrise_gameplay_common::game::native_living_body::PLAYER

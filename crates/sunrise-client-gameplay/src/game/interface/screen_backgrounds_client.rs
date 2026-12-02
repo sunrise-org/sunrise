@@ -66,7 +66,7 @@ impl crate::game::ClientGame<'_> {
         let clear_particles = self.client.mod_clear_particles.get();
         let camera_type = self.client.requested_camera_type.get();
         if screen.draw(
-            &mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp },
+            &crate::game::client_side::ClientAtRef { g: self, lp: &*lp },
             tracker.reason.into(),
             progress,
             &mut GameDrawContext::new(lp, self, batch),

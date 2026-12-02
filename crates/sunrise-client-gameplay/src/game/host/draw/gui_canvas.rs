@@ -20,29 +20,29 @@ use sunrise_gameplay_common::game::api_values::{TryIntoEngine, stack_value};
 pub(in crate::game) struct GameGuiCanvas<'a, 'g> {
     batch: &'a mut HudBatch,
     atlas: &'a HudAtlas,
-    /// Absent only for the renderer-only canvas fixture.
-    game: Option<&'a ClientGame<'g>>,
+    /// The game and its turn; absent only for the renderer-only canvas fixture.
+    game: Option<(&'a ClientGame<'g>, &'a crate::game::ClientTurn)>,
     head_skins: &'a HeadSkinJournal,
     pose: Pose,
     /// Screen-space edges, not affected by future changes of pose.
     scissor: Option<[f32; 4]>,
     /// A decorator may paint the standard suffix, but never enter the decorator walk again.
     decorating: bool,
-    pub lp: &'a mut crate::game::ClientTurn,
 }
 
 impl ClientGame<'_> {
     pub(in crate::game) fn draw_item_decorator(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         batch: &mut HudBatch,
         stack: &EngineStack,
         x: f32,
         y: f32,
     ) {
-        let _ = GameGuiCanvas::draw_root(lp, 
+        let _ = GameGuiCanvas::draw_root(
             batch,
             &self.client.gui.atlas,
-            Some(self),
+            Some((self, lp)),
             None,
             true,
             &mut |draw| {
@@ -54,20 +54,20 @@ impl ClientGame<'_> {
 }
 
 impl GameGuiCanvas<'_, '_> {
-    pub(in crate::game) fn draw(lp: &mut crate::game::ClientTurn, 
+    pub(in crate::game) fn draw(
         batch: &mut HudBatch,
         atlas: &HudAtlas,
-        game: Option<&ClientGame<'_>>,
+        game: Option<(&ClientGame<'_>, &crate::game::ClientTurn)>,
         scissor: Option<[f32; 4]>,
         draw: &mut dyn FnMut(&mut dyn GuiCanvas) -> Result<(), GuiDrawError>,
     ) -> Result<(), GuiDrawError> {
-        Self::draw_root(lp, batch, atlas, game, scissor, false, draw)
+        Self::draw_root(batch, atlas, game, scissor, false, draw)
     }
 
-    fn draw_root(lp: &mut crate::game::ClientTurn, 
+    fn draw_root(
         batch: &mut HudBatch,
         atlas: &HudAtlas,
-        game: Option<&ClientGame<'_>>,
+        game: Option<(&ClientGame<'_>, &crate::game::ClientTurn)>,
         scissor: Option<[f32; 4]>,
         decorating: bool,
         draw: &mut dyn FnMut(&mut dyn GuiCanvas) -> Result<(), GuiDrawError>,
@@ -80,10 +80,10 @@ impl GameGuiCanvas<'_, '_> {
             head_skins: &head_skins,
             pose: IDENTITY,
             scissor,
-            decorating, lp: &mut *lp
+            decorating,
         }
         .group(draw)?;
-        if let Some(game) = game
+        if let Some((game, _)) = game
             && !head_skins.is_empty()
         {
             game.commit_head_skin_journal(head_skins);
@@ -114,7 +114,7 @@ impl GameGuiCanvas<'_, '_> {
                     head_skins,
                     pose,
                     scissor,
-                    decorating, lp: &mut *self.lp
+                    decorating,
                 })?;
                 if let Some([left, top, right, bottom]) = scissor {
                     batch.clip_since(start, left, top, right, bottom);
@@ -554,7 +554,7 @@ impl GuiCanvas for GameGuiCanvas<'_, '_> {
 
     fn draw_text_mesh(&mut self, mesh: TextMeshRef, argb: u32) -> Result<(), GuiDrawError> {
         use crate::game::client_side::native_text_meshes::{GuiForm, text_mesh};
-        let game = self.game.ok_or(GuiDrawError::Unavailable)?;
+        let (game, _) = self.game.ok_or(GuiDrawError::Unavailable)?;
         let meshes = game.client.text_meshes.borrow();
         let mesh =
             text_mesh(&meshes, mesh, self.atlas.font.epoch()).ok_or(GuiDrawError::StaleTextMesh)?;
@@ -579,15 +579,16 @@ impl GuiCanvas for GameGuiCanvas<'_, '_> {
     }
 
     fn item(&mut self, stack: &ItemStack, at: [f32; 2], seed: i32) -> Result<(), GuiDrawError> {
-        let Some(stack) = drawable_stack(self.game, self.batch.scale.max(1.0), stack)? else {
+        let game_only = self.game.map(|(game, _)| game);
+        let Some(stack) = drawable_stack(game_only, self.batch.scale.max(1.0), stack)? else {
             return Ok(());
         };
         self.check_item_geometry(at)?;
-        let game = self.game.ok_or(GuiDrawError::Unavailable)?;
+        let (game, lp) = self.game.ok_or(GuiDrawError::Unavailable)?;
         let head_skins = self.head_skins;
         head_skins.scope(|| {
             self.paint(|batch, _| {
-                game.draw_item_model_with_skins(self.lp, batch, &stack, at, seed, Some(head_skins));
+                game.draw_item_model_with_skins(lp, batch, &stack, at, seed, Some(head_skins));
             })
         })
     }
@@ -617,18 +618,20 @@ impl GuiCanvas for GameGuiCanvas<'_, '_> {
         at @ [x, y]: [f32; 2],
         count: Option<&str>,
     ) -> Result<(), GuiDrawError> {
-        let Some(stack) = drawable_stack(self.game, self.batch.scale.max(1.0), stack)? else {
+        let game_only = self.game.map(|(game, _)| game);
+        let Some(stack) = drawable_stack(game_only, self.batch.scale.max(1.0), stack)? else {
             return Ok(());
         };
         self.check_item_geometry(at)?;
-        let game = self.game.ok_or(GuiDrawError::Unavailable)?;
+        let (game, lp) = self.game.ok_or(GuiDrawError::Unavailable)?;
         self.paint(|batch, _| {
-            game.draw_vanilla_item_decorations(self.lp, batch, &stack, x, y, count);
+            game.draw_vanilla_item_decorations(lp, batch, &stack, x, y, count);
         })?;
         // Its draws already use this pose and scissor. Only the vanilla suffix above needs
         // transforming, not the whole decorator call.
         if !self.decorating {
-            game.native_item_decorations(self.lp, 
+            game.native_item_decorations(
+                lp,
                 &stack,
                 x,
                 y,
@@ -750,7 +753,7 @@ impl GuiCanvas for GameGuiCanvas<'_, '_> {
         // neither is refused here, and only one released after this call draws the missing texture.
         let dynamic = self
             .game
-            .and_then(|game| game.client.dynamic_textures.get(id));
+            .and_then(|(game, _)| game.client.dynamic_textures.get(id));
         if dynamic.is_none() && !self.atlas.has_texture(id) {
             return Err(GuiDrawError::UnknownTexture);
         }
@@ -773,7 +776,7 @@ impl GuiCanvas for GameGuiCanvas<'_, '_> {
     ) -> Result<(), GuiDrawError> {
         let dst = [at[0], at[1], size, size];
         rect_end(dst)?;
-        let game = self.game.ok_or(GuiDrawError::Unavailable)?;
+        let (game, _) = self.game.ok_or(GuiDrawError::Unavailable)?;
         let head_skins = self.head_skins;
         head_skins.scope(|| {
             let mut skin_name = String::new();
@@ -788,14 +791,14 @@ impl GuiCanvas for GameGuiCanvas<'_, '_> {
         if !view.is_drawable() {
             return Err(GuiDrawError::Entity(GuiEntityError::BadView));
         }
-        let game = self.game.ok_or(GuiDrawError::Unavailable)?;
+        let (game, lp) = self.game.ok_or(GuiDrawError::Unavailable)?;
         // The entity's own depth pass is cut at the posed box, as `DrawContext::entity` cuts it
         // at the box; the group's scissor still applies on top.
         let pose = self.pose;
         let clip = posed_bounds(pose, view.rect)?;
         self.paint_in_pose(pose, |batch, _| {
             let start = batch.vertices.len();
-            game.native_draw_entity_clipped(self.lp, batch, entity, view, clip)
+            game.native_draw_entity_clipped(lp, batch, entity, view, clip)
                 .map_err(entity_error)?;
             // The depth pass's cut is an axis-aligned rectangle of the screen: exact for a pose
             // that keeps the axes, but a turned one would let the model spill from the box into

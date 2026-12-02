@@ -4,6 +4,10 @@ use sunrise_gameplay_common::game::inventory_slots::MOD_MENU_SLOT_BASE;
 use sunrise_gameplay_common::game::inventory_slots::SLOT_POSITIONS;
 use sunrise_gameplay_common::game::inventory_slots::container_slot_index;
 
+fn open_container_entity(lp: &crate::game::ClientTurn) -> Option<&BlockEntity> {
+    lp.common.pl.container.and_then(|k| lp.common.lv.world.block_entities.get(&k))
+}
+
 impl crate::game::ClientGame<'_> {
     pub fn craft_result(&self, lp: &crate::game::ClientTurn) -> Option<ItemStack> {
         // A server's result slot is the server's (`CraftingMenu.slotChangedCraftingGrid`).
@@ -103,140 +107,142 @@ impl crate::game::ClientGame<'_> {
                 }
             };
             let grey = rgba(64, 64, 64, 255);
-            match lp.common.pl
-                .container
-                .and_then(|k| lp.common.lv.world.block_entities.get(&k))
-            {
-                Some(_) if self.draw_native_screen(lp, batch, ox, oy) => {}
-                Some(BlockEntity::Chest(_)) if self.draw_machine_screen(lp, batch, ox, oy) => {}
-                Some(BlockEntity::Chest(_)) => self.draw_chest_screen(lp, batch, ox, oy),
-                Some(BlockEntity::Furnace(f)) => {
-                    let (tex, key, fallback) = match f.kind {
-                        sunrise_level::containers::FurnaceKind::Furnace => {
-                            ("gui/container/furnace", "container.furnace", "Furnace")
-                        }
-                        sunrise_level::containers::FurnaceKind::BlastFurnace => (
-                            "gui/container/blast_furnace",
-                            "container.blast_furnace",
-                            "Blast Furnace",
-                        ),
-                        sunrise_level::containers::FurnaceKind::Smoker => {
-                            ("gui/container/smoker", "container.smoker", "Smoker")
-                        }
-                    };
-                    part(batch, tex, 0.0, 0.0, 176.0, 166.0, ox, oy);
-                    self.draw_screen_phase(lp, 
-                        batch,
-                        sunrise_client::screen_draw::RenderPhase::Background,
-                    );
-                    // A server's furnace menu has the title it was given.
-                    let title = self.remote_menu_title().unwrap_or_else(|| {
-                        sunrise_game_data::text::Text::literal(
-                            self.container_title(lp, self.translate_with_fallback(key, fallback)),
-                        )
-                        .resolve_legacy()
-                    });
-                    screen_info::name_container(|| title.plain());
-                    let tw = atlas.font.width_text(&title);
-                    batch.text_styled(
-                        atlas,
-                        &title,
-                        ox + (176.0 - tw) / 2.0,
-                        oy + 6.0,
-                        grey,
-                        false,
-                    );
-                    let inventory =
-                        self.translate_with_fallback("container.inventory", "Inventory");
-                    batch.text(atlas, &inventory, ox + 8.0, oy + 72.0, grey, false);
-                    if f.lit_remaining > 0 {
-                        // AbstractFurnaceScreen: flame height ceil(lit * 13) + 1.
-                        let total = if f.lit_total == 0 { 200 } else { f.lit_total };
-                        let h = ((f.lit_remaining as f32 / total as f32) * 13.0).ceil() + 1.0;
-                        part(
+            let handled = (open_container_entity(lp).is_some() && self.draw_native_screen(lp, batch, ox, oy))
+                || (matches!(open_container_entity(lp), Some(BlockEntity::Chest(_)))
+                    && self.draw_machine_screen(lp, batch, ox, oy));
+            if !handled {
+                match open_container_entity(lp) {
+                    Some(BlockEntity::Chest(_)) => self.draw_chest_screen(lp, batch, ox, oy),
+                    Some(BlockEntity::Furnace(f)) => {
+                        let (tex, key, fallback) = match f.kind {
+                            sunrise_level::containers::FurnaceKind::Furnace => {
+                                ("gui/container/furnace", "container.furnace", "Furnace")
+                            }
+                            sunrise_level::containers::FurnaceKind::BlastFurnace => (
+                                "gui/container/blast_furnace",
+                                "container.blast_furnace",
+                                "Blast Furnace",
+                            ),
+                            sunrise_level::containers::FurnaceKind::Smoker => {
+                                ("gui/container/smoker", "container.smoker", "Smoker")
+                            }
+                        };
+                        part(batch, tex, 0.0, 0.0, 176.0, 166.0, ox, oy);
+                        self.draw_screen_phase(lp, 
                             batch,
-                            "container/furnace/lit_progress",
-                            0.0,
-                            14.0 - h,
-                            14.0,
-                            h,
-                            ox + 56.0,
-                            oy + 36.0 + 14.0 - h,
+                            sunrise_client::screen_draw::RenderPhase::Background,
                         );
-                    }
-                    if f.cooking_timer > 0 && f.cooking_total > 0 {
-                        let w = ((f.cooking_timer as f32 / f.cooking_total as f32) * 24.0).ceil();
-                        part(
-                            batch,
-                            "container/furnace/burn_progress",
-                            0.0,
-                            0.0,
-                            w,
-                            16.0,
-                            ox + 79.0,
-                            oy + 34.0,
+                        // A server's furnace menu has the title it was given.
+                        let title = self.remote_menu_title().unwrap_or_else(|| {
+                            sunrise_game_data::text::Text::literal(
+                                self.container_title(lp, self.translate_with_fallback(key, fallback)),
+                            )
+                            .resolve_legacy()
+                        });
+                        screen_info::name_container(|| title.plain());
+                        let tw = atlas.font.width_text(&title);
+                        batch.text_styled(
+                            atlas,
+                            &title,
+                            ox + (176.0 - tw) / 2.0,
+                            oy + 6.0,
+                            grey,
+                            false,
                         );
-                    }
-                }
-                Some(BlockEntity::Brewing(_)) => {}
-                Some(BlockEntity::Crafter(_)) => self.draw_crafter_screen(lp, batch, ox, oy),
-                Some(
-                    BlockEntity::Sign(_)
-                    | BlockEntity::Jukebox(_)
-                    | BlockEntity::Beacon(_)
-                    | BlockEntity::Lectern(_)
-                    | BlockEntity::Sculk(_)
-                    | BlockEntity::Banner(_)
-                    | BlockEntity::CopperGolemStatue(_)
-                    | BlockEntity::CreakingHeart(_)
-                    | BlockEntity::Spawner(_)
-                    | BlockEntity::TrialSpawner(_)
-                    | BlockEntity::Vault(_)
-                    | BlockEntity::Beehive(_)
-                    | BlockEntity::CommandBlock(_)
-                    | BlockEntity::EndGateway(_)
-                    | BlockEntity::Skull(_)
-                    | BlockEntity::DaylightDetector
-                    | BlockEntity::Bell
-                    | BlockEntity::Conduit(_)
-                    | BlockEntity::EndPortal
-                    | BlockEntity::EnchantingTable
-                    | BlockEntity::Campfire(_)
-                    | BlockEntity::ChiseledBookshelf(_)
-                    | BlockEntity::Brushable(_)
-                    | BlockEntity::Shelf(_)
-                    | BlockEntity::Mod(_)
-                    | BlockEntity::PotentSulfur(_)
-                    | BlockEntity::StructureBlock(_)
-                    | BlockEntity::JigsawBlock(_)
-                    | BlockEntity::TestBlock(_)
-                    | BlockEntity::TestInstanceBlock(_),
-                ) => self
-                    .draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Background),
-                None if self.mount_active() => self.draw_mount_background(lp, batch, ox, oy),
-                None => {
-                    let texture = if lp.common.pl.craft_size == 3 {
-                        "gui/container/crafting_table"
-                    } else {
-                        "gui/container/inventory"
-                    };
-                    part(batch, texture, 0.0, 0.0, 176.0, 166.0, ox, oy);
-                    self.draw_screen_phase(lp, 
-                        batch,
-                        sunrise_client::screen_draw::RenderPhase::Background,
-                    );
-                    let title = self.translate_with_fallback("container.crafting", "Crafting");
-                    screen_info::name_container(|| title.clone());
-                    let tx = if lp.common.pl.craft_size == 3 {
-                        29.0
-                    } else {
-                        97.0
-                    };
-                    batch.text(atlas, &title, ox + tx, oy + 6.0, grey, false);
-                    if lp.common.pl.craft_size == 3 {
                         let inventory =
                             self.translate_with_fallback("container.inventory", "Inventory");
                         batch.text(atlas, &inventory, ox + 8.0, oy + 72.0, grey, false);
+                        if let Some(BlockEntity::Furnace(f)) = open_container_entity(lp) {
+                        if f.lit_remaining > 0 {
+                            // AbstractFurnaceScreen: flame height ceil(lit * 13) + 1.
+                            let total = if f.lit_total == 0 { 200 } else { f.lit_total };
+                            let h = ((f.lit_remaining as f32 / total as f32) * 13.0).ceil() + 1.0;
+                            part(
+                                batch,
+                                "container/furnace/lit_progress",
+                                0.0,
+                                14.0 - h,
+                                14.0,
+                                h,
+                                ox + 56.0,
+                                oy + 36.0 + 14.0 - h,
+                            );
+                        }
+                        if f.cooking_timer > 0 && f.cooking_total > 0 {
+                            let w = ((f.cooking_timer as f32 / f.cooking_total as f32) * 24.0).ceil();
+                            part(
+                                batch,
+                                "container/furnace/burn_progress",
+                                0.0,
+                                0.0,
+                                w,
+                                16.0,
+                                ox + 79.0,
+                                oy + 34.0,
+                            );
+                        }
+                        }
+                    }
+                    Some(BlockEntity::Brewing(_)) => {}
+                    Some(BlockEntity::Crafter(_)) => self.draw_crafter_screen(lp, batch, ox, oy),
+                    Some(
+                        BlockEntity::Sign(_)
+                        | BlockEntity::Jukebox(_)
+                        | BlockEntity::Beacon(_)
+                        | BlockEntity::Lectern(_)
+                        | BlockEntity::Sculk(_)
+                        | BlockEntity::Banner(_)
+                        | BlockEntity::CopperGolemStatue(_)
+                        | BlockEntity::CreakingHeart(_)
+                        | BlockEntity::Spawner(_)
+                        | BlockEntity::TrialSpawner(_)
+                        | BlockEntity::Vault(_)
+                        | BlockEntity::Beehive(_)
+                        | BlockEntity::CommandBlock(_)
+                        | BlockEntity::EndGateway(_)
+                        | BlockEntity::Skull(_)
+                        | BlockEntity::DaylightDetector
+                        | BlockEntity::Bell
+                        | BlockEntity::Conduit(_)
+                        | BlockEntity::EndPortal
+                        | BlockEntity::EnchantingTable
+                        | BlockEntity::Campfire(_)
+                        | BlockEntity::ChiseledBookshelf(_)
+                        | BlockEntity::Brushable(_)
+                        | BlockEntity::Shelf(_)
+                        | BlockEntity::Mod(_)
+                        | BlockEntity::PotentSulfur(_)
+                        | BlockEntity::StructureBlock(_)
+                        | BlockEntity::JigsawBlock(_)
+                        | BlockEntity::TestBlock(_)
+                        | BlockEntity::TestInstanceBlock(_),
+                    ) => self
+                        .draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Background),
+                    None if self.mount_active() => self.draw_mount_background(lp, batch, ox, oy),
+                    None => {
+                        let texture = if lp.common.pl.craft_size == 3 {
+                            "gui/container/crafting_table"
+                        } else {
+                            "gui/container/inventory"
+                        };
+                        part(batch, texture, 0.0, 0.0, 176.0, 166.0, ox, oy);
+                        self.draw_screen_phase(lp, 
+                            batch,
+                            sunrise_client::screen_draw::RenderPhase::Background,
+                        );
+                        let title = self.translate_with_fallback("container.crafting", "Crafting");
+                        screen_info::name_container(|| title.clone());
+                        let tx = if lp.common.pl.craft_size == 3 {
+                            29.0
+                        } else {
+                            97.0
+                        };
+                        batch.text(atlas, &title, ox + tx, oy + 6.0, grey, false);
+                        if lp.common.pl.craft_size == 3 {
+                            let inventory =
+                                self.translate_with_fallback("container.inventory", "Inventory");
+                            batch.text(atlas, &inventory, ox + 8.0, oy + 72.0, grey, false);
+                        }
                     }
                 }
             }
@@ -611,7 +617,7 @@ impl crate::game::ClientGame<'_> {
         };
         inventory + container
     }
-    pub fn slot_mut<'a>(&mut self, lp: &'a mut crate::game::ClientTurn, i: usize) -> &'a mut Option<ItemStack> {
+    pub fn slot_mut<'a>(&'a mut self, lp: &'a mut crate::game::ClientTurn, i: usize) -> &'a mut Option<ItemStack> {
         if i >= MOD_MENU_SLOT_BASE && !self.is_mount_chest_slot(i) {
             return self.container_slot_mut(lp, i - MOD_MENU_SLOT_BASE);
         }

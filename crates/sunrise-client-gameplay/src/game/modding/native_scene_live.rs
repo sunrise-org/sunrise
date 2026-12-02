@@ -331,7 +331,7 @@ impl crate::game::ClientGame<'_> {
 
     /// `l`'s blocks, entities and particles as they are, `partial` into the next tick.
     fn draw_live(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         batch: &mut HudBatch,
         rect: [f32; 4],
         blocks: &[SceneBlock<'_>],

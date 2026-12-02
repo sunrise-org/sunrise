@@ -478,8 +478,9 @@ impl crate::game::ClientGame<'_> {
             } else {
                 Kind::Inventory
             });
+            let at = crate::game::client_side::ClientAtRef { g: &*self, lp: &*lp };
             let env = Env {
-                crafting_remainder: Some(&mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp }),
+                crafting_remainder: Some(&at),
                 player: None,
                 player_entity_id: None,
                 loop_context: &self.common.loop_context,
@@ -495,7 +496,7 @@ impl crate::game::ClientGame<'_> {
                 limited_crafting: self.limited_crafting(),
                 can_equip: None,
                 known_recipes: Some(&self.common.level.recipe_book),
-                slot_rules: Some(&mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp }),
+                slot_rules: Some(&at),
                 stacked: None,
             };
             for i in 0..36 {

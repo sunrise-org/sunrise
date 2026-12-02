@@ -27,7 +27,7 @@ impl ClientGame<'_> {
             let m = &lp.common.lv.entities.mobs[i];
             let seed = seed(m, lp.common.lv.persist.uuids.get(&id).copied());
             let seen = (!m.random_textures.has_seen()).then(|| self.seen_at(lp, m.core.position));
-            let names = sunrise_client::mobs::render::drawn_textures(m, &mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp });
+            let names = sunrise_client::mobs::render::drawn_textures(m, &crate::game::client_side::ClientAtRef { g: self, lp: &*lp });
             choose(
                 &mut lp.common.lv.entities.mobs[i],
                 &textures,

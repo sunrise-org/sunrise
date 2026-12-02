@@ -8,15 +8,16 @@ use sunrise_gameplay_common::game::api_values::{TryIntoApi, TryIntoEngine};
 
 impl crate::game::ClientGame<'_> {
     pub fn draw_gui_canvas(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self,
+        lp: &crate::game::ClientTurn,
         batch: &mut sunrise_client_render::hud::HudBatch,
         scissor: Option<[f32; 4]>,
         draw: &mut dyn FnMut(&mut dyn GuiCanvas) -> Result<(), GuiDrawError>,
     ) -> Result<(), GuiDrawError> {
-        crate::game::host::draw::gui_canvas::GameGuiCanvas::draw(lp, 
+        crate::game::host::draw::gui_canvas::GameGuiCanvas::draw(
             batch,
             &self.client.gui.atlas,
-            Some(self),
+            Some((self, lp)),
             scissor,
             draw,
         )

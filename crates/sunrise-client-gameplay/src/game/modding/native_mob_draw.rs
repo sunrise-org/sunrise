@@ -241,7 +241,7 @@ impl crate::game::ClientGame<'_> {
             return true;
         }
         let Some(model) =
-            frame_draw.prepare_with_source(mob, &mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp }, self.client_res().client_mob_models())
+            frame_draw.prepare_with_source(mob, &crate::game::client_side::ClientAtRef { g: self, lp: &*lp }, self.client_res().client_mob_models())
         else {
             return true;
         };

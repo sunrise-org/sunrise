@@ -357,7 +357,7 @@ impl crate::game::ClientGame<'_> {
                 return Err(MoveWriteError::Unavailable);
             }
             return self
-                .client_in_this_levels_colliders(lp, |game| {
+                .client_in_this_levels_colliders(lp, |game, lp| {
                     game.move_local_player(lp, mover, Vec3::new(x, y, z), false)
                 })
                 .map_err(|_| MoveWriteError::Unavailable)?
@@ -373,7 +373,7 @@ impl crate::game::ClientGame<'_> {
         let handle = self
             .client_walk_entity(lp, uid)
             .ok_or(MoveWriteError::Unavailable)?;
-        self.client_in_this_levels_colliders(lp, |game| {
+        self.client_in_this_levels_colliders(lp, |game, lp| {
             game.client_move_listed_entity(lp, handle, id, uid, mover, Vec3::new(x, y, z))
         })
     }

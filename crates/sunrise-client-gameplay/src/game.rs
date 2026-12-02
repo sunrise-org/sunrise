@@ -1475,7 +1475,7 @@ impl sunrise_sim::crafting::CraftingRemainder for crate::game::client_side::Clie
 
 impl sunrise_sim::menu::SlotRules for crate::game::client_side::ClientAt<'_, '_> {
     fn listens(&self, menu: &str) -> bool {
-        sunrise_gameplay_common::game::slot_rules::GameSlotRules::listens(&*self.g, &*self.lp, menu)
+        sunrise_gameplay_common::game::slot_rules::GameSlotRules::listens(&*self.g, menu)
     }
 
     fn rule(
@@ -1493,7 +1493,7 @@ impl sunrise_sim::menu::SlotRules for crate::game::client_side::ClientAt<'_, '_>
     }
 
     fn pick_all_listens(&self, menu: &str) -> bool {
-        sunrise_gameplay_common::game::slot_rules::GameSlotRules::pick_all_listens(&*self.g, &*self.lp, menu)
+        sunrise_gameplay_common::game::slot_rules::GameSlotRules::pick_all_listens(&*self.g, menu)
     }
 
     fn pick_all(
@@ -1511,7 +1511,7 @@ impl sunrise_sim::menu::SlotRules for crate::game::client_side::ClientAt<'_, '_>
 }
 impl sunrise_sim::menu::SlotRules for crate::game::client_side::ClientAtRef<'_, '_> {
     fn listens(&self, menu: &str) -> bool {
-        sunrise_gameplay_common::game::slot_rules::GameSlotRules::listens(&*self.g, &*self.lp, menu)
+        sunrise_gameplay_common::game::slot_rules::GameSlotRules::listens(&*self.g, menu)
     }
 
     fn rule(
@@ -1529,7 +1529,7 @@ impl sunrise_sim::menu::SlotRules for crate::game::client_side::ClientAtRef<'_, 
     }
 
     fn pick_all_listens(&self, menu: &str) -> bool {
-        sunrise_gameplay_common::game::slot_rules::GameSlotRules::pick_all_listens(&*self.g, &*self.lp, menu)
+        sunrise_gameplay_common::game::slot_rules::GameSlotRules::pick_all_listens(&*self.g, menu)
     }
 
     fn pick_all(
@@ -1551,7 +1551,7 @@ impl mod_api::AttachmentHost for crate::game::client_side::ClientAt<'_, '_> {
         &self,
         write: &mod_api::AttachmentStoreKey<'_>,
     ) -> std::result::Result<(), mod_api::AttachmentError> {
-        sunrise_gameplay_common::game::mod_api_host_common::GameAttachmentHost::validate_attachment_key(&*self.g, &*self.lp, write,
+        sunrise_gameplay_common::game::mod_api_host_common::GameAttachmentHost::validate_attachment_key(&*self.g, write,
         )
     }
 
@@ -1561,7 +1561,7 @@ impl mod_api::AttachmentHost for crate::game::client_side::ClientAt<'_, '_> {
         name: &str,
         sync: bool,
     ) -> std::result::Result<(), mod_api::AttachmentError> {
-        sunrise_gameplay_common::game::mod_api_host_common::GameAttachmentHost::validate_attachment(&*self.g, &*self.lp, namespace, name, sync,
+        sunrise_gameplay_common::game::mod_api_host_common::GameAttachmentHost::validate_attachment(&*self.g, namespace, name, sync,
         )
     }
 
@@ -1570,7 +1570,7 @@ impl mod_api::AttachmentHost for crate::game::client_side::ClientAt<'_, '_> {
         holder: mod_api::Holder,
         access: mod_api::AttachmentAccess,
     ) -> std::result::Result<&mut mod_api::Attachments, mod_api::AttachmentError> {
-        sunrise_gameplay_common::game::mod_api_host_common::GameAttachmentHost::attachments(&*self.g, &*self.lp, holder, access,
+        sunrise_gameplay_common::game::mod_api_host_common::GameAttachmentHost::attachments(&mut *self.g, &mut *self.lp, holder, access,
         )
     }
 

@@ -278,7 +278,7 @@ impl ClientGame<'_> {
     }
     /// Opens `screen` (through `open_screen_overlay`: a mod may keep it shut).
     pub fn open_book(&mut self, lp: &mut crate::game::ClientTurn, screen: BookScreen) {
-        self.open_screen_overlay(lp, screen.id(), |game| {
+        self.open_screen_overlay(lp, screen.id(), |game, lp| {
             game.client.book = Some(screen);
             game.clear_device_keys();
             game.set_mapping_held("key.use", false);
@@ -289,7 +289,7 @@ impl ClientGame<'_> {
     /// `Minecraft.setScreen` (through `open_screen_overlay`).
     pub(in crate::game::client_side) fn set_book_signing(&mut self, lp: &mut crate::game::ClientTurn, on: bool) {
         let id = if on { "book_sign" } else { "book_edit" };
-        self.open_screen_overlay(lp, id, |game| {
+        self.open_screen_overlay(lp, id, |game, _lp| {
             if let Some(book @ BookScreen::Edit { .. }) = game.client.book.as_mut() {
                 if on {
                     book.begin_signing();

@@ -6,7 +6,7 @@ use sunrise_items::items::ItemStack;
 use sunrise_level::particle_options::{ParticleOptions, ParticleType};
 use sunrise_world::consumable::EmissionWorld;
 
-struct ClientEmitter<'a, 'g>(&'a mut crate::game::ClientGame<'g>, pub &'a mut crate::game::ClientTurn,);
+struct ClientEmitter<'a, 'g>(&'a mut crate::game::ClientGame<'g>, &'a mut crate::game::ClientTurn);
 
 impl EmissionWorld for ClientEmitter<'_, '_> {
     type Error = Infallible;
@@ -14,15 +14,15 @@ impl EmissionWorld for ClientEmitter<'_, '_> {
     type Sound = String;
     type Random = ();
     type Source = EntityRandom;
-    fn random_source<'a>(&mut self, (): ()) -> &'a mut EntityRandom {
-        &mut self.lp.common.pl
+    fn random_source(&mut self, (): ()) -> &mut EntityRandom {
+        &mut self.1.common.pl
             .player
             .as_mut()
             .expect("emitting player")
             .random
     }
     fn spawn_item_particles(&mut self, stack: ItemStack, count: i32) -> Result<(), Infallible> {
-        self.0.eat_particles(self.lp, &stack, count.max(0) as u32);
+        self.0.eat_particles(self.1,&stack, count.max(0) as u32);
         Ok(())
     }
     fn overrides_consume_sound(&self) -> bool {
@@ -32,7 +32,7 @@ impl EmissionWorld for ClientEmitter<'_, '_> {
         unreachable!("players play the consumable's own sound")
     }
     fn play_sound(&mut self, sound: String, volume: f32, pitch: f32) -> Result<(), Infallible> {
-        self.0.play_client_player_sound(self.lp, &sound, volume, pitch);
+        self.0.play_client_player_sound(self.1,&sound, volume, pitch);
         Ok(())
     }
 }

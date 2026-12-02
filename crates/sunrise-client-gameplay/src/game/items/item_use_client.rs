@@ -55,10 +55,10 @@ impl crate::game::ClientGame<'_> {
                 if self.common.stack_in(&lp.common, slot) != Some(stack) {
                     break 'write;
                 }
-                *self.common.stack_in_mut(&lp.common, slot) = None;
+                *self.common.stack_in_mut(&mut lp.common, slot) = None;
                 self.player_item_destroyed(lp, stack, Some(hand));
             }
-            *self.common.stack_in_mut(&lp.common, slot) = result.filter(|s| s.count > 0);
+            *self.common.stack_in_mut(&mut lp.common, slot) = result.filter(|s| s.count > 0);
             self.remote_synced_since(lp, &before);
         }
         self.stopped_using(lp, stack, Some(self.own_entity_id(lp)), hand, 0);
@@ -78,7 +78,7 @@ impl crate::game::ClientGame<'_> {
         lp.common.pl.cooldowns.add(group, component.ticks());
     }
     pub(in crate::game) fn client_consume_held_slot(&mut self, lp: &mut crate::game::ClientTurn, amount: u32) {
-        let cell = self.common.held_mut(&lp.common);
+        let cell = self.common.held_mut(&mut lp.common);
         if let Some(stack) = cell.as_mut() {
             stack.count = stack.count.saturating_sub(amount);
             if stack.count == 0 {

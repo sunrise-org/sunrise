@@ -9,9 +9,9 @@ macro_rules! play_audio_forwards {
         impl ClientGame<'_> {
             $(
                 $(#[$doc])*
-                pub(in crate::game) fn $name(&mut self, $($arg: $ty),*) $(-> $ret)? {
+                pub(in crate::game) fn $name(&mut self, lp: &mut crate::game::ClientTurn, $($arg: $ty),*) $(-> $ret)? {
                     let played = self.client.audio.0.$audio($($arg),*);
-                    self.dispatch_play_sounds();
+                    self.dispatch_play_sounds(lp);
                     played
                 }
             )*
@@ -115,10 +115,10 @@ impl Sounds for HookedSounds<'_, '_> {
         &mut self.0.client.audio.0.engine
     }
     fn play_instance(&mut self, instance: SoundInstance, retain: bool) -> (InstanceId, PlayResult) {
-        self.0.play_audio_instance(self.lp, instance, retain)
+        self.0.play_audio_instance(&mut *self.1, instance, retain)
     }
     fn play_id(&mut self, id: InstanceId) -> PlayResult {
-        self.0.start_sound(self.lp, id)
+        self.0.start_sound(&mut *self.1, id)
     }
     fn stop_instance(&mut self, id: InstanceId) {
         self.0.client.audio.0.stop_instance(id);

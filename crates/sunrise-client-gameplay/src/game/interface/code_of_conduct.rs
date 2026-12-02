@@ -137,7 +137,7 @@ impl crate::game::ClientGame<'_> {
             r.session.accept_code_of_conduct();
             return;
         }
-        self.open_screen_overlay(lp, "code_of_conduct", |game| {
+        self.open_screen_overlay(lp, "code_of_conduct", |game, lp| {
             game.capture(lp, false);
             game.client.code_of_conduct = Some(Prompt {
                 text,

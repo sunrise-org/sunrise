@@ -15,13 +15,15 @@ pub(in crate::game) fn player_teleport(lp: &mut crate::game::ClientTurn,
 
 #[cfg(feature = "client")]
 pub(in crate::game) fn tick_items(
+    lp: &mut crate::game::ClientTurn,
     game: &mut crate::game::ClientGame<'_>,
     entered: &mut Vec<sunrise_sim::entities::ItemSplash>,
 ) {
-    game.with_lifted_dropped(|game, lp, items| {
+    game.with_lifted_dropped(lp, |game, lp, items| {
         let mut i = 0;
         while i < items.len() {
             let (_, discarded) = game.tick_item_with_block_contacts(
+                lp,
                 &mut items[i],
                 None,
                 &[],
@@ -33,6 +35,7 @@ pub(in crate::game) fn tick_items(
             let to = items[i].core.position;
             if !discarded {
                 let live = game.entity_section_step_visible(
+                    lp,
                     items[i].core.id,
                     [from.x, from.y, from.z],
                     [to.x, to.y, to.z],
@@ -58,11 +61,12 @@ impl ClientGame<'_> {
         &mut self, lp: &mut crate::game::ClientTurn,
         work: impl FnOnce(
             &mut Self,
+            &mut crate::game::ClientTurn,
             &mut sunrise_sim::join_seq::JoinList<sunrise_sim::entities::ItemEntity>,
         ) -> R,
     ) -> R {
         let mut items = lp.common.lv.entities.dropped.lift();
-        let result = work(self, &mut items);
+        let result = work(self, lp, &mut items);
         self.put_back_dropped(&mut lp.common, items);
         result
     }

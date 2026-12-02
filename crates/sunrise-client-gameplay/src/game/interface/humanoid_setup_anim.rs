@@ -2,7 +2,7 @@ use super::{stock_layer_mask::StockLayerMask, *};
 use sunrise_client::mobs::render;
 use sunrise_sim::mobs::anim;
 
-impl render::RenderDataSource for crate::game::client_side::ClientAt<'_, '_> {
+impl render::RenderDataSource for crate::game::client_side::ClientAtRef<'_, '_> {
     fn mob_tables(&self) -> sunrise_client::mobs_render::ClientMobRender<'_> {
         sunrise_client::mobs_render::ClientMobRender {
             models: self.g.client_res().client_mob_models(),
@@ -18,7 +18,7 @@ impl render::RenderDataSource for crate::game::client_side::ClientAt<'_, '_> {
     }
 
     fn equipment_layers(&self, mob: &Mob) -> Vec<render::Layer> {
-        self.g.mob_equipment_layers(&mut *self.lp, 
+        self.g.mob_equipment_layers(self.lp,
             mob,
             super::equipment_piece::EquipmentPass::Draw,
             StockLayerMask::EMPTY,
@@ -26,7 +26,7 @@ impl render::RenderDataSource for crate::game::client_side::ClientAt<'_, '_> {
     }
 
     fn equipment_inventory(&self, mob: &Mob) -> Vec<render::Layer> {
-        self.g.mob_equipment_layers(&mut *self.lp, 
+        self.g.mob_equipment_layers(self.lp,
             mob,
             super::equipment_piece::EquipmentPass::TextureInventory,
             StockLayerMask::EMPTY,
@@ -35,7 +35,7 @@ impl render::RenderDataSource for crate::game::client_side::ClientAt<'_, '_> {
 
     fn humanoid_setup(&self) -> Option<&dyn anim::HumanoidSetup> {
         mod_api::__private::listened(mod_api::HookId::HumanoidSetupAnim)
-            .then_some(self.g as &dyn anim::HumanoidSetup)
+            .then_some(self as &dyn anim::HumanoidSetup)
     }
 
     fn variants(&self) -> Option<&sunrise_sim::mobs::variants::VariantTables> {
@@ -44,7 +44,7 @@ impl render::RenderDataSource for crate::game::client_side::ClientAt<'_, '_> {
 
     fn model_posed(&self) -> Option<&dyn render::ModelPosed> {
         mod_api::__private::listened(mod_api::HookId::LivingModelPosed)
-            .then_some(self.g as &dyn render::ModelPosed)
+            .then_some(self as &dyn render::ModelPosed)
     }
 
     fn piglin_loves(&self, item: &str) -> bool {
@@ -75,16 +75,19 @@ pub(in crate::game) struct HiddenLayersData<'a, 'game> {
 }
 
 impl render::RenderDataSource for HiddenLayersData<'_, '_> {
-    fn mob_tables<'a>(&self) -> sunrise_client::mobs_render::ClientMobRender<'_> {
-        render::RenderDataSource::mob_tables(&mut crate::game::client_side::ClientAt { g: &mut *self.game, lp: &mut *self.lp })
+    fn mob_tables(&self) -> sunrise_client::mobs_render::ClientMobRender<'_> {
+        sunrise_client::mobs_render::ClientMobRender {
+            models: self.game.client_res().client_mob_models(),
+            data: self.game.client_res().client_mob_data(),
+        }
     }
 
     fn synced_flags(&self, id: u32) -> sunrise_client::mobs::cem_anim::SyncedFlags {
-        render::RenderDataSource::synced_flags(&mut crate::game::client_side::ClientAt { g: &mut *self.game, lp: &mut *self.lp }, id)
+        render::RenderDataSource::synced_flags(&self.at(), id)
     }
 
     fn equipment_layers(&self, mob: &Mob) -> Vec<render::Layer> {
-        self.game.mob_equipment_layers(&mut *self.lp, 
+        self.game.mob_equipment_layers(self.lp,
             mob,
             super::equipment_piece::EquipmentPass::Draw,
             self.hidden_layers,
@@ -92,27 +95,54 @@ impl render::RenderDataSource for HiddenLayersData<'_, '_> {
     }
 
     fn equipment_inventory(&self, mob: &Mob) -> Vec<render::Layer> {
-        render::RenderDataSource::equipment_inventory(&mut crate::game::client_side::ClientAt { g: &mut *self.game, lp: &mut *self.lp }, mob)
+        render::RenderDataSource::equipment_inventory(&self.at(), mob)
     }
 
-    fn humanoid_setup<'a>(&self) -> Option<&'a dyn anim::HumanoidSetup> {
-        render::RenderDataSource::humanoid_setup(&mut crate::game::client_side::ClientAt { g: &mut *self.game, lp: &mut *self.lp })
+    fn humanoid_setup(&self) -> Option<&dyn anim::HumanoidSetup> {
+        mod_api::__private::listened(mod_api::HookId::HumanoidSetupAnim)
+            .then_some(self as &dyn anim::HumanoidSetup)
     }
 
-    fn variants<'a>(&self) -> Option<&'a sunrise_sim::mobs::variants::VariantTables> {
-        render::RenderDataSource::variants(&mut crate::game::client_side::ClientAt { g: &mut *self.game, lp: &mut *self.lp })
+    fn variants(&self) -> Option<&sunrise_sim::mobs::variants::VariantTables> {
+        Some(self.game.world_variants())
     }
 
-    fn model_posed<'a>(&self) -> Option<&'a dyn render::ModelPosed> {
-        render::RenderDataSource::model_posed(&mut crate::game::client_side::ClientAt { g: &mut *self.game, lp: &mut *self.lp })
+    fn model_posed(&self) -> Option<&dyn render::ModelPosed> {
+        mod_api::__private::listened(mod_api::HookId::LivingModelPosed)
+            .then_some(self as &dyn render::ModelPosed)
     }
 
     fn piglin_loves(&self, item: &str) -> bool {
-        render::RenderDataSource::piglin_loves(&mut crate::game::client_side::ClientAt { g: &mut *self.game, lp: &mut *self.lp }, item)
+        render::RenderDataSource::piglin_loves(&self.at(), item)
     }
 
     fn has_tool(&self, stack: &sunrise_items::items::ItemStack) -> bool {
-        render::RenderDataSource::has_tool(&mut crate::game::client_side::ClientAt { g: &mut *self.game, lp: &mut *self.lp }, stack)
+        render::RenderDataSource::has_tool(&self.at(), stack)
+    }
+}
+
+impl<'a, 'game> HiddenLayersData<'a, 'game> {
+    fn at(&self) -> crate::game::client_side::ClientAtRef<'a, 'game> {
+        crate::game::client_side::ClientAtRef { g: self.game, lp: self.lp }
+    }
+}
+
+impl anim::HumanoidSetup for HiddenLayersData<'_, '_> {
+    fn before_arm_pose(&self, mob: &Mob, state: &anim::State<'_>, poses: &mut anim::Poses) {
+        anim::HumanoidSetup::before_arm_pose(&self.at(), mob, state, poses);
+    }
+}
+
+impl render::ModelPosed for HiddenLayersData<'_, '_> {
+    fn posed(
+        &self,
+        mob: &Mob,
+        partial: f32,
+        camera: Option<glam::DVec3>,
+        layer: &str,
+        model: &mut dyn mod_api::FrameModelPoseEdit,
+    ) {
+        render::ModelPosed::posed(&self.at(), mob, partial, camera, layer, model);
     }
 }
 
@@ -120,7 +150,7 @@ impl render::RenderDataSource for HiddenLayersData<'_, '_> {
 #[path = "tests/hidden_layers_variants_tests.rs"]
 mod hidden_layers_variants_tests;
 
-impl anim::HumanoidSetup for crate::game::client_side::ClientAt<'_, '_> {
+impl anim::HumanoidSetup for crate::game::client_side::ClientAtRef<'_, '_> {
     fn before_arm_pose(&self, mob: &Mob, state: &anim::State<'_>, poses: &mut anim::Poses) {
         use sunrise_gameplay_common::game::api_values::TryIntoApi;
         let stacks = [false, true].map(|off| {
@@ -143,7 +173,7 @@ impl anim::HumanoidSetup for crate::game::client_side::ClientAt<'_, '_> {
             main_arm_pose: main.try_into_api().unwrap(),
             off_arm_pose: off.try_into_api().unwrap(),
         };
-        self.g.setup_humanoid_parts(&*self.lp, mob.core.id, &mob.kind.id, &humanoid, state.partial, poses);
+        self.g.setup_humanoid_parts(self.lp, mob.core.id, &mob.kind.id, &humanoid, state.partial, poses);
     }
 }
 

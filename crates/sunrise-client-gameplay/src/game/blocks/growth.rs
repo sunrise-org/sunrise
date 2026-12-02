@@ -19,7 +19,7 @@ impl crate::game::ClientGame<'_> {
             if lp.common.pl.creative {
                 held.count = stack.count;
             }
-            *self.common.held_mut(&lp.common) = (held.count > 0).then(|| held.clone());
+            *self.common.held_mut(&mut lp.common) = (held.count > 0).then(|| held.clone());
         }
         (ask, held)
     }

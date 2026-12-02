@@ -450,7 +450,8 @@ impl crate::game::ClientGame<'_> {
                 if over {
                     self.draw_slot_highlight(batch, false, x, y);
                 }
-                self.draw_slot_item(lp, batch, drag.as_ref(), c, &lp.common.pl.inventory[c], x, y);
+                let stack = lp.common.pl.inventory[c].clone();
+                self.draw_slot_item(lp, batch, drag.as_ref(), c, &stack, x, y);
                 if over {
                     self.draw_slot_highlight(batch, true, x, y);
                     hovered = lp.common.pl.inventory[c].clone().map(|s| (s, false));

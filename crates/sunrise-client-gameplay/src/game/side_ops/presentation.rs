@@ -17,7 +17,7 @@ impl SideOps for crate::game::client_side::ClientState {
             game.client_sync_pack_tag_ids();
         }
     }
-    fn side_sync_hub_clocks(game: &mut Self::Game<'_>) {
+    fn side_sync_hub_clocks(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>) {
         {
             game.client_sync_hub_clocks();
         }
@@ -47,10 +47,10 @@ impl SideOps for crate::game::client_side::ClientState {
     fn side_memory_report(lp: &crate::game::ClientTurn, game: &Self::Game<'_>) -> MemoryReport {
         game.client_memory_report(lp)
     }
-    fn side_test_holder_padding(game: &Self::Game<'_>, pos: (i32, i32, i32)) -> i32 {
+    fn side_test_holder_padding(lp: &crate::game::ClientTurn, game: &Self::Game<'_>, pos: (i32, i32, i32)) -> i32 {
         game.client_test_holder_padding(pos)
     }
-    fn side_test_rotation(game: &Self::Game<'_>, pos: (i32, i32, i32)) -> Rotation {
+    fn side_test_rotation(lp: &crate::game::ClientTurn, game: &Self::Game<'_>, pos: (i32, i32, i32)) -> Rotation {
         game.client_test_rotation(pos)
     }
     fn side_pick_camera_id(lp: &crate::game::ClientTurn, game: &Self::Game<'_>) -> Option<u32> {

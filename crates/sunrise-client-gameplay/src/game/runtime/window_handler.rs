@@ -440,7 +440,26 @@ impl crate::game::ClientGame<'_> {
 
 #[cfg(feature = "client")]
 impl ApplicationHandler for crate::game::ClientGame<'_> {
-    fn resumed(&mut self, lp: &mut crate::game::ClientTurn, event_loop: &ActiveEventLoop) {
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        self.with_here(|g, lp| g.resumed_in(lp, event_loop));
+    }
+    fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        self.with_here(|g, lp| g.window_event_in(lp, event_loop, id, event));
+    }
+    fn device_event(&mut self, event_loop: &ActiveEventLoop, id: DeviceId, event: DeviceEvent) {
+        self.with_here(|g, lp| g.device_event_in(lp, event_loop, id, event));
+    }
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        self.with_here(|g, lp| g.about_to_wait_in(lp, event_loop));
+    }
+    fn exiting(&mut self, event_loop: &ActiveEventLoop) {
+        self.with_here(|g, lp| g.exiting_in(lp));
+    }
+}
+
+#[cfg(feature = "client")]
+impl crate::game::ClientGame<'_> {
+    fn resumed_in(&mut self, lp: &mut crate::game::ClientTurn, event_loop: &ActiveEventLoop) {
         if self.client.window.0.is_some() {
             return;
         }
@@ -555,7 +574,7 @@ impl ApplicationHandler for crate::game::ClientGame<'_> {
         self.apply_settings(lp);
         self.common.previous = Instant::now();
     }
-    fn window_event(&mut self, lp: &mut crate::game::ClientTurn, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+    fn window_event_in(&mut self, lp: &mut crate::game::ClientTurn, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
         self.apply_pointer_grab_request(lp);
         let key = if self.client.window.0.as_ref().is_some_and(|w| w.id() == id)
             && !self.scripted_run()
@@ -590,7 +609,7 @@ impl ApplicationHandler for crate::game::ClientGame<'_> {
             self.key_input(lp, name, layout_key, raw_code, action, modifiers);
         }
     }
-    fn device_event(&mut self, lp: &mut crate::game::ClientTurn, _event_loop: &ActiveEventLoop, _: DeviceId, event: DeviceEvent) {
+    fn device_event_in(&mut self, lp: &mut crate::game::ClientTurn, _event_loop: &ActiveEventLoop, _: DeviceId, event: DeviceEvent) {
         self.apply_pointer_grab_request(lp);
         // Offscreen runs do not use native pointer motion.
         if self.client.pending_save.0.is_none()
@@ -605,7 +624,7 @@ impl ApplicationHandler for crate::game::ClientGame<'_> {
             self.grabbed_pointer_motion(lp, [x, y]);
         }
     }
-    fn about_to_wait(&mut self, lp: &mut crate::game::ClientTurn, event_loop: &ActiveEventLoop) {
+    fn about_to_wait_in(&mut self, lp: &mut crate::game::ClientTurn, event_loop: &ActiveEventLoop) {
         self.apply_pointer_grab_request(lp);
         // Every event-loop pass, drawn or not: a window that stops redrawing (a lost
         // device, an occluded window) must still end after a server crash.
@@ -615,7 +634,7 @@ impl ApplicationHandler for crate::game::ClientGame<'_> {
     /// The application is ending. On macOS, Quit (Cmd+Q) ends it through
     /// applicationWillTerminate without a CloseRequested; vanilla's GLFW
     /// window turns it into a window close, so Minecraft.stop saves the world.
-    fn exiting(&mut self, lp: &mut crate::game::ClientTurn, _event_loop: &ActiveEventLoop) {
+    fn exiting_in(&mut self, lp: &mut crate::game::ClientTurn) {
         self.shut_down(lp);
     }
 }

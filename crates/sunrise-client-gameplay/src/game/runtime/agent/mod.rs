@@ -2008,11 +2008,11 @@ impl crate::game::ClientGame<'_> {
         let Some(mut g) = self.client.agent.glide.take() else {
             return;
         };
-        let done = |game: &Self, extra: Value| {
+        let done = |game: &Self, extra: Value, yaw: Value, pitch: Value| {
             let mut v = json!({
                 "ok": true,
-                "yaw": lp.common.pl.yaw,
-                "pitch": lp.common.pl.pitch,
+                "yaw": yaw,
+                "pitch": pitch,
                 "motion": [g.total.0, g.total.1],
             });
             if let (Value::Object(m), Value::Object(e)) = (&mut v, extra) {
@@ -2052,7 +2052,7 @@ impl crate::game::ClientGame<'_> {
                 Some("block") | Some("entity") => json!({ "target": self.looking_at(lp) }),
                 _ => json!({}),
             };
-            let _ = g.reply.send(done(self, extra).to_string());
+            let _ = g.reply.send(done(self, extra, json!(lp.common.pl.yaw), json!(lp.common.pl.pitch)).to_string());
             return;
         }
         if now >= g.deadline {

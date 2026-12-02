@@ -429,7 +429,7 @@ impl crate::game::ClientGame<'_> {
     /// back-face-culled quads turned toward the cursor.
     #[allow(clippy::too_many_arguments)]
     pub(in crate::game::client_side) fn draw_mob_preview(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         batch: &mut HudBatch,
         mob: &Mob,
         x0: f32,
@@ -464,7 +464,7 @@ impl crate::game::ClientGame<'_> {
                 camera,
                 &lookup,
                 240 | 240 << 8,
-                &mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp },
+                &crate::game::client_side::ClientAtRef { g: self, lp },
                 &[],
                 &mut verts,
             );

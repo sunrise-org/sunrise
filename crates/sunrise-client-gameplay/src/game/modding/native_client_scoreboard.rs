@@ -1,11 +1,9 @@
 //! Scoped reads of the scoreboard populated by client play packets.
 
-use crate::game::ClientGame;
 use core::ops::ControlFlow;
 use mod_api::{
-    ClientObjective, ClientScore, ClientScoreboard, ClientSessionReadError, ClientTeam,
-    CollisionRule, DisplaySlot, NumberFormat, ObjectiveRenderType, TeamColor, TeamVisibility, Text,
-    TextFormError,
+    ClientObjective, ClientScore, ClientScoreboard, ClientTeam, CollisionRule, DisplaySlot,
+    NumberFormat, ObjectiveRenderType, TeamColor, TeamVisibility, Text, TextFormError,
 };
 use sunrise_game_data::{
     scoreboard::{self as sb, Comp, comp_text},
@@ -74,15 +72,6 @@ fn api_collision_rule(rule: sb::CollisionRule) -> CollisionRule {
 
 fn api_color(team: &sb::Team) -> Option<TeamColor> {
     team.color.as_deref().and_then(TeamColor::from_name)
-}
-
-impl ClientGame<'_> {
-    /// No board is exposed until this window has a logged-in client world.
-    pub(in crate::game) fn client_scoreboard<'a>(
-        &self, lp: &mut 'a crate::game::ClientTurn,
-    ) -> Result<Option<&'a dyn ClientScoreboard>, ClientSessionReadError> {
-        Ok(self.native_session().map(|_| &mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp } as &dyn ClientScoreboard))
-    }
 }
 
 // Lend the state already resident on ClientGame; only the nested views need stack wrappers.

@@ -273,7 +273,7 @@ impl ClientGame<'_> {
     /// The layers of the armour items `worn` (with their stacks when known,
     /// for trims and CIT armour rules), head to feet.
     fn armor_layers(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         worn: [Option<EquipmentRead<'_>>; 4],
         hidden_layers: StockLayerMask,
     ) -> Vec<WornLayer<'_>> {
@@ -317,7 +317,7 @@ impl ClientGame<'_> {
     }
     /// ArmorStandRenderer: the stand with its default pose, then armor layers.
     pub(in crate::game::client_side) fn armor_stand_geometry(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         camera: glam::DVec3,
         alpha: f64,
         out: &mut Vec<Vertex>,
@@ -618,7 +618,7 @@ impl ClientGame<'_> {
     /// the wings, and any mod entity layers, at packed light `packed`.
     /// `world_partial` is absent in the GUI preview.
     pub(in crate::game::client_side) fn armor_stand_vertices(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         a: &ArmorStand,
         world_partial: Option<f32>,
         base: glam::Mat4,
@@ -637,7 +637,7 @@ impl ClientGame<'_> {
     }
 
     pub(in crate::game::client_side) fn armor_stand_vertices_with_camera(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         a: &ArmorStand,
         world: Option<(f32, glam::DVec3)>,
         base: glam::Mat4,
@@ -670,7 +670,7 @@ impl ClientGame<'_> {
     /// resolved mod layers so the caller can release `skin_frame` before running
     /// [`Self::armor_stand_mod_layers`].
     fn armor_stand_vertices_base(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         a: &ArmorStand,
         world_partial: Option<f32>,
         base: glam::Mat4,
@@ -786,7 +786,7 @@ impl ClientGame<'_> {
             .is_some()
             .then(|| (Arc::clone(model), posed, resolved))
     }
-    fn armor_stand_mod_layers(&self, lp: &mut crate::game::ClientTurn, args: ArmorStandModLayersArgs<'_>, out: &mut Vec<Vertex>) {
+    fn armor_stand_mod_layers(&self, lp: &crate::game::ClientTurn, args: ArmorStandModLayersArgs<'_>, out: &mut Vec<Vertex>) {
         let ArmorStandModLayersArgs {
             a,
             model,
@@ -942,7 +942,7 @@ impl ClientGame<'_> {
 
     #[allow(clippy::too_many_arguments)]
     fn armor_stand_armor_geometry(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         a: &ArmorStand,
         base: glam::Mat4,
         partial: f32,
@@ -1115,7 +1115,7 @@ impl ClientGame<'_> {
         let swap = swap_with_equipment_slot(stack, current, lp.common.pl.creative);
         lp.common.pl.armor[index] = Some(swap.worn.clone());
         self.player_equipped(lp, slot, Some(&swap.worn));
-        *self.common.held_mut(&lp.common) = swap.hand;
+        *self.common.held_mut(&mut lp.common) = swap.hand;
         if let Some(old) = swap.to_inventory {
             let _ = self.add_stack_to_inventory(lp, old);
         }
@@ -1139,7 +1139,7 @@ impl ClientGame<'_> {
     /// 210 degrees, and `extractEntityInInventory` draws it at scale 25 in
     /// the box (x0, y0) to (x1, y1), moved up 1 and tilted by `ARMOR_STAND_ANGLE`.
     pub(in crate::game::client_side) fn draw_smithing_armor_stand(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         batch: &mut sunrise_client::hud::HudBatch,
         result: Option<&ItemStack>,
         [x0, y0, x1, y1]: [f32; 4],
@@ -1183,7 +1183,7 @@ impl ClientGame<'_> {
     /// `HumanoidArmorLayer` for the player: (model, texture rect, colour,
     /// overlay) of each worn piece, head to feet.
     pub(in crate::game::client_side) fn player_armor_layers(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         hidden_layers: StockLayerMask,
     ) -> Vec<WornLayer<'_>> {
         self.stack_armor_layers(lp, &lp.common.pl.armor, hidden_layers)
@@ -1264,7 +1264,7 @@ impl ClientGame<'_> {
     }
     /// `HumanoidArmorLayer` for worn stacks (head to feet), trims included.
     pub(in crate::game::client_side) fn stack_armor_layers(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         armor: &[Option<ItemStack>; 4],
         hidden_layers: StockLayerMask,
     ) -> Vec<WornLayer<'_>> {
@@ -1278,7 +1278,7 @@ impl ClientGame<'_> {
     /// `HumanoidArmorLayer` for another player's model: the armour it wears
     /// (`extra.equipment`, head to feet).
     pub(in crate::game::client_side) fn worn_armor_layers(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         m: &Mob,
         hidden_layers: StockLayerMask,
     ) -> Vec<WornLayer<'_>> {

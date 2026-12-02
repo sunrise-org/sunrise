@@ -160,11 +160,11 @@ use winit::{event::MouseButton, keyboard::KeyCode};
 
 impl mod_api::PackDiscoveryContext for crate::game::client_side::ClientAt<'_, '_> {
     fn live_host(&mut self) -> Option<mod_api::HostSide<'_>> {
-        Some(mod_api::HostSide::Client(self.g))
+        Some(mod_api::HostSide::Client(self))
     }
 
     fn client_text(&self) -> Option<&dyn mod_api::prelude::ClientTextClientHost> {
-        Some(self.g)
+        Some(self)
     }
 }
 
@@ -647,8 +647,8 @@ impl crate::game::ClientGame<'_> {
         }
         if s.screen.has_draw() && !sunrise_client::widgets::is_collecting_widgets() {
             let frame = s.frame(batch, (ox, oy), self.client.cursor);
-            let mut draw = crate::game::host::draw::GameDrawContext::new(lp, self, batch);
-            s.screen.draw(&mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp }, frame, &mut draw);
+            let mut draw = crate::game::host::draw::GameDrawContext::new(&*lp, self, batch);
+            s.screen.draw(&crate::game::client_side::ClientAtRef { g: self, lp: &*lp }, frame, &mut draw);
         }
         self.draw_screen_phase(lp, batch, sunrise_client::screen_draw::RenderPhase::Background);
         if s.layout().own_labels {
@@ -797,7 +797,7 @@ impl crate::game::ClientGame<'_> {
         }
         let opening = (screen.menu.window, screen.menu.generation);
         let frame = screen.frame(batch, self.inventory_origin(lp, batch), self.client.cursor);
-        let Some(button) = screen.screen.click(&mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp }, frame, right) else {
+        let Some(button) = screen.screen.click(&crate::game::client_side::ClientAtRef { g: self, lp: &*lp }, frame, right) else {
             return false;
         };
         // Numeric container IDs can be reused. Send only for the active opening that heard the press.
@@ -808,7 +808,7 @@ impl crate::game::ClientGame<'_> {
         {
             return false;
         }
-        self.play_audio_button_click();
+        self.play_audio_button_click(lp);
         true
     }
     /// Where the open mod screen puts container slot `slot` this frame: where
@@ -866,7 +866,7 @@ impl crate::game::ClientGame<'_> {
             Self::menu_slot_index(&screen.menu.name, slot).map(|slot| slot as u32)
         });
         let frame = screen.frame(batch, self.inventory_origin(lp, batch), self.client.cursor);
-        if screen.screen.tooltip(&mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp }, frame, menu_slot, &mut snapshot)
+        if screen.screen.tooltip(&crate::game::client_side::ClientAtRef { g: self, lp: &*lp }, frame, menu_slot, &mut snapshot)
             && let Ok(replacement) = snapshot.try_into_engine(&())
         {
             *lines = replacement;
@@ -1389,7 +1389,7 @@ impl crate::game::ClientGame<'_> {
             return false;
         };
         let modifiers = glfw_modifiers(self.client.modifiers);
-        self.with_focused_text_edit(lp, |game, field| {
+        self.with_focused_text_edit(lp, |game, lp, field| {
             let screen = receiver.view();
             let mut canceled = false;
             game.native_screen_char_typed_pre(lp, &screen, c, modifiers, field, &mut canceled);
@@ -1406,7 +1406,7 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game) fn screen_chars_dispatch(
         &mut self, lp: &mut crate::game::ClientTurn,
         text: &str,
-        mut take: impl FnMut(&mut Self, &str) -> bool,
+        mut take: impl FnMut(&mut Self, &mut crate::game::ClientTurn, &str) -> bool,
     ) {
         let modifiers = glfw_modifiers(self.client.modifiers);
         let mut encoded = [0; 4];
@@ -1425,7 +1425,7 @@ impl crate::game::ClientGame<'_> {
             let mut handled = self.client.screen_state.0.screen_instance == initial_instance
                 && self.mounted_widget_char_typed(lp, c, modifiers);
             if !handled && self.client.screen_state.0.screen_instance == initial_instance {
-                handled = take(self, c.encode_utf8(&mut encoded));
+                handled = take(self, lp, c.encode_utf8(&mut encoded));
             }
             if !handled {
                 self.screen_chars_post_on(lp, receiver.as_ref(), c);
@@ -1468,7 +1468,7 @@ impl crate::game::ClientGame<'_> {
         if text.is_empty() {
             return;
         }
-        self.screen_chars_dispatch(lp, &text, |game, c| game.type_chars_into_screen(lp, c).is_ok());
+        self.screen_chars_dispatch(lp, &text, |game, lp, c| game.type_chars_into_screen(lp, c).is_ok());
     }
     /// What a mod's `screen_opening` answer does here: a `ModScreen` only
     /// where a mod's screen can open (`mod_screen_blocked`), a `Vanilla`

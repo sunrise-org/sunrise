@@ -1232,7 +1232,7 @@ impl crate::game::ClientGame<'_> {
                 }
                 let mut typed = Ok(());
                 if self.observed_screen_view(lp).is_some() {
-                    self.screen_chars_dispatch(lp, text, |game, c| {
+                    self.screen_chars_dispatch(lp, text, |game, lp, c| {
                         if game.preset_editor_title(lp).is_some() {
                             return game.preset_editor_type_text(lp, c);
                         }
@@ -1248,7 +1248,7 @@ impl crate::game::ClientGame<'_> {
                         }
                     });
                 } else {
-                    self.screen_text_each(lp, text, |game, c| {
+                    self.screen_text_each(lp, text, |game, lp, c| {
                         if typed.is_ok() {
                             typed = game.type_into_screen(lp, c);
                         }

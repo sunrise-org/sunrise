@@ -43,7 +43,7 @@ impl crate::game::ClientGame<'_> {
             data_slots: mod_type.map_or(0, |kind| kind.data_slots),
             extra: extra.as_ref().map_or(&[], |extra| extra.data.as_slice()),
         };
-        let created = mod_api::__private::create_menu_screen(&mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp }, open);
+        let created = mod_api::__private::create_menu_screen(&crate::game::client_side::ClientAtRef { g: &*self, lp: &*lp }, open);
         // Opening bytes are construction-only; the result owns its presentation.
         drop(extra);
         let Some((owner, created)) = created else {

@@ -553,7 +553,7 @@ impl crate::game::ClientGame<'_> {
         self.projectile_geometry(lp, camera, alpha, taken, out);
     }
     pub(in crate::game) fn projectile_geometry<'a>(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         camera: glam::DVec3,
         alpha: f64,
         projectiles: impl Iterator<Item = (&'a Projectile, [f64; 3])>,

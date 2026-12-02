@@ -22,6 +22,8 @@ impl ClientHost for crate::game::client_side::ClientAt<'_, '_> {
     }
 }
 #[cfg(feature = "client")]
+impl ClientHost for crate::game::client_side::ClientAtRef<'_, '_> {}
+#[cfg(feature = "client")]
 impl Backend for crate::game::client_side::ClientAt<'_, '_> {}
 impl Backend for crate::game::client_side::ClientAtRef<'_, '_> {}
 #[cfg(feature = "client")]

@@ -1359,7 +1359,7 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// Live widget collection for the currently open screen (`ClientHost::screen_widgets`).
-    pub fn screen_widgets<'a>(&mut self, lp: &mut 'a mut crate::game::ClientTurn) -> Option<&'a mut dyn ScreenWidgets> {
+    pub fn screen_widgets(&mut self, lp: &mut crate::game::ClientTurn) -> Option<()> {
         self.observed_screen_view(lp)?;
         let (needs_discover, needs_resync) = {
             let inner = self.client.screen_state.0.widgets.inner.borrow();
@@ -1415,7 +1415,7 @@ impl crate::game::ClientGame<'_> {
                 .overrides_active = true;
         }
         self.sync_children_cache();
-        Some(&mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp })
+        Some(())
     }
 
     /// Resolved `tab_order_group` for an engine widget identified by collector key `key`.
@@ -2468,6 +2468,7 @@ impl crate::game::ClientGame<'_> {
         let mut pre_canceled = false;
         if listen_pre {
             self.native_screen_init_pre(
+                lp,
                 view,
                 |listen| {
                     let children = mount.children.clone();
@@ -3041,7 +3042,7 @@ impl crate::game::ClientGame<'_> {
                                 let host: &crate::game::ClientGame<'_> = self;
                                 let mut draw = GameDrawContext::new(lp, host, batch);
                                 widget.render(
-                                    &mut crate::game::client_side::ClientAt { g: &mut *host, lp: &mut *lp },
+                                    &crate::game::client_side::ClientAtRef { g: host, lp: &*lp },
                                     &mut draw,
                                     mouse,
                                     hovered,

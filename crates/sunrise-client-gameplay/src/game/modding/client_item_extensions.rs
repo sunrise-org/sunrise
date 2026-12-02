@@ -236,7 +236,7 @@ impl crate::game::ClientGame<'_> {
     /// Returns `minecraft:default` when no extension is registered, the provider returns `None`,
     /// the stack cannot cross the API boundary, or the provider panics.
     pub(in crate::game::client_side) fn item_tooltip_font(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         stack: &sunrise_items::items::ItemStack,
     ) -> Cow<'static, mod_api::Identifier> {
         let default = Cow::Borrowed(&*DEFAULT_TOOLTIP_FONT_ID);
@@ -260,7 +260,7 @@ impl crate::game::ClientGame<'_> {
         };
         part.owner()
             .call("client item extensions", "tooltip_font", || {
-                part.value().tooltip_font(&mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp }, &api_stack)
+                part.value().tooltip_font(&crate::game::client_side::ClientAtRef { g: self, lp }, &api_stack)
             })
             .ok()
             .flatten()
@@ -273,7 +273,7 @@ impl crate::game::ClientGame<'_> {
     /// Both are `true` when no extension is registered, the stack cannot cross the API boundary,
     /// or the provider panics.
     pub(in crate::game::client_side) fn dropped_stack_motion(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         stack: &sunrise_items::items::ItemStack,
     ) -> DroppedStackMotion {
         use sunrise_gameplay_common::game::api_values::TryIntoApi;
@@ -292,11 +292,11 @@ impl crate::game::ClientGame<'_> {
         let Ok(api_stack) = stack.try_into_api() else {
             return DroppedStackMotion::VANILLA;
         };
-        dispatch_dropped_stack_motion(&mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp }, part, &api_stack)
+        dispatch_dropped_stack_motion(&crate::game::client_side::ClientAtRef { g: self, lp }, part, &api_stack)
     }
 
     pub(in crate::game::client_side) fn extended_equipment_materials<'a>(
-        &'a self, lp: &mut crate::game::ClientTurn,
+        &'a self, lp: &crate::game::ClientTurn,
         piece: &super::equipment_piece::EquipmentPiece<'_>,
         stack: &EquipmentRead<'_>,
         trim: Option<super::equipment_piece::MaterialBinding<'a>>,
@@ -332,7 +332,7 @@ impl crate::game::ClientGame<'_> {
             metadata,
             |view, _| {
                 dispatch_equipment(
-                    &mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp },
+                    &crate::game::client_side::ClientAtRef { g: self, lp },
                     state,
                     part,
                     &view,

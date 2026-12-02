@@ -343,7 +343,7 @@ impl ClientGame<'_> {
                 _ => None,
             })
             .collect();
-        self.open_screen_overlay(lp, "dialog", |game| {
+        self.open_screen_overlay(lp, "dialog", |game, lp| {
             game.client.dialogs.0.revision = game.client.dialogs.0.revision.wrapping_add(1);
             game.client.dialogs.0.open = Some(Open {
                 dialog,
@@ -403,7 +403,7 @@ impl ClientGame<'_> {
 
     /// The confirmation's no: the dialog again, with what was typed in it.
     pub(in crate::game::client_side) fn reopen_dialog(&mut self, lp: &mut crate::game::ClientTurn, dialog: ClosedDialog) {
-        self.open_screen_overlay(lp, "dialog", |game| {
+        self.open_screen_overlay(lp, "dialog", |game, _lp| {
             game.client.dialogs.0.revision = game.client.dialogs.0.revision.wrapping_add(1);
             game.client.dialogs.0.open = Some(*dialog.0);
             game.client.dialogs.0.waiting = None;
@@ -508,7 +508,7 @@ impl ClientGame<'_> {
             None => {}
         }
         if wait {
-            let start_waiting = |game: &mut Self| {
+            let start_waiting = |game: &mut Self, _: &mut crate::game::ClientTurn| {
                 game.client.dialogs.0.open = None;
                 game.client.dialogs.0.waiting = Some(Instant::now());
                 game.client.dialogs.0.waiting_narrated = false;
@@ -516,7 +516,7 @@ impl ClientGame<'_> {
             if self.client.command_prompt.0.is_some() || self.client.link_prompt.is_some() {
                 // The confirmation already became the receiver. Stage only
                 // the screen it can return to; do not mount it under the prompt.
-                start_waiting(self);
+                start_waiting(self, lp);
             } else {
                 self.open_screen_overlay(lp, "dialog", start_waiting);
             }
@@ -1083,7 +1083,7 @@ impl ClientGame<'_> {
     /// `DialogScreen.WarningScreen`: Back opens its return dialog if still live.
     fn return_from_dialog_warning(&mut self, lp: &mut crate::game::ClientTurn) {
         if self.client.dialogs.0.open.is_some() || self.client.dialogs.0.waiting.is_some() {
-            self.open_screen_overlay(lp, "dialog", |game| game.client.dialogs.0.warning = false);
+            self.open_screen_overlay(lp, "dialog", |game, _lp| game.client.dialogs.0.warning = false);
         } else {
             self.client.dialogs.0.warning = false;
             self.dialog_receiver_changed(lp);
@@ -1137,7 +1137,7 @@ impl ClientGame<'_> {
         let [wx, wy, ww, wh] = layout.warning;
         if ui::hovered(cursor, wx, wy, ww, wh) {
             self.play_audio_button_click();
-            self.open_screen_overlay(lp, "dialog", |game| game.client.dialogs.0.warning = true);
+            self.open_screen_overlay(lp, "dialog", |game, _lp| game.client.dialogs.0.warning = true);
             return Ok(true);
         }
         let shift = self.client.modifiers.shift_key();
@@ -1411,7 +1411,7 @@ impl ClientGame<'_> {
         }
         if kind == 2 {
             self.play_audio_button_click();
-            self.open_screen_overlay(lp, "dialog", |game| game.client.dialogs.0.warning = true);
+            self.open_screen_overlay(lp, "dialog", |game, _lp| game.client.dialogs.0.warning = true);
             return Ok(true);
         }
         let shift = self.client.modifiers.shift_key();

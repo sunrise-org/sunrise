@@ -491,7 +491,7 @@ impl crate::game::ClientGame<'_> {
     /// Submit the selected renderers in vanilla order. Keep their quads separate so each
     /// goes immediately before its own vanilla overlay, if that overlay is still shown.
     fn custom_screen_effects(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         effects: &mut BlockScreenEffects,
         partial: f32,
         hand_projection: [f32; 16],
@@ -507,7 +507,7 @@ impl crate::game::ClientGame<'_> {
             };
             let mut quads = CameraQuads::new(hand_projection);
             let Some(replace) = custom.renderer.submit(
-                &mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp },
+                &crate::game::client_side::ClientAtRef { g: self, lp },
                 block_screen_effect_render(
                     effect,
                     custom.state,

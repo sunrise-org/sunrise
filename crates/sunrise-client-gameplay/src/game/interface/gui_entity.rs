@@ -431,10 +431,6 @@ impl ClientGame<'_> {
         let mut frame_draw = FrameDraw::new(!modded && added.is_some());
         let atlas = &self.client.gui.atlas;
         let lookup = |name: &str| atlas.sprites.get(name).map(|r| [r.u0, r.v0, r.u1, r.v1]);
-        let data = super::humanoid_setup_anim::HiddenLayersData {
-            game: self,
-            hidden_layers: hidden, lp: &*lp
-        };
         // PlayerRenderer's HumanoidArmorLayer, as in the world: the armour the copy wears.
         let armor = if is_player && !modded {
             self.worn_armor_layers(lp, mob, hidden)
@@ -446,6 +442,11 @@ impl ClientGame<'_> {
             if modded {
                 return;
             }
+            let data = super::humanoid_setup_anim::HiddenLayersData {
+                game: self,
+                hidden_layers: hidden,
+                lp: &*lp,
+            };
             sunrise_client::mobs::render::render_with_frame(
                 mob,
                 partial,

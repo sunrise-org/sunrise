@@ -24,8 +24,8 @@ thread_local! {
 
 /// The game a view reads, and writes through when it was built for input.
 enum Backing<'a, 'g> {
-    Shared(&'a crate::game::ClientGame<'g>),
-    Owned(&'a mut crate::game::ClientGame<'g>),
+    Shared(&'a crate::game::ClientGame<'g>, &'a crate::game::ClientTurn),
+    Owned(&'a mut crate::game::ClientGame<'g>, &'a mut crate::game::ClientTurn),
 }
 
 /// The open screen for one call. Drawing's view is read-only: its clicks and rule queries do
@@ -117,14 +117,20 @@ fn button_of(button: MouseButton) -> Button {
 impl<'g> Open<'_, 'g> {
     fn game(&self) -> &crate::game::ClientGame<'g> {
         match &self.game {
-            Backing::Shared(game) => game,
-            Backing::Owned(game) => game,
+            Backing::Shared(game, _) => game,
+            Backing::Owned(game, _) => game,
         }
     }
-    fn game_mut(&mut self) -> Option<&mut crate::game::ClientGame<'g>> {
+    fn lp(&self) -> &crate::game::ClientTurn {
+        match &self.game {
+            Backing::Shared(_, lp) => lp,
+            Backing::Owned(_, lp) => lp,
+        }
+    }
+    fn game_mut(&mut self) -> Option<(&mut crate::game::ClientGame<'g>, &mut crate::game::ClientTurn)> {
         match &mut self.game {
-            Backing::Shared(_) => None,
-            Backing::Owned(game) => Some(game),
+            Backing::Shared(..) => None,
+            Backing::Owned(game, lp) => Some((game, lp)),
         }
     }
     /// `slot` as a game slot of the open menu.
@@ -154,21 +160,21 @@ impl Container for Open<'_, '_> {
         self.slots
             .iter()
             .map(|&i| {
-                let (x, y) = game.slot_position(self.lp, i);
-                Slot::new(SlotId(i as u32), game.container_role(self.lp, i), x, y)
+                let (x, y) = game.slot_position(self.lp(), i);
+                Slot::new(SlotId(i as u32), game.container_role(self.lp(), i), x, y)
             })
             .collect()
     }
     fn stack(&self, slot: SlotId) -> Option<Stack> {
-        let stack = self.game().slot_view(self.lp, self.slot(slot)?)?;
+        let stack = self.game().slot_view(self.lp(), self.slot(slot)?)?;
         Some(self.stack_of(&stack))
     }
     fn carried(&self) -> Option<Stack> {
-        self.lp.common.pl.carried.as_ref().map(|s| self.stack_of(s))
+        self.lp().common.pl.carried.as_ref().map(|s| self.stack_of(s))
     }
     fn name(&self, slot: SlotId) -> Option<String> {
         let game = self.game();
-        let stack = game.slot_view(self.lp, self.slot(slot)?)?;
+        let stack = game.slot_view(self.lp(), self.slot(slot)?)?;
         Some(game.stack_hover_name(&stack))
     }
     fn takes_one(&mut self, slot: SlotId, of: &Stack) -> bool {
@@ -182,14 +188,14 @@ impl Container for Open<'_, '_> {
             return false;
         };
         self.game_mut()
-            .is_some_and(|g| g.slot_takes_one(self.lp, slot, &stack))
+            .is_some_and(|(g, lp)| g.slot_takes_one(lp, slot, &stack))
     }
     fn landing(&mut self, slot: SlotId) -> Vec<SlotId> {
         let Some(slot) = self.slot(slot) else {
             return Vec::new();
         };
         self.game_mut()
-            .map(|g| g.slot_landing(self.lp, slot))
+            .map(|(g, lp)| g.slot_landing(lp, slot))
             .unwrap_or_default()
             .into_iter()
             .map(|i| SlotId(i as u32))
@@ -199,13 +205,13 @@ impl Container for Open<'_, '_> {
         let Some(slot) = self.slot(slot) else {
             return false;
         };
-        let Some(game) = self.game_mut() else {
+        let Some((game, lp)) = self.game_mut() else {
             return false;
         };
         match click {
-            Click::Pick { right } => game.slot_click(self.lp, slot, i32::from(right), Input::Pickup),
-            Click::QuickMove => game.slot_click(self.lp, slot, 0, Input::QuickMove),
-            Click::Put { one } => game.slot_put(self.lp, slot, one),
+            Click::Pick { right } => game.slot_click(lp, slot, i32::from(right), Input::Pickup),
+            Click::QuickMove => game.slot_click(lp, slot, 0, Input::QuickMove),
+            Click::Put { one } => game.slot_put(lp, slot, one),
         }
     }
     fn spread(&self) -> usize {
@@ -345,7 +351,7 @@ impl<'g> crate::game::ClientGame<'g> {
         (origin, Panel::new(width, height, 6.0, height - 94.0))
     }
     /// The view for input, when a hook is registered and the screen is a menu.
-    fn open_container<'a>(&'a mut self, lp: &mut crate::game::ClientTurn) -> Option<Open<'a, 'g>> {
+    fn open_container<'a>(&'a mut self, lp: &'a mut crate::game::ClientTurn) -> Option<Open<'a, 'g>> {
         if !api::engine::any() {
             return None;
         }
@@ -367,7 +373,7 @@ impl<'g> crate::game::ClientGame<'g> {
             ),
         };
         Some(Open {
-            game: Backing::Owned(self),
+            game: Backing::Owned(self, lp),
             menu,
             origin,
             panel,
@@ -475,7 +481,7 @@ impl<'g> crate::game::ClientGame<'g> {
         BUILT.with(|n| n.set(n.get() + 1));
         let (origin, panel) = self.container_frame(lp, batch);
         let open = Open {
-            game: Backing::Shared(self),
+            game: Backing::Shared(self, lp),
             menu,
             origin,
             panel,

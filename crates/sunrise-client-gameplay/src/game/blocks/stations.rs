@@ -320,7 +320,7 @@ impl crate::game::ClientGame<'_> {
             _ => None,
         }
     }
-    pub(in crate::game::client_side) fn station_slot<'a>(&self, lp: &'a crate::game::ClientTurn, i: usize) -> &'a Option<ItemStack> {
+    pub(in crate::game::client_side) fn station_slot<'a>(&'a self, lp: &'a crate::game::ClientTurn, i: usize) -> &'a Option<ItemStack> {
         match lp.common.pl.station.as_ref() {
             Some(s) if i == RESULT => &s.result,
             Some(s) if i >= INPUT && i < INPUT + s.inputs.len() => &s.inputs[i - INPUT],
@@ -328,7 +328,7 @@ impl crate::game::ClientGame<'_> {
         }
     }
     pub(in crate::game::client_side) fn station_slot_mut<'a>(
-        &mut self, lp: &'a mut crate::game::ClientTurn,
+        &'a mut self, lp: &'a mut crate::game::ClientTurn,
         i: usize,
     ) -> &'a mut Option<ItemStack> {
         match lp.common.pl.station.as_mut() {
@@ -1775,7 +1775,7 @@ impl crate::game::ClientGame<'_> {
                 |appender, stack, out| {
                     if let Ok(stack) = stack.try_into_api() {
                         let mut added = Vec::new();
-                        appender.append(&mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp }, &stack, &context, &mut added);
+                        appender.append(&crate::game::client_side::ClientAtRef { g: self, lp: &*lp }, &stack, &context, &mut added);
                         out.extend(added.into_iter().map(|(text, color)| {
                             (sunrise_sim::api_text::to_engine_inprocess(&text), color)
                         }));

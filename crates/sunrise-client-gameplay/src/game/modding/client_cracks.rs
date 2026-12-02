@@ -81,7 +81,7 @@ impl crate::game::ClientGame<'_> {
             updated_at: lp.common.lv.world.game_time,
             positions: Vec::new(),
         });
-        self.with_break_progress_positions(lp, pos, stage, |game, positions| {
+        self.with_break_progress_positions(lp, pos, stage, |game, lp, positions| {
             if let Some(mining) = &lp.common.pl.mining
                 && mining.pos == pos
                 && mining.stage() == Some(stage)

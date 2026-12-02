@@ -146,7 +146,8 @@ impl DrawContext for GameDrawContext<'_, '_> {
         &mut self,
         draw: &mut dyn FnMut(&mut dyn GuiCanvas) -> Result<(), GuiDrawError>,
     ) -> Result<(), GuiDrawError> {
-        self.game.draw_gui_canvas(&mut *self.lp, 
+        self.game.draw_gui_canvas(
+            self.lp,
             self.surface,
             self.clip
                 .as_ref()
@@ -843,7 +844,7 @@ impl FrameGraphContext for GameFrameGraphContext<'_, '_> {
 pub fn test_draw_gui_canvas(
     batch: &mut sunrise_client::hud::HudBatch,
     atlas: &sunrise_client::hud::HudAtlas,
-    game: Option<&crate::game::ClientGame<'_>>,
+    game: Option<(&crate::game::ClientGame<'_>, &crate::game::ClientTurn)>,
     scissor: Option<[f32; 4]>,
     draw: &mut dyn FnMut(&mut dyn GuiCanvas) -> Result<(), GuiDrawError>,
 ) -> Result<(), GuiDrawError> {

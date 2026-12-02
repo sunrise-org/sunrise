@@ -290,7 +290,7 @@ impl crate::game::ClientGame<'_> {
         &self, lp: &'a crate::game::ClientTurn,
         space: &inventory_effects::EffectsSpace,
         layout: &inventory_effects::EffectsLayout,
-    ) -> Vec<inventory_effects::EffectPanel<'_>> {
+    ) -> Vec<inventory_effects::EffectPanel<'a>> {
         inventory_effects::panels(
             space,
             layout,

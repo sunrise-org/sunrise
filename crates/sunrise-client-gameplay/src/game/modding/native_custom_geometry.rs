@@ -215,10 +215,10 @@ impl ClientGame<'_> {
         let renderers = mods_client::debug_renderers(self.common.options.execution_role, &states);
         self.client.debug_renderers.0 = self.client.debug_entries.0.active_renderers(renderers);
     }
-    fn submit_debug_geometry(&self, lp: &mut crate::game::ClientTurn, view: &mod_api::WorldRenderView<'_>, draw: &mut WorldGeometry) {
+    fn submit_debug_geometry(&self, lp: &crate::game::ClientTurn, view: &mod_api::WorldRenderView<'_>, draw: &mut WorldGeometry) {
         let mut context = GameWorldDrawContext::new(lp, self, draw);
         for renderer in &self.client.debug_renderers.0 {
-            renderer.draw(&mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp }, view, &mut context);
+            renderer.draw(&crate::game::client_side::ClientAtRef { g: self, lp }, view, &mut context);
         }
     }
     /// Whether any mod subscribes to world rendering hooks or active debug renderers.

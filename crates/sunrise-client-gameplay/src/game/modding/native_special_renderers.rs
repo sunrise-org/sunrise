@@ -7,7 +7,8 @@ use sunrise_client::item_render::SpecialModelInput;
 use sunrise_gameplay_common::game::api_values::{engine_display_context, stack_value};
 use sunrise_sim::item_models::stack_view;
 
-pub(in crate::game::client_side) fn draw_input<'a>(lp: &mut 'a crate::game::ClientTurn, 
+pub(in crate::game::client_side) fn draw_input<'a>(
+    host: &'a dyn mod_api::ClientHost,
     game: &'a crate::game::ClientGame<'_>,
     stack: &StackView,
     context: &Context<'_>,
@@ -31,7 +32,7 @@ pub(in crate::game::client_side) fn draw_input<'a>(lp: &mut 'a crate::game::Clie
             })
     };
     Some(SpecialModelInput {
-        host: &mut crate::game::client_side::ClientAt { g: &mut *game, lp: &mut *lp },
+        host,
         item,
         count,
         context: SpecialModelContext::new(

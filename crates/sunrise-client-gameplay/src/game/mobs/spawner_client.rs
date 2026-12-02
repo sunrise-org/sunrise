@@ -188,7 +188,7 @@ impl ClientGame<'_> {
     /// `SpawnerRenderer` and `TrialSpawnerRenderer`: the next mob of every
     /// spawner near the camera, small and turning.
     pub(in crate::game) fn spawner_geometry(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         camera: glam::DVec3,
         alpha: f64,
         out: &mut Vec<sunrise_client_render::render_geometry::Vertex>,
@@ -253,7 +253,7 @@ impl ClientGame<'_> {
                 origin,
                 &lookup,
                 packed,
-                &mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp },
+                &crate::game::client_side::ClientAtRef { g: self, lp },
                 out,
             );
         }

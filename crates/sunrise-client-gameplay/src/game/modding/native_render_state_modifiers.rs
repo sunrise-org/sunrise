@@ -342,7 +342,7 @@ impl ClientGame<'_> {
     /// Run registered render-state modifiers right after vanilla extraction for `state`.
     /// Does nothing (one `AtomicBool` check) when no modifiers are registered.
     pub(in crate::game) fn apply_render_state_modifiers(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         entity_type: &str,
         player_model: Option<PlayerModel>,
         entity_id: Option<u32>,
@@ -357,14 +357,14 @@ impl ClientGame<'_> {
                 .epoch()
                 .map(|epoch| EntityRef::new(epoch, id))
         });
-        run_modifiers(&modifiers, &mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp }, entity, state);
+        run_modifiers(&modifiers, &crate::game::client_side::ClientAtRef { g: self, lp }, entity, state);
     }
 
     /// Extract a living entity's [`EntityRenderState`] once per view and run any matching
     /// render-state modifiers once, so both a replacement renderer and added entity layers read
     /// the exact same extracted record.
     pub(in crate::game) fn extract_living_render_state(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         mob: &Mob,
         id: u32,
         partial: f32,
@@ -386,7 +386,7 @@ impl ClientGame<'_> {
     /// modifiers for `entity_type` when at least one modifier is active for it. Does nothing
     /// (one `AtomicBool` check) when no modifiers are registered.
     pub(in crate::game) fn run_stock_render_state_modifiers(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         entity_type: &str,
         entity_id: u32,
         build: impl FnOnce() -> EntityRenderState,
@@ -403,14 +403,14 @@ impl ClientGame<'_> {
                     .map(|epoch| EntityRef::new(epoch, entity_id))
             })
             .flatten();
-        run_modifiers(&modifiers, &mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp }, entity, &mut state);
+        run_modifiers(&modifiers, &crate::game::client_side::ClientAtRef { g: self, lp }, entity, &mut state);
     }
 
     /// Project a cached [`EntityRenderState`] for `entity_type`: unmodified kinds stay on
     /// `Cow::Borrowed(cached)` without cloning; only kinds with registered modifiers clone
     /// and run their modifiers.
     pub(in crate::game) fn project_render_state<'a>(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         entity_type: &str,
         player_model: Option<PlayerModel>,
         entity_id: Option<u32>,
@@ -425,7 +425,7 @@ impl ClientGame<'_> {
                     .map(|epoch| EntityRef::new(epoch, id))
             })
         });
-        project_with_modifiers(modifiers.as_ref(), &mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp }, entity, cached)
+        project_with_modifiers(modifiers.as_ref(), &crate::game::client_side::ClientAtRef { g: self, lp }, entity, cached)
     }
 }
 

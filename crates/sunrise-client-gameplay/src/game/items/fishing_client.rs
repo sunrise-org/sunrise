@@ -272,16 +272,16 @@ impl crate::game::ClientGame<'_> {
         }
     }
     #[inline(always)]
-    fn with_extracted_client_hook(&mut self, lp: &mut crate::game::ClientTurn, work: impl FnOnce(&mut Self, &mut Hook)) {
+    fn with_extracted_client_hook(&mut self, lp: &mut crate::game::ClientTurn, work: impl FnOnce(&mut Self, &mut crate::game::ClientTurn, &mut Hook)) {
         if let Some(mut hook) = lp.common.pl.hook.extract() {
-            work(self, &mut hook);
+            work(self, &mut *lp, &mut hook);
             lp.common.pl.hook.put_back(hook);
         }
     }
     #[inline(always)]
-    fn with_lifted_remote_hooks(&mut self, work: impl FnOnce(&mut Self, &mut Vec<RemoteHook>)) {
+    fn with_lifted_remote_hooks(&mut self, lp: &mut crate::game::ClientTurn, work: impl FnOnce(&mut Self, &mut crate::game::ClientTurn, &mut Vec<RemoteHook>)) {
         let mut hooks = std::mem::take(&mut self.client.remote_hooks);
-        work(self, &mut hooks);
+        work(self, lp, &mut hooks);
         self.client.remote_hooks = hooks;
     }
     /// `FishingHook.tick` on a client: the interpolation step towards the
@@ -292,7 +292,7 @@ impl crate::game::ClientGame<'_> {
         if self.client.remote.is_none() {
             return;
         }
-        self.with_extracted_client_hook(lp, |game, h| {
+        self.with_extracted_client_hook(lp, |game, lp, h| {
             h.previous = h.position;
             h.position = h.lerp.step(h.position);
             let before = h.position;
@@ -306,7 +306,7 @@ impl crate::game::ClientGame<'_> {
             );
             h.lerp.moved(h.position.subtract(before));
         });
-        self.with_lifted_remote_hooks(|game, hooks| {
+        self.with_lifted_remote_hooks(lp, |game, lp, hooks| {
             for h in hooks {
                 h.previous = h.position;
                 h.position = h.lerp.step(h.position);

@@ -166,9 +166,9 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game) fn client_player_read_both<'a>(
-        &self, lp: &'a crate::game::ClientTurn,
+        &'a self, lp: &'a crate::game::ClientTurn,
         player: PlayerRef,
-    ) -> Option<PlayerRead<'_>> {
+    ) -> Option<PlayerRead<'a>> {
         (self.local_player()? == player).then(|| PlayerRead::Acting {
             mode: self
                 .player_info_game_mode(lp)

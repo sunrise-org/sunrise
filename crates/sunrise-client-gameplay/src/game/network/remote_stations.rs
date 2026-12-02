@@ -61,14 +61,14 @@ impl crate::game::ClientGame<'_> {
             .as_ref()
             .is_some_and(|s| s.kind == Kind::Anvil)
         {
-            self.anvil_menu_session(lp, |game, menu, to_menu| {
+            self.anvil_menu_session(lp, |game, lp, menu, to_menu| {
                 let i = to_menu(internal)?;
                 let stack = menu.slot(i).cloned();
                 menu.track_results(true);
                 {
                     let env = sunrise_sim::menu::Env {
                         enchantments: game.item_enchantments(),
-                        ..game.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&game, lp))
+                        ..game.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&*game, lp))
                     };
                     menu.set_slot(&env, i, stack);
                 }
@@ -76,7 +76,7 @@ impl crate::game::ClientGame<'_> {
                     game.deliver_client_anvil_update(lp, menu);
                     let env = sunrise_sim::menu::Env {
                         enchantments: game.item_enchantments(),
-                        ..game.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&game, lp))
+                        ..game.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&*game, lp))
                     };
                     if !menu.advance_result_notification(&env) {
                         break;

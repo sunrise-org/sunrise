@@ -12,13 +12,13 @@ impl SideOps for crate::game::client_side::ClientState {
     fn side_command_guest_tick_count(&self, conn: u32) -> Option<i32> {
         None
     }
-    fn side_other_entity_kind(&self, id: u32) -> Option<&str> {
+    fn side_other_entity_kind<'__side_g>(&self, lp: &'__side_g crate::game::ClientTurn, id: u32) -> Option<&'__side_g str> {
         None
     }
-    fn side_other_entity_rotation(&self, id: u32) -> Option<[f32; 2]> {
+    fn side_other_entity_rotation(&self, lp: &crate::game::ClientTurn, id: u32) -> Option<[f32; 2]> {
         None
     }
-    fn side_filtered_command_player_target(
+    fn side_filtered_command_player_target(lp: &crate::game::ClientTurn,
         game: &Self::Game<'_>,
         uuid: [i32; 4],
     ) -> Option<Target> {
@@ -29,13 +29,13 @@ impl SideOps for crate::game::client_side::ClientState {
         r.level_player_name(id as i32, &r.player_uuid(id)?)
     }
 
-    fn side_wear_glider(game: &mut Self::Game<'_>, points: u32) {
+    fn side_wear_glider(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>, points: u32) {
         game.client_wear_glider(points)
     }
     fn side_on_inventory_item_added(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>, stack: &ItemStack) {
         game.client_on_inventory_item_added(lp, stack)
     }
-    fn side_reset_attack_strength(game: &mut Self::Game<'_>) {
+    fn side_reset_attack_strength(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>) {
         game.client_reset_attack_strength()
     }
     fn side_main_hand_attack_speed(lp: &crate::game::ClientTurn, game: &Self::Game<'_>) -> f64 {
@@ -47,13 +47,13 @@ impl SideOps for crate::game::client_side::ClientState {
     fn side_apply_equipment(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>) {
         game.client_apply_equipment(lp)
     }
-    fn side_may_build(game: &Self::Game<'_>) -> bool {
+    fn side_may_build(lp: &crate::game::ClientTurn, game: &Self::Game<'_>) -> bool {
         game.client_may_build()
     }
-    fn side_instabuild(game: &Self::Game<'_>) -> bool {
+    fn side_instabuild(lp: &crate::game::ClientTurn, game: &Self::Game<'_>) -> bool {
         game.client_instabuild()
     }
-    fn side_player_info_game_mode(game: &Self::Game<'_>) -> Option<GameMode> {
+    fn side_player_info_game_mode(lp: &crate::game::ClientTurn, game: &Self::Game<'_>) -> Option<GameMode> {
         game.client_player_info_game_mode()
     }
     fn side_player_abilities(lp: &crate::game::ClientTurn, game: &Self::Game<'_>, player: PlayerRef) -> Option<PlayerAbilities> {
@@ -62,10 +62,10 @@ impl SideOps for crate::game::client_side::ClientState {
     fn side_own_entity_id(lp: &crate::game::ClientTurn, game: &Self::Game<'_>) -> i32 {
         game.client_own_entity_id(lp)
     }
-    fn side_own_profile_uuid(game: &Self::Game<'_>) -> Option<u128> {
+    fn side_own_profile_uuid(lp: &crate::game::ClientTurn, game: &Self::Game<'_>) -> Option<u128> {
         game.client_own_profile_uuid()
     }
-    fn side_own_profile_name(game: &Self::Game<'_>) -> String {
+    fn side_own_profile_name(lp: &crate::game::ClientTurn, game: &Self::Game<'_>) -> String {
         game.client_own_profile_name()
     }
     fn side_local_player(game: &Self::Game<'_>) -> Option<PlayerRef> {
@@ -144,10 +144,10 @@ impl SideOps for crate::game::client_side::ClientState {
     fn side_native_entity_read_target(lp: &crate::game::ClientTurn, game: &Self::Game<'_>, entity: EntityRef) -> Option<Target> {
         game.client_native_entity_read_target(lp, entity)
     }
-    fn side_level(game: &Self::Game<'_>, dimension: &str) -> Option<LevelRef> {
+    fn side_level(lp: &crate::game::ClientTurn, game: &Self::Game<'_>, dimension: &str) -> Option<LevelRef> {
         game.client_level(dimension)
     }
-    fn side_native_current_level(game: &Self::Game<'_>) -> Option<LevelRef> {
+    fn side_native_current_level(lp: &crate::game::ClientTurn, game: &Self::Game<'_>) -> Option<LevelRef> {
         game.client_native_current_level()
     }
     fn side_move_remote_interaction(

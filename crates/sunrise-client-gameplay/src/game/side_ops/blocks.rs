@@ -3,7 +3,7 @@
 impl SideOps for crate::game::client_side::ClientState {
     type Game<'g> = crate::game::ClientGame<'g>;
 
-    fn side_encode_live_block_entity(
+    fn side_encode_live_block_entity(lp: &crate::game::ClientTurn,
         game: &Self::Game<'_>,
         key: (i32, i32, i32),
         entity: &BlockEntity,
@@ -14,7 +14,7 @@ impl SideOps for crate::game::client_side::ClientState {
     fn side_station_changed(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>) {
         game.client_station_changed(lp)
     }
-    fn side_combiner_take_effects(
+    fn side_combiner_take_effects(lp: &mut crate::game::ClientTurn,
         game: &mut Self::Game<'_>,
         kind: stations_common::Kind,
         pos: [i32; 3],

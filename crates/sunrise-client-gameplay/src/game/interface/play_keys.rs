@@ -112,7 +112,7 @@ impl crate::game::ClientGame<'_> {
                     self.clear_screen_focus();
                     self.mod_browser_closed();
                     lp.common.pl.carried = None;
-                    self.set_screen_with(lp, Screen::Playing, |g| g.close_creative_menu(lp));
+                    self.set_screen_with(lp, Screen::Playing, |g, lp| g.close_creative_menu(lp));
                     self.capture(lp, true);
                 }
                 Screen::Paused | Screen::Inventory => {

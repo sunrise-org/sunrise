@@ -227,7 +227,7 @@ impl ClientGame<'_> {
     /// sweeps the camera entity's current bounding box, visits accessible sections in
     /// `EntitySectionStorage` order (filtering by raw box), then appends dragon parts.
     pub(in crate::game::client_side) fn collect_pick_candidates_within(
-        &self, lp: &mut crate::game::ClientTurn,
+        &self, lp: &crate::game::ClientTurn,
         max_distance: f64,
         pick: &mut PickAccumulator,
     ) {

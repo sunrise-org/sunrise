@@ -239,7 +239,7 @@ impl ClientGame<'_> {
         self.clear_station_client(lp);
     }
 
-    pub(in crate::game::client_side) fn station_and_ui<'a>(&self, lp: &'a crate::game::ClientTurn) -> Option<(&'a Station, &'a StationUi)> {
+    pub(in crate::game::client_side) fn station_and_ui<'a>(&'a self, lp: &'a crate::game::ClientTurn) -> Option<(&'a Station, &'a StationUi)> {
         let s = lp.common.pl.station.as_ref()?;
         let Some(ui) = self.client.station_ui.as_ref() else {
             debug_assert!(false, "open client station missing StationUi");
@@ -249,7 +249,7 @@ impl ClientGame<'_> {
     }
 
     pub(in crate::game::client_side) fn station_and_ui_mut<'a>(
-        &mut self, lp: &'a mut crate::game::ClientTurn,
+        &'a mut self, lp: &'a mut crate::game::ClientTurn,
     ) -> Option<(&'a mut Station, &'a mut StationUi)> {
         let s = lp.common.pl.station.as_mut()?;
         let Some(ui) = self.client.station_ui.as_mut() else {

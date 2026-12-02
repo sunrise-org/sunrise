@@ -249,7 +249,7 @@ impl crate::game::ClientGame<'_> {
             .as_ref()
             .is_some_and(|s| s.kind == crate::game::stations::Kind::Anvil)
         {
-            self.anvil_menu_session(lp, |game, m, _| {
+            self.anvil_menu_session(lp, |game, lp, m, _| {
                 let mut predicted = Vec::with_capacity(clicks.len());
                 let mut dropped = false;
                 for &(slot, button, input) in &clicks {
@@ -643,7 +643,7 @@ impl crate::game::ClientGame<'_> {
             .as_ref()
             .is_some_and(|s| s.kind == crate::game::stations::Kind::Anvil)
         {
-            self.anvil_menu_session(lp, |game, m, to_menu| {
+            self.anvil_menu_session(lp, |game, lp, m, to_menu| {
                 let clicked = to_menu(slot)?;
                 let mut before = menu_items(m);
                 let mut modeled = true;
@@ -652,7 +652,7 @@ impl crate::game::ClientGame<'_> {
                         let eligible = {
                             let env = sunrise_sim::menu::Env {
                                 enchantments: game.item_enchantments(),
-                                ..game.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&game, lp))
+                                ..game.menu_env(lp, &sunrise_gameplay_common::game::SideGame::at_ref(&*game, lp))
                             };
                             m.quick_move_all_accepts(&env, clicked, t, moved)
                         };

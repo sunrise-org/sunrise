@@ -151,7 +151,7 @@ impl<'g> crate::game::ClientGame<'g> {
             GuiLayerBody::Native { owner, draw } => {
                 if let Some(owner) = owner.as_ref().filter(|owner| owner.is_enabled()) {
                     let _ = owner.call("HUD layer", "gui_layer_draw", || {
-                        draw(&mut crate::game::client_side::ClientAt { g: &mut *self, lp: &mut *lp }, &mut GameDrawContext::new(lp, self, batch));
+                        draw(&crate::game::client_side::ClientAtRef { g: &*self, lp: &*lp }, &mut GameDrawContext::new(&*lp, &*self, batch));
                     });
                 }
             }
@@ -166,10 +166,10 @@ impl<'g> crate::game::ClientGame<'g> {
                 };
                 let _ = owner.call("HUD layer", "gui_layer_wrapper", || {
                     wrap(&mut GuiLayerWrapFrame {
-                        game: self,
+                        at: crate::game::client_side::ClientAt { g: self, lp },
                         batch,
                         previous,
-                        vanilla, lp: &mut *lp
+                        vanilla,
                     });
                 });
             }
@@ -259,25 +259,25 @@ pub(in crate::game) type VanillaGuiDraw<'p, 'g> =
 
 #[cfg(feature = "client")]
 pub(in crate::game) struct GuiLayerWrapFrame<'a, 'p, 'g> {
-    pub(in crate::game) game: &'a mut crate::game::ClientGame<'g>,
+    pub(in crate::game) at: crate::game::client_side::ClientAt<'a, 'g>,
     pub(in crate::game) batch: &'a mut HudBatch,
     pub(in crate::game) previous: &'a GuiLayerBody,
     pub(in crate::game) vanilla: Option<&'a mut VanillaGuiDraw<'p, 'g>>,
-    pub lp: &'a mut crate::game::ClientTurn,
 }
 
 #[cfg(feature = "client")]
 impl GuiLayerWrapContext for GuiLayerWrapFrame<'_, '_, '_> {
     fn host(&self) -> &dyn ClientHost {
-        &*self.game
+        &self.at
     }
 
     fn with_draw(&mut self, draw: &mut dyn FnMut(&mut dyn DrawContext)) {
-        draw(&mut GameDrawContext::new(&*self.lp, self.game, self.batch));
+        draw(&mut GameDrawContext::new(&*self.at.lp, &*self.at.g, self.batch));
     }
 
     fn draw_previous(&mut self) {
-        self.game
-            .draw_gui_layer_body(self.lp, self.batch, self.previous, self.vanilla.as_deref_mut());
+        self.at
+            .g
+            .draw_gui_layer_body(self.at.lp, self.batch, self.previous, self.vanilla.as_deref_mut());
     }
 }

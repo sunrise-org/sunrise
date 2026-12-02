@@ -102,7 +102,7 @@ impl ClientGame<'_> {
     }
 
     pub(in crate::game::client_side) fn client_seat_boat_mobs(&mut self, lp: &mut crate::game::ClientTurn, riding: &Riders) {
-        self.seat_boat_mobs_with_order(lp, riding, |game, id| game.client_passenger_order(id));
+        self.seat_boat_mobs_with_order(lp, riding, |game, _lp, id| game.client_passenger_order(id));
     }
 
     pub(in crate::game::client_side) fn client_seat_static_mobs(&mut self, lp: &mut crate::game::ClientTurn, riding: &Riders) {

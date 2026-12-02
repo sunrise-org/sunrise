@@ -481,7 +481,7 @@ impl crate::game::ClientGame<'_> {
                 },
             ),
         };
-        self.open_screen_overlay(lp, "command_prompt", |game| {
+        self.open_screen_overlay(lp, "command_prompt", |game, lp| {
             game.client.command_prompt.0 = Some(CommandPrompt {
                 command: command.to_owned(),
                 message,

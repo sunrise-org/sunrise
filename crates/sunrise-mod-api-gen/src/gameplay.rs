@@ -114,19 +114,25 @@ pub(crate) struct HostRoute {
 thread_local! {
     /// The repository root while forwarders are written: where the game's signatures are read from.
     static FORWARD_ROOT: std::cell::RefCell<Option<std::path::PathBuf>> = const { std::cell::RefCell::new(None) };
-    static LP_METHODS: std::cell::RefCell<Option<std::collections::HashMap<String, bool>>> = const { std::cell::RefCell::new(None) };
+    static LP_METHODS: std::cell::RefCell<std::collections::BTreeMap<GameplayPackage, std::collections::HashMap<String, bool>>> = const { std::cell::RefCell::new(std::collections::BTreeMap::new()) };
 }
 
-const LP_SOURCE_CRATES: [&str; 3] = ["sunrise-gameplay", "sunrise-gameplay-common", "sunrise-client-gameplay"];
+/// The crates a package's methods can be defined in: its own and the common one below it.
+fn lp_source_crates(package: GameplayPackage) -> &'static [&'static str] {
+    match package {
+        GameplayPackage::Common => &["sunrise-gameplay-common"],
+        GameplayPackage::Server => &["sunrise-gameplay", "sunrise-gameplay-common"],
+        GameplayPackage::Client => &["sunrise-client-gameplay", "sunrise-gameplay-common"],
+    }
+}
 
-/// Whether a game method takes the turn as `lp`, and whether it takes it mutably: read from the source of the
-/// gameplay crates, since the catalog's signature is the mod API's and says nothing of it.
-pub(crate) fn takes_lp(method: &str) -> Option<bool> {
+/// Whether a package's game method takes the turn as `lp`, and mutably, read from its own crates, not the other side's.
+pub(crate) fn takes_lp(package: GameplayPackage, method: &str) -> Option<bool> {
     LP_METHODS.with(|cell| {
-        if cell.borrow().is_none() {
+        if !cell.borrow().contains_key(&package) {
             let mut found = std::collections::HashMap::new();
             if let Some(root) = FORWARD_ROOT.with(|r| r.borrow().clone()) {
-                for krate in LP_SOURCE_CRATES {
+                for krate in lp_source_crates(package) {
                     let mut stack = vec![root.join("crates").join(krate).join("src")];
                     while let Some(dir) = stack.pop() {
                         let Ok(entries) = std::fs::read_dir(&dir) else { continue };
@@ -143,9 +149,9 @@ pub(crate) fn takes_lp(method: &str) -> Option<bool> {
                     }
                 }
             }
-            *cell.borrow_mut() = Some(found);
+            cell.borrow_mut().insert(package, found);
         }
-        cell.borrow().as_ref().and_then(|map| map.get(method).copied())
+        cell.borrow().get(&package).and_then(|map| map.get(method).copied())
     })
 }
 
@@ -220,7 +226,7 @@ fn enclosing_owner(text: &str, at: usize) -> String {
 
 pub(crate) fn set_forward_root(root: &Path) {
     FORWARD_ROOT.with(|r| *r.borrow_mut() = Some(root.to_path_buf()));
-    LP_METHODS.with(|c| *c.borrow_mut() = None);
+    LP_METHODS.with(|c| c.borrow_mut().clear());
 }
 
 impl HostRoute {
@@ -276,10 +282,10 @@ impl HostRoute {
             (_, Borrow::Mutable, _) if view => Some("&mut *self.g"),
             _ => Some("self"),
         };
-        let by_view = view && takes_lp(&format!("at:{method}")).is_some();
+        let by_view = view && takes_lp(package, &format!("at:{method}")).is_some();
         let receiver = if by_view { Some("self") } else { receiver };
         let owner_name = ty.path.segments.last().map(|segment| segment.ident.to_string()).unwrap_or_default();
-        let lp = match (receiver, view && !by_view, takes_lp(&format!("{owner_name}::{method}")).or_else(|| takes_lp(method))) {
+        let lp = match (receiver, view && !by_view, takes_lp(package, &format!("{owner_name}::{method}")).or_else(|| takes_lp(package, method))) {
             (Some(_), true, Some(mutable)) => Some(match (self.kind, mutable) {
                 (RouteKind::Common, true) => "&mut self.lp.common",
                 (RouteKind::Common, false) => "&self.lp.common",
@@ -430,7 +436,7 @@ pub(crate) fn generate_tracked(
     inputs: &mut crate::Inputs,
 ) -> Result<Vec<(&'static str, String)>, String> {
     set_forward_root(root);
-    for krate in LP_SOURCE_CRATES {
+    for krate in lp_source_crates(package) {
         inputs.record_existing(root.join("crates").join(krate).join("src"));
     }
     let routing = Routing::load_tracked(root, inputs)?;

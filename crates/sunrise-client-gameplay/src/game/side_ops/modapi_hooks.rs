@@ -49,7 +49,7 @@ impl SideOps for crate::game::client_side::ClientState {
     fn side_clicker(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>) -> (u128, i32) {
         game.client_clicker(lp)
     }
-    fn side_acting_or_local_player(game: &Self::Game<'_>) -> Option<PlayerRef> {
+    fn side_acting_or_local_player(lp: &crate::game::ClientTurn, game: &Self::Game<'_>) -> Option<PlayerRef> {
         game.client_acting_or_local_player()
     }
     fn side_chunks_loaded(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>) {
@@ -57,7 +57,7 @@ impl SideOps for crate::game::client_side::ClientState {
             game.client_chunks_loaded(lp);
         }
     }
-    fn side_chunks_unloaded(game: &mut Self::Game<'_>, unloaded: &[Arc<Chunk>]) {
+    fn side_chunks_unloaded(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>, unloaded: &[Arc<Chunk>]) {
         {
             game.client_chunks_unloaded(unloaded);
         }

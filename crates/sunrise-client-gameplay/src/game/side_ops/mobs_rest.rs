@@ -76,7 +76,7 @@ impl SideOps for crate::game::client_side::ClientState {
             game.client_play_player_bound_sound(lp, event, source, volume, pitch, except_actor);
         }
     }
-    fn side_player_equipped(game: &mut Self::Game<'_>, slot: &str, new: Option<&ItemStack>) {
+    fn side_player_equipped(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>, slot: &str, new: Option<&ItemStack>) {
         {
             game.client_player_equipped(slot, new);
         }
@@ -90,12 +90,12 @@ impl SideOps for crate::game::client_side::ClientState {
     fn side_player_boat_seat(lp: &crate::game::ClientTurn, game: &Self::Game<'_>, i: usize) -> Vec3 {
         game.client_player_boat_seat(lp, i)
     }
-    fn side_tick_boat_leash(game: &mut Self::Game<'_>, b: &mut Boat) {
+    fn side_tick_boat_leash(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>, b: &mut Boat) {
         {
             game.client_tick_boat_leash(b);
         }
     }
-    fn side_finish_body_restitution(
+    fn side_finish_body_restitution(lp: &mut crate::game::ClientTurn,
         game: &mut Self::Game<'_>,
         entity: (u32, &str),
         feet: Vec3,
@@ -112,7 +112,7 @@ impl SideOps for crate::game::client_side::ClientState {
     ) -> Vec<mod_api::EntityWrite> {
         game.client_body_step_on(lp, entity, footprint, ground, velocity)
     }
-    fn side_item_fall_on(game: &mut Self::Game<'_>, id: u32, on: BlockPos, distance: f64) {
+    fn side_item_fall_on(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>, id: u32, on: BlockPos, distance: f64) {
         {
             game.client_item_fall_on(id, on, distance);
         }
@@ -125,7 +125,7 @@ impl SideOps for crate::game::client_side::ClientState {
     ) -> bool {
         game.client_item_post_move_contacts(lp, item, client, sources)
     }
-    fn side_hurt_lent_item_entity(
+    fn side_hurt_lent_item_entity(_lp: &mut crate::game::ClientTurn,
         _game: &mut Self::Game<'_>,
         _item: &mut ItemEntity,
         _amount: f32,
@@ -138,10 +138,10 @@ impl SideOps for crate::game::client_side::ClientState {
         _hurts: Vec<(&'static str, f32)>,
     ) {
     }
-    fn side_apply_boat_contact_hurts(_game: &mut Self::Game<'_>, _id: u32) -> bool {
+    fn side_apply_boat_contact_hurts(_lp: &mut crate::game::ClientTurn, _game: &mut Self::Game<'_>, _id: u32) -> bool {
         false
     }
-    fn side_boat_collision_root(game: &Self::Game<'_>, id: u32, target: Target) -> Option<u32> {
+    fn side_boat_collision_root(lp: &crate::game::ClientTurn, game: &Self::Game<'_>, id: u32, target: Target) -> Option<u32> {
         game.client_boat_collision_root(id, target)
     }
     fn side_vehicle_solids(lp: &crate::game::ClientTurn, 
@@ -160,13 +160,13 @@ impl SideOps for crate::game::client_side::ClientState {
     fn side_entity_in(lp: &crate::game::ClientTurn, game: &Self::Game<'_>, room: Aabb) -> bool {
         game.client_entity_in(lp, room)
     }
-    fn side_pick_knot_fence(game: &Self::Game<'_>, id: u32) -> Option<[i32; 3]> {
+    fn side_pick_knot_fence(lp: &crate::game::ClientTurn, game: &Self::Game<'_>, id: u32) -> Option<[i32; 3]> {
         game.client_pick_knot_fence(id)
     }
-    fn side_entity_is_taken(game: &Self::Game<'_>, id: u32) -> bool {
+    fn side_entity_is_taken(lp: &crate::game::ClientTurn, game: &Self::Game<'_>, id: u32) -> bool {
         game.client_entity_is_taken(id)
     }
-    fn side_own_passenger_index(game: &Self::Game<'_>, mob_id: u32) -> usize {
+    fn side_own_passenger_index(lp: &crate::game::ClientTurn, game: &Self::Game<'_>, mob_id: u32) -> usize {
         game.client_own_passenger_index(mob_id)
     }
     fn side_game_side_fields(lp: &crate::game::ClientTurn, 

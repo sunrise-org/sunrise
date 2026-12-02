@@ -138,7 +138,7 @@ impl crate::game::ClientGame<'_> {
             Screen::Creative => {
                 self.clear_screen_focus();
                 lp.common.pl.carried = None;
-                self.set_screen_with(lp, Screen::Playing, |g| g.close_creative_menu(lp));
+                self.set_screen_with(lp, Screen::Playing, |g, lp| g.close_creative_menu(lp));
                 self.capture(lp, true);
             }
             Screen::Mod => self.close_mod_screen(lp),

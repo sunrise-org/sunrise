@@ -35,7 +35,7 @@ impl SideOps for crate::game::client_side::ClientState {
             .as_ref()
             .is_none_or(|remote| remote.registries.custom_components)
     }
-    fn side_native_player_body<'a>(lp: &crate::game::ClientTurn, 
+    fn side_native_player_body<'a>(lp: &'a crate::game::ClientTurn, 
         game: &'a Self::Game<'_>,
         target: Target,
     ) -> Option<&'a PlayerMotion> {
@@ -159,18 +159,18 @@ impl SideOps for crate::game::client_side::ClientState {
 
     fn side_after_entity_constructing_fault(_game: &mut Self::Game<'_>, _id: u32) {}
 
-    fn side_bind_constructed_entity_attachments(game: &mut Self::Game<'_>, id: u32) {
+    fn side_bind_constructed_entity_attachments(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>, id: u32) {
         {
             game.client_bind_constructed_entity_attachments(id);
         }
     }
-    fn side_collision_scan_world<'__side_g>(lp: &crate::game::ClientTurn, 
-        game: &'__side_g Self::Game<'_>,
+    fn side_collision_scan_world<'__side_g>(lp: &'__side_g crate::game::ClientTurn, 
+        game: &Self::Game<'_>,
         level: LevelRef,
     ) -> Option<(&'__side_g World, bool)> {
         game.client_collision_scan_world(lp, level)
     }
-    fn side_crafting_remainder_hook(
+    fn side_crafting_remainder_hook(lp: &crate::game::ClientTurn,
         game: &Self::Game<'_>,
         stack: &ItemStack,
         remainder: &mut Option<ItemStack>,
@@ -179,7 +179,7 @@ impl SideOps for crate::game::client_side::ClientState {
             game.client_crafting_remainder_hook(stack, remainder);
         }
     }
-    fn side_server_target_position(_game: &Self::Game<'_>, _target: Target) -> Option<[f64; 3]> {
+    fn side_server_target_position(_lp: &crate::game::ClientTurn, _game: &Self::Game<'_>, _target: Target) -> Option<[f64; 3]> {
         None
     }
     fn side_entity_bounding_box(lp: &crate::game::ClientTurn, game: &Self::Game<'_>, entity: EntityRef) -> Option<[[f64; 3]; 2]> {
@@ -212,7 +212,7 @@ impl SideOps for crate::game::client_side::ClientState {
     ) -> Option<(bool, bool, f64, bool)> {
         game.client_item_combat_actor(lp, actor)
     }
-    fn side_item_entity(game: &Self::Game<'_>, entity: EntityRef) -> Option<ItemEntityRef> {
+    fn side_item_entity(lp: &crate::game::ClientTurn, game: &Self::Game<'_>, entity: EntityRef) -> Option<ItemEntityRef> {
         game.client_item_entity(entity)
     }
     fn side_level_block_face_sturdy(lp: &crate::game::ClientTurn, 
@@ -224,7 +224,7 @@ impl SideOps for crate::game::client_side::ClientState {
     ) -> Option<bool> {
         game.client_level_block_face_sturdy(lp, level, pos, face, support)
     }
-    fn side_level_datapack_set(
+    fn side_level_datapack_set(lp: &crate::game::ClientTurn,
         game: &Self::Game<'_>,
         level: LevelRef,
     ) -> Option<Arc<DatapackRegistrySet>> {
@@ -245,7 +245,7 @@ impl SideOps for crate::game::client_side::ClientState {
             custom_registries: &remote.custom_registries,
         }
     }
-    fn side_level_handle_current(game: &Self::Game<'_>, level: LevelRef) -> bool {
+    fn side_level_handle_current(lp: &crate::game::ClientTurn, game: &Self::Game<'_>, level: LevelRef) -> bool {
         game.client_level_handle_current(level)
     }
     fn side_level_is_raining_at(lp: &crate::game::ClientTurn, 
@@ -261,7 +261,7 @@ impl SideOps for crate::game::client_side::ClientState {
     ) -> Result<&'a World, LevelReadError> {
         game.client_view_world_result(lp, level)
     }
-    fn side_level_view_world<'__side_g>(lp: &crate::game::ClientTurn, 
+    fn side_level_view_world<'__side_g>(lp: &'__side_g crate::game::ClientTurn, 
         game: &'__side_g Self::Game<'_>,
         level: LevelRef,
     ) -> Option<&'__side_g World> {
@@ -276,10 +276,10 @@ impl SideOps for crate::game::client_side::ClientState {
     ) -> std::result::Result<ControlFlow<()>, LevelReadError> {
         game.client_level_visit_entities_in(lp, level, min, max, visit)
     }
-    fn side_lid_openers<'__side_g>(
-        game: &'__side_g Self::Game<'_>,
+    fn side_lid_openers<'__side_g>(lp: &'__side_g crate::game::ClientTurn,
+        game: &Self::Game<'_>,
     ) -> Option<&'__side_g HashMap<(i32, i32, i32), i32>> {
-        game.client_lid_openers()
+        None
     }
     fn side_lifecycle_open_at(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>, epoch: WorldEpoch) {
         game.client_lifecycle_open_at(lp, epoch);
@@ -289,7 +289,7 @@ impl SideOps for crate::game::client_side::ClientState {
             game.client_lifecycle_world_closed(lp);
         }
     }
-    fn side_lifecycle_world_ready(game: &mut Self::Game<'_>) {
+    fn side_lifecycle_world_ready(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>) {
         {
             game.client_lifecycle_world_ready();
         }
@@ -309,7 +309,7 @@ impl SideOps for crate::game::client_side::ClientState {
     ) -> Option<f64> {
         game.client_living_attribute_value(lp, living, id)
     }
-    fn side_living_equipment_stack<'__side_g>(lp: &crate::game::ClientTurn, 
+    fn side_living_equipment_stack<'__side_g>(lp: &'__side_g crate::game::ClientTurn, 
         game: &'__side_g Self::Game<'_>,
         living: LivingRef,
         slot: EquipmentSlot,
@@ -319,7 +319,7 @@ impl SideOps for crate::game::client_side::ClientState {
     fn side_living_read_target(lp: &crate::game::ClientTurn, game: &Self::Game<'_>, living: LivingRef) -> Option<Target> {
         game.client_living_read_target(lp, living)
     }
-    fn side_living_target_alive(game: &Self::Game<'_>, id: u32) -> bool {
+    fn side_living_target_alive(lp: &crate::game::ClientTurn, game: &Self::Game<'_>, id: u32) -> bool {
         game.client_living_target_alive(id)
     }
     fn side_living_use_ticks(lp: &crate::game::ClientTurn, game: &Self::Game<'_>, living: LivingRef) -> Option<Option<u32>> {
@@ -331,7 +331,7 @@ impl SideOps for crate::game::client_side::ClientState {
     fn side_menu_carried(lp: &crate::game::ClientTurn, game: &Self::Game<'_>, menu: MenuRef) -> Option<Option<ItemStack>> {
         game.client_menu_carried(lp, menu)
     }
-    fn side_menu_kind(game: &Self::Game<'_>, menu: MenuRef) -> Option<Option<String>> {
+    fn side_menu_kind(lp: &crate::game::ClientTurn, game: &Self::Game<'_>, menu: MenuRef) -> Option<Option<String>> {
         game.client_menu_kind(menu)
     }
     fn side_menu_slot(lp: &crate::game::ClientTurn, 
@@ -341,10 +341,10 @@ impl SideOps for crate::game::client_side::ClientState {
     ) -> Option<Option<ItemStack>> {
         game.client_menu_slot(lp, menu, slot)
     }
-    fn side_menu_state_id(game: &Self::Game<'_>, menu: MenuRef) -> Option<i32> {
+    fn side_menu_state_id(lp: &crate::game::ClientTurn, game: &Self::Game<'_>, menu: MenuRef) -> Option<i32> {
         game.client_menu_state_id(menu)
     }
-    fn side_menu_slot_count(game: &Self::Game<'_>, menu: MenuRef) -> Option<usize> {
+    fn side_menu_slot_count(lp: &crate::game::ClientTurn, game: &Self::Game<'_>, menu: MenuRef) -> Option<usize> {
         game.client_menu_slot_count(menu)
     }
     fn side_pick_section_move(game: &mut Self::Game<'_>, id: u32, to: [f64; 3]) {
@@ -362,10 +362,10 @@ impl SideOps for crate::game::client_side::ClientState {
             game.client_pick_section_sync_moved_id(lp, id);
         }
     }
-    fn side_player(game: &Self::Game<'_>, uuid: u128) -> Option<PlayerRef> {
+    fn side_player(lp: &crate::game::ClientTurn, game: &Self::Game<'_>, uuid: u128) -> Option<PlayerRef> {
         game.client_player(uuid)
     }
-    fn side_player_client_brand<'__side_g>(
+    fn side_player_client_brand<'__side_g>(lp: &crate::game::ClientTurn,
         game: &'__side_g Self::Game<'_>,
         player: PlayerRef,
     ) -> Option<&'__side_g str> {
@@ -401,7 +401,7 @@ impl SideOps for crate::game::client_side::ClientState {
     ) -> Option<bool> {
         game.client_player_has_correct_tool_for_drops(lp, player, level, pos, state)
     }
-    fn side_player_read_both<'__side_g>(lp: &crate::game::ClientTurn, 
+    fn side_player_read_both<'__side_g>(lp: &'__side_g crate::game::ClientTurn, 
         game: &'__side_g Self::Game<'_>,
         player: PlayerRef,
     ) -> Option<PlayerRead<'__side_g>> {
@@ -458,7 +458,7 @@ impl SideOps for crate::game::client_side::ClientState {
             entity_removed,
         )
     }
-    fn side_signal_capability_site(
+    fn side_signal_capability_site(lp: &crate::game::ClientTurn,
         game: &Self::Game<'_>,
         at: BlockSide,
     ) -> Option<BlockCapabilitySite> {
@@ -480,7 +480,7 @@ impl SideOps for crate::game::client_side::ClientState {
     ) {
         game.client_signal_lend_container_stack(lp, world, at, slot, read)
     }
-    fn side_tick_uses_server_sections(game: &Self::Game<'_>) -> bool {
+    fn side_tick_uses_server_sections(lp: &crate::game::ClientTurn, game: &Self::Game<'_>) -> bool {
         game.client_tick_uses_server_sections()
     }
     fn side_world_table_items<'__side_g>(
@@ -491,7 +491,7 @@ impl SideOps for crate::game::client_side::ClientState {
     fn side_level_ref(game: &Self::Game<'_>, epoch: WorldEpoch, key: DimensionKey) -> LevelRef {
         LevelRef::new(epoch, key)
     }
-    fn side_online_player_sender(game: &Self::Game<'_>, player: PlayerRef) -> Option<PlayerSender> {
+    fn side_online_player_sender(lp: &crate::game::ClientTurn, game: &Self::Game<'_>, player: PlayerRef) -> Option<PlayerSender> {
         None
     }
 }

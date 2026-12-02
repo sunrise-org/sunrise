@@ -274,10 +274,10 @@ pub(in crate::game) use tab_entries::listed_player_skins;
 #[cfg(feature = "client")]
 impl sunrise_client::interaction_input::InteractionWorld for RemoteInputWorld<'_, '_> {
     fn pick_hit_result(&mut self) {
-        self.0.pick_tick_targets(self.lp);
+        self.0.pick_tick_targets(self.1);
     }
     fn handle_keys(&mut self) {
-        self.0.handle_play_keybinds(self.lp);
+        self.0.handle_play_keybinds(self.1);
     }
     fn pending_clicks(&self, button: sunrise_client::interaction_input::Button) -> u32 {
         self.0.pending_mapping_clicks(button.mapping())
@@ -292,25 +292,25 @@ impl sunrise_client::interaction_input::InteractionWorld for RemoteInputWorld<'_
         !self.0.mod_mappings_screen_open()
     }
     fn spectator_hotbar(&mut self) {
-        while self.0.own_player_is_spectator(self.lp)
+        while self.0.own_player_is_spectator(self.1)
             && self.0.consume_mapping_click("key.spectatorHotbar")
         {
-            self.0.spectator_action_key(self.lp);
+            self.0.spectator_action_key(self.1);
         }
     }
     fn release_hit_result(&mut self) {
         self.0.release_tick_targets();
     }
     fn using_item(&self) -> bool {
-        self.0.client.client_item_use.0.is_some() || self.lp.common.pl.using.is_some()
+        self.0.client.client_item_use.0.is_some() || self.1.common.pl.using.is_some()
     }
     fn release_using(&mut self) {
-        if !self.0.end_client_item_use(self.lp, true) && self.lp.common.pl.using.is_some() {
-            self.0.release_remote_use(self.lp);
+        if !self.0.end_client_item_use(self.1, true) && self.1.common.pl.using.is_some() {
+            self.0.release_remote_use(self.1);
         }
     }
     fn start_attack(&mut self) -> bool {
-        self.0.remote_start_attack(self.lp)
+        self.0.remote_start_attack(self.1)
     }
     fn drained_click(&mut self, button: sunrise_client::interaction_input::Button) {
         if matches!(button, sunrise_client::interaction_input::Button::Attack) {
@@ -323,15 +323,15 @@ impl sunrise_client::interaction_input::InteractionWorld for RemoteInputWorld<'_
         } else {
             mod_api::InteractionAttempt::Press
         };
-        self.0.remote_use(self.lp, attempt);
+        self.0.remote_use(self.1, attempt);
     }
     fn pick(&mut self) {
         // Minecraft.pickBlockOrEntity: an entity before the block is asked
         // for (`handlePickItemFromEntity`), else the block.
-        if let Some(hit) = self.0.crosshair_entity_hit(self.lp) {
+        if let Some(hit) = self.0.crosshair_entity_hit(self.1) {
             if self
                 .0
-                .native_interaction(self.lp, 
+                .native_interaction(self.1, 
                     InteractionKey::PickBlock,
                     Hand::Main,
                     mod_api::InteractionAttempt::Press,
@@ -340,14 +340,14 @@ impl sunrise_client::interaction_input::InteractionWorld for RemoteInputWorld<'_
             {
                 return;
             }
-            self.0.send(self.lp, S::PickItemFromEntity(play::PickItemFromEntity {
+            self.0.send(self.1, S::PickItemFromEntity(play::PickItemFromEntity {
                 id: hit.id,
                 include_data: self.0.has_control_down(),
             }));
-        } else if let Some(hit) = self.0.pick(self.lp) {
+        } else if let Some(hit) = self.0.pick(self.1) {
             if self
                 .0
-                .native_interaction(self.lp, 
+                .native_interaction(self.1, 
                     InteractionKey::PickBlock,
                     Hand::Main,
                     mod_api::InteractionAttempt::Press,
@@ -356,17 +356,17 @@ impl sunrise_client::interaction_input::InteractionWorld for RemoteInputWorld<'_
             {
                 return;
             }
-            self.0.send(self.lp, S::PickItemFromBlock(play::PickItemFromBlock {
+            self.0.send(self.1, S::PickItemFromBlock(play::PickItemFromBlock {
                 pos: hit.pos,
                 include_data: self.0.has_control_down(),
             }));
         }
     }
     fn use_delay(&self) -> u32 {
-        self.lp.common.pl.use_delay
+        self.1.common.pl.use_delay
     }
     fn continue_attack(&mut self, down: bool) {
-        self.0.remote_continue_attack(self.lp, down);
+        self.0.remote_continue_attack(self.1, down);
     }
 }
 
@@ -1456,13 +1456,13 @@ pub struct RemoteUseWorld<'g, 'a>(
 #[cfg(feature = "client")]
 impl sunrise_client::interaction_input::TargetUseWorld for RemoteUseWorld<'_, '_> {
     fn use_entity(&mut self) -> bool {
-        self.0.remote_use_entity(self.lp, Hand::Main)
+        self.0.remote_use_entity(self.2, Hand::Main)
     }
     fn use_block(&mut self) -> bool {
-        self.0.remote_use_block(self.lp, Hand::Main, self.1, None)
+        self.0.remote_use_block(self.2, Hand::Main, self.1, None)
     }
     fn use_item(&mut self) {
-        self.0.remote_use_hands(self.lp, Hand::Main, self.1, None);
+        self.0.remote_use_hands(self.2, Hand::Main, self.1, None);
     }
 }
 
@@ -1477,9 +1477,9 @@ impl crate::game::ClientGame<'_> {
         self.play_audio_button_click();
     }
 
-    pub fn test_remote_pick_click(&mut self) {
+    pub fn test_remote_pick_click(&mut self, lp: &mut crate::game::ClientTurn) {
         use sunrise_client::interaction_input::InteractionWorld as _;
-        RemoteInputWorld(self).pick();
+        RemoteInputWorld(self, lp).pick();
     }
     pub fn test_has_client_item_use(&self) -> bool {
         self.client.client_item_use.0.is_some()

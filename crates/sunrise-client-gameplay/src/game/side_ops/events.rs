@@ -16,7 +16,7 @@ impl SideOps for crate::game::client_side::ClientState {
             game.client_update_world(lp);
         }
     }
-    fn side_post_block_game_event(
+    fn side_post_block_game_event(lp: &mut crate::game::ClientTurn,
         game: &mut Self::Game<'_>,
         event: &'static str,
         pos: [i32; 3],
@@ -27,7 +27,7 @@ impl SideOps for crate::game::client_side::ClientState {
             game.client_post_block_game_event(event, pos, actor, state);
         }
     }
-    fn side_post_game_event(
+    fn side_post_game_event(lp: &mut crate::game::ClientTurn,
         game: &mut Self::Game<'_>,
         event: &'static str,
         pos: [f64; 3],
@@ -49,17 +49,17 @@ impl SideOps for crate::game::client_side::ClientState {
             game.client_tick_bell(lp, pos, tags);
         }
     }
-    fn side_award_stat(game: &mut Self::Game<'_>, category: &str, item: &str, amount: i32) {
+    fn side_award_stat(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>, category: &str, item: &str, amount: i32) {
         {
             game.client_award_stat(category, item, amount);
         }
     }
-    fn side_award_custom_stat(game: &mut Self::Game<'_>, key: &str, amount: i32) {
+    fn side_award_custom_stat(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>, key: &str, amount: i32) {
         {
             game.client_award_custom_stat(key, amount);
         }
     }
-    fn side_container_changed(game: &mut Self::Game<'_>, key: (i32, i32, i32)) {
+    fn side_container_changed(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>, key: (i32, i32, i32)) {
         {
             game.client_container_changed(key);
         }
@@ -75,7 +75,7 @@ impl SideOps for crate::game::client_side::ClientState {
             game.client_tx_run_after(lp, after);
         }
     }
-    fn side_tx_container_change_effect(
+    fn side_tx_container_change_effect(lp: &crate::game::ClientTurn,
         game: &Self::Game<'_>,
         pos: (i32, i32, i32),
         holder: Option<BlockEntityIdentity>,
@@ -92,7 +92,7 @@ impl SideOps for crate::game::client_side::ClientState {
             game.client_tx_journal_block_entity(lp, pos);
         }
     }
-    fn side_tx_journal_menus(game: &mut Self::Game<'_>, player: mod_api::PlayerRef) {
+    fn side_tx_journal_menus(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>, player: mod_api::PlayerRef) {
         {
             game.client_tx_journal_menus(player);
         }

@@ -734,11 +734,17 @@ fn forwarder_plan(areas: &[Area]) -> Result<Vec<ForwarderImpl<'_>>, String> {
             let table = area.tables.get(tier).map(String::as_str);
             let tier_server_only = area.server_only_tiers.contains(tier);
             let targets: Vec<ForwarderTarget<'_>> = match (table, tier) {
-                (Some(tbl), tier) if tier.mutable() || matches!(tier, Tier::ServerHost | Tier::ClientHost) => vec![
-                    ForwarderTarget::Table(tbl),
-                    ForwarderTarget::Server,
-                    ForwarderTarget::Client,
-                ],
+                (Some(tbl), tier) if tier.mutable() || matches!(tier, Tier::ServerHost | Tier::ClientHost) => {
+                    let mut targets = vec![
+                        ForwarderTarget::Table(tbl),
+                        ForwarderTarget::Server,
+                        ForwarderTarget::Client,
+                    ];
+                    if *tier == Tier::ClientHost {
+                        targets.push(ForwarderTarget::ClientRef);
+                    }
+                    targets
+                }
                 (Some(tbl), _) => vec![
                     ForwarderTarget::Table(tbl),
                     ForwarderTarget::Server,
@@ -747,7 +753,8 @@ fn forwarder_plan(areas: &[Area]) -> Result<Vec<ForwarderImpl<'_>>, String> {
                     ForwarderTarget::ClientRef,
                 ],
                 (None, Tier::ServerHost | Tier::BackendMut) => vec![ForwarderTarget::Server],
-                (None, Tier::ClientHost | Tier::ClientBackendMut) => vec![ForwarderTarget::Client],
+                (None, Tier::ClientHost) => vec![ForwarderTarget::Client, ForwarderTarget::ClientRef],
+                (None, Tier::ClientBackendMut) => vec![ForwarderTarget::Client],
                 (None, Tier::Host | Tier::Backend | Tier::ClientBackend) => vec![
                     ForwarderTarget::Server,
                     ForwarderTarget::ServerRef,
@@ -950,7 +957,8 @@ fn render_forwarders(
                     };
                     // On the side's view the game is `self.g`, and a method that takes the turn gets `self.lp`.
                     let view = split.is_some_and(|(_, package)| package != GameplayPackage::Common);
-                    let (this, turn) = match (view, receiver, crate::gameplay::takes_lp(&method)) {
+                    let package = split.map_or(GameplayPackage::Common, |(_, package)| package);
+                    let (this, turn) = match (view, receiver, crate::gameplay::takes_lp(package, &method)) {
                         (true, Some(ForwarderBorrow::Mutable), turn) => ("&mut *self.g", turn.map(|_| "&mut *self.lp")),
                         (true, Some(ForwarderBorrow::Shared), turn) => ("&*self.g", turn.map(|_| "&*self.lp")),
                         _ => ("self", None),

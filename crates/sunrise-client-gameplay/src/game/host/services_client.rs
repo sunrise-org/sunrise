@@ -2,7 +2,9 @@ use mod_api::{__private::game::CallbackOwner, *};
 use sunrise_client_render::mod_pipelines::BuiltinRenderType;
 use sunrise_gameplay_common::game::api_values::TryIntoEngine;
 
-impl RenderAssets for crate::game::client_side::ClientAt<'_, '_> {
+macro_rules! impl_render_assets {
+    ($view:ty) => {
+impl RenderAssets for $view {
     fn model(&self, id: &Identifier) -> Result<ModelRef, ModelError> {
         CallbackOwner::call_host(|| self.g.native_model(id))
     }
@@ -97,3 +99,8 @@ impl RenderAssets for crate::game::client_side::ClientAt<'_, '_> {
         })
     }
 }
+    };
+}
+
+impl_render_assets!(crate::game::client_side::ClientAt<'_, '_>);
+impl_render_assets!(crate::game::client_side::ClientAtRef<'_, '_>);

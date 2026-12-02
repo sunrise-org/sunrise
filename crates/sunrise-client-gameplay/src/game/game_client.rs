@@ -261,7 +261,8 @@ impl crate::game::ClientGame<'_> {
             forward: falling_forward,
         } = *setup;
         let tables = &self.client.client_pack.context.mesh.tables;
-        for f in &lp.common.lv.entities.falling[run] {
+        for i in run {
+            let f = &lp.common.lv.entities.falling[i];
             if self.hides_as_camera(lp, f.core.id) {
                 continue;
             }
@@ -306,25 +307,28 @@ impl crate::game::ClientGame<'_> {
             let Some((_, tint)) = self.falling_block_face_sprite(f.state) else {
                 continue;
             };
-            self.run_stock_render_state_modifiers(lp, "minecraft:falling_block", f.core.id, || {
+            let (id, age, rotation) = (f.core.id, f.age, f.rotation);
+            let (previous, position) = (f.previous, f.core.position);
+            self.run_stock_render_state_modifiers(lp, "minecraft:falling_block", id, || {
                 let partial = alpha as f32;
                 let at = [
-                    f.previous.x + (f.core.position.x - f.previous.x) * alpha,
-                    f.previous.y + (f.core.position.y - f.previous.y) * alpha,
-                    f.previous.z + (f.core.position.z - f.previous.z) * alpha,
+                    previous.x + (position.x - previous.x) * alpha,
+                    previous.y + (position.y - previous.y) * alpha,
+                    previous.z + (position.z - previous.z) * alpha,
                 ];
                 super::client_side::native_render_state_modifiers::basic_entity_render_state(
-                    f.core.id,
+                    id,
                     partial,
-                    f.age as f32 + partial,
-                    f.rotation[0],
-                    f.rotation[1],
+                    age as f32 + partial,
+                    rotation[0],
+                    rotation[1],
                     at,
                     [0.98, 0.98],
                     0.98 * 0.85,
                     camera,
                 )
             });
+            let f = &lp.common.lv.entities.falling[i];
             let light = lp.common.lv.world.light(x, y + 1, z);
             let packed = (u32::from(light >> 4) * 16) | ((u32::from(light & 15) * 16) << 8);
             let start = out.len();
@@ -567,7 +571,7 @@ impl crate::game::ClientGame<'_> {
         &mut self, lp: &mut crate::game::ClientTurn,
         event_loop: &dyn EventLoopCtl,
         input: WindowKeyInput<'_>,
-        before_screen: impl FnOnce(&mut Self) -> bool,
+        before_screen: impl FnOnce(&mut Self, &mut crate::game::ClientTurn) -> bool,
     ) -> bool {
         let pressed = input.state == ElementState::Pressed;
         if let PhysicalKey::Code(key) = input.physical {
@@ -582,7 +586,7 @@ impl crate::game::ClientGame<'_> {
             }
         }
         // The OS consumes composing keys before they can reach a screen or a shortcut.
-        if (pressed && self.ime_suppresses_key(lp)) || before_screen(self) {
+        if (pressed && self.ime_suppresses_key(lp)) || before_screen(self, lp) {
             return true;
         }
         let key = match input.physical {
@@ -1418,8 +1422,9 @@ impl crate::game::ClientGame<'_> {
         mouse_press_millis: Option<u64>,
         origin: input_trace::InputOrigin,
     ) -> bool {
-        let before_screen =
-            |game: &mut Self| game.prepare_window_event(lp, event_loop, &event, cursor_sample);
+        let before_screen = |game: &mut Self, lp: &mut crate::game::ClientTurn| {
+            game.prepare_window_event(lp, event_loop, &event, cursor_sample)
+        };
         let handled = match &event {
             WindowEvent::KeyboardInput { event: key, .. } => self.dispatch_window_key(lp, 
                 event_loop,
@@ -1432,7 +1437,7 @@ impl crate::game::ClientGame<'_> {
                 },
                 before_screen,
             ),
-            _ => before_screen(self),
+            _ => before_screen(self, lp),
         };
         if handled {
             return false;
@@ -2469,7 +2474,7 @@ impl crate::game::ClientGame<'_> {
                     sunrise_sim::attack_strength::delay(speed),
                 )
             });
-            self.gui_layer(lp, VanillaGuiLayer::Crosshair, &mut batch, &mut |g, batch| {
+            self.gui_layer(lp, VanillaGuiLayer::Crosshair, &mut batch, &mut |g, lp, batch| {
                 // F3's 3D crosshair takes the 2D one's place. A spectator only sees it over
                 // something to open (`Hud.extractCrosshair`). These guards only gate vanilla paint.
                 if show_hud
@@ -2490,7 +2495,7 @@ impl crate::game::ClientGame<'_> {
                     hud_layout::paint(batch, &g.client.gui.atlas, &draws);
                 }
             });
-            self.gui_layer(lp, VanillaGuiLayer::Hotbar, &mut batch, &mut |g, batch| {
+            self.gui_layer(lp, VanillaGuiLayer::Hotbar, &mut batch, &mut |g, lp, batch| {
                 if !show_hud {
                     return;
                 }
@@ -2521,12 +2526,12 @@ impl crate::game::ClientGame<'_> {
                     }
                 }
             });
-            self.gui_layer(lp, VanillaGuiLayer::Effects, &mut batch, &mut |g, batch| {
+            self.gui_layer(lp, VanillaGuiLayer::Effects, &mut batch, &mut |g, lp, batch| {
                 if show_hud {
                     g.draw_effect_icons(lp, batch);
                 }
             });
-            self.gui_layer(lp, VanillaGuiLayer::BossOverlay, &mut batch, &mut |g, batch| {
+            self.gui_layer(lp, VanillaGuiLayer::BossOverlay, &mut batch, &mut |g, lp, batch| {
                 if show_hud {
                     g.draw_boss_bars(lp, batch);
                 }
@@ -2546,7 +2551,7 @@ impl crate::game::ClientGame<'_> {
             self.gui_layer(lp, 
                 VanillaGuiLayer::PlayerHealth,
                 &mut batch,
-                &mut |g, batch| {
+                &mut |g, lp, batch| {
                     if !show_survival_status {
                         return;
                     }
@@ -2565,7 +2570,7 @@ impl crate::game::ClientGame<'_> {
                     hud_layout::paint(batch, &g.client.gui.atlas, &status_rows);
                 },
             );
-            self.gui_layer(lp, VanillaGuiLayer::ArmorLevel, &mut batch, &mut |g, batch| {
+            self.gui_layer(lp, VanillaGuiLayer::ArmorLevel, &mut batch, &mut |g, lp, batch| {
                 if !show_survival_status {
                     return;
                 }
@@ -2582,7 +2587,7 @@ impl crate::game::ClientGame<'_> {
                 );
                 hud_layout::paint(batch, &g.client.gui.atlas, &status_rows);
             });
-            self.gui_layer(lp, VanillaGuiLayer::FoodLevel, &mut batch, &mut |g, batch| {
+            self.gui_layer(lp, VanillaGuiLayer::FoodLevel, &mut batch, &mut |g, lp, batch| {
                 if !show_survival_status || mount.is_some_and(|(hearts, _)| hearts != 0) {
                     return;
                 }
@@ -2602,7 +2607,7 @@ impl crate::game::ClientGame<'_> {
             self.gui_layer(lp, 
                 VanillaGuiLayer::VehicleHealth,
                 &mut batch,
-                &mut |g, batch| {
+                &mut |g, _lp, batch| {
                     let Some((hearts, health)) = mount else {
                         return;
                     };
@@ -2618,7 +2623,7 @@ impl crate::game::ClientGame<'_> {
                     hud_layout::paint(batch, &g.client.gui.atlas, &status_rows);
                 },
             );
-            self.gui_layer(lp, VanillaGuiLayer::AirLevel, &mut batch, &mut |g, batch| {
+            self.gui_layer(lp, VanillaGuiLayer::AirLevel, &mut batch, &mut |g, lp, batch| {
                 if !show_survival_status {
                     return;
                 }
@@ -2653,7 +2658,7 @@ impl crate::game::ClientGame<'_> {
             self.gui_layer(lp, 
                 VanillaGuiLayer::ContextualInfoBar,
                 &mut batch,
-                &mut |g, batch| {
+                &mut |g, lp, batch| {
                     if !show_hud {
                         return;
                     }
@@ -2699,7 +2704,7 @@ impl crate::game::ClientGame<'_> {
             self.gui_layer(lp, 
                 VanillaGuiLayer::SelectedItemName,
                 &mut batch,
-                &mut |g, batch| {
+                &mut |g, lp, batch| {
                     if show_hud && !spectator {
                         g.draw_selected_name(batch, g.can_hurt_player(lp));
                     }
@@ -2709,7 +2714,7 @@ impl crate::game::ClientGame<'_> {
             self.gui_layer(lp, 
                 VanillaGuiLayer::SleepOverlay,
                 &mut batch,
-                &mut |g, batch| {
+                &mut |g, lp, batch| {
                     let draws = hud_overlays::sleep_overlay(wi, hi, lp.common.pl.sleep_timer);
                     hud_layout::paint(batch, &g.client.gui.atlas, &draws);
                 },
@@ -2717,13 +2722,13 @@ impl crate::game::ClientGame<'_> {
             self.gui_layer(lp, 
                 VanillaGuiLayer::OverlayMessage,
                 &mut batch,
-                &mut |g, batch| {
+                &mut |g, _lp, batch| {
                     if show_hud {
                         g.draw_overlay_message(batch);
                     }
                 },
             );
-            self.gui_layer(lp, VanillaGuiLayer::Title, &mut batch, &mut |g, batch| {
+            self.gui_layer(lp, VanillaGuiLayer::Title, &mut batch, &mut |g, _lp, batch| {
                 if show_hud {
                     g.draw_title(batch);
                 }
@@ -2731,7 +2736,7 @@ impl crate::game::ClientGame<'_> {
             self.gui_layer(lp, 
                 VanillaGuiLayer::ScoreboardSidebar,
                 &mut batch,
-                &mut |g, batch| {
+                &mut |g, _lp, batch| {
                     if show_hud {
                         g.draw_scoreboard(batch);
                     }
@@ -2740,7 +2745,7 @@ impl crate::game::ClientGame<'_> {
             self.gui_layer(lp, 
                 VanillaGuiLayer::SubtitleOverlay,
                 &mut batch,
-                &mut |g, batch| match subtitles {
+                &mut |g, _lp, batch| match subtitles {
                     Subtitles::Hidden => {}
                     Subtitles::Now => g.draw_subtitles(batch),
                     Subtitles::Deferred => g.client.subtitles.deferred.set(true),
@@ -2754,13 +2759,13 @@ impl crate::game::ClientGame<'_> {
                 let tw = HudBatch::text_width(atlas, text);
                 batch.text(atlas, text, (w - tw) / 2.0, h - 59.0, u32::MAX, true);
             }
-            self.gui_layer(lp, VanillaGuiLayer::Chat, &mut batch, &mut |g, batch| {
+            self.gui_layer(lp, VanillaGuiLayer::Chat, &mut batch, &mut |g, lp, batch| {
                 // The chat screen has its own paint site for focused chat.
                 if show_hud && g.client.screen != Screen::Chat && !g.overlay_holds_view() {
                     g.draw_chat(lp, batch);
                 }
             });
-            self.gui_layer(lp, VanillaGuiLayer::TabList, &mut batch, &mut |g, batch| {
+            self.gui_layer(lp, VanillaGuiLayer::TabList, &mut batch, &mut |g, lp, batch| {
                 // Options polls world skins separately, even if the HUD is hidden.
                 if show_hud && !matches!(g.client.screen, Screen::Chat | Screen::Options) {
                     g.draw_tab_list(lp, batch);

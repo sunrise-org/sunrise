@@ -18,7 +18,7 @@ use sunrise_world::registry::BlockRegistry;
 
 static EMPTY_LID_OPENERS: OnceLock<HashMap<(i32, i32, i32), i32>> = OnceLock::new();
 
-impl SideLevel for crate::game::client_side::ClientAt<'_, '_> {
+impl SideLevel for crate::game::client_side::ClientAtRef<'_, '_> {
     fn is_raining_at(&self, world: &World, pos: BlockPos) -> bool {
         client_game_side!(self.lp; self.g, self.g.side_game_side_meta(&*self.lp)).is_raining_at(world, pos)
     }
@@ -180,8 +180,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game) fn client_mob_side<'a>(
-        &self, lp: &'a crate::game::ClientTurn,
-    ) -> sunrise_gameplay_common::game::native_surface::GameSide<'_> {
+        &'a self, lp: &'a crate::game::ClientTurn,
+    ) -> sunrise_gameplay_common::game::native_surface::GameSide<'a> {
         use sunrise_items::equipment::{BODY, SADDLE};
         let level = self.common.native_lifecycle.epoch().and_then(|epoch| {
             let key = lp.common.lv.dim.key();

@@ -305,7 +305,7 @@ impl crate::game::ClientGame<'_> {
         // ScreenEvent.CharacterTyped.Pre, mounted widgets, focused vanilla
         // field, and CharacterTyped.Post on the captured receiving screen when
         // unhandled.
-        self.screen_chars_dispatch(lp, text, |game, c| {
+        self.screen_chars_dispatch(lp, text, |game, lp, c| {
             if game.preset_editor_title(lp).is_some() {
                 game.preset_editor_type_text(lp, c)
             } else {

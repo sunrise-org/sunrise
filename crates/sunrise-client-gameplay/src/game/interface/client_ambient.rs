@@ -148,7 +148,7 @@ impl ClientGame<'_> {
             }
         }
         for (position, movement, support, width, mob) in runners {
-            self.sprint_particle(lp, position, movement, support, width, |game| {
+            self.sprint_particle(lp, position, movement, support, width, |game, lp| {
                 // this.random: a mob's own, so one walking out of sight leaves
                 // the particles' random alone. The window's player has none of
                 // its own here; the particles' random stands in for it.
@@ -202,7 +202,7 @@ impl ClientGame<'_> {
             Vec3::new(vx, vy, vz),
             support,
             max[0] - min[0],
-            |game| {
+            |game, lp| {
                 let random = match mob {
                     Some(id) => {
                         &mut game
@@ -229,7 +229,7 @@ impl ClientGame<'_> {
         movement: Vec3,
         support: Option<[i32; 3]>,
         width: f64,
-        offsets: impl FnOnce(&mut Self) -> Option<(f64, f64)>,
+        offsets: impl FnOnce(&mut Self, &mut crate::game::ClientTurn) -> Option<(f64, f64)>,
     ) {
         // Entity.getOnPosLegacy: getOnPos(0.2).
         let below = (position.y - f64::from(0.2f32)).floor() as i32;
@@ -255,7 +255,7 @@ impl ClientGame<'_> {
         let Some((sprite, tint)) = self.particle_sprite(lp, state, at) else {
             return;
         };
-        let Some((rx, rz)) = offsets(self) else {
+        let Some((rx, rz)) = offsets(self, lp) else {
             return;
         };
         let mut x = position.x + (rx - 0.5) * width;

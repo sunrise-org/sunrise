@@ -1164,13 +1164,18 @@ pub(super) fn emit<'a>(
                                     "{name}: a drawing hook takes &self and its surface as &mut"
                                 ));
                             }
+                            let turn = if host_takes_turn && package == Some(crate::GameplayPackage::Client) {
+                                "lp, "
+                            } else {
+                                ""
+                            };
                             surfaces.insert(
                                 arg.as_str(),
                                 if staged_draw {
-                                    format!("|listen| crate::game::host::draw::GameDrawContext::stage({receiver}, {arg}, listen)")
+                                    format!("|listen| crate::game::host::draw::GameDrawContext::stage({turn}{receiver}, {arg}, listen)")
                                 } else {
                                     format!(
-                                        "&mut crate::game::host::draw::{}::new({receiver}, {arg})",
+                                        "&mut crate::game::host::draw::{}::new({turn}{receiver}, {arg})",
                                         draw.game_struct()
                                     )
                                 },
