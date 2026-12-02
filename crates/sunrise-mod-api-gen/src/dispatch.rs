@@ -1081,19 +1081,40 @@ pub(super) fn emit<'a>(
                     receiver_mut,
                 )
             });
+            // a game's own hook passes the game as the host: it is the view of the game and the turn
+            let game_host = package.is_some()
+                && matches!(&owner, FireOwner::Game)
+                && matches!(
+                    host.as_ref().map(|(_, param)| &param.argument),
+                    Some(host_param::HostArgument::Receiver | host_param::HostArgument::SharedReborrow)
+                );
+            let native_host = if game_host {
+                Some(if receiver_mut == Some(true) {
+                    "&mut crate::game::SideGame::at(self, lp)".to_owned()
+                } else {
+                    "&crate::game::SideGame::at_ref(self, lp)".to_owned()
+                })
+            } else {
+                native_host
+            };
             let mut fire_carrier = None;
             let mut parameters = Vec::new();
             // a hook whose host is the game takes the turn its view is made from
-            let host_takes_turn = package.is_some()
-                && matches!(
-                    host.as_ref().map(|(_, param)| &param.argument),
-                    Some(host_param::HostArgument::SharedGame | host_param::HostArgument::GameSide)
-                );
+            let host_takes_turn = game_host
+                || (package.is_some()
+                    && matches!(
+                        host.as_ref().map(|(_, param)| &param.argument),
+                        Some(host_param::HostArgument::SharedGame | host_param::HostArgument::GameSide)
+                    ));
             if host_takes_turn {
-                let mutable = matches!(
-                    host.as_ref().map(|(_, param)| &param.argument),
-                    Some(host_param::HostArgument::GameSide)
-                );
+                let mutable = if game_host {
+                    receiver_mut == Some(true)
+                } else {
+                    matches!(
+                        host.as_ref().map(|(_, param)| &param.argument),
+                        Some(host_param::HostArgument::GameSide)
+                    )
+                };
                 let turn = match (&owner, package) {
                     (FireOwner::Shared, _) => "crate::game::Turn<Self::TurnSide>",
                     (_, Some(crate::GameplayPackage::Server)) => "crate::game::server_side::ServerTurn",

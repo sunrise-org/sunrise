@@ -178,6 +178,13 @@ fn scan_lp(text: &str, found: &mut std::collections::HashMap<String, bool>) {
             }
         }
         let params = &text[open..close];
+        let owner = enclosing_owner(text, start);
+        if params.contains("lp:") && !owner.is_empty() {
+            let after = params[params.find("lp:").unwrap() + 3..].trim_start();
+            if after.starts_with('&') {
+                found.insert(format!("{owner}::{name}"), after[1..].trim_start().starts_with("mut ") || after[1..].trim_start().starts_with('\'') && after.contains("mut "));
+            }
+        }
         if params[1..].trim_start().starts_with("at:") {
             found.insert(format!("at:{name}"), true);
         }
@@ -190,6 +197,23 @@ fn scan_lp(text: &str, found: &mut std::collections::HashMap<String, bool>) {
             }
         }
     }
+}
+
+/// The name of the trait or type whose block holds the `fn` at `at`: its header is the last line before it that starts at column 0.
+fn enclosing_owner(text: &str, at: usize) -> String {
+    let head = &text[..at];
+    let mut pos = head.len();
+    while let Some(i) = head[..pos].rfind("\n") {
+        let line = &head[i + 1..pos];
+        let trimmed = line.trim_start_matches("pub(crate) ").trim_start_matches("pub ");
+        if trimmed.starts_with("trait ") || trimmed.starts_with("impl") {
+            let words: Vec<&str> = trimmed.split(|c: char| !(c.is_alphanumeric() || c == '_')).filter(|w| !w.is_empty()).collect();
+            let pick = if let Some(f) = words.iter().position(|w| *w == "for") { words.get(f.wrapping_sub(1)) } else { words.get(1) };
+            return pick.map(|w| (*w).to_owned()).unwrap_or_default();
+        }
+        pos = i;
+    }
+    String::new()
 }
 
 pub(crate) fn set_forward_root(root: &Path) {
@@ -252,7 +276,8 @@ impl HostRoute {
         };
         let by_view = view && takes_lp(&format!("at:{method}")).is_some();
         let receiver = if by_view { Some("self") } else { receiver };
-        let lp = match (receiver, view && !by_view, takes_lp(method)) {
+        let owner_name = ty.path.segments.last().map(|segment| segment.ident.to_string()).unwrap_or_default();
+        let lp = match (receiver, view && !by_view, takes_lp(&format!("{owner_name}::{method}")).or_else(|| takes_lp(method))) {
             (Some(_), true, Some(mutable)) => Some(match (self.kind, mutable) {
                 (RouteKind::Common, true) => "&mut self.lp.common",
                 (RouteKind::Common, false) => "&self.lp.common",

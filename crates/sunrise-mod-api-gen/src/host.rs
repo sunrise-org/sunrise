@@ -934,7 +934,7 @@ fn render_forwarders(
                         } else {
                             format!(", {args}")
                         };
-                        format!("{table}::{name}(&{table}::of(&self.common){args})")
+                        format!("{table}::{name}(&{table}::of(&self.g.common){args})")
                     } else {
                         format!("{table}::of(self).{name}({args})")
                     }
@@ -2305,7 +2305,7 @@ mod tests {
             assert!(!generated.contains(&format!("{common}::block_state_correct_tool_for_drops(")));
             // A read of the game's own tables is unchanged.
             assert!(generated.contains(&format!(
-                "{common}::block_state_is_solid(&{common}::of(&self.common),state)"
+                "{common}::block_state_is_solid(&{common}::of(&self.g.common),state)"
             )));
         }
     }
