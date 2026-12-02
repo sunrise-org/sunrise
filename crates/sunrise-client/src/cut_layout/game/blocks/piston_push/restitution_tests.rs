@@ -111,46 +111,54 @@ fn a_bounce_listener_can_remove_a_later_lid_target() {
                 sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
                 sunrise_gameplay_common::game::native_hooks::install_block_contact_hooks();
                 with_game(|game| {
-                    boats_over_glass(game, &[(71, 4), (72, 7), (73, 10)]);
-                    game.lv
-                        .entities
-                        .boats
-                        .update(0, |boat| boat.fall_distance = 5.0);
-                    game.lv
-                        .entities
-                        .boats
-                        .update(1, |boat| boat.core.position.x = 8.875);
-                    game.lv.entities.carts.push(Minecart::new(
-                        74,
-                        CartKind::Rideable,
-                        Vec3::new(9.125, 64.25, 3.95),
-                    ));
-                    let area = Aabb::new(Vec3::new(3.0, 64.5, 4.5), Vec3::new(12.0, 65.0, 6.0));
-                    sunrise_sim::block_contact::in_level(game.tick, Some(game.lv.dim.id()), || {
-                        game.lid_push(Lid::Box, area, Vec3::new(-0.5, -0.5, 0.0));
-                    });
-                    // Discard retires the handle synchronously; the tick sweep owns
-                    // physical removal. The lid must not push that departed row.
-                    assert!(game.entity(72).is_none());
-                    assert!(game.entity(74).is_none());
-                    assert_eq!(
-                        game.lv.entities.boats[2].core.position.x, 10.0,
-                        "neither discarded hull blocks the next boat"
-                    );
-                    for boat in game.lv.entities.boats.iter() {
-                        if boat.core.id == 72 {
-                            assert_eq!(boat.core.position.y, 64.25);
-                            assert_eq!(boat.core.velocity.y, -1.0);
-                        } else {
-                            assert_eq!(boat.core.position.y, 64.0);
-                            assert!(boat.core.velocity.y > 0.0);
+                    game.with_turn(|game, lp| {
+                        boats_over_glass(game, &[(71, 4), (72, 7), (73, 10)]);
+                        lp.common
+                            .lv
+                            .entities
+                            .boats
+                            .update(0, |boat| boat.fall_distance = 5.0);
+                        lp.common
+                            .lv
+                            .entities
+                            .boats
+                            .update(1, |boat| boat.core.position.x = 8.875);
+                        lp.common.lv.entities.carts.push(Minecart::new(
+                            74,
+                            CartKind::Rideable,
+                            Vec3::new(9.125, 64.25, 3.95),
+                        ));
+                        let area = Aabb::new(Vec3::new(3.0, 64.5, 4.5), Vec3::new(12.0, 65.0, 6.0));
+                        sunrise_sim::block_contact::in_level(
+                            game.tick,
+                            Some(lp.common.lv.dim.id()),
+                            || {
+                                game.lid_push(lp, Lid::Box, area, Vec3::new(-0.5, -0.5, 0.0));
+                            },
+                        );
+                        // Discard retires the handle synchronously; the tick sweep owns
+                        // physical removal. The lid must not push that departed row.
+                        assert!(game.entity(lp, 72).is_none());
+                        assert!(game.entity(lp, 74).is_none());
+                        assert_eq!(
+                            lp.common.lv.entities.boats[2].core.position.x, 10.0,
+                            "neither discarded hull blocks the next boat"
+                        );
+                        for boat in lp.common.lv.entities.boats.iter() {
+                            if boat.core.id == 72 {
+                                assert_eq!(boat.core.position.y, 64.25);
+                                assert_eq!(boat.core.velocity.y, -1.0);
+                            } else {
+                                assert_eq!(boat.core.position.y, 64.0);
+                                assert!(boat.core.velocity.y > 0.0);
+                            }
                         }
-                    }
-                    assert_eq!(
-                        *part.restitution.lock().unwrap(),
-                        [(false, 71), (false, 73)]
-                    );
-                    assert_eq!(*part.landings.lock().unwrap(), [(71, 0.0), (73, 0.0)]);
+                        assert_eq!(
+                            *part.restitution.lock().unwrap(),
+                            [(false, 71), (false, 73)]
+                        );
+                        assert_eq!(*part.landings.lock().unwrap(), [(71, 0.0), (73, 0.0)]);
+                    });
                 });
             });
         },
@@ -170,38 +178,45 @@ fn a_downward_shulker_box_lid_bounces_only_the_locally_driven_boat() {
                 sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
                 sunrise_gameplay_common::game::native_hooks::install_block_contact_hooks();
                 with_client_game(|game| {
-                    game.init_remote_for_replay().unwrap();
-                    game.client.remote.as_mut().unwrap().first_passenger = true;
-                    game.pl.riding = Some(71);
-                    boats_over_glass(game, &[(71, 4), (72, 7)]);
-                    game.lv
-                        .entities
-                        .boats
-                        .update(0, |boat| boat.fall_distance = 5.0);
-                    game.lv
-                        .entities
-                        .boats
-                        .update(1, |boat| boat.fall_distance = 5.0);
-                    let facing = Direction::ALL
-                        .iter()
-                        .position(|d| *d == Direction::Down)
-                        .unwrap() as u8;
-                    sunrise_sim::block_contact::in_level(game.tick, Some(game.lv.dim.id()), || {
-                        game.push_shulker_local(vec![(
-                            [4, 65, 4],
-                            facing,
-                            [3.0, 64.5, 3.0, 9.0, 65.0, 6.0],
-                        )]);
+                    game.with_here(|game, lp| {
+                        game.init_remote_for_replay(lp).unwrap();
+                        game.client.remote.as_mut().unwrap().first_passenger = true;
+                        lp.common.pl.riding = Some(71);
+                        boats_over_glass(game, &[(71, 4), (72, 7)]);
+                        lp.common
+                            .lv
+                            .entities
+                            .boats
+                            .update(0, |boat| boat.fall_distance = 5.0);
+                        lp.common
+                            .lv
+                            .entities
+                            .boats
+                            .update(1, |boat| boat.fall_distance = 5.0);
+                        let facing = Direction::ALL
+                            .iter()
+                            .position(|d| *d == Direction::Down)
+                            .unwrap() as u8;
+                        sunrise_sim::block_contact::in_level(
+                            game.tick,
+                            Some(lp.common.lv.dim.id()),
+                            || {
+                                game.push_shulker_local(
+                                    lp,
+                                    vec![([4, 65, 4], facing, [3.0, 64.5, 3.0, 9.0, 65.0, 6.0])],
+                                );
+                            },
+                        );
+                        assert_eq!(lp.common.lv.entities.boats[0].core.position.y, 64.0);
+                        assert_eq!(lp.common.lv.entities.boats[0].fall_distance, 0.0);
+                        assert!(lp.common.lv.entities.boats[0].core.velocity.y > 0.0);
+                        assert_eq!(lp.common.lv.entities.boats[1].core.position.y, 64.0);
+                        assert!(lp.common.lv.entities.boats[1].ground.on_ground);
+                        assert_eq!(lp.common.lv.entities.boats[1].fall_distance, 5.0);
+                        assert_eq!(lp.common.lv.entities.boats[1].core.velocity.y, -1.0);
+                        assert_eq!(*part.restitution.lock().unwrap(), [(true, 71)]);
+                        assert!(!lp.common.lv.persist.sync_body_position.contains(&71));
                     });
-                    assert_eq!(game.lv.entities.boats[0].core.position.y, 64.0);
-                    assert_eq!(game.lv.entities.boats[0].fall_distance, 0.0);
-                    assert!(game.lv.entities.boats[0].core.velocity.y > 0.0);
-                    assert_eq!(game.lv.entities.boats[1].core.position.y, 64.0);
-                    assert!(game.lv.entities.boats[1].ground.on_ground);
-                    assert_eq!(game.lv.entities.boats[1].fall_distance, 5.0);
-                    assert_eq!(game.lv.entities.boats[1].core.velocity.y, -1.0);
-                    assert_eq!(*part.restitution.lock().unwrap(), [(true, 71)]);
-                    assert!(!game.lv.persist.sync_body_position.contains(&71));
                 });
             });
         },
@@ -215,54 +230,59 @@ fn a_shulker_box_lid_stops_a_driven_boat_at_another_boat() {
         "cut_layout::game::piston_push::restitution_tests::a_shulker_box_lid_stops_a_driven_boat_at_another_boat",
         || {
             with_client_game(|game| {
-                game.init_remote_for_replay().unwrap();
-                game.client.remote.as_mut().unwrap().first_passenger = true;
-                game.pl.riding = Some(71);
-                boats_over_glass(game, &[(71, 4), (72, 6)]);
-                game.lv
-                    .entities
-                    .boats
-                    .update(1, |boat| boat.core.position.x = 6.125);
-                let facing = Direction::ALL
-                    .iter()
-                    .position(|d| *d == Direction::East)
-                    .unwrap() as u8;
-                let push = || vec![([4, 64, 4], facing, [4.125, 64.25, 3.5, 4.625, 64.75, 5.5])];
-                game.push_shulker_local(push());
-                // The 1.375-wide hulls are 1.625 blocks apart. The first boat
-                // moves 0.25 blocks before contact, not the lid's requested 0.51.
-                assert_eq!(game.lv.entities.boats[0].core.position.x, 4.75);
-                assert_eq!(game.lv.entities.boats[1].core.position.x, 6.125);
+                game.with_here(|game, lp| {
+                    game.init_remote_for_replay(lp).unwrap();
+                    game.client.remote.as_mut().unwrap().first_passenger = true;
+                    lp.common.pl.riding = Some(71);
+                    boats_over_glass(game, &[(71, 4), (72, 6)]);
+                    lp.common
+                        .lv
+                        .entities
+                        .boats
+                        .update(1, |boat| boat.core.position.x = 6.125);
+                    let facing = Direction::ALL
+                        .iter()
+                        .position(|d| *d == Direction::East)
+                        .unwrap() as u8;
+                    let push =
+                        || vec![([4, 64, 4], facing, [4.125, 64.25, 3.5, 4.625, 64.75, 5.5])];
+                    game.push_shulker_local(lp, push());
+                    // The 1.375-wide hulls are 1.625 blocks apart. The first boat
+                    // moves 0.25 blocks before contact, not the lid's requested 0.51.
+                    assert_eq!(lp.common.lv.entities.boats[0].core.position.x, 4.75);
+                    assert_eq!(lp.common.lv.entities.boats[1].core.position.x, 6.125);
 
-                // The riding graph can nest vehicles. The same hull on a
-                // shared root is not a collider, even when it isn't a rider of 71.
-                game.lv
-                    .entities
-                    .boats
-                    .update(0, |boat| boat.core.position.x = 4.5);
-                game.lv.entities.carts.push(Minecart::new(
-                    75,
-                    CartKind::Rideable,
-                    Vec3::new(5.0, 67.0, 4.5),
-                ));
-                let remote = game.client.remote.as_mut().unwrap();
-                remote.passenger_vehicles.insert(
-                    71,
-                    PassengerSeat {
-                        vehicle: 75,
-                        index: 0,
-                    },
-                );
-                remote.passenger_vehicles.insert(
-                    72,
-                    PassengerSeat {
-                        vehicle: 75,
-                        index: 1,
-                    },
-                );
-                game.push_shulker_local(push());
-                assert_eq!(game.lv.entities.boats[0].core.position.x, 4.5 + 0.51);
-                assert_eq!(game.lv.entities.boats[1].core.position.x, 6.125);
+                    // The riding graph can nest vehicles. The same hull on a
+                    // shared root is not a collider, even when it isn't a rider of 71.
+                    lp.common
+                        .lv
+                        .entities
+                        .boats
+                        .update(0, |boat| boat.core.position.x = 4.5);
+                    lp.common.lv.entities.carts.push(Minecart::new(
+                        75,
+                        CartKind::Rideable,
+                        Vec3::new(5.0, 67.0, 4.5),
+                    ));
+                    let remote = game.client.remote.as_mut().unwrap();
+                    remote.passenger_vehicles.insert(
+                        71,
+                        PassengerSeat {
+                            vehicle: 75,
+                            index: 0,
+                        },
+                    );
+                    remote.passenger_vehicles.insert(
+                        72,
+                        PassengerSeat {
+                            vehicle: 75,
+                            index: 1,
+                        },
+                    );
+                    game.push_shulker_local(lp, push());
+                    assert_eq!(lp.common.lv.entities.boats[0].core.position.x, 4.5 + 0.51);
+                    assert_eq!(lp.common.lv.entities.boats[1].core.position.x, 6.125);
+                });
             })
         },
     );
@@ -275,41 +295,47 @@ fn an_observing_boat_keeps_the_lid_push_through_its_last_lerp_step() {
         "cut_layout::game::piston_push::restitution_tests::an_observing_boat_keeps_the_lid_push_through_its_last_lerp_step",
         || {
             with_client_game(|game| {
-                game.init_remote_for_replay().unwrap();
-                boats_over_glass(game, &[(71, 4)]);
-                game.lv
-                    .entities
-                    .boats
-                    .update(0, |boat| boat.core.position.y = 64.0);
-                game.handle_packet(Clientbound::EntityPositionSync(play::EntityPositionSync {
-                    id: 71,
-                    path: play::PositionPath::Linear([4.5, 64.375, 4.5]),
-                    yaw: 0.0,
-                    pitch: 0.0,
-                    on_ground: false,
-                }))
-                .unwrap();
-                game.tick_remote_entities(true);
-                game.tick_remote_entities(true);
-                assert_eq!(game.lv.entities.boats[0].core.position.y, 64.25);
+                game.with_here(|game, lp| {
+                    game.init_remote_for_replay(lp).unwrap();
+                    boats_over_glass(game, &[(71, 4)]);
+                    lp.common
+                        .lv
+                        .entities
+                        .boats
+                        .update(0, |boat| boat.core.position.y = 64.0);
+                    game.handle_packet(
+                        lp,
+                        Clientbound::EntityPositionSync(play::EntityPositionSync {
+                            id: 71,
+                            path: play::PositionPath::Linear([4.5, 64.375, 4.5]),
+                            yaw: 0.0,
+                            pitch: 0.0,
+                            on_ground: false,
+                        }),
+                    )
+                    .unwrap();
+                    game.tick_remote_entities(lp, true);
+                    game.tick_remote_entities(lp, true);
+                    assert_eq!(lp.common.lv.entities.boats[0].core.position.y, 64.25);
 
-                let kind = game
-                    .res
-                    .mob_types()
-                    .get("minecraft:shulker")
-                    .unwrap()
-                    .clone();
-                let mut shell = Mob::new(72, kind, Vec3::new(4.5, 63.25, 4.5), 0.0);
-                shell.extra.counter = 100; // Open the lid on the boat's final interpolation tick.
-                game.lv.entities.mobs.push(shell);
-                game.tick_remote_entities(true);
-                let boat = &game.lv.entities.boats[0];
-                let rise = boat.previous.y - 64.25;
-                assert!(
-                    rise > 0.0,
-                    "the shulker's lid moves the observer before interpolation"
-                );
-                assert_eq!(boat.core.position.y, 64.375 + rise);
+                    let kind = game
+                        .res
+                        .mob_types()
+                        .get("minecraft:shulker")
+                        .unwrap()
+                        .clone();
+                    let mut shell = Mob::new(72, kind, Vec3::new(4.5, 63.25, 4.5), 0.0);
+                    shell.extra.counter = 100; // Open the lid on the boat's final interpolation tick.
+                    lp.common.lv.entities.mobs.push(shell);
+                    game.tick_remote_entities(lp, true);
+                    let boat = &lp.common.lv.entities.boats[0];
+                    let rise = boat.previous.y - 64.25;
+                    assert!(
+                        rise > 0.0,
+                        "the shulker's lid moves the observer before interpolation"
+                    );
+                    assert_eq!(boat.core.position.y, 64.375 + rise);
+                });
             })
         },
     );

@@ -27,64 +27,72 @@ pub(crate) mod tests {
         use sunrise_sim::join_seq::JoinSeq;
 
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-            game.build_registries();
-            game.set_allow_commands(true);
-            let stone = game
-                .pack
-                .assets
-                .registry
-                .default_state("minecraft:stone")
-                .unwrap();
-            let mut chunk = Chunk::empty(0, 0);
-            chunk.set(4, 70, 8, stone.0);
-            game.lv.world.chunks.insert((0, 0), Arc::new(chunk));
-            game.lv
-                .block_ticks
-                .add_empty_chunk(ChunkPos::new(0, 0))
-                .unwrap();
-            assert!(game.run_command("forceload add 0 0"));
-            game.server.lv.chunk_ticking.tickets.update(None);
+            game.with_turn(|game, lp| {
+                game.build_registries();
+                game.set_allow_commands(true);
+                let stone = game
+                    .pack
+                    .assets
+                    .registry
+                    .default_state("minecraft:stone")
+                    .unwrap();
+                let mut chunk = Chunk::empty(0, 0);
+                chunk.set(4, 70, 8, stone.0);
+                lp.common.lv.world.chunks.insert((0, 0), Arc::new(chunk));
+                lp.common
+                    .lv
+                    .block_ticks
+                    .add_empty_chunk(ChunkPos::new(0, 0))
+                    .unwrap();
+                assert!(game.run_command(lp, "forceload add 0 0"));
+                lp.lv.chunk_ticking.tickets.update(None);
 
-            game.server.ordered.announced = JoinSeq::upcoming();
-            assert!(
-                game.run_command(
+                game.server.ordered.announced = JoinSeq::upcoming();
+                assert!(game.run_command(
+                    lp,
                     "summon tnt 8.25 70.5 8.5 {fuse:80,Motion:[0d,0d,0d],NoGravity:1b}"
+                ));
+                assert!(game.run_command(lp, "summon experience_orb 12.5 70.5 12.5 {Value:1}"));
+                let at = Vec3::new(5.0, 70.5, 8.5);
+                game.add_projectile(
+                    lp,
+                    Projectile::new(ProjectileKind::BreezeWindCharge, at, None),
+                );
+                let charge = lp.common.lv.entities.projectiles[0].clone();
+                game.begin_ordered_ticks(lp);
+                game.run_ordered_ticks(lp, charge.join_seq(), false)
+                    .unwrap();
+                assert_eq!(
+                    game.server.ordered.done,
+                    Some(lp.common.lv.entities.orbs[0].join_seq())
+                );
+                assert_eq!(lp.common.lv.entities.orbs[0].age, 1);
+                assert_eq!(lp.common.lv.entities.tnts[0].fuse, 80);
+
+                game.wind_charge_hit(
+                    lp,
+                    &charge,
+                    Hit::Block {
+                        pos: [4, 70, 8],
+                        at,
+                        face: [1, 0, 0],
+                    },
                 )
-            );
-            assert!(game.run_command("summon experience_orb 12.5 70.5 12.5 {Value:1}"));
-            let at = Vec3::new(5.0, 70.5, 8.5);
-            game.add_projectile(Projectile::new(ProjectileKind::BreezeWindCharge, at, None));
-            let charge = game.lv.entities.projectiles[0].clone();
-            game.begin_ordered_ticks();
-            game.run_ordered_ticks(charge.join_seq(), false).unwrap();
-            assert_eq!(
-                game.server.ordered.done,
-                Some(game.lv.entities.orbs[0].join_seq())
-            );
-            assert_eq!(game.lv.entities.orbs[0].age, 1);
-            assert_eq!(game.lv.entities.tnts[0].fuse, 80);
+                .unwrap();
+                game.run_ordered_ticks(lp, JoinSeq::MAX, true).unwrap();
+                assert_eq!(lp.common.lv.entities.tnts[0].fuse, 79);
+                assert_eq!(lp.common.lv.entities.tnts[0].core.position.x, 8.25);
+                game.apply_late_wind_pushes(lp);
+                // Three blocks from the centre, unobstructed: (1 - 3 / 6) due east.
+                assert_eq!(lp.common.lv.entities.tnts[0].core.velocity.x, 0.5);
 
-            game.wind_charge_hit(
-                &charge,
-                Hit::Block {
-                    pos: [4, 70, 8],
-                    at,
-                    face: [1, 0, 0],
-                },
-            )
-            .unwrap();
-            game.run_ordered_ticks(JoinSeq::MAX, true).unwrap();
-            assert_eq!(game.lv.entities.tnts[0].fuse, 79);
-            assert_eq!(game.lv.entities.tnts[0].core.position.x, 8.25);
-            game.apply_late_wind_pushes();
-            // Three blocks from the centre, unobstructed: (1 - 3 / 6) due east.
-            assert_eq!(game.lv.entities.tnts[0].core.velocity.x, 0.5);
-
-            game.server.ordered.announced = JoinSeq::upcoming();
-            game.begin_ordered_ticks();
-            game.run_ordered_ticks(charge.join_seq(), false).unwrap();
-            assert_eq!(game.lv.entities.tnts[0].fuse, 78);
-            assert_eq!(game.lv.entities.tnts[0].core.position.x, 8.75);
+                game.server.ordered.announced = JoinSeq::upcoming();
+                game.begin_ordered_ticks(lp);
+                game.run_ordered_ticks(lp, charge.join_seq(), false)
+                    .unwrap();
+                assert_eq!(lp.common.lv.entities.tnts[0].fuse, 78);
+                assert_eq!(lp.common.lv.entities.tnts[0].core.position.x, 8.75);
+            });
         });
     }
 
@@ -159,144 +167,162 @@ pub(crate) mod tests {
             vec![mod_api::ModEntry::new("edit_wind", Box::new(probe.clone()))].into();
         mod_platform::testing::with_mods(mods, || {
             sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-                game.build_registries();
-                game.set_allow_commands(true);
-                game.lv
-                    .world
-                    .chunks
-                    .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                game.lv
-                    .block_ticks
-                    .add_empty_chunk(ChunkPos::new(0, 0))
-                    .unwrap();
-                assert!(game.run_command("setblock 5 69 8 minecraft:stone"));
-                assert!(game.run_command("setblock 12 69 8 minecraft:stone"));
-                assert!(
-                    game.run_command("setblock 5 70 8 minecraft:lever[face=floor,powered=false]")
-                );
-                assert!(
-                    game.run_command("setblock 12 70 8 minecraft:lever[face=floor,powered=false]")
-                );
+                game.with_turn(|game, lp| {
+                    game.build_registries();
+                    game.set_allow_commands(true);
+                    lp.common
+                        .lv
+                        .world
+                        .chunks
+                        .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+                    lp.common
+                        .lv
+                        .block_ticks
+                        .add_empty_chunk(ChunkPos::new(0, 0))
+                        .unwrap();
+                    assert!(game.run_command(lp, "setblock 5 69 8 minecraft:stone"));
+                    assert!(game.run_command(lp, "setblock 12 69 8 minecraft:stone"));
+                    assert!(game.run_command(
+                        lp,
+                        "setblock 5 70 8 minecraft:lever[face=floor,powered=false]"
+                    ));
+                    assert!(game.run_command(
+                        lp,
+                        "setblock 12 70 8 minecraft:lever[face=floor,powered=false]"
+                    ));
 
-                let zombie = game
-                    .res
-                    .mob_types()
-                    .get("minecraft:zombie")
-                    .unwrap()
-                    .clone();
-                for (id, pos) in [
-                    (FIRST, Vec3::new(6.0, 70.0, 8.5)),
-                    (SPARED, Vec3::new(5.25, 70.0, 9.25)),
-                    (SECOND, Vec3::new(4.5, 70.0, 8.5)),
-                ] {
-                    game.lv
-                        .entities
-                        .mobs
-                        .push(Mob::new(id, zombie.clone(), pos, 0.0));
-                }
-
-                let powered = |game: &sunrise_gameplay::game::ServerGame<'_>, pos: [i32; 3]| {
-                    let state = game.lv.world.block(pos[0], pos[1], pos[2]);
-                    game.pack
-                        .assets
-                        .registry
-                        .state(state)
-                        .and_then(|s| s.properties.get("powered").cloned())
-                };
-                let vel_of = |game: &sunrise_gameplay::game::ServerGame<'_>, id: u32| {
-                    game.lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .find(|m| m.core.id == id)
+                    let zombie = game
+                        .res
+                        .mob_types()
+                        .get("minecraft:zombie")
                         .unwrap()
-                        .core
-                        .velocity
-                };
+                        .clone();
+                    for (id, pos) in [
+                        (FIRST, Vec3::new(6.0, 70.0, 8.5)),
+                        (SPARED, Vec3::new(5.25, 70.0, 9.25)),
+                        (SECOND, Vec3::new(4.5, 70.0, 8.5)),
+                    ] {
+                        lp.common
+                            .lv
+                            .entities
+                            .mobs
+                            .push(Mob::new(id, zombie.clone(), pos, 0.0));
+                    }
 
-                let at = Vec3::new(5.0, 70.5, 8.5);
-                game.add_projectile(Projectile::new(ProjectileKind::WindCharge, at, None));
-                let player_charge = game.lv.entities.projectiles[0].clone();
-                game.wind_charge_hit(
-                    &player_charge,
-                    Hit::Block {
-                        pos: [4, 70, 8],
-                        at,
-                        face: [1, 0, 0],
-                    },
-                )
-                .unwrap();
+                    let powered = |game: &sunrise_gameplay::game::ServerGame<'_>,
+                                   lp: &sunrise_gameplay::game::server_side::ServerTurn,
+                                   pos: [i32; 3]| {
+                        let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
+                        game.pack
+                            .assets
+                            .registry
+                            .state(state)
+                            .and_then(|s| s.properties.get("powered").cloned())
+                    };
+                    let vel_of = |game: &sunrise_gameplay::game::ServerGame<'_>,
+                                  lp: &sunrise_gameplay::game::server_side::ServerTurn,
+                                  id: u32| {
+                        lp.common
+                            .lv
+                            .entities
+                            .mobs
+                            .iter()
+                            .find(|m| m.core.id == id)
+                            .unwrap()
+                            .core
+                            .velocity
+                    };
 
-                assert_eq!(probe.detonates.load(Ordering::Relaxed), 1);
-                assert!(
-                    !probe.incoming_entities.lock().unwrap()[0].contains(&player_charge.core.id),
-                    "direct wind charge source is excluded from Detonate entities"
-                );
-                assert_eq!(
-                    powered(game, NEAR_LEVER).as_deref(),
-                    Some("false"),
-                    "spared lever stays unpowered"
-                );
-                assert_eq!(
-                    powered(game, FAR_LEVER).as_deref(),
-                    Some("true"),
-                    "listener-added lever is triggered"
-                );
-                assert_eq!(
-                    vel_of(game, SPARED),
-                    Vec3::ZERO,
-                    "spared entity is not pushed"
-                );
-                assert_ne!(vel_of(game, SECOND), Vec3::ZERO);
-                assert_ne!(vel_of(game, FIRST), Vec3::ZERO);
-                assert_eq!(*probe.knockback_order.lock().unwrap(), [SECOND, FIRST]);
-                assert_eq!(
-                    *probe.knockback_saw_edited_blocks.lock().unwrap(),
-                    [true, true]
-                );
+                    let at = Vec3::new(5.0, 70.5, 8.5);
+                    game.add_projectile(lp, Projectile::new(ProjectileKind::WindCharge, at, None));
+                    let player_charge = lp.common.lv.entities.projectiles[0].clone();
+                    game.wind_charge_hit(
+                        lp,
+                        &player_charge,
+                        Hit::Block {
+                            pos: [4, 70, 8],
+                            at,
+                            face: [1, 0, 0],
+                        },
+                    )
+                    .unwrap();
 
-                // Breeze wind charge with mob_griefing disabled still posts Detonate before
-                // knockback and honours edited entity lists while skipping block triggers.
-                assert!(game.ui.rules.set(
-                    "mob_griefing",
-                    sunrise_game_data::gamerules::Value::Bool(false),
-                ));
-                for m in &mut game.lv.entities.mobs {
-                    m.core.velocity = Vec3::ZERO;
-                }
-                probe.knockback_order.lock().unwrap().clear();
-                probe.knockback_saw_edited_blocks.lock().unwrap().clear();
-                game.add_projectile(Projectile::new(ProjectileKind::BreezeWindCharge, at, None));
-                let breeze_charge = game.lv.entities.projectiles.last().unwrap().clone();
-                game.wind_charge_hit(
-                    &breeze_charge,
-                    Hit::Block {
-                        pos: [4, 70, 8],
-                        at,
-                        face: [1, 0, 0],
-                    },
-                )
-                .unwrap();
+                    assert_eq!(probe.detonates.load(Ordering::Relaxed), 1);
+                    assert!(
+                        !probe.incoming_entities.lock().unwrap()[0]
+                            .contains(&player_charge.core.id),
+                        "direct wind charge source is excluded from Detonate entities"
+                    );
+                    assert_eq!(
+                        powered(game, lp, NEAR_LEVER).as_deref(),
+                        Some("false"),
+                        "spared lever stays unpowered"
+                    );
+                    assert_eq!(
+                        powered(game, lp, FAR_LEVER).as_deref(),
+                        Some("true"),
+                        "listener-added lever is triggered"
+                    );
+                    assert_eq!(
+                        vel_of(game, lp, SPARED),
+                        Vec3::ZERO,
+                        "spared entity is not pushed"
+                    );
+                    assert_ne!(vel_of(game, lp, SECOND), Vec3::ZERO);
+                    assert_ne!(vel_of(game, lp, FIRST), Vec3::ZERO);
+                    assert_eq!(*probe.knockback_order.lock().unwrap(), [SECOND, FIRST]);
+                    assert_eq!(
+                        *probe.knockback_saw_edited_blocks.lock().unwrap(),
+                        [true, true]
+                    );
 
-                assert_eq!(probe.detonates.load(Ordering::Relaxed), 2);
-                assert_eq!(
-                    powered(game, NEAR_LEVER).as_deref(),
-                    Some("false"),
-                    "breeze charge skips block triggers when mob_griefing is false"
-                );
-                assert_eq!(
-                    powered(game, FAR_LEVER).as_deref(),
-                    Some("true"),
-                    "far lever unchanged when mob_griefing is false"
-                );
-                assert_eq!(vel_of(game, SPARED), Vec3::ZERO);
-                assert_ne!(vel_of(game, SECOND), Vec3::ZERO);
-                assert_ne!(vel_of(game, FIRST), Vec3::ZERO);
-                assert_eq!(*probe.knockback_order.lock().unwrap(), [SECOND, FIRST]);
-                assert_eq!(
-                    *probe.knockback_saw_edited_blocks.lock().unwrap(),
-                    [true, true]
-                );
+                    // Breeze wind charge with mob_griefing disabled still posts Detonate before
+                    // knockback and honours edited entity lists while skipping block triggers.
+                    assert!(game.ui.rules.set(
+                        "mob_griefing",
+                        sunrise_game_data::gamerules::Value::Bool(false),
+                    ));
+                    for m in &mut lp.common.lv.entities.mobs {
+                        m.core.velocity = Vec3::ZERO;
+                    }
+                    probe.knockback_order.lock().unwrap().clear();
+                    probe.knockback_saw_edited_blocks.lock().unwrap().clear();
+                    game.add_projectile(
+                        lp,
+                        Projectile::new(ProjectileKind::BreezeWindCharge, at, None),
+                    );
+                    let breeze_charge = lp.common.lv.entities.projectiles.last().unwrap().clone();
+                    game.wind_charge_hit(
+                        lp,
+                        &breeze_charge,
+                        Hit::Block {
+                            pos: [4, 70, 8],
+                            at,
+                            face: [1, 0, 0],
+                        },
+                    )
+                    .unwrap();
+
+                    assert_eq!(probe.detonates.load(Ordering::Relaxed), 2);
+                    assert_eq!(
+                        powered(game, lp, NEAR_LEVER).as_deref(),
+                        Some("false"),
+                        "breeze charge skips block triggers when mob_griefing is false"
+                    );
+                    assert_eq!(
+                        powered(game, lp, FAR_LEVER).as_deref(),
+                        Some("true"),
+                        "far lever unchanged when mob_griefing is false"
+                    );
+                    assert_eq!(vel_of(game, lp, SPARED), Vec3::ZERO);
+                    assert_ne!(vel_of(game, lp, SECOND), Vec3::ZERO);
+                    assert_ne!(vel_of(game, lp, FIRST), Vec3::ZERO);
+                    assert_eq!(*probe.knockback_order.lock().unwrap(), [SECOND, FIRST]);
+                    assert_eq!(
+                        *probe.knockback_saw_edited_blocks.lock().unwrap(),
+                        [true, true]
+                    );
+                });
             });
         });
     }

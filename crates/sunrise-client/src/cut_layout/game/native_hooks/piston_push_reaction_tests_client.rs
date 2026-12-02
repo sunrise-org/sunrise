@@ -13,11 +13,12 @@ pub(crate) fn run_client_piston_case(root: std::path::PathBuf) {
         root,
         ExecutionRole::Client,
         |game| {
+            game.with_here(|game, lp| {
             use sunrise_core::nbt::Tag;
             use sunrise_items::items::ItemStack;
             use sunrise_level::{chunk::Chunk, containers::BlockEntity};
             let (pipe, _server) = sunrise_protocol::connection::Pipe::pair();
-            game.connect_local(pipe, "CarryReplay").unwrap();
+            game.connect_local(lp, pipe, "CarryReplay").unwrap();
             let from = (3, 64, 2);
             let to = (4, 64, 2);
             let registry = game.pack.assets.registry;
@@ -25,11 +26,11 @@ pub(crate) fn run_client_piston_case(root: std::path::PathBuf) {
             let block = registry.default_state(name).unwrap();
             let piston = state(registry, "minecraft:piston", &[("facing", "east")]);
             let power = registry.default_state("minecraft:redstone_block").unwrap();
-            game.lv
+            lp.common.lv
                 .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            game.lv
+            lp.common.lv
                 .block_ticks
                 .add_empty_chunk(ChunkPos::new(0, 0))
                 .unwrap();
@@ -40,14 +41,14 @@ pub(crate) fn run_client_piston_case(root: std::path::PathBuf) {
             });
             let mut slots = vec![None; 27];
             slots[4] = Some(ItemStack::new("minecraft:diamond", 7));
-            game.lv
+            lp.common.lv
                 .world
                 .block_entities
                 .insert(from, BlockEntity::Chest(slots.clone()));
             let custom = Tag::String("Moving chest".into());
-            game.lv.world.block_names.insert(from, custom.clone());
+            lp.common.lv.world.block_names.insert(from, custom.clone());
             let lock = Tag::compound([("items", Tag::String("minecraft:diamond".into()))]);
-            game.lv.world.set_block_lock(
+            lp.common.lv.world.set_block_lock(
                 from,
                 &Tag::compound([
                     ("id", Tag::String(name.into())),
@@ -64,8 +65,8 @@ pub(crate) fn run_client_piston_case(root: std::path::PathBuf) {
                     ),
                 ]),
             );
-            game.lv.world.set_container_stack_limit(from, 13);
-            game.lv.world.chest_openers.insert(from, (2, 4.0));
+            lp.common.lv.world.set_container_stack_limit(from, 13);
+            lp.common.lv.world.chest_openers.insert(from, (2, 4.0));
             game.client.be_anims.chests.insert(
                 [3, 64, 2],
                 sunrise_client::block_entity_anim::ChestLid {
@@ -74,7 +75,7 @@ pub(crate) fn run_client_piston_case(root: std::path::PathBuf) {
                     o_openness: 0.6,
                 },
             );
-            game.pl.container = Some(from);
+            lp.common.pl.container = Some(from);
             game.with_level(|b, level, ticks| {
                 b.client_block_event(
                     level,
@@ -85,18 +86,17 @@ pub(crate) fn run_client_piston_case(root: std::path::PathBuf) {
                 );
             });
             assert!(
-                game.pl.container.is_none(),
+                lp.common.pl.container.is_none(),
                 "source menu closes rather than following another holder"
             );
-            assert!(game.lv.world.block_entities.get(&from).is_none());
-            assert!(!game.lv.world.block_names.contains_key(&from));
-            assert!(game.lv.world.block_lock(from).is_none());
-            assert_eq!(game.lv.world.container_stack_limit(from), None);
-            assert!(!game.lv.world.chest_openers.contains_key(&from));
+            assert!(lp.common.lv.world.block_entities.get(&from).is_none());
+            assert!(!lp.common.lv.world.block_names.contains_key(&from));
+            assert!(lp.common.lv.world.block_lock(from).is_none());
+            assert_eq!(lp.common.lv.world.container_stack_limit(from), None);
+            assert!(!lp.common.lv.world.chest_openers.contains_key(&from));
             assert!(!game.client.be_anims.chests.contains_key(&[3, 64, 2]));
             let at = BlockPos::new(4, 64, 2);
-            let moving = game
-                .lv
+            let moving = lp.common.lv
                 .block_ticks
                 .moving_pistons
                 .iter()
@@ -104,25 +104,25 @@ pub(crate) fn run_client_piston_case(root: std::path::PathBuf) {
                 .unwrap()
                 .1;
             let saved = game.saved_moving_piston(
-                at,
+                &lp.common, at,
                 &moving,
                 sunrise_mod_runtime::attachments::CodecContext::empty(),
             );
-            game.lv.world.block_entities.discard_carried(&to);
+            lp.common.lv.world.block_entities.discard_carried(&to);
             let mut extras = sunrise_sim::save::ChunkExtras::default();
             extras.block_entities.push(saved);
-            game.restore_moving_piston(at, moving, Some(&extras));
+            game.restore_moving_piston(&mut lp.common, at, moving, Some(&extras));
             for _ in 0..10 {
-                game.lv.world.game_time += 1;
+                lp.common.lv.world.game_time += 1;
                 game.with_level(|b, level, ticks| b.client_tick_block_entities(level, ticks));
             }
-            assert_eq!(game.lv.world.block_entities.iter_mut().count(), 1);
-            assert!(game.lv.world.block_entities.get(&from).is_none());
-            assert_eq!(game.lv.world.block_names.get(&to), Some(&custom));
-            assert_eq!(game.lv.world.block_lock(to), Some(&lock));
-            assert_eq!(game.lv.world.container_stack_limit(to), Some(13));
+            assert_eq!(lp.common.lv.world.block_entities.iter_mut().count(), 1);
+            assert!(lp.common.lv.world.block_entities.get(&from).is_none());
+            assert_eq!(lp.common.lv.world.block_names.get(&to), Some(&custom));
+            assert_eq!(lp.common.lv.world.block_lock(to), Some(&lock));
+            assert_eq!(lp.common.lv.world.container_stack_limit(to), Some(13));
             assert_eq!(
-                game.lv
+                lp.common.lv
                     .world
                     .block_entity_extras(to)
                     .source
@@ -133,13 +133,14 @@ pub(crate) fn run_client_piston_case(root: std::path::PathBuf) {
                 Some(&Tag::Int(11))
             );
             assert!(
-                matches!(game.lv.world.block_entities.get(&to), Some(BlockEntity::Chest(after)) if after == &slots)
+                matches!(lp.common.lv.world.block_entities.get(&to), Some(BlockEntity::Chest(after)) if after == &slots)
             );
             game.client.be_anims.classify(registry);
-            game.block_entity_event([4, 64, 2], 1, 1);
+            game.block_entity_event(lp, [4, 64, 2], 1, 1);
             game.tick_chest_lid([4, 64, 2]);
             assert_eq!(game.client.be_anims.chests[&[4, 64, 2]].openness, 0.1);
             assert!(!game.client.be_anims.chests.contains_key(&[3, 64, 2]));
+        });
         },
     );
 }

@@ -44,45 +44,49 @@ fn client_critical_hit_isolated() {
     let mods = vec![mod_api::ModEntry::new("crits", Box::new(Crits))].into();
     mod_platform::testing::with_mods(mods, || {
         with_client_game(|game| {
-            let mut reader = logged_in(game);
-            let at = Vec3::new(0.5, 65.0, 2.5);
-            add_entity(game, 201, "minecraft:zombie", [at.x, at.y, at.z]);
-            game.lv
-                .entities
-                .armor_stands
-                .push(ArmorStand::new(202, at, 0.0));
-            game.lv
-                .entities
-                .boats
-                .push(Boat::new(203, Arc::from("oak"), at, 0.0));
-            for (id, falling, heard) in [
-                (201, true, Some(("minecraft:zombie", true))),
-                (201, false, Some(("minecraft:zombie", false))),
-                (202, true, Some(("minecraft:armor_stand", true))),
-                (203, true, None),
-            ] {
-                game.client.hand_strength.ticker = 100;
-                let p = game.pl.player.as_mut().unwrap();
-                p.ground.on_ground = !falling;
-                p.fall_distance = if falling { 1.0 } else { 0.0 };
-                sent(&mut reader);
-                HEARD.lock().unwrap().clear();
-                assert!(game.remote_attack_entity(id, 2.0), "entity {id}");
-                let heard_now = std::mem::take(&mut *HEARD.lock().unwrap());
-                let expected: Vec<Heard> = heard
-                    .map(|(kind, crit)| {
-                        let multiplier = if crit { 1.5 } else { 1.0 };
-                        (true, kind.to_owned(), crit, crit, multiplier)
-                    })
-                    .into_iter()
-                    .collect();
-                assert_eq!(heard_now, expected, "entity {id}, falling {falling}");
-                let packets = sent(&mut reader);
-                assert!(
-                    matches!(packets.as_slice(), [S::Attack(a)] if a.id == id),
-                    "entity {id}: {packets:?}"
-                );
-            }
+            game.with_here(|game, lp| {
+                let mut reader = logged_in(game, lp);
+                let at = Vec3::new(0.5, 65.0, 2.5);
+                add_entity(game, lp, 201, "minecraft:zombie", [at.x, at.y, at.z]);
+                lp.common
+                    .lv
+                    .entities
+                    .armor_stands
+                    .push(ArmorStand::new(202, at, 0.0));
+                lp.common
+                    .lv
+                    .entities
+                    .boats
+                    .push(Boat::new(203, Arc::from("oak"), at, 0.0));
+                for (id, falling, heard) in [
+                    (201, true, Some(("minecraft:zombie", true))),
+                    (201, false, Some(("minecraft:zombie", false))),
+                    (202, true, Some(("minecraft:armor_stand", true))),
+                    (203, true, None),
+                ] {
+                    game.client.hand_strength.ticker = 100;
+                    let p = lp.common.pl.player.as_mut().unwrap();
+                    p.ground.on_ground = !falling;
+                    p.fall_distance = if falling { 1.0 } else { 0.0 };
+                    sent(&mut reader);
+                    HEARD.lock().unwrap().clear();
+                    assert!(game.remote_attack_entity(lp, id, 2.0), "entity {id}");
+                    let heard_now = std::mem::take(&mut *HEARD.lock().unwrap());
+                    let expected: Vec<Heard> = heard
+                        .map(|(kind, crit)| {
+                            let multiplier = if crit { 1.5 } else { 1.0 };
+                            (true, kind.to_owned(), crit, crit, multiplier)
+                        })
+                        .into_iter()
+                        .collect();
+                    assert_eq!(heard_now, expected, "entity {id}, falling {falling}");
+                    let packets = sent(&mut reader);
+                    assert!(
+                        matches!(packets.as_slice(), [S::Attack(a)] if a.id == id),
+                        "entity {id}: {packets:?}"
+                    );
+                }
+            })
         });
     });
 }

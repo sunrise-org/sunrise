@@ -70,29 +70,31 @@ fn game_with_open_donkey<'a>(
         crate::game::profile_resolver,
     )
     .unwrap();
-    game.pl.player = Some(Box::new(PlayerMotion::new(
-        game.motion,
-        Vec3::new(8.5, 64.0, 8.5),
-    )));
-    let kind = game
-        .res
-        .mob_types()
-        .get("minecraft:donkey")
-        .expect("a donkey type")
-        .clone();
-    let mut mob = Mob::new(DONKEY, kind, Vec3::new(8.5, 64.0, 8.5), 0.0);
-    mob.extra.tame = true;
-    mob.extra.chested = true;
-    assert_eq!(mob.species(), Species::Donkey);
-    game.lv.entities.mobs.push(mob);
-    game.lv.entities.mobs[0].core.position.x =
-        8.5 + gap + f64::from(game.lv.entities.mobs[0].width()) / 2.0;
-    game.open_mount_menu(0);
-    assert_eq!(
-        game.client.mount_menu.opened_mob(),
-        Some(DONKEY),
-        "the donkey's menu did not open"
-    );
+    game.with_here(|game, lp| {
+        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+            game.motion,
+            Vec3::new(8.5, 64.0, 8.5),
+        )));
+        let kind = game
+            .res
+            .mob_types()
+            .get("minecraft:donkey")
+            .expect("a donkey type")
+            .clone();
+        let mut mob = Mob::new(DONKEY, kind, Vec3::new(8.5, 64.0, 8.5), 0.0);
+        mob.extra.tame = true;
+        mob.extra.chested = true;
+        assert_eq!(mob.species(), Species::Donkey);
+        lp.common.lv.entities.mobs.push(mob);
+        lp.common.lv.entities.mobs[0].core.position.x =
+            8.5 + gap + f64::from(lp.common.lv.entities.mobs[0].width()) / 2.0;
+        game.open_mount_menu(lp, 0);
+        assert_eq!(
+            game.client.mount_menu.opened_mob(),
+            Some(DONKEY),
+            "the donkey's menu did not open"
+        );
+    });
     game
 }
 
@@ -104,23 +106,25 @@ fn game_with_open_donkey<'a>(
 fn a_mount_moved_five_blocks_away_keeps_its_menu_open() {
     let mut resources = None;
     let mut game = game_with_open_donkey(&mut resources, 5.0);
-    game.tick_mount_menu();
-    assert_eq!(
-        game.client.mount_menu.opened_mob(),
-        Some(DONKEY),
-        "the menu closed 5 blocks from the donkey's box"
-    );
-    game.lv.entities.mobs[0].core.position.x += 1.5;
-    game.tick_mount_menu();
-    assert_eq!(
-        game.client.mount_menu.opened_mob(),
-        Some(DONKEY),
-        "the menu closed 6.5 blocks from the donkey's box"
-    );
-    assert!(
-        game.client.screen == Screen::Inventory,
-        "the screen left the menu"
-    );
+    game.with_here(|game, lp| {
+        game.tick_mount_menu(lp);
+        assert_eq!(
+            game.client.mount_menu.opened_mob(),
+            Some(DONKEY),
+            "the menu closed 5 blocks from the donkey's box"
+        );
+        lp.common.lv.entities.mobs[0].core.position.x += 1.5;
+        game.tick_mount_menu(lp);
+        assert_eq!(
+            game.client.mount_menu.opened_mob(),
+            Some(DONKEY),
+            "the menu closed 6.5 blocks from the donkey's box"
+        );
+        assert!(
+            game.client.screen == Screen::Inventory,
+            "the screen left the menu"
+        );
+    });
 }
 
 /// Past the entity interaction range plus 4 (7 blocks from the box) the menu
@@ -130,16 +134,18 @@ fn a_mount_moved_five_blocks_away_keeps_its_menu_open() {
 fn a_mount_past_seven_blocks_closes_its_menu() {
     let mut resources = None;
     let mut game = game_with_open_donkey(&mut resources, 7.5);
-    game.tick_mount_menu();
-    assert_eq!(
-        game.client.mount_menu.opened_mob(),
-        None,
-        "the menu stayed open 7.5 blocks from the donkey's box"
-    );
-    assert!(
-        game.client.screen == Screen::Playing,
-        "the menu's screen stayed"
-    );
+    game.with_here(|game, lp| {
+        game.tick_mount_menu(lp);
+        assert_eq!(
+            game.client.mount_menu.opened_mob(),
+            None,
+            "the menu stayed open 7.5 blocks from the donkey's box"
+        );
+        assert!(
+            game.client.screen == Screen::Playing,
+            "the menu's screen stayed"
+        );
+    });
 }
 
 /// A tamed, chested donkey at `(8.5, 64, 8.5)` and a guest whose eyes are
@@ -153,45 +159,50 @@ fn guest_beside_a_donkey<'a>(
     Guest,
 ) {
     let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(resources);
-    let game = fixture.game_mut();
-    let kind = game
-        .res
-        .mob_types()
-        .get("minecraft:donkey")
-        .expect("a donkey type")
-        .clone();
-    let mut mob = Mob::new(DONKEY, kind, Vec3::new(8.5, 64.0, 8.5), 0.0);
-    mob.extra.tame = true;
-    mob.extra.chested = true;
-    game.lv.entities.mobs.push(mob);
-    let (tx, _rx) = mpsc::channel();
-    let mut guest = Guest::new(
-        Joined {
-            conn: 2,
-            uuid: 2,
-            name: "ReachGuest".into(),
-            properties: Vec::new(),
-            info: ClientInformation::new(2),
-            brand: "test".into(),
-            sender: PlayerSender::new(tx, Arc::default()),
-            latency: Arc::new(AtomicI32::new(0)),
-            address: "127.0.0.1:25565".parse().unwrap(),
-            expected: false,
-        },
-        2,
-        [8.5, 64.0, 8.5],
-        2,
-    );
-    guest.dimension = "minecraft:overworld".into();
-    guest.placed = true;
-    guest.loaded = true;
-    guest.position = [box_face(&*game) + gap, 64.0, 8.5];
-    (fixture, guest)
+    let mut game = fixture.game_mut();
+    game.with_turn(|game, lp| {
+        let kind = game
+            .res
+            .mob_types()
+            .get("minecraft:donkey")
+            .expect("a donkey type")
+            .clone();
+        let mut mob = Mob::new(DONKEY, kind, Vec3::new(8.5, 64.0, 8.5), 0.0);
+        mob.extra.tame = true;
+        mob.extra.chested = true;
+        lp.common.lv.entities.mobs.push(mob);
+        let (tx, _rx) = mpsc::channel();
+        let mut guest = Guest::new(
+            Joined {
+                conn: 2,
+                uuid: 2,
+                name: "ReachGuest".into(),
+                properties: Vec::new(),
+                info: ClientInformation::new(2),
+                brand: "test".into(),
+                sender: PlayerSender::new(tx, Arc::default()),
+                latency: Arc::new(AtomicI32::new(0)),
+                address: "127.0.0.1:25565".parse().unwrap(),
+                expected: false,
+            },
+            2,
+            [8.5, 64.0, 8.5],
+            2,
+        );
+        guest.dimension = "minecraft:overworld".into();
+        guest.placed = true;
+        guest.loaded = true;
+        guest.position = [box_face(&*game, lp) + gap, 64.0, 8.5];
+        (fixture, guest)
+    })
 }
 
 /// The east face of the donkey's box at `(8.5, 64, 8.5)`.
-fn box_face(game: &sunrise_gameplay::game::ServerGame<'_>) -> f64 {
-    8.5 + f64::from(game.lv.entities.mobs[0].width()) / 2.0
+fn box_face(
+    game: &sunrise_gameplay::game::ServerGame<'_>,
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+) -> f64 {
+    8.5 + f64::from(lp.common.lv.entities.mobs[0].width()) / 2.0
 }
 
 /// A server checks its guest's mount menu against the guest's own entity
@@ -202,26 +213,28 @@ fn box_face(game: &sunrise_gameplay::game::ServerGame<'_>) -> f64 {
 fn a_guests_mount_menu_holds_to_its_own_entity_interaction_range_plus_four() {
     let mut resources = None;
     let (fixture, mut guest) = guest_beside_a_donkey(&mut resources, 6.5);
-    let game = fixture.game();
-    assert!(
-        game.lan_mount_valid(&guest, DONKEY),
-        "the menu closed 6.5 blocks from the donkey's box"
-    );
-    guest.position[0] = box_face(game) + 7.5;
-    assert!(
-        !game.lan_mount_valid(&guest, DONKEY),
-        "the menu stayed open 7.5 blocks from the donkey's box"
-    );
-    // Creative's entity interaction range is 5, so the menu holds to 9.
-    guest.game_mode = 1;
-    guest.position[0] = box_face(game) + 8.0;
-    assert!(
-        game.lan_mount_valid(&guest, DONKEY),
-        "a creative guest's menu closed 8 blocks from the donkey's box"
-    );
-    guest.position[0] = box_face(game) + 9.5;
-    assert!(
-        !game.lan_mount_valid(&guest, DONKEY),
-        "a creative guest's menu stayed open 9.5 blocks from the donkey's box"
-    );
+    let mut game = fixture.game();
+    game.with_turn(|game, lp| {
+        assert!(
+            game.lan_mount_valid(lp, &guest, DONKEY),
+            "the menu closed 6.5 blocks from the donkey's box"
+        );
+        guest.position[0] = box_face(game, lp) + 7.5;
+        assert!(
+            !game.lan_mount_valid(lp, &guest, DONKEY),
+            "the menu stayed open 7.5 blocks from the donkey's box"
+        );
+        // Creative's entity interaction range is 5, so the menu holds to 9.
+        guest.game_mode = 1;
+        guest.position[0] = box_face(game, lp) + 8.0;
+        assert!(
+            game.lan_mount_valid(lp, &guest, DONKEY),
+            "a creative guest's menu closed 8 blocks from the donkey's box"
+        );
+        guest.position[0] = box_face(game, lp) + 9.5;
+        assert!(
+            !game.lan_mount_valid(lp, &guest, DONKEY),
+            "a creative guest's menu stayed open 9.5 blocks from the donkey's box"
+        );
+    });
 }

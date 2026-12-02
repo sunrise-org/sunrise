@@ -13,7 +13,8 @@ pub(crate) mod mob_equipment_command_tests {
         use sunrise_core::random::LegacyRandom;
         use sunrise_items::enchant::EffectContext;
         with_game(|game| {
-            let clock = game.lv.world.game_time;
+            game.with_turn(|game, lp| {
+            let clock = lp.common.lv.world.game_time;
             game.server.world_root =
                 std::path::PathBuf::from(std::env::var_os("SUNRISE_HOME").unwrap())
                     .join("enchantment-catalog-world");
@@ -47,7 +48,7 @@ pub(crate) mod mob_equipment_command_tests {
             std::fs::create_dir_all(&functions).unwrap();
             std::fs::write(functions.join("ready.mcfunction"), "return 1\n").unwrap();
             let features = game.level.enabled_features.clone();
-            let stack = game.reload_datapacks(false, &features).unwrap();
+            let stack = game.reload_datapacks(lp, false, &features).unwrap();
             assert!(
                 game.server
                     .fns
@@ -57,9 +58,9 @@ pub(crate) mod mob_equipment_command_tests {
                     .contains_key("wpenchant:ready")
             );
             let root = game.options.resources.clone();
-            let prepared = game.prepare_world_reload(&stack, &root).unwrap();
-            game.install_world_tables(prepared);
-            game.run_native_advancement_grants();
+            let prepared = game.prepare_world_reload(lp, &stack, &root).unwrap();
+            game.install_world_tables(lp, prepared);
+            game.run_native_advancement_grants(lp);
             let raw_present = game
                 .pack_files()
                 .kind("enchantment")
@@ -116,7 +117,8 @@ pub(crate) mod mob_equipment_command_tests {
                 ),
                 3.0
             );
-            assert_eq!(game.lv.world.game_time, clock);
+            assert_eq!(lp.common.lv.world.game_time, clock);
+        });
         });
     }
 }
@@ -131,8 +133,8 @@ pub(crate) mod registered_slot_source_read_tests {
         let directory = tempfile::tempdir().unwrap();
         let mut resources = None;
         let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(&mut resources);
-        let game = fixture.game_mut();
-        game.build_registries();
+        let mut game = fixture.game_mut();
+        game.with_turn(|game, lp| {game.build_registries();
         game.set_allow_commands(true);
         let root = directory.path().join("registered-slot-read-world");
         assert!(!root.exists());
@@ -147,7 +149,7 @@ pub(crate) mod registered_slot_source_read_tests {
         )
         .unwrap();
         game.server.world_root = root;
-        game.ensure_datapacks();
+        game.ensure_datapacks(lp);
         assert_eq!(
             game.server
                 .fns
@@ -165,20 +167,20 @@ pub(crate) mod registered_slot_source_read_tests {
                 .iter()
                 .any(|p| p == "file/parity")
         );
-        assert!(game.run_command("forceload add 0 0"));
-        assert!(game.run_command("setblock 0 100 0 minecraft:chest{Items:[{Slot:0b,id:\"minecraft:stone\",count:5},{Slot:1b,id:\"minecraft:dirt\",count:2},{Slot:3b,id:\"minecraft:stone\",count:7},{Slot:4b,id:\"minecraft:shulker_box\",count:1,components:{\"minecraft:container\":[{slot:0,item:{id:\"minecraft:stone\",count:9}},{slot:2,item:{id:\"minecraft:dirt\",count:1}}]}}]}"));
-        let before = game.block_entity_nbt([0, 100, 0]).unwrap();
+        assert!(game.run_command(lp, "forceload add 0 0"));
+        assert!(game.run_command(lp, "setblock 0 100 0 minecraft:chest{Items:[{Slot:0b,id:\"minecraft:stone\",count:5},{Slot:1b,id:\"minecraft:dirt\",count:2},{Slot:3b,id:\"minecraft:stone\",count:7},{Slot:4b,id:\"minecraft:shulker_box\",count:1,components:{\"minecraft:container\":[{slot:0,item:{id:\"minecraft:stone\",count:9}},{slot:2,item:{id:\"minecraft:dirt\",count:1}}]}}]}"));
+        let before = game.block_entity_nbt(lp, [0, 100, 0]).unwrap();
         for (slot, item, count) in [
             (0, "minecraft:stone", 5),
             (1, "minecraft:dirt", 2),
             (3, "minecraft:stone", 7),
             (4, "minecraft:shulker_box", 1),
         ] {
-            let actual = game.slot_get(&Slot::Block([0, 100, 0], slot)).unwrap();
+            let actual = game.slot_get(lp, &Slot::Block([0, 100, 0], slot)).unwrap();
             assert_eq!((&*actual.item, actual.count), (item, count));
         }
-        assert!(game.run_command("scoreboard objectives add slotprobe dummy"));
-        let clock = game.lv.world.game_time;
+        assert!(game.run_command(lp, "scoreboard objectives add slotprobe dummy"));
+        let clock = lp.common.lv.world.game_time;
         let inline =
             r#"{type:"limit_slots",limit:3,slot_source:{type:"slot_range",slots:"container.*"}}"#;
         let mut failures = Vec::new();
@@ -188,38 +190,38 @@ pub(crate) mod registered_slot_source_read_tests {
                 ("items", " *", 7),
                 ("slots", "", 3),
             ] {
-                assert!(game.run_command("scoreboard players set #r slotprobe -99"));
-                assert!(game.run_command("scoreboard players set #s slotprobe -99"));
+                assert!(game.run_command(lp, "scoreboard players set #r slotprobe -99"));
+                assert!(game.run_command(lp, "scoreboard players set #s slotprobe -99"));
                 let command = format!(
                     "execute store result score #r slotprobe store success score #s slotprobe run execute if {kind} block 0 100 0 {source}{suffix}"
                 );
-                let ok = game.run_command(&command);
+                let ok = game.run_command(lp, &command);
                 let result = game.score.board.score("#r", "slotprobe").unwrap().value;
                 let success = game.score.board.score("#s", "slotprobe").unwrap().value;
                 println!("{command}: accepted={ok}, result={result}, success={success}");
                 if (ok, result, success) != (true, count, 1) {
                     failures.push((command, ok, result, success));
                 }
-                assert_eq!(game.block_entity_nbt([0, 100, 0]).as_ref(), Some(&before));
-                assert_eq!(game.lv.world.game_time, clock);
+                assert_eq!(game.block_entity_nbt(lp, [0, 100, 0]).as_ref(), Some(&before));
+                assert_eq!(lp.common.lv.world.game_time, clock);
             }
         }
         for name in ["#r", "#s"] {
-            assert!(game.run_command(&format!("scoreboard players set {name} slotprobe -99")));
+            assert!(game.run_command(lp, &format!("scoreboard players set {name} slotprobe -99")));
         }
-        assert!(!game.run_command("execute store result score #r slotprobe store success score #s slotprobe run execute if slots block 0 100 0 parity:missing"));
+        assert!(!game.run_command(lp, "execute store result score #r slotprobe store success score #s slotprobe run execute if slots block 0 100 0 parity:missing"));
         for name in ["#r", "#s"] {
             assert_eq!(
                 game.score.board.score(name, "slotprobe").unwrap().value,
                 -99
             );
         }
-        assert_eq!(game.block_entity_nbt([0, 100, 0]).as_ref(), Some(&before));
-        assert_eq!(game.lv.world.game_time, clock);
+        assert_eq!(game.block_entity_nbt(lp, [0, 100, 0]).as_ref(), Some(&before));
+        assert_eq!(lp.common.lv.world.game_time, clock);
         assert!(
             failures.is_empty(),
             "registered real-pack reads must match inline: {failures:?}"
-        );
+        );});
     }
 }
 
@@ -240,17 +242,17 @@ pub(crate) mod registered_slot_source_preservation_tests {
             &mut resources,
             directory.path().join("slot-source-player-this-world"),
         );
-        let game = fixture.game_mut();
-        game.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+        let mut game = fixture.game_mut();
+        game.with_turn(|game, lp| {lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
             game.motion,
             sunrise_core::geometry::Vec3::new(0.5, 101.0, 0.5),
         )));
         assert!(game.server.command_source.is_none());
         assert!(game.run_command(
-            r#"item replace entity @s {type:"slot_range",source:"this",slots:"weapon.mainhand"} with minecraft:stone"#
+            lp, r#"item replace entity @s {type:"slot_range",source:"this",slots:"weapon.mainhand"} with minecraft:stone"#
         ));
-        let hand = game.slot_get(&Slot::MainHand).unwrap();
-        assert_eq!((&*hand.item, hand.count), ("minecraft:stone", 1));
+        let hand = game.slot_get(lp, &Slot::MainHand).unwrap();
+        assert_eq!((&*hand.item, hand.count), ("minecraft:stone", 1));});
     }
 
     #[test]
@@ -262,55 +264,57 @@ pub(crate) mod registered_slot_source_preservation_tests {
             &mut resources,
             directory.path().join("slot-source-unsupported-world"),
         );
-        let game = fixture.game_mut();
-        let path = game
-            .server
-            .world_root
-            .join("datapacks/parity/data/parity/slot_source/this.json");
-        std::fs::write(
-            path,
-            r#"{"type":"minecraft:slot_range","source":"this","slots":"weapon.mainhand"}"#,
-        )
-        .unwrap();
-        game.reload_datapacks(true, &[]).unwrap();
-        let before = game.block_entity_nbt([0, 100, 0]).unwrap();
-        let clock = game.lv.world.game_time;
-        count(game, 3);
-        let player_was_present = game.pl.player.is_some();
-        println!("absent executor: actual Player present={player_was_present}");
-        let mut commands = vec![
-            "item modify block 0 100 0 parity:this {type:\"minecraft:set_count\",count:1}"
-                .to_owned(),
-        ];
-        for mode in ["replace", "fill", "override"] {
-            commands.push(format!(
-                "item {mode} block 0 100 0 parity:this with diamond"
-            ));
-            commands.push(format!(
-                "item {mode} block 0 100 0 container.0 from block 0 100 0 parity:this"
-            ));
-        }
-        for command in commands {
-            let dispatcher = sunrise_command::vanilla::game_dispatcher();
-            assert!(
-                dispatcher
-                    .parse(&command, &game.ui.registries)
-                    .executable()
-                    .is_ok(),
-                "registered argument must be admitted: {command}"
-            );
-            assert!(
-                !game.run_command(&command),
-                "absent executor must not fall back to a Player: {command}"
-            );
-            assert_eq!(
-                game.block_entity_nbt([0, 100, 0]).as_ref(),
-                Some(&before),
-                "{command}"
-            );
-            assert_eq!(game.pl.player.is_some(), player_was_present);
-            assert_eq!(game.lv.world.game_time, clock);
-        }
+        let mut game = fixture.game_mut();
+        game.with_turn(|game, lp| {
+            let path = game
+                .server
+                .world_root
+                .join("datapacks/parity/data/parity/slot_source/this.json");
+            std::fs::write(
+                path,
+                r#"{"type":"minecraft:slot_range","source":"this","slots":"weapon.mainhand"}"#,
+            )
+            .unwrap();
+            game.reload_datapacks(lp, true, &[]).unwrap();
+            let before = game.block_entity_nbt(lp, [0, 100, 0]).unwrap();
+            let clock = lp.common.lv.world.game_time;
+            count(game, lp, 3);
+            let player_was_present = lp.common.pl.player.is_some();
+            println!("absent executor: actual Player present={player_was_present}");
+            let mut commands = vec![
+                "item modify block 0 100 0 parity:this {type:\"minecraft:set_count\",count:1}"
+                    .to_owned(),
+            ];
+            for mode in ["replace", "fill", "override"] {
+                commands.push(format!(
+                    "item {mode} block 0 100 0 parity:this with diamond"
+                ));
+                commands.push(format!(
+                    "item {mode} block 0 100 0 container.0 from block 0 100 0 parity:this"
+                ));
+            }
+            for command in commands {
+                let dispatcher = sunrise_command::vanilla::game_dispatcher();
+                assert!(
+                    dispatcher
+                        .parse(&command, &game.ui.registries)
+                        .executable()
+                        .is_ok(),
+                    "registered argument must be admitted: {command}"
+                );
+                assert!(
+                    !game.run_command(lp, &command),
+                    "absent executor must not fall back to a Player: {command}"
+                );
+                assert_eq!(
+                    game.block_entity_nbt(lp, [0, 100, 0]).as_ref(),
+                    Some(&before),
+                    "{command}"
+                );
+                assert_eq!(lp.common.pl.player.is_some(), player_was_present);
+                assert_eq!(lp.common.lv.world.game_time, clock);
+            }
+        })
     }
 
     pub(crate) fn scene<'a>(
@@ -321,8 +325,8 @@ pub(crate) mod registered_slot_source_preservation_tests {
         std::path::PathBuf,
     ) {
         let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(resources);
-        let game = fixture.game_mut();
-        game.build_registries();
+        let mut game = fixture.game_mut();
+        game.with_turn(|game, lp| {game.build_registries();
         game.set_allow_commands(true);
         assert!(!root.exists());
         let mut high = std::path::PathBuf::new();
@@ -335,10 +339,10 @@ pub(crate) mod registered_slot_source_preservation_tests {
             high = path;
         }
         game.server.world_root = root;
-        game.ensure_datapacks();
-        assert!(game.run_command("setblock 0 100 0 chest{Items:[{Slot:0b,id:\"stone\",count:5},{Slot:1b,id:\"dirt\",count:2},{Slot:3b,id:\"stone\",count:7}]}"));
-        assert!(game.run_command("scoreboard objectives add slotprobe dummy"));
-        (fixture, high)
+        game.ensure_datapacks(lp);
+        assert!(game.run_command(lp, "setblock 0 100 0 chest{Items:[{Slot:0b,id:\"stone\",count:5},{Slot:1b,id:\"dirt\",count:2},{Slot:3b,id:\"stone\",count:7}]}"));
+        assert!(game.run_command(lp, "scoreboard objectives add slotprobe dummy"));
+        (fixture, high)})
     }
 }
 

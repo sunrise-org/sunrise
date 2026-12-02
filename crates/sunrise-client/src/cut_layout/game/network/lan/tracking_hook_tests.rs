@@ -127,46 +127,51 @@ pub(crate) fn with_two_items(
     .into();
     mod_platform::testing::with_mods(mods, || {
         with_game(|game| {
-            let transport = Transport::capture(
-                Side::Server,
-                crate::raw_payloads::connection::record_overhead(&[]),
-            )
-            .unwrap();
-            transport.accept(&[]).unwrap();
-            transport.finish_configuration().unwrap();
-            open_to_lan(game);
-            game.lv
-                .world
-                .chunks
-                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            let mut readers = Vec::new();
-            for conn in [1, 2] {
-                let mut g = guest(conn);
-                g.loaded = true;
-                g.load_timeout = 0;
-                g.position = [8.5, 64.0, 2.5 + f64::from(conn)];
-                let (sender, out) = PlayerSender::payload_executor_test_sender(transport.clone());
-                g.sender = sender;
-                readers.push(out);
-                game.server.lan.as_mut().unwrap().hub.guests.push(g);
-            }
-            let mut items = [0; 2];
-            for (i, x) in [12.5, 4.5].into_iter().enumerate() {
-                game.spawn_item(
-                    ItemStack::new("minecraft:diamond", 1),
-                    [x, 64.0, 8.5],
-                    [0.0; 3],
-                    32767,
-                );
-                items[i] = game.lv.entities.dropped.last().unwrap().core.id;
-            }
-            let (a, b) = (&readers[0], &readers[1]);
-            run(
-                game,
-                &heard,
-                [&move || read(a()), &move || read(b())],
-                items,
-            )
+            game.with_turn(|game, lp| {
+                let transport = Transport::capture(
+                    Side::Server,
+                    crate::raw_payloads::connection::record_overhead(&[]),
+                )
+                .unwrap();
+                transport.accept(&[]).unwrap();
+                transport.finish_configuration().unwrap();
+                open_to_lan(game, lp);
+                lp.common
+                    .lv
+                    .world
+                    .chunks
+                    .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+                let mut readers = Vec::new();
+                for conn in [1, 2] {
+                    let mut g = guest(conn);
+                    g.loaded = true;
+                    g.load_timeout = 0;
+                    g.position = [8.5, 64.0, 2.5 + f64::from(conn)];
+                    let (sender, out) =
+                        PlayerSender::payload_executor_test_sender(transport.clone());
+                    g.sender = sender;
+                    readers.push(out);
+                    game.server.lan.as_mut().unwrap().hub.guests.push(g);
+                }
+                let mut items = [0; 2];
+                for (i, x) in [12.5, 4.5].into_iter().enumerate() {
+                    game.spawn_item(
+                        lp,
+                        ItemStack::new("minecraft:diamond", 1),
+                        [x, 64.0, 8.5],
+                        [0.0; 3],
+                        32767,
+                    );
+                    items[i] = lp.common.lv.entities.dropped.last().unwrap().core.id;
+                }
+                let (a, b) = (&readers[0], &readers[1]);
+                run(
+                    game,
+                    &heard,
+                    [&move || read(a()), &move || read(b())],
+                    items,
+                )
+            })
         })
     });
 }
@@ -175,6 +180,7 @@ pub(crate) fn with_two_items(
 /// and pairs the entities in them, over its first ticks.
 pub(crate) fn tick_until_heard(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     heard: &dyn Fn() -> Vec<Heard>,
 ) -> Vec<Heard> {
     for _ in 0..20 {
@@ -189,7 +195,7 @@ pub(crate) fn tick_until_heard(
             .update_all(|g| {
                 g.sent_chunks.insert((0, 0));
             });
-        game.tick_lan(false);
+        game.tick_lan(lp, false);
         let told = heard();
         if !told.is_empty() {
             return told;
@@ -235,78 +241,81 @@ pub(crate) fn sorted(mut v: Vec<Heard>) -> Vec<Heard> {
 #[ignore = "daily"]
 fn starts_and_stops_are_heard_at_their_packets() {
     with_two_items(|game, heard, [first, second], [far, near]| {
-        // `guest` gives connection `conn` the entity id `conn + 19`: the players track each other.
-        let (one, two) = (20, 21);
-        // Each guest starts tracking each item and the other player, all still in the level.
-        assert_eq!(
-            sorted(tick_until_heard(game, heard)),
-            [
-                Heard::Start(far, true),
-                Heard::Start(far, true),
-                Heard::Start(near, true),
-                Heard::Start(near, true),
-                Heard::Start(one, true),
-                Heard::Start(two, true),
-            ]
-        );
-        for (sent, other) in [(first(), two), (second(), one)] {
-            for entity in [far, near, other] {
-                // The mod's word follows the packets that add the entity, before the next
-                // entity's.
-                let added = at(&sent, &Sent::Add(entity));
-                let said = at(&sent, &Sent::Said(format!("start {entity}")));
-                assert!(
-                    said > added
-                        && sent[added + 1..said]
-                            .iter()
-                            .all(|s| matches!(s, Sent::Other(_) | Sent::End)),
-                    "{sent:?}"
-                );
+        game.with_turn(|game, lp| {
+            // `guest` gives connection `conn` the entity id `conn + 19`: the players track each other.
+            let (one, two) = (20, 21);
+            // Each guest starts tracking each item and the other player, all still in the level.
+            assert_eq!(
+                sorted(tick_until_heard(game, lp, heard)),
+                [
+                    Heard::Start(far, true),
+                    Heard::Start(far, true),
+                    Heard::Start(near, true),
+                    Heard::Start(near, true),
+                    Heard::Start(one, true),
+                    Heard::Start(two, true),
+                ]
+            );
+            for (sent, other) in [(first(), two), (second(), one)] {
+                for entity in [far, near, other] {
+                    // The mod's word follows the packets that add the entity, before the next
+                    // entity's.
+                    let added = at(&sent, &Sent::Add(entity));
+                    let said = at(&sent, &Sent::Said(format!("start {entity}")));
+                    assert!(
+                        said > added
+                            && sent[added + 1..said]
+                                .iter()
+                                .all(|s| matches!(s, Sent::Other(_) | Sent::End)),
+                        "{sent:?}"
+                    );
+                }
             }
-        }
 
-        // The first guest leaves everyone's range, and the near item leaves the level.
-        game.server
-            .lan
-            .as_mut()
-            .unwrap()
-            .hub
-            .guests
-            .update(0, |g| g.position = [4000.5, 64.0, 8.5]);
-        let index = game
-            .lv
-            .entities
-            .dropped
-            .iter()
-            .position(|d| d.core.id == near)
-            .unwrap();
-        let _ = game.lv.entities.dropped.remove(index);
-        assert_eq!(
-            sorted(tick_until_heard(game, heard)),
-            [
-                Heard::Stop(far),
-                Heard::Stop(near),
-                Heard::Stop(near),
-                Heard::Stop(one),
-                Heard::Stop(two),
-            ]
-        );
-        // Each player is sent one removal for what it stopped tracking, then the mod's words.
-        for (sent, gone) in [(first(), vec![far, near, two]), (second(), vec![near, one])] {
-            let (mut ids, words) = words_after_removal(&sent, near);
-            ids.sort();
-            assert_eq!(ids, gone);
-            let mut words: Vec<_> = words.into_iter().collect();
-            words.sort_by_key(|w| format!("{w:?}"));
-            let mut expected: Vec<_> = gone
+            // The first guest leaves everyone's range, and the near item leaves the level.
+            game.server
+                .lan
+                .as_mut()
+                .unwrap()
+                .hub
+                .guests
+                .update(0, |g| g.position = [4000.5, 64.0, 8.5]);
+            let index = lp
+                .common
+                .lv
+                .entities
+                .dropped
                 .iter()
-                .map(|id| Sent::Said(format!("stop {id}")))
-                .collect();
-            expected.sort_by_key(|w| format!("{w:?}"));
-            assert_eq!(words, expected.iter().collect::<Vec<_>>(), "{sent:?}");
-        }
-        // The second guest still tracks the far item: nothing about it.
-        assert!(!second().contains(&Sent::Said(format!("stop {far}"))));
+                .position(|d| d.core.id == near)
+                .unwrap();
+            let _ = lp.common.lv.entities.dropped.remove(index);
+            assert_eq!(
+                sorted(tick_until_heard(game, lp, heard)),
+                [
+                    Heard::Stop(far),
+                    Heard::Stop(near),
+                    Heard::Stop(near),
+                    Heard::Stop(one),
+                    Heard::Stop(two),
+                ]
+            );
+            // Each player is sent one removal for what it stopped tracking, then the mod's words.
+            for (sent, gone) in [(first(), vec![far, near, two]), (second(), vec![near, one])] {
+                let (mut ids, words) = words_after_removal(&sent, near);
+                ids.sort();
+                assert_eq!(ids, gone);
+                let mut words: Vec<_> = words.into_iter().collect();
+                words.sort_by_key(|w| format!("{w:?}"));
+                let mut expected: Vec<_> = gone
+                    .iter()
+                    .map(|id| Sent::Said(format!("stop {id}")))
+                    .collect();
+                expected.sort_by_key(|w| format!("{w:?}"));
+                assert_eq!(words, expected.iter().collect::<Vec<_>>(), "{sent:?}");
+            }
+            // The second guest still tracks the far item: nothing about it.
+            assert!(!second().contains(&Sent::Said(format!("stop {far}"))));
+        });
     });
 }
 
@@ -314,26 +323,29 @@ fn starts_and_stops_are_heard_at_their_packets() {
 #[ignore = "daily"]
 fn a_leaving_player_hears_its_stops_after_logging_out() {
     with_two_items(|game, heard, [first, _], [far, near]| {
-        let _ = (tick_until_heard(game, heard), first());
-        let mut host = game.server.lan.take().unwrap();
-        // The hub takes a leaving guest out of its list, and what it tracked stops
-        // (`Hub::remove_guest`, `PlayerList.remove`), before it reports the leave.
-        let mut gone = host.hub.guests.remove(0);
-        gone.tracker.clear();
-        game.server.lan = game.lan_process_events(
-            host,
-            [HostEvent::Left(Box::new(gone))],
-            &[],
-            [8.5, 64.0, 8.5],
-        );
-        let told = heard();
-        assert_eq!(told[0], Heard::LoggedOut, "{told:?}");
-        let mut stops: Vec<_> = told[1..].iter().collect();
-        stops.sort_by_key(|h| format!("{h:?}"));
-        // The other player (entity 21) is an entity it tracked too.
-        assert_eq!(
-            stops,
-            [&Heard::Stop(far), &Heard::Stop(near), &Heard::Stop(21)]
-        );
+        game.with_turn(|game, lp| {
+            let _ = (tick_until_heard(game, lp, heard), first());
+            let mut host = game.server.lan.take().unwrap();
+            // The hub takes a leaving guest out of its list, and what it tracked stops
+            // (`Hub::remove_guest`, `PlayerList.remove`), before it reports the leave.
+            let mut gone = host.hub.guests.remove(0);
+            gone.tracker.clear();
+            game.server.lan = game.lan_process_events(
+                lp,
+                host,
+                [HostEvent::Left(Box::new(gone))],
+                &[],
+                [8.5, 64.0, 8.5],
+            );
+            let told = heard();
+            assert_eq!(told[0], Heard::LoggedOut, "{told:?}");
+            let mut stops: Vec<_> = told[1..].iter().collect();
+            stops.sort_by_key(|h| format!("{h:?}"));
+            // The other player (entity 21) is an entity it tracked too.
+            assert_eq!(
+                stops,
+                [&Heard::Stop(far), &Heard::Stop(near), &Heard::Stop(21)]
+            );
+        });
     });
 }

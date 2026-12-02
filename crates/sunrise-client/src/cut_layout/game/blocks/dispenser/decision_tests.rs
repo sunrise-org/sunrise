@@ -42,44 +42,48 @@ fn crown_is_prepared_once_for_three_and_eight_dispenser_candidates() {
         sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
         mod_platform::testing::with_mods(mods, || {
             sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-                game.options.dedicated = Some(Vec::new());
-                game.lv
-                    .world
-                    .chunks
-                    .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-                let kind = game
-                    .res
-                    .mob_types()
-                    .get("minecraft:zombie")
-                    .unwrap()
-                    .clone();
-                let at = sunrise_core::geometry::Vec3::new(6.5, 64.0, 5.5);
-                for id in &ids {
-                    let mut mob = sunrise_sim::mobs::Mob::new(*id, kind.clone(), at, 0.0);
-                    mob.extra.pick_up_loot = true;
-                    game.lv.entities.mobs.push(mob);
-                }
-                let mut helmet = ItemStack::new("minecraft:iron_helmet", 3);
-                helmet.set_crafting_enchantments(vec![("minecraft:protection".into(), 4)]);
-                helmet.data_mut().custom_name =
-                    Some(sunrise_core::nbt::Tag::String("Crown".into()));
-                sunrise_gameplay_common::game::equip_answers::take_equip_conversions();
-                assert!(game.dispense_equipment((5, 64, 5), Direction::East, &mut helmet));
-                assert_eq!(helmet.count, 2);
-                assert_eq!(*asked.lock().unwrap(), ids);
-                assert_eq!(
-                    sunrise_gameplay_common::game::equip_answers::take_equip_conversions(),
-                    1
-                );
-                for mob in game
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .filter(|mob| ids.contains(&mob.core.id))
-                {
-                    assert_eq!(mob_slot_item(mob, Slot::Head).is_some(), mob.core.id == 23);
-                }
+                game.with_turn(|game, lp| {
+                    game.options.dedicated = Some(Vec::new());
+                    lp.common
+                        .lv
+                        .world
+                        .chunks
+                        .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
+                    let kind = game
+                        .res
+                        .mob_types()
+                        .get("minecraft:zombie")
+                        .unwrap()
+                        .clone();
+                    let at = sunrise_core::geometry::Vec3::new(6.5, 64.0, 5.5);
+                    for id in &ids {
+                        let mut mob = sunrise_sim::mobs::Mob::new(*id, kind.clone(), at, 0.0);
+                        mob.extra.pick_up_loot = true;
+                        lp.common.lv.entities.mobs.push(mob);
+                    }
+                    let mut helmet = ItemStack::new("minecraft:iron_helmet", 3);
+                    helmet.set_crafting_enchantments(vec![("minecraft:protection".into(), 4)]);
+                    helmet.data_mut().custom_name =
+                        Some(sunrise_core::nbt::Tag::String("Crown".into()));
+                    sunrise_gameplay_common::game::equip_answers::take_equip_conversions();
+                    assert!(game.dispense_equipment(lp, (5, 64, 5), Direction::East, &mut helmet));
+                    assert_eq!(helmet.count, 2);
+                    assert_eq!(*asked.lock().unwrap(), ids);
+                    assert_eq!(
+                        sunrise_gameplay_common::game::equip_answers::take_equip_conversions(),
+                        1
+                    );
+                    for mob in lp
+                        .common
+                        .lv
+                        .entities
+                        .mobs
+                        .iter()
+                        .filter(|mob| ids.contains(&mob.core.id))
+                    {
+                        assert_eq!(mob_slot_item(mob, Slot::Head).is_some(), mob.core.id == 23);
+                    }
+                })
             });
         });
     }

@@ -18,47 +18,52 @@ static VALUE: AttachmentType<i32> = AttachmentType {
 #[ignore = "daily"]
 fn statue_conversion_keeps_the_owner_until_physical_discard() {
     super::super::native_entity_refs::tests::with_game(|game| {
-        game.lv
-            .world
-            .chunks
-            .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-        let kind = game
-            .res
-            .mob_types()
-            .get("minecraft:copper_golem")
-            .unwrap()
-            .clone();
-        game.lv
-            .entities
-            .mobs
-            .push(Mob::new(71, kind, Vec3::new(0.5, 70.0, 0.5), 0.0));
-        let index = Arc::new(Mutex::new(AttachmentIndex::default()));
-        let holder = mod_api::EntityRef::new(game.native_lifecycle.epoch().unwrap(), 71);
-        let mut values = Attachments::default();
-        VALUE.set(&mut values, Holder::Entity(71), 10).unwrap();
-        let original = game.lv.entities.mobs.update(0, |mob| {
-            mob.attachment_lifetime().bind(&mut values, &index, holder);
-            mob.attachment_lifetime().registration().unwrap()
+        game.with_turn(|game, lp| {
+            lp.common
+                .lv
+                .world
+                .chunks
+                .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
+            let kind = game
+                .res
+                .mob_types()
+                .get("minecraft:copper_golem")
+                .unwrap()
+                .clone();
+            lp.common
+                .lv
+                .entities
+                .mobs
+                .push(Mob::new(71, kind, Vec3::new(0.5, 70.0, 0.5), 0.0));
+            let index = Arc::new(Mutex::new(AttachmentIndex::default()));
+            let holder = mod_api::EntityRef::new(game.native_lifecycle.epoch().unwrap(), 71);
+            let mut values = Attachments::default();
+            VALUE.set(&mut values, Holder::Entity(71), 10).unwrap();
+            let original = lp.common.lv.entities.mobs.update(0, |mob| {
+                mob.attachment_lifetime().bind(&mut values, &index, holder);
+                mob.attachment_lifetime().registration().unwrap()
+            });
+            let key = ("test".into(), "golem_lifetime".into());
+            let before = index.lock().unwrap().snapshot(&key);
+            assert_eq!(before.len(), 1);
+            game.golem_become_statue(lp, 71);
+            assert!(lp.common.lv.entities.mobs[0].removed);
+            let current = lp
+                .common
+                .lv
+                .entities
+                .mobs
+                .update(0, |mob| mob.attachment_lifetime().registration().unwrap());
+            assert!(original.same_registration(&current));
+            assert_eq!(index.lock().unwrap().snapshot(&key).len(), 1);
+            VALUE.set(&mut values, Holder::Entity(71), 20).unwrap();
+            let after = index.lock().unwrap().snapshot(&key);
+            assert_eq!(after.len(), 1);
+            assert_eq!(after[0].entry.read(&VALUE), Ok(&20));
+            lp.common.lv.entities.mobs.retain(|mob| !mob.removed);
+            assert!(index.lock().unwrap().snapshot(&key).is_empty());
+            assert_eq!(before[0].entry.read(&VALUE), Ok(&10));
+            assert_eq!(after[0].entry.read(&VALUE), Ok(&20));
         });
-        let key = ("test".into(), "golem_lifetime".into());
-        let before = index.lock().unwrap().snapshot(&key);
-        assert_eq!(before.len(), 1);
-        game.golem_become_statue(71);
-        assert!(game.lv.entities.mobs[0].removed);
-        let current = game
-            .lv
-            .entities
-            .mobs
-            .update(0, |mob| mob.attachment_lifetime().registration().unwrap());
-        assert!(original.same_registration(&current));
-        assert_eq!(index.lock().unwrap().snapshot(&key).len(), 1);
-        VALUE.set(&mut values, Holder::Entity(71), 20).unwrap();
-        let after = index.lock().unwrap().snapshot(&key);
-        assert_eq!(after.len(), 1);
-        assert_eq!(after[0].entry.read(&VALUE), Ok(&20));
-        game.lv.entities.mobs.retain(|mob| !mob.removed);
-        assert!(index.lock().unwrap().snapshot(&key).is_empty());
-        assert_eq!(before[0].entry.read(&VALUE), Ok(&10));
-        assert_eq!(after[0].entry.read(&VALUE), Ok(&20));
     });
 }

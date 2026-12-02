@@ -18,72 +18,109 @@ mod tests {
         use sunrise_sim::motion::PlayerMotion;
         mod_platform::testing::with_mods(Default::default(), || {
             with_client_game(|game| {
-                let _server = logged_client(game);
-                game.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
-                let local = game.local_player().unwrap().entity();
-                let health = |game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
-                              health: f32| {
-                    game.handle_packet(C::SetHealth(play::SetHealth {
-                        health,
-                        food: 20,
-                        saturation: 5.0,
-                    }))
-                    .unwrap();
-                };
-                // The first health after joining sets it without a flash.
-                health(game, 20.0);
-                let host = &*game as &dyn mod_api::ClientHost;
-                assert_eq!(local.damage_cooldown_time(host), Some(0));
-                health(game, 15.0);
-                let host = &*game as &dyn mod_api::ClientHost;
-                assert_eq!(local.damage_cooldown_time(host), Some(20));
-                health(game, 18.0);
-                let host = &*game as &dyn mod_api::ClientHost;
-                assert_eq!(local.damage_cooldown_time(host), Some(10));
-                game.pl.player.as_mut().unwrap().health.invulnerable_time = 6;
-                let host = &*game as &dyn mod_api::ClientHost;
-                assert_eq!(local.invulnerable_time(host), Some(6));
+                game.with_here(|game, lp| {
+                    let _server = logged_client(game, lp);
+                    lp.common.pl.player =
+                        Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+                    let local = game.local_player().unwrap().entity();
+                    let health = |game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
+                                  lp: &mut sunrise_client_gameplay::game::ClientTurn,
+                                  health: f32| {
+                        game.handle_packet(
+                            lp,
+                            C::SetHealth(play::SetHealth {
+                                health,
+                                food: 20,
+                                saturation: 5.0,
+                            }),
+                        )
+                        .unwrap();
+                    };
+                    // The first health after joining sets it without a flash.
+                    health(game, lp, 20.0);
+                    let host = &sunrise_client_gameplay::game::client_side::ClientAtRef {
+                        g: &*game,
+                        lp: &*lp,
+                    } as &dyn mod_api::ClientHost;
+                    assert_eq!(local.damage_cooldown_time(host), Some(0));
+                    health(game, lp, 15.0);
+                    let host = &sunrise_client_gameplay::game::client_side::ClientAtRef {
+                        g: &*game,
+                        lp: &*lp,
+                    } as &dyn mod_api::ClientHost;
+                    assert_eq!(local.damage_cooldown_time(host), Some(20));
+                    health(game, lp, 18.0);
+                    let host = &sunrise_client_gameplay::game::client_side::ClientAtRef {
+                        g: &*game,
+                        lp: &*lp,
+                    } as &dyn mod_api::ClientHost;
+                    assert_eq!(local.damage_cooldown_time(host), Some(10));
+                    lp.common
+                        .pl
+                        .player
+                        .as_mut()
+                        .unwrap()
+                        .health
+                        .invulnerable_time = 6;
+                    let host = &sunrise_client_gameplay::game::client_side::ClientAtRef {
+                        g: &*game,
+                        lp: &*lp,
+                    } as &dyn mod_api::ClientHost;
+                    assert_eq!(local.invulnerable_time(host), Some(6));
 
-                let zombie = game
-                    .client
-                    .remote
-                    .as_ref()
-                    .unwrap()
-                    .builtin
-                    .get("minecraft:entity_type")
-                    .unwrap()
-                    .id("minecraft:zombie")
+                    let zombie = game
+                        .client
+                        .remote
+                        .as_ref()
+                        .unwrap()
+                        .builtin
+                        .get("minecraft:entity_type")
+                        .unwrap()
+                        .id("minecraft:zombie")
+                        .unwrap();
+                    game.handle_packet(
+                        lp,
+                        C::AddEntity(play::AddEntity {
+                            id: 302,
+                            uuid: 0x5694_0002,
+                            kind: zombie,
+                            position: [2.5, 64.0, 2.5],
+                            velocity: [0.0; 3],
+                            pitch: 0,
+                            yaw: 0,
+                            head_yaw: 0,
+                            data: 0,
+                        }),
+                    )
                     .unwrap();
-                game.handle_packet(C::AddEntity(play::AddEntity {
-                    id: 302,
-                    uuid: 0x5694_0002,
-                    kind: zombie,
-                    position: [2.5, 64.0, 2.5],
-                    velocity: [0.0; 3],
-                    pitch: 0,
-                    yaw: 0,
-                    head_yaw: 0,
-                    data: 0,
-                }))
-                .unwrap();
-                let zombie = game.entity(302).expect("the tracked zombie");
-                let host = &*game as &dyn mod_api::ClientHost;
-                assert_eq!(zombie.damage_cooldown_time(host), Some(0));
-                assert_eq!(zombie.invulnerable_time(host), Some(0));
-                game.handle_packet(C::DamageEvent(play::DamageEvent {
-                    id: 302,
-                    source_type: 0,
-                    cause: None,
-                    direct: None,
-                    position: None,
-                }))
-                .unwrap();
-                let host = &*game as &dyn mod_api::ClientHost;
-                assert_eq!(zombie.damage_cooldown_time(host), Some(20));
+                    let zombie = game.entity(lp, 302).expect("the tracked zombie");
+                    let host = &sunrise_client_gameplay::game::client_side::ClientAtRef {
+                        g: &*game,
+                        lp: &*lp,
+                    } as &dyn mod_api::ClientHost;
+                    assert_eq!(zombie.damage_cooldown_time(host), Some(0));
+                    assert_eq!(zombie.invulnerable_time(host), Some(0));
+                    game.handle_packet(
+                        lp,
+                        C::DamageEvent(play::DamageEvent {
+                            id: 302,
+                            source_type: 0,
+                            cause: None,
+                            direct: None,
+                            position: None,
+                        }),
+                    )
+                    .unwrap();
+                    let host = &sunrise_client_gameplay::game::client_side::ClientAtRef {
+                        g: &*game,
+                        lp: &*lp,
+                    } as &dyn mod_api::ClientHost;
+                    assert_eq!(zombie.damage_cooldown_time(host), Some(20));
 
-                let untracked = EntityRef::new(local.epoch(), 99);
-                assert_eq!(untracked.damage_cooldown_time(host), None);
-                assert_eq!(untracked.invulnerable_time(host), None);
+                    let untracked = EntityRef::new(local.epoch(), 99);
+                    assert_eq!(untracked.damage_cooldown_time(host), None);
+                    assert_eq!(untracked.invulnerable_time(host), None);
+                });
             });
         });
     }
@@ -137,67 +174,89 @@ mod tests {
         };
         let _publication = sunrise_sim::datapack_net::isolate_server_publication();
         with_resident_game(|game| {
-            let root = game.options.resources.clone();
-            // Use the package's passive-data reader and the world-open path, not
-            // an entry injected into the damage catalog the hurt call reads.
-            let resources = resolved_resources(
-                &root,
-                root.clone(),
-                scratch.path(),
-                &[content],
-                scratch.path().to_owned(),
-            )
-            .unwrap();
-            let stack = sunrise_gameplay::game::functions::pack_stack(
-                scratch.path(),
-                &root,
-                resources.data(),
-                resources.data_changes(),
-                false,
-                &[],
-                &[],
-            );
-            let staged = game.stage_world_tables(&stack, false, &root).unwrap();
-            game.open_world_tables(staged).unwrap();
-            // Entities are found in resident columns only (`Visibility.isAccessible`).
-            game.lv.world.chunks.insert(
-                (0, 0),
-                std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
-            );
+            game.with_turn(|game, lp| {
+                let root = game.options.resources.clone();
+                // Use the package's passive-data reader and the world-open path, not
+                // an entry injected into the damage catalog the hurt call reads.
+                let resources = resolved_resources(
+                    &root,
+                    root.clone(),
+                    scratch.path(),
+                    &[content],
+                    scratch.path().to_owned(),
+                )
+                .unwrap();
+                let stack = sunrise_gameplay::game::functions::pack_stack(
+                    scratch.path(),
+                    &root,
+                    resources.data(),
+                    resources.data_changes(),
+                    false,
+                    &[],
+                    &[],
+                );
+                let staged = game.stage_world_tables(lp, &stack, false, &root).unwrap();
+                game.open_world_tables(lp, staged).unwrap();
+                // Entities are found in resident columns only (`Visibility.isAccessible`).
+                lp.common.lv.world.chunks.insert(
+                    (0, 0),
+                    std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
+                );
 
-            let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-            game.lv
-                .entities
-                .mobs
-                .push(Mob::new(300001, pig.clone(), Vec3::ZERO, 0.0));
-            game.lv
-                .entities
-                .mobs
-                .push(Mob::new(300002, pig, Vec3::ZERO, 0.0));
-            let victim = game.entity(300001).unwrap();
-            let control = game.entity(300002).unwrap();
-            assert_eq!(
-                victim.hurt(game, "testmod:matter_cannon", 2.0, None, None),
-                Some(true)
-            );
-            assert_eq!(game.lv.entities.mobs[0].health, 8.0);
-            assert_eq!(
-                control.hurt(game, "minecraft:player_attack", 2.0, None, None),
-                Some(true)
-            );
-            assert_eq!(game.lv.entities.mobs[1].health, 8.0);
+                let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
+                lp.common
+                    .lv
+                    .entities
+                    .mobs
+                    .push(Mob::new(300001, pig.clone(), Vec3::ZERO, 0.0));
+                lp.common
+                    .lv
+                    .entities
+                    .mobs
+                    .push(Mob::new(300002, pig, Vec3::ZERO, 0.0));
+                let victim = game.entity(lp, 300001).unwrap();
+                let control = game.entity(lp, 300002).unwrap();
+                assert_eq!(
+                    victim.hurt(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        "testmod:matter_cannon",
+                        2.0,
+                        None,
+                        None
+                    ),
+                    Some(true)
+                );
+                assert_eq!(lp.common.lv.entities.mobs[0].health, 8.0);
+                assert_eq!(
+                    control.hurt(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        "minecraft:player_attack",
+                        2.0,
+                        None,
+                        None
+                    ),
+                    Some(true)
+                );
+                assert_eq!(lp.common.lv.entities.mobs[1].health, 8.0);
 
-            // A stronger hit lands even inside the first hit's cooldown.
-            assert_eq!(
-                victim.hurt(game, "testmod:matter_cannon", 10.0, None, None),
-                Some(true)
-            );
-            let dead = game.lv.entities.mobs.remove(0);
-            assert_eq!(dead.health, 0.0);
-            assert_eq!(
-                game.mob_death_message(&dead, None).component()["translate"],
-                "death.attack.testmod.matter_cannon"
-            );
+                // A stronger hit lands even inside the first hit's cooldown.
+                assert_eq!(
+                    victim.hurt(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        "testmod:matter_cannon",
+                        10.0,
+                        None,
+                        None
+                    ),
+                    Some(true)
+                );
+                let dead = lp.common.lv.entities.mobs.remove(0);
+                assert_eq!(dead.health, 0.0);
+                assert_eq!(
+                    game.mob_death_message(lp, &dead, None).component()["translate"],
+                    "death.attack.testmod.matter_cannon"
+                );
+            });
         });
     }
 
@@ -205,17 +264,26 @@ mod tests {
     #[ignore = "daily"]
     fn review_unknown_damage_type_is_refused() {
         with_resident_game(|game| {
-            let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-            game.lv
-                .entities
-                .mobs
-                .push(Mob::new(300001, pig, Vec3::ZERO, 0.0));
-            let victim = game.entity(300001).unwrap();
-            assert_eq!(
-                victim.hurt(game, "missing:unknown", 5.0, None, None),
-                Some(false)
-            );
-            assert_eq!(game.lv.entities.mobs[0].health, 10.0);
+            game.with_turn(|game, lp| {
+                let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
+                lp.common
+                    .lv
+                    .entities
+                    .mobs
+                    .push(Mob::new(300001, pig, Vec3::ZERO, 0.0));
+                let victim = game.entity(lp, 300001).unwrap();
+                assert_eq!(
+                    victim.hurt(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        "missing:unknown",
+                        5.0,
+                        None,
+                        None
+                    ),
+                    Some(false)
+                );
+                assert_eq!(lp.common.lv.entities.mobs[0].health, 10.0);
+            });
         });
     }
 
@@ -223,16 +291,22 @@ mod tests {
     #[ignore = "daily"]
     fn review_fire_immune_query() {
         with_resident_game(|game| {
-            let blaze = game.res.mob_types().get("minecraft:blaze").unwrap().clone();
-            game.lv
-                .entities
-                .mobs
-                .push(Mob::new(300001, blaze, Vec3::ZERO, 0.0));
-            let victim = game.entity(300001).unwrap();
-            assert_eq!(
-                victim.invulnerable_to_damage(game, "minecraft:in_fire"),
-                Some(true)
-            );
+            game.with_turn(|game, lp| {
+                let blaze = game.res.mob_types().get("minecraft:blaze").unwrap().clone();
+                lp.common
+                    .lv
+                    .entities
+                    .mobs
+                    .push(Mob::new(300001, blaze, Vec3::ZERO, 0.0));
+                let victim = game.entity(lp, 300001).unwrap();
+                assert_eq!(
+                    victim.invulnerable_to_damage(
+                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                        "minecraft:in_fire"
+                    ),
+                    Some(true)
+                );
+            });
         });
     }
 
@@ -263,37 +337,55 @@ mod tests {
         .into();
         mod_platform::testing::with_mods(mods, || {
             with_resident_game(|game| {
-                let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                for id in 300001..=300003 {
-                    game.lv
-                        .entities
-                        .mobs
-                        .push(Mob::new(id, pig.clone(), Vec3::ZERO, 0.0));
-                }
-                let victim = game.entity(300001).unwrap();
-                let direct = game.entity(300002).unwrap();
-                let causing = game.entity(300003).unwrap();
-                for damage_type in [
-                    "minecraft:arrow",
-                    "minecraft:mob_attack",
-                    "minecraft:generic",
-                ] {
-                    assert!(game.entity_set_damage_cooldown_time(victim, 0));
+                game.with_turn(|game, lp| {
+                    let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
+                    for id in 300001..=300003 {
+                        lp.common
+                            .lv
+                            .entities
+                            .mobs
+                            .push(Mob::new(id, pig.clone(), Vec3::ZERO, 0.0));
+                    }
+                    let victim = game.entity(lp, 300001).unwrap();
+                    let direct = game.entity(lp, 300002).unwrap();
+                    let causing = game.entity(lp, 300003).unwrap();
+                    for damage_type in [
+                        "minecraft:arrow",
+                        "minecraft:mob_attack",
+                        "minecraft:generic",
+                    ] {
+                        assert!(game.entity_set_damage_cooldown_time(lp, victim, 0));
+                        assert_eq!(
+                            victim.hurt(
+                                &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                                damage_type,
+                                1.0,
+                                Some(direct),
+                                Some(causing)
+                            ),
+                            Some(true)
+                        );
+                    }
+                    let mut player =
+                        sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::ZERO);
+                    player.entity_id = 7;
+                    lp.common.pl.player = Some(Box::new(player));
+                    sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(
+                        game, lp, 7, 1,
+                    );
+                    game.set_game_mode(lp, sunrise_command::args::GameMode::Survival);
+                    let victim = game.entity(lp, 7).unwrap();
                     assert_eq!(
-                        victim.hurt(game, damage_type, 1.0, Some(direct), Some(causing)),
+                        victim.hurt(
+                            &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                            "minecraft:arrow",
+                            1.0,
+                            Some(direct),
+                            Some(causing)
+                        ),
                         Some(true)
                     );
-                }
-                let mut player = sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::ZERO);
-                player.entity_id = 7;
-                game.pl.player = Some(Box::new(player));
-                sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 7, 1);
-                game.set_game_mode(sunrise_command::args::GameMode::Survival);
-                let victim = game.entity(7).unwrap();
-                assert_eq!(
-                    victim.hurt(game, "minecraft:arrow", 1.0, Some(direct), Some(causing)),
-                    Some(true)
-                );
+                });
             })
         });
         assert_eq!(*heard.lock().unwrap(), vec![(300002, 300003); 4]);
@@ -327,22 +419,31 @@ mod tests {
         .into();
         mod_platform::testing::with_mods(mods, || {
             with_resident_game(|game| {
-                let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                game.lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(300001, pig, Vec3::ZERO, 0.0));
-                let victim = game.entity(300001).unwrap();
-                assert_eq!(
-                    victim.hurt(game, "minecraft:dragon_breath", 10.0, None, None),
-                    Some(true)
-                );
-                let dead = game.lv.entities.mobs.remove(0);
-                assert_eq!(dead.health, 0.0);
-                assert_eq!(
-                    game.mob_death_message(&dead, None).component()["translate"],
-                    "death.attack.dragonBreath"
-                );
+                game.with_turn(|game, lp| {
+                    let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
+                    lp.common
+                        .lv
+                        .entities
+                        .mobs
+                        .push(Mob::new(300001, pig, Vec3::ZERO, 0.0));
+                    let victim = game.entity(lp, 300001).unwrap();
+                    assert_eq!(
+                        victim.hurt(
+                            &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                            "minecraft:dragon_breath",
+                            10.0,
+                            None,
+                            None
+                        ),
+                        Some(true)
+                    );
+                    let dead = lp.common.lv.entities.mobs.remove(0);
+                    assert_eq!(dead.health, 0.0);
+                    assert_eq!(
+                        game.mob_death_message(lp, &dead, None).component()["translate"],
+                        "death.attack.dragonBreath"
+                    );
+                });
             });
         });
         assert_eq!(
@@ -362,61 +463,116 @@ mod tests {
         .into();
         mod_platform::testing::with_mods(mods, || {
             with_resident_game(|game| {
-                let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                game.lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(300001, pig, Vec3::ZERO, 0.0));
-                let victim = game.entity(300001).unwrap();
-                // An accepted hit: taken, the health drops, the damage hooks
-                // the engine's own path fires are the ones that fire.
-                assert_eq!(
-                    victim.hurt(game, "minecraft:generic", 5.0, None, None),
-                    Some(true)
-                );
-                assert_eq!(
-                    game.lv.entities.mobs[0].health, 5.0,
-                    "the pig took it (10 max health, no armor)"
-                );
-                // The cooldown: a weaker hit inside the window is refused
-                // (`LivingEntity.hurtServer`'s `damageCooldownTime` rule).
-                assert_eq!(
-                    victim.hurt(game, "minecraft:generic", 1.0, None, None),
-                    Some(false)
-                );
-                assert_eq!(game.lv.entities.mobs[0].health, 5.0, "the window held");
-                // The flag refuses all but what bypasses it, and the query
-                // answers the same decision the hit ran.
-                assert!(game.entity_set_invulnerable(victim, true));
-                assert_eq!(
-                    victim.hurt(game, "minecraft:generic", 5.0, None, None),
-                    Some(false)
-                );
-                assert_eq!(
-                    victim.invulnerable_to_damage(game, "minecraft:generic"),
-                    Some(true)
-                );
-                assert_eq!(
-                    victim.invulnerable_to_damage(game, "minecraft:out_of_world"),
-                    Some(false),
-                    "out of world bypasses the flag"
-                );
-                assert_eq!(
-                    victim.hurt(game, "minecraft:out_of_world", 100.0, None, None),
-                    Some(true),
-                    "and so does the hit"
-                );
-                assert!(game.lv.entities.mobs[0].health <= 0.0);
-                // The piercing query follows the flag.
-                assert_eq!(victim.invulnerable_to_piercing_weapon(game), Some(true));
-                // A stale handle reads None and hurts nothing.
-                let stale = EntityRef::new(WorldEpoch::new(victim.epoch().get() + 1), 300001);
-                assert_eq!(stale.hurt(game, "minecraft:generic", 5.0, None, None), None);
-                assert_eq!(
-                    stale.invulnerable_to_damage(game, "minecraft:generic"),
-                    None
-                );
-                assert_eq!(stale.invulnerable_to_piercing_weapon(game), None);
+                game.with_turn(|game, lp| {
+                    let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
+                    lp.common
+                        .lv
+                        .entities
+                        .mobs
+                        .push(Mob::new(300001, pig, Vec3::ZERO, 0.0));
+                    let victim = game.entity(lp, 300001).unwrap();
+                    // An accepted hit: taken, the health drops, the damage hooks
+                    // the engine's own path fires are the ones that fire.
+                    assert_eq!(
+                        victim.hurt(
+                            &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                            "minecraft:generic",
+                            5.0,
+                            None,
+                            None
+                        ),
+                        Some(true)
+                    );
+                    assert_eq!(
+                        lp.common.lv.entities.mobs[0].health, 5.0,
+                        "the pig took it (10 max health, no armor)"
+                    );
+                    // The cooldown: a weaker hit inside the window is refused
+                    // (`LivingEntity.hurtServer`'s `damageCooldownTime` rule).
+                    assert_eq!(
+                        victim.hurt(
+                            &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                            "minecraft:generic",
+                            1.0,
+                            None,
+                            None
+                        ),
+                        Some(false)
+                    );
+                    assert_eq!(lp.common.lv.entities.mobs[0].health, 5.0, "the window held");
+                    // The flag refuses all but what bypasses it, and the query
+                    // answers the same decision the hit ran.
+                    assert!(game.entity_set_invulnerable(lp, victim, true));
+                    assert_eq!(
+                        victim.hurt(
+                            &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                            "minecraft:generic",
+                            5.0,
+                            None,
+                            None
+                        ),
+                        Some(false)
+                    );
+                    assert_eq!(
+                        victim.invulnerable_to_damage(
+                            &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                            "minecraft:generic"
+                        ),
+                        Some(true)
+                    );
+                    assert_eq!(
+                        victim.invulnerable_to_damage(
+                            &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                            "minecraft:out_of_world"
+                        ),
+                        Some(false),
+                        "out of world bypasses the flag"
+                    );
+                    assert_eq!(
+                        victim.hurt(
+                            &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                            "minecraft:out_of_world",
+                            100.0,
+                            None,
+                            None
+                        ),
+                        Some(true),
+                        "and so does the hit"
+                    );
+                    assert!(lp.common.lv.entities.mobs[0].health <= 0.0);
+                    // The piercing query follows the flag.
+                    assert_eq!(
+                        victim.invulnerable_to_piercing_weapon(
+                            &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }
+                        ),
+                        Some(true)
+                    );
+                    // A stale handle reads None and hurts nothing.
+                    let stale = EntityRef::new(WorldEpoch::new(victim.epoch().get() + 1), 300001);
+                    assert_eq!(
+                        stale.hurt(
+                            &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                            "minecraft:generic",
+                            5.0,
+                            None,
+                            None
+                        ),
+                        None
+                    );
+                    assert_eq!(
+                        stale.invulnerable_to_damage(
+                            &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                            "minecraft:generic"
+                        ),
+                        None
+                    );
+                    assert_eq!(
+                        stale.invulnerable_to_piercing_weapon(
+                            &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }
+                        ),
+                        None
+                    );
+                });
             });
         });
         // Every hit that entered the engine's pipeline fired its incoming
@@ -437,28 +593,49 @@ mod tests {
     #[ignore = "daily"]
     fn teams_allow_damage_without_a_team() {
         with_resident_game(|game| {
-            let zombie = game
-                .res
-                .mob_types()
-                .get("minecraft:zombie")
-                .unwrap()
-                .clone();
-            game.lv
-                .entities
-                .mobs
-                .push(Mob::new(300001, zombie.clone(), Vec3::ZERO, 0.0));
-            game.lv
-                .entities
-                .mobs
-                .push(Mob::new(300002, zombie, Vec3::ZERO, 0.0));
-            let a = game.entity(300001).unwrap();
-            let b = game.entity(300002).unwrap();
-            // No team on either side: damage is allowed, and a mob without
-            // the flag answers the piercing query false.
-            assert_eq!(a.entities_team_damage_allowed(game, b), Some(true));
-            assert_eq!(a.invulnerable_to_piercing_weapon(game), Some(false));
-            let stale = EntityRef::new(WorldEpoch::new(a.epoch().get() + 1), 300001);
-            assert_eq!(stale.entities_team_damage_allowed(game, b), None);
+            game.with_turn(|game, lp| {
+                let zombie = game
+                    .res
+                    .mob_types()
+                    .get("minecraft:zombie")
+                    .unwrap()
+                    .clone();
+                lp.common
+                    .lv
+                    .entities
+                    .mobs
+                    .push(Mob::new(300001, zombie.clone(), Vec3::ZERO, 0.0));
+                lp.common
+                    .lv
+                    .entities
+                    .mobs
+                    .push(Mob::new(300002, zombie, Vec3::ZERO, 0.0));
+                let a = game.entity(lp, 300001).unwrap();
+                let b = game.entity(lp, 300002).unwrap();
+                // No team on either side: damage is allowed, and a mob without
+                // the flag answers the piercing query false.
+                assert_eq!(
+                    a.entities_team_damage_allowed(
+                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                        b
+                    ),
+                    Some(true)
+                );
+                assert_eq!(
+                    a.invulnerable_to_piercing_weapon(
+                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }
+                    ),
+                    Some(false)
+                );
+                let stale = EntityRef::new(WorldEpoch::new(a.epoch().get() + 1), 300001);
+                assert_eq!(
+                    stale.entities_team_damage_allowed(
+                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                        b
+                    ),
+                    None
+                );
+            });
         });
     }
 
@@ -466,31 +643,34 @@ mod tests {
     #[ignore = "daily"]
     fn a_mob_keeps_its_flag_and_damage_cooldown() {
         with_resident_game(|game| {
-            let zombie = game
-                .res
-                .mob_types()
-                .get("minecraft:zombie")
-                .unwrap()
-                .clone();
-            game.lv
-                .entities
-                .mobs
-                .push(Mob::new(12, zombie, Vec3::ZERO, 0.0));
-            let mob = game.entity(12).unwrap();
-            assert_eq!(game.entity_permanently_invulnerable(mob), Some(false));
-            assert!(game.entity_set_invulnerable(mob, true));
-            assert_eq!(game.entity_permanently_invulnerable(mob), Some(true));
-            assert!(game.lv.entities.mobs[0].invulnerable_flag);
-            assert_eq!(game.entity_damage_cooldown_time(mob), Some(0));
-            assert!(game.entity_set_damage_cooldown_time(mob, 20));
-            assert_eq!(game.lv.entities.mobs[0].invulnerable, 20);
-            assert_eq!(game.entity_damage_cooldown_time(mob), Some(20));
-            let stale = EntityRef::new(WorldEpoch::new(mob.epoch().get() + 1), 12);
-            assert_eq!(game.entity_permanently_invulnerable(stale), None);
-            assert!(!game.entity_set_invulnerable(stale, false));
-            assert_eq!(game.entity_damage_cooldown_time(stale), None);
-            assert!(!game.entity_set_damage_cooldown_time(stale, 0));
-            assert!(game.lv.entities.mobs[0].invulnerable_flag);
+            game.with_turn(|game, lp| {
+                let zombie = game
+                    .res
+                    .mob_types()
+                    .get("minecraft:zombie")
+                    .unwrap()
+                    .clone();
+                lp.common
+                    .lv
+                    .entities
+                    .mobs
+                    .push(Mob::new(12, zombie, Vec3::ZERO, 0.0));
+                let mob = game.entity(lp, 12).unwrap();
+                assert_eq!(game.entity_permanently_invulnerable(lp, mob), Some(false));
+                assert!(game.entity_set_invulnerable(lp, mob, true));
+                assert_eq!(game.entity_permanently_invulnerable(lp, mob), Some(true));
+                assert!(lp.common.lv.entities.mobs[0].invulnerable_flag);
+                assert_eq!(game.entity_damage_cooldown_time(lp, mob), Some(0));
+                assert!(game.entity_set_damage_cooldown_time(lp, mob, 20));
+                assert_eq!(lp.common.lv.entities.mobs[0].invulnerable, 20);
+                assert_eq!(game.entity_damage_cooldown_time(lp, mob), Some(20));
+                let stale = EntityRef::new(WorldEpoch::new(mob.epoch().get() + 1), 12);
+                assert_eq!(game.entity_permanently_invulnerable(lp, stale), None);
+                assert!(!game.entity_set_invulnerable(lp, stale, false));
+                assert_eq!(game.entity_damage_cooldown_time(lp, stale), None);
+                assert!(!game.entity_set_damage_cooldown_time(lp, stale, 0));
+                assert!(lp.common.lv.entities.mobs[0].invulnerable_flag);
+            });
         });
     }
 
@@ -501,56 +681,68 @@ mod tests {
     fn the_flag_reaches_players_and_non_mobs_and_refuses_player_damage() {
         use sunrise_sim::motion::PlayerMotion;
         super::super::native_entity_refs::tests::with_resident_game(|game| {
-            game.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
-            sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 20, 123);
-            let player = game.entity(20).unwrap();
-            game.lv
-                .entities
-                .armor_stands
-                .push(sunrise_sim::entities::ArmorStand::new(14, Vec3::ZERO, 0.0));
-            let stand = game.entity(14).unwrap();
+            game.with_turn(|game, lp| {
+                lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+                sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(
+                    game, lp, 20, 123,
+                );
+                let player = game.entity(lp, 20).unwrap();
+                lp.common
+                    .lv
+                    .entities
+                    .armor_stands
+                    .push(sunrise_sim::entities::ArmorStand::new(14, Vec3::ZERO, 0.0));
+                let stand = game.entity(lp, 14).unwrap();
 
-            // A player's flag, on their body, refusing their damage — and
-            // `#bypasses_invulnerability` still getting past.
-            assert_eq!(game.entity_permanently_invulnerable(player), Some(false));
-            assert!(game.entity_set_invulnerable(player, true));
-            assert_eq!(game.entity_permanently_invulnerable(player), Some(true));
-            game.hurt_player_by("minecraft:generic", 5.0);
-            assert_eq!(
-                game.pl.player.as_ref().unwrap().health.health(),
-                20.0,
-                "the flag refused it"
-            );
-            game.hurt_player_by("minecraft:out_of_world", 100.0);
-            assert!(
-                game.pl.player.as_ref().unwrap().health.health() <= 0.0,
-                "out of world gets past the flag"
-            );
+                // A player's flag, on their body, refusing their damage — and
+                // `#bypasses_invulnerability` still getting past.
+                assert_eq!(
+                    game.entity_permanently_invulnerable(lp, player),
+                    Some(false)
+                );
+                assert!(game.entity_set_invulnerable(lp, player, true));
+                assert_eq!(game.entity_permanently_invulnerable(lp, player), Some(true));
+                game.hurt_player_by(lp, "minecraft:generic", 5.0);
+                assert_eq!(
+                    lp.common.pl.player.as_ref().unwrap().health.health(),
+                    20.0,
+                    "the flag refused it"
+                );
+                game.hurt_player_by(lp, "minecraft:out_of_world", 100.0);
+                assert!(
+                    lp.common.pl.player.as_ref().unwrap().health.health() <= 0.0,
+                    "out of world gets past the flag"
+                );
 
-            // A stand without saved data reads false, and the write lands in
-            // the saved `Invulnerable` tag the item damage path refuses by.
-            assert_eq!(game.entity_permanently_invulnerable(stand), Some(false));
-            assert!(game.entity_set_invulnerable(stand, true));
-            assert_eq!(game.entity_permanently_invulnerable(stand), Some(true));
-            let raw = game.lv.persist.raw.get(&14).cloned().unwrap();
-            assert!(sunrise_sim::entity_nbt::flag(&raw, "Invulnerable"));
-            // The timer tag rides along the same compound.
-            assert!(game.entity_set_invulnerable_time(stand, 12));
-            assert_eq!(game.entity_invulnerable_time(stand), Some(12));
-            let raw = game.lv.persist.raw.get(&14).cloned().unwrap();
-            assert!(matches!(
-                raw.get("invulnerable_time"),
-                Some(sunrise_core::nbt::Tag::Int(12))
-            ));
+                // A stand without saved data reads false, and the write lands in
+                // the saved `Invulnerable` tag the item damage path refuses by.
+                assert_eq!(game.entity_permanently_invulnerable(lp, stand), Some(false));
+                assert!(game.entity_set_invulnerable(lp, stand, true));
+                assert_eq!(game.entity_permanently_invulnerable(lp, stand), Some(true));
+                let raw = lp.common.lv.persist.raw.get(&14).cloned().unwrap();
+                assert!(sunrise_sim::entity_nbt::flag(&raw, "Invulnerable"));
+                // The timer tag rides along the same compound.
+                assert!(game.entity_set_invulnerable_time(lp, stand, 12));
+                assert_eq!(game.entity_invulnerable_time(lp, stand), Some(12));
+                let raw = lp.common.lv.persist.raw.get(&14).cloned().unwrap();
+                assert!(matches!(
+                    raw.get("invulnerable_time"),
+                    Some(sunrise_core::nbt::Tag::Int(12))
+                ));
+            });
         });
     }
 
     /// A lit stone floor under the origin, so a mob's tick survives it.
-    fn floor(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
+    fn floor(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    ) {
         for (x, z) in (-1..=1).flat_map(|x| (-1..=1).map(move |z| (x, z))) {
             let mut chunk = sunrise_level::chunk::Chunk::empty(x, z);
             chunk.lit = true;
-            game.lv
+            lp.common
+                .lv
                 .world
                 .chunks
                 .insert((x, z), std::sync::Arc::new(chunk));
@@ -563,7 +755,7 @@ mod tests {
             .unwrap();
         for x in -8..8 {
             for z in -8..8 {
-                game.lv.world.set(x, 63, z, stone).unwrap();
+                lp.common.lv.world.set(x, 63, z, stone).unwrap();
             }
         }
     }
@@ -576,74 +768,86 @@ mod tests {
     fn the_entity_timer_never_shares_the_living_cooldown() {
         use sunrise_sim::motion::PlayerMotion;
         super::super::native_entity_refs::tests::with_resident_game(|game| {
-            // The #170 recipe: two zombies on a lit stone floor, kept from
-            // despawning while their tick runs.
-            let zombie = game
-                .res
-                .mob_types()
-                .get("minecraft:zombie")
-                .unwrap()
-                .clone();
-            game.lv.entities.mobs.push(Mob::new(
-                12,
-                zombie.clone(),
-                Vec3::new(0.5, 64.0, 0.5),
-                0.0,
-            ));
-            game.lv
-                .entities
-                .mobs
-                .push(Mob::new(13, zombie, Vec3::new(5.5, 64.0, 0.5), 0.0));
-            floor(game);
-            let mob = game.entity(12).unwrap();
-            let mob_ref = game.mob(game.entity(12).unwrap()).unwrap();
-            assert!(mob_ref.set_persistence_required(game));
-            assert!(mob_ref.set_no_action_time(game, 650));
-
-            // Different fields, counted down side by side by the base tick.
-            assert!(game.entity_set_damage_cooldown_time(mob, 15));
-            assert!(game.entity_set_invulnerable_time(mob, 5));
-            game.tick_mobs().unwrap();
-            assert_eq!(game.entity_damage_cooldown_time(mob), Some(14));
-            assert_eq!(game.entity_invulnerable_time(mob), Some(4));
-            game.lv.entities.mobs.clear();
-
-            // The player's two, on the same clock.
-            game.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
-            sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 20, 123);
-            let player = game.entity(20).unwrap();
-            assert!(game.entity_set_damage_cooldown_time(player, 7));
-            assert!(game.entity_set_invulnerable_time(player, 3));
-            game.pl.player.as_mut().unwrap().health.advance_clock();
-            assert_eq!(game.entity_damage_cooldown_time(player), Some(6));
-            assert_eq!(game.entity_invulnerable_time(player), Some(2));
-
-            // A mob's flag and timer survive a save and a load, as vanilla
-            // writes them (`Invulnerable`, `invulnerable_time`).
-            game.common.lv.entities.mobs.push(Mob::new(
-                30,
-                game.res
+            game.with_turn(|game, lp| {
+                // The #170 recipe: two zombies on a lit stone floor, kept from
+                // despawning while their tick runs.
+                let zombie = game
+                    .res
                     .mob_types()
                     .get("minecraft:zombie")
                     .unwrap()
-                    .clone(),
-                Vec3::new(0.5, 64.0, 0.5),
-                0.0,
-            ));
-            game.lv.entities.mobs[0].invulnerable_flag = true;
-            game.lv.entities.mobs[0].invulnerable_time = 9;
-            let tag = sunrise_sim::entity_nbt::mob_to_nbt(
-                &game.lv.entities.mobs[0],
-                [0; 4],
-                None,
-                None,
-                |_| None,
-                &Default::default(),
-            );
-            let back = sunrise_sim::entity_nbt::mob_from_nbt(&tag, game.res.mob_types(), 30, None)
-                .unwrap();
-            assert!(back.invulnerable_flag);
-            assert_eq!(back.invulnerable_time, 9);
+                    .clone();
+                lp.common.lv.entities.mobs.push(Mob::new(
+                    12,
+                    zombie.clone(),
+                    Vec3::new(0.5, 64.0, 0.5),
+                    0.0,
+                ));
+                lp.common.lv.entities.mobs.push(Mob::new(
+                    13,
+                    zombie,
+                    Vec3::new(5.5, 64.0, 0.5),
+                    0.0,
+                ));
+                floor(game, lp);
+                let mob = game.entity(lp, 12).unwrap();
+                let mob_ref = game.mob(lp, game.entity(lp, 12).unwrap()).unwrap();
+                assert!(mob_ref.set_persistence_required(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }
+                ));
+                assert!(mob_ref.set_no_action_time(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    650
+                ));
+
+                // Different fields, counted down side by side by the base tick.
+                assert!(game.entity_set_damage_cooldown_time(lp, mob, 15));
+                assert!(game.entity_set_invulnerable_time(lp, mob, 5));
+                game.tick_mobs(lp).unwrap();
+                assert_eq!(game.entity_damage_cooldown_time(lp, mob), Some(14));
+                assert_eq!(game.entity_invulnerable_time(lp, mob), Some(4));
+                lp.common.lv.entities.mobs.clear();
+
+                // The player's two, on the same clock.
+                lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+                sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(
+                    game, lp, 20, 123,
+                );
+                let player = game.entity(lp, 20).unwrap();
+                assert!(game.entity_set_damage_cooldown_time(lp, player, 7));
+                assert!(game.entity_set_invulnerable_time(lp, player, 3));
+                lp.common.pl.player.as_mut().unwrap().health.advance_clock();
+                assert_eq!(game.entity_damage_cooldown_time(lp, player), Some(6));
+                assert_eq!(game.entity_invulnerable_time(lp, player), Some(2));
+
+                // A mob's flag and timer survive a save and a load, as vanilla
+                // writes them (`Invulnerable`, `invulnerable_time`).
+                lp.common.lv.entities.mobs.push(Mob::new(
+                    30,
+                    game.res
+                        .mob_types()
+                        .get("minecraft:zombie")
+                        .unwrap()
+                        .clone(),
+                    Vec3::new(0.5, 64.0, 0.5),
+                    0.0,
+                ));
+                lp.common.lv.entities.mobs[0].invulnerable_flag = true;
+                lp.common.lv.entities.mobs[0].invulnerable_time = 9;
+                let tag = sunrise_sim::entity_nbt::mob_to_nbt(
+                    &lp.common.lv.entities.mobs[0],
+                    [0; 4],
+                    None,
+                    None,
+                    |_| None,
+                    &Default::default(),
+                );
+                let back =
+                    sunrise_sim::entity_nbt::mob_from_nbt(&tag, game.res.mob_types(), 30, None)
+                        .unwrap();
+                assert!(back.invulnerable_flag);
+                assert_eq!(back.invulnerable_time, 9);
+            });
         });
     }
 
@@ -739,62 +943,72 @@ mod tests {
     fn the_players_permanent_flag_is_apart_from_their_abilities() {
         use sunrise_sim::motion::PlayerMotion;
         super::super::native_entity_refs::tests::with_resident_game(|game| {
-            game.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
-            sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 20, 123);
-            let player = game.entity(20).unwrap();
+            game.with_turn(|game, lp| {
+                lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+                sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(
+                    game, lp, 20, 123,
+                );
+                let player = game.entity(lp, 20).unwrap();
 
-            // The window refuses an ordinary hit; a creative player's
-            // `player_attack` passes it (`DamageSource.isCreativePlayer`).
-            assert!(game.entity_set_invulnerable_time(player, 60));
-            game.mob_hits_player(5.0, [0.0; 3], "minecraft:player_attack");
-            assert_eq!(
-                game.pl.player.as_ref().unwrap().health.health(),
-                20.0,
-                "the window refused it"
-            );
-            game.mob_hits_player_from(5.0, [0.0; 3], "minecraft:player_attack", true);
-            assert_eq!(
-                game.pl.player.as_ref().unwrap().health.health(),
-                15.0,
-                "a creative player's hit passes the window"
-            );
-            game.pl.player.as_mut().unwrap().health.invulnerable_time = 0;
-            // The landed hit started the hurt cooldown: a later hit must
-            // out-damage it to land at all (`LivingEntity.hurtServer`).
-            game.pl.player.as_mut().unwrap().health.hurt.cooldown = 0;
-            game.pl.player.as_mut().unwrap().health.hurt.last_hurt = 0.0;
+                // The window refuses an ordinary hit; a creative player's
+                // `player_attack` passes it (`DamageSource.isCreativePlayer`).
+                assert!(game.entity_set_invulnerable_time(lp, player, 60));
+                game.mob_hits_player(lp, 5.0, [0.0; 3], "minecraft:player_attack");
+                assert_eq!(
+                    lp.common.pl.player.as_ref().unwrap().health.health(),
+                    20.0,
+                    "the window refused it"
+                );
+                game.mob_hits_player_from(lp, 5.0, [0.0; 3], "minecraft:player_attack", true);
+                assert_eq!(
+                    lp.common.pl.player.as_ref().unwrap().health.health(),
+                    15.0,
+                    "a creative player's hit passes the window"
+                );
+                lp.common
+                    .pl
+                    .player
+                    .as_mut()
+                    .unwrap()
+                    .health
+                    .invulnerable_time = 0;
+                // The landed hit started the hurt cooldown: a later hit must
+                // out-damage it to land at all (`LivingEntity.hurtServer`).
+                lp.common.pl.player.as_mut().unwrap().health.hurt.cooldown = 0;
+                lp.common.pl.player.as_mut().unwrap().health.hurt.last_hurt = 0.0;
 
-            // The permanent flag is not the abilities: set_invulnerable
-            // leaves `Abilities.invulnerable` alone.
-            assert!(game.entity_set_invulnerable(player, true));
-            assert!(
-                !game.pl.player.as_ref().unwrap().invulnerable,
-                "the abilities are untouched"
-            );
-            game.mob_hits_player(5.0, [0.0; 3], "minecraft:player_attack");
-            assert_eq!(
-                game.pl.player.as_ref().unwrap().health.health(),
-                15.0,
-                "the flag refused the survival hit"
-            );
-            game.mob_hits_player_from(5.0, [0.0; 3], "minecraft:player_attack", true);
-            assert_eq!(
-                game.pl.player.as_ref().unwrap().health.health(),
-                10.0,
-                "and a creative player's hit passes the flag"
-            );
-            game.pl.player.as_mut().unwrap().health.hurt.cooldown = 0;
-            game.pl.player.as_mut().unwrap().health.hurt.last_hurt = 0.0;
+                // The permanent flag is not the abilities: set_invulnerable
+                // leaves `Abilities.invulnerable` alone.
+                assert!(game.entity_set_invulnerable(lp, player, true));
+                assert!(
+                    !lp.common.pl.player.as_ref().unwrap().invulnerable,
+                    "the abilities are untouched"
+                );
+                game.mob_hits_player(lp, 5.0, [0.0; 3], "minecraft:player_attack");
+                assert_eq!(
+                    lp.common.pl.player.as_ref().unwrap().health.health(),
+                    15.0,
+                    "the flag refused the survival hit"
+                );
+                game.mob_hits_player_from(lp, 5.0, [0.0; 3], "minecraft:player_attack", true);
+                assert_eq!(
+                    lp.common.pl.player.as_ref().unwrap().health.health(),
+                    10.0,
+                    "and a creative player's hit passes the flag"
+                );
+                lp.common.pl.player.as_mut().unwrap().health.hurt.cooldown = 0;
+                lp.common.pl.player.as_mut().unwrap().health.hurt.last_hurt = 0.0;
 
-            // The ability flag is another gate (`Player.hurtServer`): even a
-            // creative player's hit does not pass it, as in vanilla.
-            game.pl.player.as_mut().unwrap().invulnerable = true;
-            game.mob_hits_player_from(5.0, [0.0; 3], "minecraft:player_attack", true);
-            assert_eq!(
-                game.pl.player.as_ref().unwrap().health.health(),
-                10.0,
-                "the ability flag holds even a creative hit back"
-            );
+                // The ability flag is another gate (`Player.hurtServer`): even a
+                // creative player's hit does not pass it, as in vanilla.
+                lp.common.pl.player.as_mut().unwrap().invulnerable = true;
+                game.mob_hits_player_from(lp, 5.0, [0.0; 3], "minecraft:player_attack", true);
+                assert_eq!(
+                    lp.common.pl.player.as_ref().unwrap().health.health(),
+                    10.0,
+                    "the ability flag holds even a creative hit back"
+                );
+            });
         });
     }
 
@@ -806,21 +1020,24 @@ mod tests {
         use sunrise_core::geometry::Vec3;
         use sunrise_sim::entities::ArmorStand;
         super::super::native_entity_refs::tests::with_resident_game(|game| {
-            game.lv
-                .entities
-                .armor_stands
-                .push(ArmorStand::new(14, Vec3::new(0.5, 64.0, 0.5), 0.0));
-            let stand = game.entity(14).unwrap();
-            assert!(game.entity_set_invulnerable_time(stand, 20));
-            // Entity.baseTick, over the saved tag.
-            game.tick_saved_invulnerable_time(14);
-            game.tick_saved_invulnerable_time(14);
-            assert_eq!(game.entity_invulnerable_time(stand), Some(18));
-            // Down to zero it stays, and reads as no window.
-            for _ in 0..18 {
-                game.tick_saved_invulnerable_time(14);
-            }
-            assert_eq!(game.entity_invulnerable_time(stand), Some(0));
+            game.with_turn(|game, lp| {
+                lp.common.lv.entities.armor_stands.push(ArmorStand::new(
+                    14,
+                    Vec3::new(0.5, 64.0, 0.5),
+                    0.0,
+                ));
+                let stand = game.entity(lp, 14).unwrap();
+                assert!(game.entity_set_invulnerable_time(lp, stand, 20));
+                // Entity.baseTick, over the saved tag.
+                game.tick_saved_invulnerable_time(lp, 14);
+                game.tick_saved_invulnerable_time(lp, 14);
+                assert_eq!(game.entity_invulnerable_time(lp, stand), Some(18));
+                // Down to zero it stays, and reads as no window.
+                for _ in 0..18 {
+                    game.tick_saved_invulnerable_time(lp, 14);
+                }
+                assert_eq!(game.entity_invulnerable_time(lp, stand), Some(0));
+            });
         });
     }
 
@@ -833,34 +1050,40 @@ mod tests {
         use sunrise_items::items::ItemStack;
         use sunrise_sim::motion::PlayerMotion;
         with_resident_game(|game| {
-            // A player's tickets: chunks out of the simulation distance
-            // around them do not tick entities.
-            game.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
-            game.update_chunk_tickets();
-            let stack = || ItemStack {
-                item: "minecraft:stone".into(),
-                count: 1,
-                damage: 0,
-                extra: None,
-            };
-            game.spawn_item(stack(), [0.5, 64.0, 0.5], [0.0; 3], 10);
-            // The far item's column is resident but outside every ticket.
-            game.lv.world.chunks.insert(
-                (6250, 0),
-                std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(6250, 0)),
-            );
-            game.spawn_item(stack(), [100000.5, 64.0, 0.5], [0.0; 3], 10);
-            let near = game.entity(game.lv.entities.dropped[0].core.id).unwrap();
-            let far = game.entity(game.lv.entities.dropped[1].core.id).unwrap();
-            assert!(game.entity_set_invulnerable_time(near, 5));
-            assert!(game.entity_set_invulnerable_time(far, 5));
-            game.tick_items();
-            assert_eq!(game.entity_invulnerable_time(near), Some(4));
-            assert_eq!(
-                game.entity_invulnerable_time(far),
-                Some(5),
-                "outside the ticking chunks, the window holds"
-            );
+            game.with_turn(|game, lp| {
+                // A player's tickets: chunks out of the simulation distance
+                // around them do not tick entities.
+                lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+                game.update_chunk_tickets(lp);
+                let stack = || ItemStack {
+                    item: "minecraft:stone".into(),
+                    count: 1,
+                    damage: 0,
+                    extra: None,
+                };
+                game.spawn_item(lp, stack(), [0.5, 64.0, 0.5], [0.0; 3], 10);
+                // The far item's column is resident but outside every ticket.
+                lp.common.lv.world.chunks.insert(
+                    (6250, 0),
+                    std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(6250, 0)),
+                );
+                game.spawn_item(lp, stack(), [100000.5, 64.0, 0.5], [0.0; 3], 10);
+                let near = game
+                    .entity(lp, lp.common.lv.entities.dropped[0].core.id)
+                    .unwrap();
+                let far = game
+                    .entity(lp, lp.common.lv.entities.dropped[1].core.id)
+                    .unwrap();
+                assert!(game.entity_set_invulnerable_time(lp, near, 5));
+                assert!(game.entity_set_invulnerable_time(lp, far, 5));
+                game.tick_items(lp);
+                assert_eq!(game.entity_invulnerable_time(lp, near), Some(4));
+                assert_eq!(
+                    game.entity_invulnerable_time(lp, far),
+                    Some(5),
+                    "outside the ticking chunks, the window holds"
+                );
+            });
         });
     }
 
@@ -872,30 +1095,56 @@ mod tests {
         use sunrise_sim::entities::ArmorStand;
         use sunrise_sim::motion::PlayerMotion;
         with_resident_game(|game| {
-            let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-            game.lv
-                .entities
-                .mobs
-                .push(Mob::new(300001, pig, Vec3::ZERO, 0.0));
-            let mob = game.entity(300001).unwrap();
-            assert_eq!(mob.invulnerable_to_piercing_weapon(game), Some(false));
-            // The window alone, without the flag, answers it.
-            assert!(game.entity_set_invulnerable_time(mob, 3));
-            assert_eq!(mob.invulnerable_to_piercing_weapon(game), Some(true));
-            // A player's flag, apart from the abilities.
-            game.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
-            sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 20, 123);
-            let player = game.entity(20).unwrap();
-            assert!(game.entity_set_invulnerable(player, true));
-            assert_eq!(player.invulnerable_to_piercing_weapon(game), Some(true));
-            // A saved kind's window, over its tags.
-            game.lv
-                .entities
-                .armor_stands
-                .push(ArmorStand::new(14, Vec3::new(0.5, 64.0, 0.5), 0.0));
-            let stand = game.entity(14).unwrap();
-            assert!(game.entity_set_invulnerable_time(stand, 5));
-            assert_eq!(stand.invulnerable_to_piercing_weapon(game), Some(true));
+            game.with_turn(|game, lp| {
+                let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
+                lp.common
+                    .lv
+                    .entities
+                    .mobs
+                    .push(Mob::new(300001, pig, Vec3::ZERO, 0.0));
+                let mob = game.entity(lp, 300001).unwrap();
+                assert_eq!(
+                    mob.invulnerable_to_piercing_weapon(
+                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }
+                    ),
+                    Some(false)
+                );
+                // The window alone, without the flag, answers it.
+                assert!(game.entity_set_invulnerable_time(lp, mob, 3));
+                assert_eq!(
+                    mob.invulnerable_to_piercing_weapon(
+                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }
+                    ),
+                    Some(true)
+                );
+                // A player's flag, apart from the abilities.
+                lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+                sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(
+                    game, lp, 20, 123,
+                );
+                let player = game.entity(lp, 20).unwrap();
+                assert!(game.entity_set_invulnerable(lp, player, true));
+                assert_eq!(
+                    player.invulnerable_to_piercing_weapon(
+                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }
+                    ),
+                    Some(true)
+                );
+                // A saved kind's window, over its tags.
+                lp.common.lv.entities.armor_stands.push(ArmorStand::new(
+                    14,
+                    Vec3::new(0.5, 64.0, 0.5),
+                    0.0,
+                ));
+                let stand = game.entity(lp, 14).unwrap();
+                assert!(game.entity_set_invulnerable_time(lp, stand, 5));
+                assert_eq!(
+                    stand.invulnerable_to_piercing_weapon(
+                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }
+                    ),
+                    Some(true)
+                );
+            });
         });
     }
 
@@ -908,38 +1157,60 @@ mod tests {
         use sunrise_gameplay_common::game::commands_common::Target;
         use sunrise_sim::motion::PlayerMotion;
         with_resident_game(|game| {
-            let zombie = game
-                .res
-                .mob_types()
-                .get("minecraft:zombie")
-                .unwrap()
-                .clone();
-            game.lv
-                .entities
-                .mobs
-                .push(Mob::new(300001, zombie, Vec3::new(0.5, 64.0, 0.5), 0.0));
-            game.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
-            sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 20, 123);
-            let player = game.entity(20).unwrap();
-            // Survival and alive: a zombie takes the player as a target.
-            assert!(game.native_mob_valid_target(&game.lv.entities.mobs[0], Target::Player));
-            // The flag alone, with every ability untouched, refuses it.
-            assert!(game.entity_set_invulnerable(player, true));
-            assert!(
-                !game.pl.player.as_ref().unwrap().invulnerable,
-                "the abilities stay untouched"
-            );
-            assert!(!game.native_mob_valid_target(&game.lv.entities.mobs[0], Target::Player));
-            assert!(
-                game.player_view().unwrap().invulnerable,
-                "the goal view agrees"
-            );
-            // The window refuses it too, until it closes.
-            assert!(game.entity_set_invulnerable(player, false));
-            assert!(game.entity_set_invulnerable_time(player, 2));
-            assert!(!game.native_mob_valid_target(&game.lv.entities.mobs[0], Target::Player));
-            assert!(game.entity_set_invulnerable_time(player, 0));
-            assert!(game.native_mob_valid_target(&game.lv.entities.mobs[0], Target::Player));
+            game.with_turn(|game, lp| {
+                let zombie = game
+                    .res
+                    .mob_types()
+                    .get("minecraft:zombie")
+                    .unwrap()
+                    .clone();
+                lp.common.lv.entities.mobs.push(Mob::new(
+                    300001,
+                    zombie,
+                    Vec3::new(0.5, 64.0, 0.5),
+                    0.0,
+                ));
+                lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+                sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(
+                    game, lp, 20, 123,
+                );
+                let player = game.entity(lp, 20).unwrap();
+                // Survival and alive: a zombie takes the player as a target.
+                assert!(game.native_mob_valid_target(
+                    lp,
+                    &lp.common.lv.entities.mobs[0],
+                    Target::Player
+                ));
+                // The flag alone, with every ability untouched, refuses it.
+                assert!(game.entity_set_invulnerable(lp, player, true));
+                assert!(
+                    !lp.common.pl.player.as_ref().unwrap().invulnerable,
+                    "the abilities stay untouched"
+                );
+                assert!(!game.native_mob_valid_target(
+                    lp,
+                    &lp.common.lv.entities.mobs[0],
+                    Target::Player
+                ));
+                assert!(
+                    game.player_view(lp).unwrap().invulnerable,
+                    "the goal view agrees"
+                );
+                // The window refuses it too, until it closes.
+                assert!(game.entity_set_invulnerable(lp, player, false));
+                assert!(game.entity_set_invulnerable_time(lp, player, 2));
+                assert!(!game.native_mob_valid_target(
+                    lp,
+                    &lp.common.lv.entities.mobs[0],
+                    Target::Player
+                ));
+                assert!(game.entity_set_invulnerable_time(lp, player, 0));
+                assert!(game.native_mob_valid_target(
+                    lp,
+                    &lp.common.lv.entities.mobs[0],
+                    Target::Player
+                ));
+            });
         });
     }
 
@@ -951,24 +1222,31 @@ mod tests {
     fn a_saved_stand_refuses_the_punch_that_would_break_it() {
         use sunrise_sim::entities::ArmorStand;
         with_resident_game(|game| {
-            game.lv
-                .entities
-                .armor_stands
-                .push(ArmorStand::new(14, Vec3::new(0.5, 64.0, 0.5), 0.0));
-            let stand = game.entity(14).unwrap();
-            // The window refuses even the first hit's wobble.
-            assert!(game.entity_set_invulnerable_time(stand, 5));
-            assert!(!game.punch_armor_stand(0));
-            assert_eq!(game.lv.entities.armor_stands.len(), 1);
-            // The flag holds the breaking second hit back in survival.
-            assert!(game.entity_set_invulnerable(stand, true));
-            assert!(!game.punch_armor_stand(0));
-            assert!(!game.punch_armor_stand(0));
-            assert_eq!(game.lv.entities.armor_stands.len(), 1, "still standing");
-            // A creative player's hit passes the flag.
-            game.pl.creative = true;
-            assert!(game.punch_armor_stand(0));
-            assert_eq!(game.lv.entities.armor_stands.len(), 0);
+            game.with_turn(|game, lp| {
+                lp.common.lv.entities.armor_stands.push(ArmorStand::new(
+                    14,
+                    Vec3::new(0.5, 64.0, 0.5),
+                    0.0,
+                ));
+                let stand = game.entity(lp, 14).unwrap();
+                // The window refuses even the first hit's wobble.
+                assert!(game.entity_set_invulnerable_time(lp, stand, 5));
+                assert!(!game.punch_armor_stand(lp, 0));
+                assert_eq!(lp.common.lv.entities.armor_stands.len(), 1);
+                // The flag holds the breaking second hit back in survival.
+                assert!(game.entity_set_invulnerable(lp, stand, true));
+                assert!(!game.punch_armor_stand(lp, 0));
+                assert!(!game.punch_armor_stand(lp, 0));
+                assert_eq!(
+                    lp.common.lv.entities.armor_stands.len(),
+                    1,
+                    "still standing"
+                );
+                // A creative player's hit passes the flag.
+                lp.common.pl.creative = true;
+                assert!(game.punch_armor_stand(lp, 0));
+                assert_eq!(lp.common.lv.entities.armor_stands.len(), 0);
+            });
         });
     }
 
@@ -980,41 +1258,53 @@ mod tests {
         use sunrise_core::nbt::Tag;
         use sunrise_sim::motion::PlayerMotion;
         with_resident_game(|game| {
-            game.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
-            sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 20, 123);
-            let player = game.entity(20).unwrap();
-            assert!(game.entity_set_invulnerable(player, true));
-            assert!(game.entity_set_invulnerable_time(player, 7));
-            // Entity.saveWithoutId: the flag always, the window while open.
-            game.sync_level();
-            let saved = game.level.player_extra.clone().unwrap();
-            assert!(matches!(saved.get("Invulnerable"), Some(Tag::Byte(1))));
-            assert!(matches!(saved.get("invulnerable_time"), Some(Tag::Int(7))));
-            // A later load restores both onto the body.
-            game.pl
-                .player
-                .as_mut()
-                .unwrap()
-                .health
-                .permanently_invulnerable = false;
-            game.pl.player.as_mut().unwrap().health.invulnerable_time = 0;
-            let mut pending = true;
-            game.common
-                .pl
-                .player
-                .as_mut()
-                .unwrap()
-                .load_saved_state_once(&mut pending, &game.common.level)
-                .unwrap();
-            assert!(
-                game.pl
+            game.with_turn(|game, lp| {
+                lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+                sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(
+                    game, lp, 20, 123,
+                );
+                let player = game.entity(lp, 20).unwrap();
+                assert!(game.entity_set_invulnerable(lp, player, true));
+                assert!(game.entity_set_invulnerable_time(lp, player, 7));
+                // Entity.saveWithoutId: the flag always, the window while open.
+                game.sync_level(lp);
+                let saved = game.level.player_extra.clone().unwrap();
+                assert!(matches!(saved.get("Invulnerable"), Some(Tag::Byte(1))));
+                assert!(matches!(saved.get("invulnerable_time"), Some(Tag::Int(7))));
+                // A later load restores both onto the body.
+                lp.common
+                    .pl
                     .player
-                    .as_ref()
+                    .as_mut()
                     .unwrap()
                     .health
-                    .permanently_invulnerable
-            );
-            assert_eq!(game.entity_invulnerable_time(player), Some(7));
+                    .permanently_invulnerable = false;
+                lp.common
+                    .pl
+                    .player
+                    .as_mut()
+                    .unwrap()
+                    .health
+                    .invulnerable_time = 0;
+                let mut pending = true;
+                lp.common
+                    .pl
+                    .player
+                    .as_mut()
+                    .unwrap()
+                    .load_saved_state_once(&mut pending, &game.common.level)
+                    .unwrap();
+                assert!(
+                    lp.common
+                        .pl
+                        .player
+                        .as_ref()
+                        .unwrap()
+                        .health
+                        .permanently_invulnerable
+                );
+                assert_eq!(game.entity_invulnerable_time(lp, player), Some(7));
+            });
         });
     }
 
@@ -1027,48 +1317,56 @@ mod tests {
         use sunrise_gameplay_common::game::dragon_common::Dragon;
         use sunrise_sim::mobs::DamageKind;
         super::super::native_entity_refs::tests::with_resident_game(|game| {
-            let mut dragon = Dragon::new(Vec3::ZERO, 0.0, 0);
-            dragon.id = 15;
-            game.lv.entities.dragon.replace(dragon);
-            let entity = game.entity(15).unwrap();
-            assert!(game.entity_set_invulnerable(entity, true));
+            game.with_turn(|game, lp| {
+                let mut dragon = Dragon::new(Vec3::ZERO, 0.0, 0);
+                dragon.id = 15;
+                lp.common.lv.entities.dragon.replace(dragon);
+                let entity = game.entity(lp, 15).unwrap();
+                assert!(game.entity_set_invulnerable(lp, entity, true));
 
-            // Match cmd_damage's normalized direct and causing player source.
-            let source = (
-                Some(sunrise_gameplay_common::game::commands_common::Target::Player),
-                Some(sunrise_gameplay_common::game::commands_common::Target::Player),
-                None,
-            );
-            let before = game.lv.entities.dragon.as_ref().unwrap().health;
-            // A survival player's blow: refused.
-            game.pl.creative = false;
-            assert!(!game.command_damage_dragon(
-                15,
-                10.0,
-                "minecraft:generic",
-                DamageKind::Generic,
-                source,
-            ));
-            assert_eq!(game.lv.entities.dragon.as_ref().unwrap().health, before);
-            // A creative player's blow passes the flag (`isCreativePlayer`).
-            game.pl.creative = true;
-            assert!(game.command_damage_dragon(
-                15,
-                10.0,
-                "minecraft:generic",
-                DamageKind::Generic,
-                source,
-            ));
-            assert!(game.lv.entities.dragon.as_ref().unwrap().health < before);
-            // And the void needs no creative help (`#bypasses_invulnerability`).
-            game.pl.creative = false;
-            assert!(game.command_damage_dragon(
-                15,
-                1000.0,
-                "minecraft:out_of_world",
-                DamageKind::OutOfWorld,
-                source,
-            ));
+                // Match cmd_damage's normalized direct and causing player source.
+                let source = (
+                    Some(sunrise_gameplay_common::game::commands_common::Target::Player),
+                    Some(sunrise_gameplay_common::game::commands_common::Target::Player),
+                    None,
+                );
+                let before = lp.common.lv.entities.dragon.as_ref().unwrap().health;
+                // A survival player's blow: refused.
+                lp.common.pl.creative = false;
+                assert!(!game.command_damage_dragon(
+                    lp,
+                    15,
+                    10.0,
+                    "minecraft:generic",
+                    DamageKind::Generic,
+                    source,
+                ));
+                assert_eq!(
+                    lp.common.lv.entities.dragon.as_ref().unwrap().health,
+                    before
+                );
+                // A creative player's blow passes the flag (`isCreativePlayer`).
+                lp.common.pl.creative = true;
+                assert!(game.command_damage_dragon(
+                    lp,
+                    15,
+                    10.0,
+                    "minecraft:generic",
+                    DamageKind::Generic,
+                    source,
+                ));
+                assert!(lp.common.lv.entities.dragon.as_ref().unwrap().health < before);
+                // And the void needs no creative help (`#bypasses_invulnerability`).
+                lp.common.pl.creative = false;
+                assert!(game.command_damage_dragon(
+                    lp,
+                    15,
+                    1000.0,
+                    "minecraft:out_of_world",
+                    DamageKind::OutOfWorld,
+                    source,
+                ));
+            });
         });
     }
 }

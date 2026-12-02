@@ -15,21 +15,25 @@ use winit::keyboard::KeyCode;
 #[ignore = "daily"]
 fn a_boat_clamps_the_riders_yaw_without_changing_the_previous_yaw() {
     with_client_game(|game| {
-        let (client, server) = sunrise_protocol::connection::Pipe::pair();
-        game.connect_local(client, "boat-clamp").unwrap();
-        game.client.remote.as_mut().unwrap().first_passenger = false;
-        game.lv
-            .entities
-            .boats
-            .push(Boat::new(71, "oak".into(), Vec3::new(2.5, 64.0, 2.5), 0.0));
-        game.pl.riding = Some(71);
-        game.pl.yaw = 200.0;
-        game.client.rope_rot_old.0 = 180.0;
+        game.with_here(|game, lp| {
+            let (client, server) = sunrise_protocol::connection::Pipe::pair();
+            game.connect_local(lp, client, "boat-clamp").unwrap();
+            game.client.remote.as_mut().unwrap().first_passenger = false;
+            lp.common.lv.entities.boats.push(Boat::new(
+                71,
+                "oak".into(),
+                Vec3::new(2.5, 64.0, 2.5),
+                0.0,
+            ));
+            lp.common.pl.riding = Some(71);
+            lp.common.pl.yaw = 200.0;
+            game.client.rope_rot_old.0 = 180.0;
 
-        assert!(game.remote_ride(Keys::default()));
-        assert_eq!(game.pl.yaw, 255.0);
-        assert_eq!(game.client.rope_rot_old.0, 180.0);
-        server.shutdown();
+            assert!(game.remote_ride(lp, Keys::default()));
+            assert_eq!(lp.common.pl.yaw, 255.0);
+            assert_eq!(game.client.rope_rot_old.0, 180.0);
+            server.shutdown();
+        });
     });
 }
 
@@ -38,66 +42,70 @@ fn a_boat_clamps_the_riders_yaw_without_changing_the_previous_yaw() {
 fn a_riders_move_takes_the_look_of_the_tick_and_leaves_it_off_the_ground() {
     mod_platform::testing::with_mods(Vec::new().into(), || {
         with_client_game(|game| {
-            let (client, server) = sunrise_protocol::connection::Pipe::pair();
-            game.connect_local(client, "rider-tick").unwrap();
-            let remote = game.client.remote.as_mut().unwrap();
-            remote.logged_in = true;
-            remote.loaded_sent = true;
-            remote.joined = true;
-            remote.first_passenger = true;
-            remote.entity_id = 42;
-            remote.level_load.finish();
-            game.client.screen = Screen::Playing;
-            game.client.streaming.insert_remote(
-                &mut game.common.lv.world,
-                sunrise_level::chunk::Chunk::empty(0, 0),
-            );
-            let stone = game
-                .pack
-                .assets
-                .registry
-                .default_state("minecraft:stone")
-                .unwrap();
-            // A floor under the rider and a wall a hair beyond it at +z.
-            for x in 6..=11 {
-                for z in 6..=11 {
-                    game.lv.world.set(x, 4, z, stone).unwrap();
-                }
-            }
-            for y in 5..=7 {
-                game.lv.world.set(8, y, 9, stone).unwrap();
-            }
-            game.lv
-                .entities
-                .boats
-                .push(Boat::new(71, "oak".into(), Vec3::new(2.5, 5.0, 2.5), 0.0));
-            game.pl.riding = Some(71);
-
-            let mut collided = Vec::new();
-            for yaw in [0.0, 180.0] {
-                let mut player = PlayerMotion::new(game.motion, Vec3::new(8.5, 5.0, 8.69));
-                player.client_side = true;
-                // The player's own copy of the look is the opposite one: only this tick's look,
-                // synced before the rider moves, turns it to the wall or away from it.
-                player.yaw = 180.0 - yaw;
-                game.pl.player = Some(Box::new(player));
-                game.pl.yaw = yaw;
-                game.clear_device_keys();
-                game.insert_device_key(KeyCode::KeyW);
-                game.tick_local_player(Vec::new(), 7, None).unwrap();
-                let player = game.pl.player.as_ref().unwrap();
-                collided.push(player.collision.horizontal);
-                // `Entity.rideTick` zeroes the rider's motion and `LivingEntity.travelInAir` adds
-                // gravity only after the move, so a move over a floor has no downward step to
-                // find it: the rider is off the ground, and the seating and the pose tick that
-                // follow do not change what the move left.
-                assert!(
-                    !player.ground.on_ground,
-                    "a rider's own move leaves it off the ground, yaw {yaw}"
+            game.with_here(|game, lp| {
+                let (client, server) = sunrise_protocol::connection::Pipe::pair();
+                game.connect_local(lp, client, "rider-tick").unwrap();
+                let remote = game.client.remote.as_mut().unwrap();
+                remote.logged_in = true;
+                remote.loaded_sent = true;
+                remote.joined = true;
+                remote.first_passenger = true;
+                remote.entity_id = 42;
+                remote.level_load.finish();
+                game.client.screen = Screen::Playing;
+                game.client.streaming.insert_remote(
+                    &mut lp.common.lv.world,
+                    sunrise_level::chunk::Chunk::empty(0, 0),
                 );
-            }
-            assert_eq!(collided, [true, false]);
-            server.shutdown();
+                let stone = game
+                    .pack
+                    .assets
+                    .registry
+                    .default_state("minecraft:stone")
+                    .unwrap();
+                // A floor under the rider and a wall a hair beyond it at +z.
+                for x in 6..=11 {
+                    for z in 6..=11 {
+                        lp.common.lv.world.set(x, 4, z, stone).unwrap();
+                    }
+                }
+                for y in 5..=7 {
+                    lp.common.lv.world.set(8, y, 9, stone).unwrap();
+                }
+                lp.common.lv.entities.boats.push(Boat::new(
+                    71,
+                    "oak".into(),
+                    Vec3::new(2.5, 5.0, 2.5),
+                    0.0,
+                ));
+                lp.common.pl.riding = Some(71);
+
+                let mut collided = Vec::new();
+                for yaw in [0.0, 180.0] {
+                    let mut player = PlayerMotion::new(game.motion, Vec3::new(8.5, 5.0, 8.69));
+                    player.client_side = true;
+                    // The player's own copy of the look is the opposite one: only this tick's look,
+                    // synced before the rider moves, turns it to the wall or away from it.
+                    player.yaw = 180.0 - yaw;
+                    lp.common.pl.player = Some(Box::new(player));
+                    lp.common.pl.yaw = yaw;
+                    game.clear_device_keys();
+                    game.insert_device_key(KeyCode::KeyW);
+                    game.tick_local_player(lp, Vec::new(), 7, None).unwrap();
+                    let player = lp.common.pl.player.as_ref().unwrap();
+                    collided.push(player.collision.horizontal);
+                    // `Entity.rideTick` zeroes the rider's motion and `LivingEntity.travelInAir` adds
+                    // gravity only after the move, so a move over a floor has no downward step to
+                    // find it: the rider is off the ground, and the seating and the pose tick that
+                    // follow do not change what the move left.
+                    assert!(
+                        !player.ground.on_ground,
+                        "a rider's own move leaves it off the ground, yaw {yaw}"
+                    );
+                }
+                assert_eq!(collided, [true, false]);
+                server.shutdown();
+            });
         });
     });
 }
@@ -110,76 +118,87 @@ fn a_riders_move_takes_the_look_of_the_tick_and_leaves_it_off_the_ground() {
 fn mounted_local_spectator_forces_flight_and_sends_abilities() {
     mod_platform::testing::with_mods(Vec::new().into(), || {
         with_client_game(|game| {
-            let (mut peer, _writer) = super::tests::connect_menu_test(game);
-            peer.set_read_timeout(Some(std::time::Duration::from_secs(5)))
-                .unwrap();
-            let uuid = 0x1122_3344_5566_7788_99aa_bbcc_ddee_ff00_u128;
-            {
-                let remote = game.client.remote.as_mut().unwrap();
-                remote.logged_in = true;
-                remote.loaded_sent = true;
-                remote.joined = true;
-                remote.first_passenger = false;
-                remote.entity_id = 42;
-                remote.profile = uuid;
-                remote.profile_name = "SpectatorRider".into();
-                remote.level_load.finish();
-            }
-            game.client.screen = Screen::Playing;
-            game.lv.entities.boats.push(Boat::new(
-                71,
-                "oak".into(),
-                Vec3::new(2.5, 64.0, 2.5),
-                0.0,
-            ));
-            game.pl.riding = Some(71);
-
-            let mut player = PlayerMotion::new(game.motion, Vec3::new(2.5, 64.0, 2.5));
-            player.client_side = true;
-            game.pl.player = Some(Box::new(player));
-
-            game.handle_packet(C::PlayerInfoUpdate(play::PlayerInfoUpdate {
-                actions: 0x01 | 0x04 | 0x08,
-                entries: vec![play::PlayerInfo {
-                    uuid,
-                    name: Some("SpectatorRider".into()),
-                    game_mode: Some(2),
-                    listed: Some(true),
-                    ..play::PlayerInfo::default()
-                }],
-            }))
-            .unwrap();
-            game.handle_packet(C::GameEvent(play::GameEvent {
-                event: 3,
-                param: 3.0,
-            }))
-            .unwrap();
-            game.handle_packet(C::PlayerAbilities(play::PlayerAbilities {
-                flags: 0x04,
-                flying_speed: 0.05,
-                walking_speed: 0.10,
-            }))
-            .unwrap();
-            assert!(game.spectator());
-            assert!(!game.own_player_is_spectator());
-            assert!(!game.pl.player.as_ref().unwrap().flying);
-
-            game.tick_local_player(Vec::new(), 7, None).unwrap();
-
-            assert!(game.pl.player.as_ref().unwrap().flying);
-            assert!(game.remote_abilities().unwrap().flying);
-            assert!(!game.client.remote.as_ref().unwrap().first_passenger);
-
-            game.send(S::ClientTickEnd(Empty));
-            let mut sent_flying = Vec::new();
-            while let Ok((id, bytes)) = peer.recv() {
-                match S::decode(id, &bytes) {
-                    Ok(S::ClientTickEnd(_)) => break,
-                    Ok(S::PlayerAbilities(a)) => sent_flying.push(a.flags & 2 != 0),
-                    _ => {}
+            game.with_here(|game, lp| {
+                let (mut peer, _writer) = super::tests::connect_menu_test(game, lp);
+                peer.set_read_timeout(Some(std::time::Duration::from_secs(5)))
+                    .unwrap();
+                let uuid = 0x1122_3344_5566_7788_99aa_bbcc_ddee_ff00_u128;
+                {
+                    let remote = game.client.remote.as_mut().unwrap();
+                    remote.logged_in = true;
+                    remote.loaded_sent = true;
+                    remote.joined = true;
+                    remote.first_passenger = false;
+                    remote.entity_id = 42;
+                    remote.profile = uuid;
+                    remote.profile_name = "SpectatorRider".into();
+                    remote.level_load.finish();
                 }
-            }
-            assert_eq!(sent_flying, vec![true]);
+                game.client.screen = Screen::Playing;
+                lp.common.lv.entities.boats.push(Boat::new(
+                    71,
+                    "oak".into(),
+                    Vec3::new(2.5, 64.0, 2.5),
+                    0.0,
+                ));
+                lp.common.pl.riding = Some(71);
+
+                let mut player = PlayerMotion::new(game.motion, Vec3::new(2.5, 64.0, 2.5));
+                player.client_side = true;
+                lp.common.pl.player = Some(Box::new(player));
+
+                game.handle_packet(
+                    lp,
+                    C::PlayerInfoUpdate(play::PlayerInfoUpdate {
+                        actions: 0x01 | 0x04 | 0x08,
+                        entries: vec![play::PlayerInfo {
+                            uuid,
+                            name: Some("SpectatorRider".into()),
+                            game_mode: Some(2),
+                            listed: Some(true),
+                            ..play::PlayerInfo::default()
+                        }],
+                    }),
+                )
+                .unwrap();
+                game.handle_packet(
+                    lp,
+                    C::GameEvent(play::GameEvent {
+                        event: 3,
+                        param: 3.0,
+                    }),
+                )
+                .unwrap();
+                game.handle_packet(
+                    lp,
+                    C::PlayerAbilities(play::PlayerAbilities {
+                        flags: 0x04,
+                        flying_speed: 0.05,
+                        walking_speed: 0.10,
+                    }),
+                )
+                .unwrap();
+                assert!(game.spectator(&lp.common));
+                assert!(!game.own_player_is_spectator(lp));
+                assert!(!lp.common.pl.player.as_ref().unwrap().flying);
+
+                game.tick_local_player(lp, Vec::new(), 7, None).unwrap();
+
+                assert!(lp.common.pl.player.as_ref().unwrap().flying);
+                assert!(game.remote_abilities().unwrap().flying);
+                assert!(!game.client.remote.as_ref().unwrap().first_passenger);
+
+                game.send(lp, S::ClientTickEnd(Empty));
+                let mut sent_flying = Vec::new();
+                while let Ok((id, bytes)) = peer.recv() {
+                    match S::decode(id, &bytes) {
+                        Ok(S::ClientTickEnd(_)) => break,
+                        Ok(S::PlayerAbilities(a)) => sent_flying.push(a.flags & 2 != 0),
+                        _ => {}
+                    }
+                }
+                assert_eq!(sent_flying, vec![true]);
+            });
         });
     });
 }

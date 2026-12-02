@@ -359,24 +359,25 @@ pub(crate) fn run_live_damage_and_blast_creaking_reactions_and_timed_player_cred
         return;
     }
     with_game(|game| {
-        setup_live_damage_world(game);
-        assert!(game.run_command("forceload add 0 0"));
-        assert!(game.run_command("time set 13000"));
+        game.with_turn(|game, lp| {
+        setup_live_damage_world(game, lp);
+        assert!(game.run_command(lp, "forceload add 0 0"));
+        assert!(game.run_command(lp, "time set 13000"));
         assert!(
-            game.run_command("summon creaking 4.5 64 4.5 {UUID:[I;85,0,0,1],NoAI:1b,NoGravity:1b}")
+            game.run_command(lp, "summon creaking 4.5 64 4.5 {UUID:[I;85,0,0,1],NoAI:1b,NoGravity:1b}")
         );
-        let creaking_id = game.lv.entities.mobs.last().unwrap().core.id;
-        let start_health = game.lv.entities.mobs.last().unwrap().health;
+        let creaking_id = lp.common.lv.entities.mobs.last().unwrap().core.id;
+        let start_health = lp.common.lv.entities.mobs.last().unwrap().health;
         // Its protecting heart: awake between pale oak logs, naming this creaking.
         for command in [
             "setblock 8 63 8 minecraft:pale_oak_log[axis=y]",
             "setblock 8 64 8 minecraft:creaking_heart[axis=y,creaking_heart_state=awake]{creaking:[I;85,0,0,1]}",
             "setblock 8 65 8 minecraft:pale_oak_log[axis=y]",
         ] {
-            assert!(game.run_command(command), "{command}");
+            assert!(game.run_command(lp, command), "{command}");
         }
         creaking::set_transient(
-            game.lv
+            lp.common.lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -386,8 +387,7 @@ pub(crate) fn run_live_damage_and_blast_creaking_reactions_and_timed_player_cred
         );
         // `CreakingHeartBlockEntity.creakingHurt` from its protector starts the 100-tick emitter.
         use sunrise_level::containers::BlockEntity::CreakingHeart;
-        let heart_emitter = |game: &sunrise_gameplay::game::ServerGame<'_>| match game
-            .lv
+        let heart_emitter = |game: &sunrise_gameplay::game::ServerGame<'_>| match lp.common.lv
             .world
             .block_entities
             .get(&(8, 64, 8))
@@ -395,8 +395,7 @@ pub(crate) fn run_live_damage_and_blast_creaking_reactions_and_timed_player_cred
             Some(CreakingHeart(heart)) => heart.emitter,
             _ => panic!("the protecting heart is gone"),
         };
-        let clear_emitter = |game: &mut sunrise_gameplay::game::ServerGame<'_>| match game
-            .lv
+        let clear_emitter = |game: &mut sunrise_gameplay::game::ServerGame<'_>| match lp.common.lv
             .world
             .block_entities
             .get_mut(&(8, 64, 8))
@@ -405,10 +404,10 @@ pub(crate) fn run_live_damage_and_blast_creaking_reactions_and_timed_player_cred
             _ => panic!("the protecting heart is gone"),
         };
 
-        assert!(game.run_command("summon pig 6.5 64 4.5 {UUID:[I;85,0,0,2],NoAI:1b,NoGravity:1b}"));
+        assert!(game.run_command(lp, "summon pig 6.5 64 4.5 {UUID:[I;85,0,0,2],NoAI:1b,NoGravity:1b}"));
         let arrow_id = spawn_test_projectile(
             game,
-            ProjectileKind::Arrow {
+            lp, ProjectileKind::Arrow {
                 base_damage: 2.0,
                 critical: false,
                 effect: None,
@@ -417,30 +416,29 @@ pub(crate) fn run_live_damage_and_blast_creaking_reactions_and_timed_player_cred
             None,
             [85, 0, 0, 3],
         );
-        game.add_primed_tnt(BlockPos::new(4, 64, 4), 0.0, 80, None, None);
-        let unowned_tnt_id = game.lv.entities.tnts.last().unwrap().core.id;
-        game.lv.persist.uuids.insert(unowned_tnt_id, [85, 0, 0, 4]);
+        game.add_primed_tnt(lp, BlockPos::new(4, 64, 4), 0.0, 80, None, None);
+        let unowned_tnt_id = lp.common.lv.entities.tnts.last().unwrap().core.id;
+        lp.common.lv.persist.uuids.insert(unowned_tnt_id, [85, 0, 0, 4]);
 
         assert!(
-            game.run_command("summon wolf 6.5 64 5.5 {UUID:[I;85,0,0,5],NoAI:1b,NoGravity:1b}")
+            game.run_command(lp, "summon wolf 6.5 64 5.5 {UUID:[I;85,0,0,5],NoAI:1b,NoGravity:1b}")
         );
         {
-            let wolf = game.common.lv.entities.mobs.last_mut().unwrap();
+            let wolf = lp.common.lv.entities.mobs.last_mut().unwrap();
             wolf.extra.tame = true;
             wolf.extra.owner = game.common.level.player_uuid;
         }
         assert!(
-            game.run_command("summon wolf 6.5 64 6.5 {UUID:[I;85,0,0,6],NoAI:1b,NoGravity:1b}")
+            game.run_command(lp, "summon wolf 6.5 64 6.5 {UUID:[I;85,0,0,6],NoAI:1b,NoGravity:1b}")
         );
         {
-            let wolf = game.lv.entities.mobs.last_mut().unwrap();
+            let wolf = lp.common.lv.entities.mobs.last_mut().unwrap();
             wolf.extra.tame = true;
             wolf.extra.owner = None;
         }
 
-        let clear_anim = |game: &mut sunrise_gameplay::game::ServerGame<'_>| {
-            let c = game
-                .lv
+        let clear_anim = |game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
+            let c = lp.common.lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -448,9 +446,8 @@ pub(crate) fn run_live_damage_and_blast_creaking_reactions_and_timed_player_cred
                 .unwrap();
             c.extra.ints[0] = 0;
         };
-        let creaking_state = |game: &sunrise_gameplay::game::ServerGame<'_>| {
-            let c = game
-                .lv
+        let creaking_state = |game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn| {
+            let c = lp.common.lv
                 .entities
                 .mobs
                 .iter()
@@ -469,15 +466,15 @@ pub(crate) fn run_live_damage_and_blast_creaking_reactions_and_timed_player_cred
                 "00000055-0000-0000-0000-000000000002",
                 "00000055-0000-0000-0000-000000000003",
             ] {
-                clear_anim(game);
+                clear_anim(game, lp);
                 assert!(
-                    game.run_command(&format!(
+                    game.run_command(lp, &format!(
                         "damage 00000055-0000-0000-0000-000000000001 4 {ty} by {direct}"
                     )),
                     "{ty} by {direct}"
                 );
                 assert_eq!(
-                    creaking_state(game),
+                    creaking_state(game, lp),
                     (start_health, 8, 0),
                     "{ty} by {direct}"
                 );
@@ -486,23 +483,23 @@ pub(crate) fn run_live_damage_and_blast_creaking_reactions_and_timed_player_cred
 
         // Vary entities with fixed mob_attack / mob_projectile: non-living/entityless hits return false.
         for ty in ["minecraft:mob_attack", "minecraft:mob_projectile"] {
-            clear_anim(game);
+            clear_anim(game, lp);
             assert!(
-                !game.run_command(&format!(
+                !game.run_command(lp, &format!(
                     "damage 00000055-0000-0000-0000-000000000001 4 {ty}"
                 )),
                 "entityless {ty}"
             );
-            assert_eq!(creaking_state(game), (start_health, 0, 0));
+            assert_eq!(creaking_state(game, lp), (start_health, 0, 0));
 
-            clear_anim(game);
+            clear_anim(game, lp);
             assert!(
-                !game.run_command(&format!(
+                !game.run_command(lp, &format!(
                     "damage 00000055-0000-0000-0000-000000000001 4 {ty} by 00000055-0000-0000-0000-000000000004"
                 )),
                 "tnt {ty}"
             );
-            assert_eq!(creaking_state(game), (start_health, 0, 0));
+            assert_eq!(creaking_state(game, lp), (start_health, 0, 0));
         }
 
         // A player hit posts ENTITY_ACTION before the heart reacts; `creakingHurt` places
@@ -510,16 +507,16 @@ pub(crate) fn run_live_damage_and_blast_creaking_reactions_and_timed_player_cred
         assert_eq!(heart_emitter(game), 0);
         TEST_POSTED_EVENTS.with(|events| *events.borrow_mut() = Some(Vec::new()));
         game.start_audio_capture();
-        clear_anim(game);
+        clear_anim(game, lp);
         assert!(
             game.run_command(
-                "damage 00000055-0000-0000-0000-000000000001 2 minecraft:generic by @p"
+                lp, "damage 00000055-0000-0000-0000-000000000001 2 minecraft:generic by @p"
             )
         );
-        assert_eq!(creaking_state(game), (start_health, 8, 100));
+        assert_eq!(creaking_state(game, lp), (start_health, 8, 100));
         assert_eq!(heart_emitter(game), 100);
         assert_eq!(
-            game.server.lv.lan_queues.entity_events,
+            lp.lv.lan_queues.entity_events,
             [(creaking_id as i32, 66)]
         );
         let events = TEST_POSTED_EVENTS.with(|events| events.borrow_mut().take().unwrap());
@@ -550,14 +547,14 @@ pub(crate) fn run_live_damage_and_blast_creaking_reactions_and_timed_player_cred
         assert_eq!(sounds.len(), events.len());
 
         // Ownerless follow-up reacts while the timer is live and refuses once it expires.
-        clear_anim(game);
+        clear_anim(game, lp);
         assert!(
-            game.run_command("damage 00000055-0000-0000-0000-000000000001 1 minecraft:generic")
+            game.run_command(lp, "damage 00000055-0000-0000-0000-000000000001 1 minecraft:generic")
         );
-        assert_eq!(creaking_state(game), (start_health, 8, 100));
+        assert_eq!(creaking_state(game, lp), (start_health, 8, 100));
 
-        clear_anim(game);
-        game.lv
+        clear_anim(game, lp);
+        lp.common.lv
             .entities
             .mobs
             .iter_mut()
@@ -567,30 +564,30 @@ pub(crate) fn run_live_damage_and_blast_creaking_reactions_and_timed_player_cred
             .last_hurt_by_player = 0;
         game.server.last_hurt_by_player.remove(&creaking_id);
         assert!(
-            !game.run_command("damage 00000055-0000-0000-0000-000000000001 1 minecraft:generic")
+            !game.run_command(lp, "damage 00000055-0000-0000-0000-000000000001 1 minecraft:generic")
         );
-        assert_eq!(creaking_state(game), (start_health, 0, 0));
+        assert_eq!(creaking_state(game, lp), (start_health, 0, 0));
 
         // Tame wolf owned by a live player sets player credit; an ownerless tame wolf clears it.
-        clear_anim(game);
+        clear_anim(game, lp);
         assert!(game.run_command(
-            "damage 00000055-0000-0000-0000-000000000001 2 minecraft:generic by 00000055-0000-0000-0000-000000000005"
+            lp, "damage 00000055-0000-0000-0000-000000000001 2 minecraft:generic by 00000055-0000-0000-0000-000000000005"
         ));
-        assert_eq!(creaking_state(game), (start_health, 8, 100));
+        assert_eq!(creaking_state(game, lp), (start_health, 8, 100));
 
-        clear_anim(game);
+        clear_anim(game, lp);
         assert!(game.run_command(
-            "damage 00000055-0000-0000-0000-000000000001 2 minecraft:generic by 00000055-0000-0000-0000-000000000006"
+            lp, "damage 00000055-0000-0000-0000-000000000001 2 minecraft:generic by 00000055-0000-0000-0000-000000000006"
         ));
-        assert_eq!(creaking_state(game), (start_health, 8, 0));
+        assert_eq!(creaking_state(game, lp), (start_health, 8, 0));
 
         // Live blasts: unowned TNT does not trigger without player credit, triggers with live
         // remembered player credit, and player-lit TNT replaces stale offline player credit.
-        clear_anim(game);
+        clear_anim(game, lp);
         clear_emitter(game);
         game.server.last_hurt_by_player.remove(&creaking_id);
         game.native_explode(
-            Some((unowned_tnt_id, Target::Tnt(unowned_tnt_id))),
+            lp, Some((unowned_tnt_id, Target::Tnt(unowned_tnt_id))),
             [4.5, 64.0, 4.5],
             3.0,
             false,
@@ -598,18 +595,18 @@ pub(crate) fn run_live_damage_and_blast_creaking_reactions_and_timed_player_cred
             ExplosionSettings::default(),
         )
         .unwrap();
-        assert_eq!(creaking_state(game), (start_health, 0, 0));
+        assert_eq!(creaking_state(game, lp), (start_health, 0, 0));
         assert_eq!(heart_emitter(game), 0);
 
         assert!(
             game.run_command(
-                "damage 00000055-0000-0000-0000-000000000001 1 minecraft:generic by @p"
+                lp, "damage 00000055-0000-0000-0000-000000000001 1 minecraft:generic by @p"
             )
         );
-        clear_anim(game);
+        clear_anim(game, lp);
         clear_emitter(game);
         game.native_explode(
-            Some((unowned_tnt_id, Target::Tnt(unowned_tnt_id))),
+            lp, Some((unowned_tnt_id, Target::Tnt(unowned_tnt_id))),
             [4.5, 64.0, 4.5],
             3.0,
             false,
@@ -617,12 +614,12 @@ pub(crate) fn run_live_damage_and_blast_creaking_reactions_and_timed_player_cred
             ExplosionSettings::default(),
         )
         .unwrap();
-        assert_eq!(creaking_state(game), (start_health, 8, 100));
+        assert_eq!(creaking_state(game, lp), (start_health, 8, 100));
         assert_eq!(heart_emitter(game), 100);
 
-        clear_anim(game);
+        clear_anim(game, lp);
         clear_emitter(game);
-        game.lv
+        lp.common.lv
             .entities
             .mobs
             .iter_mut()
@@ -633,10 +630,10 @@ pub(crate) fn run_live_damage_and_blast_creaking_reactions_and_timed_player_cred
         game.server
             .last_hurt_by_player
             .insert(creaking_id, PlayerCredit(777));
-        game.add_primed_tnt(BlockPos::new(4, 64, 4), 0.0, 80, Some(Who::Player), None);
-        let player_tnt_id = game.lv.entities.tnts.last().unwrap().core.id;
+        game.add_primed_tnt(lp, BlockPos::new(4, 64, 4), 0.0, 80, Some(Who::Player), None);
+        let player_tnt_id = lp.common.lv.entities.tnts.last().unwrap().core.id;
         game.native_explode(
-            Some((player_tnt_id, Target::Tnt(player_tnt_id))),
+            lp, Some((player_tnt_id, Target::Tnt(player_tnt_id))),
             [4.5, 64.0, 4.5],
             3.0,
             false,
@@ -644,31 +641,31 @@ pub(crate) fn run_live_damage_and_blast_creaking_reactions_and_timed_player_cred
             ExplosionSettings::default(),
         )
         .unwrap();
-        assert_eq!(creaking_state(game), (start_health, 8, 100));
+        assert_eq!(creaking_state(game, lp), (start_health, 8, 100));
         assert_eq!(heart_emitter(game), 100);
 
         // The arrow's impact sound follows the Creaking's reaction to the live collision.
         // The heart is already emitting; observe the impact and the next real mob tick.
-        clear_anim(game);
-        game.load_ticking_neighbourhood(0, 0);
-        game.update_chunk_tickets();
-        assert!(game.entity_ticking_area()(4, 4));
+        clear_anim(game, lp);
+        lp.common.load_ticking_neighbourhood(0, 0);
+        game.update_chunk_tickets(lp);
+        assert!(game.entity_ticking_area(lp)(4, 4));
         assert!(
-            game.lv
+            lp.common.lv
                 .entities
                 .projectiles
                 .iter()
                 .any(|p| p.core.id == arrow_id)
         );
-        game.lv.entities.projectiles.for_each_mut(|p| {
+        lp.common.lv.entities.projectiles.for_each_mut(|p| {
             if p.core.id == arrow_id {
                 p.core.velocity = Vec3::new(-1.0, 0.0, 0.0);
             }
         });
         game.server.pending_sounds.clear();
-        game.server.lv.lan_queues.entity_events.clear();
+        lp.lv.lan_queues.entity_events.clear();
         TEST_POSTED_EVENT_ORDER.with(|order| *order.borrow_mut() = Some(Vec::new()));
-        let reaction = |game: &sunrise_gameplay::game::ServerGame<'_>| {
+        let reaction = |game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn| {
             let sounds = &game.server.pending_sounds;
             let is_hit_sound = |event: &str| {
                 matches!(
@@ -676,7 +673,7 @@ pub(crate) fn run_live_damage_and_blast_creaking_reactions_and_timed_player_cred
                     "minecraft:entity.creaking.sway" | "minecraft:entity.arrow.hit"
                 )
             };
-            let flashes = game.server.lv.lan_queues.entity_events.as_slice();
+            let flashes = lp.lv.lan_queues.entity_events.as_slice();
             let is_flash = |event: &(i32, i8)| *event == (creaking_id as i32, 66);
             let action = TEST_POSTED_EVENT_ORDER.with(|order| {
                 order
@@ -707,11 +704,11 @@ pub(crate) fn run_live_damage_and_blast_creaking_reactions_and_timed_player_cred
                 "flashes": flashes.iter().filter(|e| is_flash(e)).count(),
                 "sounds": sounds.iter().filter(|s| is_hit_sound(&s.event)).map(|s| &s.event).collect::<Vec<_>>(),
                 "emitter": heart_emitter(game),
-                "animation": creaking_state(game).1,
+                "animation": creaking_state(game, lp).1,
             })
         };
-        game.tick_projectiles().unwrap();
-        let impact = reaction(game);
+        game.tick_projectiles(lp).unwrap();
+        let impact = reaction(game, lp);
         assert_eq!(
             impact,
             serde_json::json!({
@@ -720,15 +717,15 @@ pub(crate) fn run_live_damage_and_blast_creaking_reactions_and_timed_player_cred
                 "emitter": 100, "animation": 8,
             })
         );
-        game.lv
+        lp.common.lv
             .entities
             .mobs
             .iter_mut()
             .find(|m| m.core.id == creaking_id)
             .unwrap()
             .no_ai = false;
-        game.tick_creature_entities().unwrap();
-        let next_tick = reaction(game);
+        game.tick_creature_entities(lp).unwrap();
+        let next_tick = reaction(game, lp);
         TEST_POSTED_EVENT_ORDER.with(|order| *order.borrow_mut() = None);
         let mut expected = impact.clone();
         expected["animation"] = 7.into();
@@ -739,6 +736,7 @@ pub(crate) fn run_live_damage_and_blast_creaking_reactions_and_timed_player_cred
         if let Some(path) = std::env::var_os("SUNRISE_CREAKING_HIT_ORDER_OUTPUT") {
             std::fs::write(path, serde_json::json!([impact, next_tick]).to_string()).unwrap();
         }
+    })
     });
 }
 
@@ -751,41 +749,42 @@ fn live_damage_and_blast_ghast_reflected_fireball() {
     use sunrise_sim::projectiles::ProjectileKind;
 
     with_game(|game| {
-        setup_live_damage_world(game);
+        game.with_turn(|game, lp| {
+        setup_live_damage_world(game, lp);
         assert!(
-            game.run_command("summon pig 10.5 64 4.5 {UUID:[I;86,0,0,1],NoAI:1b,NoGravity:1b}")
+            game.run_command(lp, "summon pig 10.5 64 4.5 {UUID:[I;86,0,0,1],NoAI:1b,NoGravity:1b}")
         );
-        let pig_id = game.lv.entities.mobs.last().unwrap().core.id;
+        let pig_id = lp.common.lv.entities.mobs.last().unwrap().core.id;
         let player_large_id = spawn_test_projectile(
             game,
-            ProjectileKind::LargeFireball { power: 1 },
+            lp, ProjectileKind::LargeFireball { power: 1 },
             Vec3::new(4.5, 64.0, 4.5),
             Some(Who::Player),
             [86, 0, 0, 2],
         );
         let _small_id = spawn_test_projectile(
             game,
-            ProjectileKind::SmallFireball,
+            lp, ProjectileKind::SmallFireball,
             Vec3::new(4.5, 64.0, 4.5),
             Some(Who::Player),
             [86, 0, 0, 3],
         );
         let pig_large_id = spawn_test_projectile(
             game,
-            ProjectileKind::LargeFireball { power: 1 },
+            lp, ProjectileKind::LargeFireball { power: 1 },
             Vec3::new(4.5, 64.0, 4.5),
             Some(Who::Mob(pig_id)),
             [86, 0, 0, 4],
         );
 
-        let spawn_ghast = |game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        let spawn_ghast = |game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
                            n: u32,
                            health: f32|
          -> (u32, String) {
-            assert!(game.run_command(&format!(
+            assert!(game.run_command(lp, &format!(
                 "summon ghast 4.5 64 4.5 {{UUID:[I;86,0,0,{n}],NoAI:1b,NoGravity:1b}}"
             )));
-            let g = game.lv.entities.mobs.last_mut().unwrap();
+            let g = lp.common.lv.entities.mobs.last_mut().unwrap();
             g.health = health;
             (g.core.id, format!("00000056-0000-0000-0000-{n:012x}"))
         };
@@ -800,15 +799,15 @@ fn live_damage_and_blast_ghast_reflected_fireball() {
         .into_iter()
         .enumerate()
         {
-            let (id, uuid) = spawn_ghast(game, 10 + i as u32, 10.0);
+            let (id, uuid) = spawn_ghast(game, lp, 10 + i as u32, 10.0);
             assert!(
-                game.run_command(&format!(
+                game.run_command(lp, &format!(
                     "damage {uuid} 1 {ty} by 00000056-0000-0000-0000-000000000002 from @p"
                 )),
                 "{ty}"
             );
             assert_eq!(
-                game.lv
+                lp.common.lv
                     .entities
                     .mobs
                     .iter()
@@ -821,19 +820,19 @@ fn live_damage_and_blast_ghast_reflected_fireball() {
         }
 
         // Reflected LargeFireball still returns true under Fire Resistance and on hurt cooldown.
-        let (resist_id, resist_uuid) = spawn_ghast(game, 20, 10.0);
-        game.lv
+        let (resist_id, resist_uuid) = spawn_ghast(game, lp, 20, 10.0);
+        lp.common.lv
             .entities
             .mobs
             .iter_mut()
             .find(|m| m.core.id == resist_id)
             .unwrap()
             .add_effect("minecraft:fire_resistance", -1, 0);
-        assert!(game.run_command(&format!(
+        assert!(game.run_command(lp, &format!(
             "damage {resist_uuid} 1 minecraft:fireball by 00000056-0000-0000-0000-000000000002 from @p"
         )));
         assert_eq!(
-            game.lv
+            lp.common.lv
                 .entities
                 .mobs
                 .iter()
@@ -843,12 +842,12 @@ fn live_damage_and_blast_ghast_reflected_fireball() {
             10.0
         );
 
-        let (cool_id, cool_uuid) = spawn_ghast(game, 21, 2000.0);
-        assert!(game.run_command(&format!(
+        let (cool_id, cool_uuid) = spawn_ghast(game, lp, 21, 2000.0);
+        assert!(game.run_command(lp, &format!(
             "damage {cool_uuid} 1 minecraft:generic by 00000056-0000-0000-0000-000000000002 from @p"
         )));
         assert_eq!(
-            game.lv
+            lp.common.lv
                 .entities
                 .mobs
                 .iter()
@@ -857,11 +856,11 @@ fn live_damage_and_blast_ghast_reflected_fireball() {
                 .health,
             1000.0
         );
-        assert!(game.run_command(&format!(
+        assert!(game.run_command(lp, &format!(
             "damage {cool_uuid} 1 minecraft:generic by 00000056-0000-0000-0000-000000000002 from @p"
         )));
         assert_eq!(
-            game.lv
+            lp.common.lv
                 .entities
                 .mobs
                 .iter()
@@ -873,18 +872,18 @@ fn live_damage_and_blast_ghast_reflected_fireball() {
 
         // Vary entities with fixed minecraft:fireball: SmallFireball, direct player, and non-player
         // LargeFireball are all refused by fire immunity.
-        let (immune_id, immune_uuid) = spawn_ghast(game, 22, 10.0);
+        let (immune_id, immune_uuid) = spawn_ghast(game, lp, 22, 10.0);
         for args in [
             "by 00000056-0000-0000-0000-000000000003 from @p",
             "by @p",
             "by 00000056-0000-0000-0000-000000000004 from 00000056-0000-0000-0000-000000000001",
         ] {
             assert!(
-                !game.run_command(&format!("damage {immune_uuid} 1 minecraft:fireball {args}")),
+                !game.run_command(lp, &format!("damage {immune_uuid} 1 minecraft:fireball {args}")),
                 "{args}"
             );
             assert_eq!(
-                game.lv
+                lp.common.lv
                     .entities
                     .mobs
                     .iter()
@@ -898,9 +897,9 @@ fn live_damage_and_blast_ghast_reflected_fireball() {
 
         // Live blasts: a player-owned LargeFireball blast deals 1000 damage to a Ghast, while a
         // mob-owned LargeFireball blast deals ordinary explosion damage.
-        let (blast_player_id, _) = spawn_ghast(game, 30, 500.0);
+        let (blast_player_id, _) = spawn_ghast(game, lp, 30, 500.0);
         game.native_explode(
-            Some((player_large_id, Target::Projectile(player_large_id))),
+            lp, Some((player_large_id, Target::Projectile(player_large_id))),
             [4.5, 64.0, 4.5],
             3.0,
             false,
@@ -909,7 +908,7 @@ fn live_damage_and_blast_ghast_reflected_fireball() {
         )
         .unwrap();
         assert_eq!(
-            game.lv
+            lp.common.lv
                 .entities
                 .mobs
                 .iter()
@@ -919,9 +918,9 @@ fn live_damage_and_blast_ghast_reflected_fireball() {
             0.0
         );
 
-        let (blast_mob_id, _) = spawn_ghast(game, 31, 500.0);
+        let (blast_mob_id, _) = spawn_ghast(game, lp, 31, 500.0);
         game.native_explode(
-            Some((pig_large_id, Target::Projectile(pig_large_id))),
+            lp, Some((pig_large_id, Target::Projectile(pig_large_id))),
             [4.5, 64.0, 4.5],
             3.0,
             false,
@@ -931,7 +930,7 @@ fn live_damage_and_blast_ghast_reflected_fireball() {
         .unwrap();
         // At the centre (distance 0, exposure 1) a radius-3 blast deals (1 + 1) / 2 * 7 * 6 + 1.
         assert_eq!(
-            game.lv
+            lp.common.lv
                 .entities
                 .mobs
                 .iter()
@@ -940,6 +939,7 @@ fn live_damage_and_blast_ghast_reflected_fireball() {
                 .health,
             457.0
         );
+    });
     });
 }
 

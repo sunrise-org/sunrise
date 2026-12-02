@@ -58,24 +58,33 @@ pub(crate) mod map_limit_tests {
     #[ignore = "daily"]
     fn a_map_tracking_more_than_256_markers_stays_in_the_hand() {
         super::super::native_entity_refs::tests::with_game(|game| {
-            game.lv.entities.item_frames.extend([frame(1), frame(2)]);
-            game.maps.data.insert(7, map_tracking(257));
-            game.maps.data.insert(8, map_tracking(256));
+            game.with_turn(|game, lp| {
+                lp.common
+                    .lv
+                    .entities
+                    .item_frames
+                    .extend([frame(1), frame(2)]);
+                game.maps.data.insert(7, map_tracking(257));
+                game.maps.data.insert(8, map_tracking(256));
 
-            // ItemFrame.interact: FAIL, the frame stays empty and the map is kept.
-            *game.held_mut() = Some(filled_map(7));
-            assert!(
-                game.interact_frame(at(1)),
-                "the refusal ends the interaction"
-            );
-            assert!(game.lv.entities.item_frames[0].item.is_none());
-            assert_eq!(game.held().and_then(|s| s.data()?.map_id), Some(7));
+                // ItemFrame.interact: FAIL, the frame stays empty and the map is kept.
+                *game.held_mut(&lp.common) = Some(filled_map(7));
+                assert!(
+                    game.interact_frame(lp, at(1)),
+                    "the refusal ends the interaction"
+                );
+                assert!(lp.common.lv.entities.item_frames[0].item.is_none());
+                assert_eq!(
+                    game.held(&lp.common).and_then(|s| s.data()?.map_id),
+                    Some(7)
+                );
 
-            // At the limit (not over it) the map goes in.
-            *game.held_mut() = Some(filled_map(8));
-            assert!(game.interact_frame(at(2)));
-            let framed = game.lv.entities.item_frames[1].item.as_ref();
-            assert_eq!(framed.and_then(|s| s.data()?.map_id), Some(8));
+                // At the limit (not over it) the map goes in.
+                *game.held_mut(&lp.common) = Some(filled_map(8));
+                assert!(game.interact_frame(lp, at(2)));
+                let framed = lp.common.lv.entities.item_frames[1].item.as_ref();
+                assert_eq!(framed.and_then(|s| s.data()?.map_id), Some(8));
+            });
         });
     }
 }
@@ -128,32 +137,39 @@ pub(crate) mod game_event_tests {
     fn putting_and_rotating_a_frame_item_posts_block_change() {
         let mut resources = None;
         let mut fixture = server_game(&mut resources);
-        let game = fixture.game_mut();
-        game.lv.entities.item_frames.clear();
-        game.lv
-            .entities
-            .item_frames
-            .extend(vec![frame(1, [0, 64, 1], None)]);
-        let center = [0.5, 64.5, 1.03125];
-        *game.held_mut() = Some(ItemStack::new("minecraft:stick", 3));
+        let mut game = fixture.game_mut();
+        game.with_turn(|game, lp| {
+            lp.common.lv.entities.item_frames.clear();
+            lp.common
+                .lv
+                .entities
+                .item_frames
+                .extend(vec![frame(1, [0, 64, 1], None)]);
+            let center = [0.5, 64.5, 1.03125];
+            *game.held_mut(&lp.common) = Some(ItemStack::new("minecraft:stick", 3));
 
-        let expected = [("minecraft:block_change", center, Some(Who::Player))];
-        reset();
-        assert!(game.interact_frame(at(1)));
-        assert_eq!(posted(), expected);
-        assert_eq!(game.held().map(|s| s.count), Some(2), "one goes in");
-        assert_eq!(
-            game.lv.entities.item_frames[0]
-                .item
-                .as_ref()
-                .map(|s| s.count),
-            Some(1)
-        );
+            let expected = [("minecraft:block_change", center, Some(Who::Player))];
+            reset();
+            assert!(game.interact_frame(lp, at(1)));
+            assert_eq!(posted(), expected);
+            assert_eq!(
+                game.held(&lp.common).map(|s| s.count),
+                Some(2),
+                "one goes in"
+            );
+            assert_eq!(
+                lp.common.lv.entities.item_frames[0]
+                    .item
+                    .as_ref()
+                    .map(|s| s.count),
+                Some(1)
+            );
 
-        reset();
-        assert!(game.interact_frame(at(1)));
-        assert_eq!(posted(), expected);
-        assert_eq!(game.lv.entities.item_frames[0].rotation, 1);
+            reset();
+            assert!(game.interact_frame(lp, at(1)));
+            assert_eq!(posted(), expected);
+            assert_eq!(lp.common.lv.entities.item_frames[0].rotation, 1);
+        });
     }
 
     /// `ItemFrame.hurtServer`: the item coming out posts `BLOCK_CHANGE` from
@@ -163,42 +179,44 @@ pub(crate) mod game_event_tests {
     fn taking_a_frame_item_out_posts_block_change_from_the_player() {
         let mut resources = None;
         let mut fixture = server_game(&mut resources);
-        let game = fixture.game_mut();
-        game.lv.entities.item_frames.clear();
-        game.lv.entities.item_frames.extend(vec![frame(
-            1,
-            [0, 64, 1],
-            Some(ItemStack::new("minecraft:stick", 1)),
-        )]);
-        let center = [0.5, 64.5, 1.03125];
-        // A player looking straight at the frame's centre from two blocks away
-        // (eye height 1.62 above the feet).
-        let feet = Vec3::new(0.5, 64.5 - 1.62, -1.0);
-        game.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-            game.motion,
-            feet,
-        )));
-        game.pl.yaw = 0.0;
-        game.pl.pitch = 0.0;
+        let mut game = fixture.game_mut();
+        game.with_turn(|game, lp| {
+            lp.common.lv.entities.item_frames.clear();
+            lp.common.lv.entities.item_frames.extend(vec![frame(
+                1,
+                [0, 64, 1],
+                Some(ItemStack::new("minecraft:stick", 1)),
+            )]);
+            let center = [0.5, 64.5, 1.03125];
+            // A player looking straight at the frame's centre from two blocks away
+            // (eye height 1.62 above the feet).
+            let feet = Vec3::new(0.5, 64.5 - 1.62, -1.0);
+            lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+                game.motion,
+                feet,
+            )));
+            lp.common.pl.yaw = 0.0;
+            lp.common.pl.pitch = 0.0;
 
-        let expected = [("minecraft:block_change", center, Some(Who::Player))];
-        reset();
-        assert!(game.attack_frame(), "the frame is in reach");
-        assert!(game.lv.entities.item_frames[0].item.is_none());
-        assert_eq!(posted(), expected);
+            let expected = [("minecraft:block_change", center, Some(Who::Player))];
+            reset();
+            assert!(game.attack_frame(lp), "the frame is in reach");
+            assert!(lp.common.lv.entities.item_frames[0].item.is_none());
+            assert_eq!(posted(), expected);
 
-        // The empty frame itself then breaks (`BlockAttachedEntity.hurtServer`
-        // then `ItemFrame.dropItem`), with the same event.
-        reset();
-        assert!(game.attack_frame());
-        assert!(game.lv.entities.item_frames.is_empty());
-        assert_eq!(
-            posted(),
-            [
-                ("minecraft:entity_die", center, Some(Who::Player)),
-                ("minecraft:block_change", center, Some(Who::Player))
-            ]
-        );
+            // The empty frame itself then breaks (`BlockAttachedEntity.hurtServer`
+            // then `ItemFrame.dropItem`), with the same event.
+            reset();
+            assert!(game.attack_frame(lp));
+            assert!(lp.common.lv.entities.item_frames.is_empty());
+            assert_eq!(
+                posted(),
+                [
+                    ("minecraft:entity_die", center, Some(Who::Player)),
+                    ("minecraft:block_change", center, Some(Who::Player))
+                ]
+            );
+        });
     }
 
     /// `ItemFrame.dropItem` from `BlockAttachedEntity.tick`, when a frame
@@ -208,21 +226,23 @@ pub(crate) mod game_event_tests {
     fn a_frame_that_falls_posts_block_change_without_source() {
         let mut resources = None;
         let mut fixture = server_game(&mut resources);
-        let game = fixture.game_mut();
+        let mut game = fixture.game_mut();
         let mut f = frame(1, [0, 64, 1], None);
         // BlockAttachedEntity.tick checks every 100 ticks.
         f.check_interval = 99;
-        game.lv.entities.item_frames.clear();
-        game.lv.entities.item_frames.extend(vec![f]);
-        let center = [0.5, 64.5, 1.03125];
+        game.with_turn(|game, lp| {
+            lp.common.lv.entities.item_frames.clear();
+            lp.common.lv.entities.item_frames.extend(vec![f]);
+            let center = [0.5, 64.5, 1.03125];
 
-        reset();
-        game.tick_item_frames();
-        assert!(
-            game.lv.entities.item_frames.is_empty(),
-            "nothing holds the frame"
-        );
-        assert_eq!(posted(), [("minecraft:block_change", center, None)]);
+            reset();
+            game.tick_item_frames(lp);
+            assert!(
+                lp.common.lv.entities.item_frames.is_empty(),
+                "nothing holds the frame"
+            );
+            assert_eq!(posted(), [("minecraft:block_change", center, None)]);
+        });
     }
 }
 

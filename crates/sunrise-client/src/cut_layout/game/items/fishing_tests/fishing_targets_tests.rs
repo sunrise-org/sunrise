@@ -106,55 +106,60 @@ pub(crate) fn setup_game<'a>(
     resources: &'a mut Option<std::sync::Arc<sunrise_gameplay_common::game::Resources>>,
 ) -> sunrise_gameplay::game::game_tests::tests::TestServerGame<'a> {
     let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(resources);
-    let game = fixture.game_mut();
-    game.build_registries();
-    game.set_allow_commands(true);
-    game.load_ticking_neighbourhood(0, 0);
-    assert!(game.run_command("forceload add 0 0"));
-    assert!(game.run_command("difficulty normal"));
-    for command in [
-        "gamerule spawn_mobs false",
-        "gamerule advance_time false",
-        "gamerule advance_weather false",
-        "gamerule mob_griefing true",
-        "gamerule entity_drops true",
-        "gamerule random_tick_speed 0",
-    ] {
-        let _ = game.run_command(command);
-    }
-    game.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-        game.motion,
-        Vec3::new(0.5, 64.0, 4.5),
-    )));
-    sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 7, 7);
-    game.server.next_entity = game.server.next_entity.max(100);
-    fixture
+    let mut game = fixture.game_mut();
+    game.with_turn(|game, lp| {
+        game.build_registries();
+        game.set_allow_commands(true);
+        lp.common.load_ticking_neighbourhood(0, 0);
+        assert!(game.run_command(lp, "forceload add 0 0"));
+        assert!(game.run_command(lp, "difficulty normal"));
+        for command in [
+            "gamerule spawn_mobs false",
+            "gamerule advance_time false",
+            "gamerule advance_weather false",
+            "gamerule mob_griefing true",
+            "gamerule entity_drops true",
+            "gamerule random_tick_speed 0",
+        ] {
+            let _ = game.run_command(lp, command);
+        }
+        lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+            game.motion,
+            Vec3::new(0.5, 64.0, 4.5),
+        )));
+        sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, lp, 7, 7);
+        game.server.next_entity = game.server.next_entity.max(100);
+        fixture
+    })
 }
 
-pub(crate) fn clear_entities(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
-    game.pl.hook.discard();
-    game.lv.entities.mobs.clear();
-    game.lv.entities.dropped.clear();
-    game.lv.entities.boats.clear();
-    game.lv.entities.carts.clear();
-    game.lv.entities.armor_stands.clear();
-    game.lv.entities.tnts.clear();
-    game.lv.entities.falling.clear();
-    game.lv.entities.orbs.clear();
-    game.lv.entities.projectiles.clear();
-    game.lv.entities.rockets.clear();
-    game.lv.entities.tridents.clear();
-    game.lv.entities.item_frames.clear();
-    game.lv.entities.paintings.clear();
-    game.lv.entities.cushions.clear();
-    game.lv.entities.crystals.clear();
-    game.discard_resident_dragon();
-    game.server.lv.others.0.clear();
-    game.server.lv.knot_state.knot_ids.clear();
-    game.server.lv.knot_state.broken_knots.clear();
-    game.lv.entities.knots.clear();
-    game.reset_entity_residency();
-    game.bind_local_player_residency();
+pub(crate) fn clear_entities(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+) {
+    lp.common.pl.hook.discard();
+    lp.common.lv.entities.mobs.clear();
+    lp.common.lv.entities.dropped.clear();
+    lp.common.lv.entities.boats.clear();
+    lp.common.lv.entities.carts.clear();
+    lp.common.lv.entities.armor_stands.clear();
+    lp.common.lv.entities.tnts.clear();
+    lp.common.lv.entities.falling.clear();
+    lp.common.lv.entities.orbs.clear();
+    lp.common.lv.entities.projectiles.clear();
+    lp.common.lv.entities.rockets.clear();
+    lp.common.lv.entities.tridents.clear();
+    lp.common.lv.entities.item_frames.clear();
+    lp.common.lv.entities.paintings.clear();
+    lp.common.lv.entities.cushions.clear();
+    lp.common.lv.entities.crystals.clear();
+    game.discard_resident_dragon(lp);
+    lp.lv.others.0.clear();
+    lp.lv.knot_state.knot_ids.clear();
+    lp.lv.knot_state.broken_knots.clear();
+    lp.common.lv.entities.knots.clear();
+    game.reset_entity_residency(lp);
+    game.bind_local_player_residency(lp);
 }
 
 #[derive(Clone, Copy)]
@@ -190,83 +195,89 @@ impl TrackedTarget {
 
 pub(crate) fn summon_target(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     target: &str,
 ) -> TrackedTarget {
     match target {
         "item_frame" => {
             assert!(game.run_command(
-                r#"summon minecraft:item_frame 3.5 64.5 4.5 {block_pos:[I;3,64,4],Facing:4b,Item:{id:"minecraft:diamond",count:1}}"#
+                lp, r#"summon minecraft:item_frame 3.5 64.5 4.5 {block_pos:[I;3,64,4],Facing:4b,Item:{id:"minecraft:diamond",count:1}}"#
             ));
-            TrackedTarget::Frame(game.lv.entities.item_frames.last().unwrap().id)
+            TrackedTarget::Frame(lp.common.lv.entities.item_frames.last().unwrap().id)
         }
         "item_frame_empty" => {
             assert!(game.run_command(
+                lp,
                 "summon minecraft:item_frame 3.5 64.5 4.5 {block_pos:[I;3,64,4],Facing:4b}"
             ));
-            TrackedTarget::Frame(game.lv.entities.item_frames.last().unwrap().id)
+            TrackedTarget::Frame(lp.common.lv.entities.item_frames.last().unwrap().id)
         }
         "item_frame_fixed" => {
             assert!(game.run_command(
-                r#"summon minecraft:item_frame 3.5 64.5 4.5 {block_pos:[I;3,64,4],Facing:4b,Fixed:1b,Item:{id:"minecraft:diamond",count:1}}"#
+                lp, r#"summon minecraft:item_frame 3.5 64.5 4.5 {block_pos:[I;3,64,4],Facing:4b,Fixed:1b,Item:{id:"minecraft:diamond",count:1}}"#
             ));
-            TrackedTarget::Frame(game.lv.entities.item_frames.last().unwrap().id)
+            TrackedTarget::Frame(lp.common.lv.entities.item_frames.last().unwrap().id)
         }
         "glow_item_frame" => {
             assert!(game.run_command(
-                r#"summon minecraft:glow_item_frame 3.5 64.5 4.5 {block_pos:[I;3,64,4],Facing:4b,Item:{id:"minecraft:diamond",count:1}}"#
+                lp, r#"summon minecraft:glow_item_frame 3.5 64.5 4.5 {block_pos:[I;3,64,4],Facing:4b,Item:{id:"minecraft:diamond",count:1}}"#
             ));
-            TrackedTarget::Frame(game.lv.entities.item_frames.last().unwrap().id)
+            TrackedTarget::Frame(lp.common.lv.entities.item_frames.last().unwrap().id)
         }
         "painting" => {
             assert!(game.run_command(
-                r#"summon minecraft:painting 3.5 64.5 4.5 {block_pos:[I;3,64,4],facing:1b,variant:"minecraft:kebab"}"#
+                lp, r#"summon minecraft:painting 3.5 64.5 4.5 {block_pos:[I;3,64,4],facing:1b,variant:"minecraft:kebab"}"#
             ));
-            TrackedTarget::Painting(game.lv.entities.paintings.last().unwrap().id)
+            TrackedTarget::Painting(lp.common.lv.entities.paintings.last().unwrap().id)
         }
         "falling_block" => {
             assert!(game.run_command(
-                r#"summon minecraft:falling_block 3.5 65.0 4.5 {BlockState:"minecraft:sand",Time:1,Motion:[0.0d,0.0d,0.0d]}"#
+                lp, r#"summon minecraft:falling_block 3.5 65.0 4.5 {BlockState:"minecraft:sand",Time:1,Motion:[0.0d,0.0d,0.0d]}"#
             ));
-            TrackedTarget::Falling(game.lv.entities.falling.last().unwrap().core.id)
+            TrackedTarget::Falling(lp.common.lv.entities.falling.last().unwrap().core.id)
         }
         "end_crystal" => {
-            assert!(game.run_command("summon minecraft:end_crystal 4.5 64.0 4.5 {}"));
-            TrackedTarget::Crystal(game.lv.entities.crystals.last().unwrap().id)
+            assert!(game.run_command(lp, "summon minecraft:end_crystal 4.5 64.0 4.5 {}"));
+            TrackedTarget::Crystal(lp.common.lv.entities.crystals.last().unwrap().id)
         }
         "ender_dragon" => {
             assert!(game.run_command(
+                lp,
                 "summon minecraft:ender_dragon 7.5 64.0 4.5 {DragonPhase:10,Silent:1b}"
             ));
-            game.tick_server(false).unwrap();
+            game.tick_server(lp, false).unwrap();
             TrackedTarget::Dragon
         }
         "armor_stand" => {
-            assert!(game.run_command("summon minecraft:armor_stand 3.5 64.0 4.5 {}"));
-            TrackedTarget::Stand(game.lv.entities.armor_stands.last().unwrap().core.id)
+            assert!(game.run_command(lp, "summon minecraft:armor_stand 3.5 64.0 4.5 {}"));
+            TrackedTarget::Stand(lp.common.lv.entities.armor_stands.last().unwrap().core.id)
         }
         "armor_stand_marker" => {
-            assert!(game.run_command("summon minecraft:armor_stand 3.5 64.0 4.5 {Marker:1b}"));
-            TrackedTarget::Stand(game.lv.entities.armor_stands.last().unwrap().core.id)
+            assert!(game.run_command(lp, "summon minecraft:armor_stand 3.5 64.0 4.5 {Marker:1b}"));
+            TrackedTarget::Stand(lp.common.lv.entities.armor_stands.last().unwrap().core.id)
         }
         "armor_stand_small" => {
-            assert!(game.run_command("summon minecraft:armor_stand 3.5 64.0 4.5 {Small:1b}"));
-            TrackedTarget::Stand(game.lv.entities.armor_stands.last().unwrap().core.id)
+            assert!(game.run_command(lp, "summon minecraft:armor_stand 3.5 64.0 4.5 {Small:1b}"));
+            TrackedTarget::Stand(lp.common.lv.entities.armor_stands.last().unwrap().core.id)
         }
         "armor_stand_nogravity" => {
-            assert!(game.run_command("summon minecraft:armor_stand 3.5 64.0 4.5 {NoGravity:1b}"));
-            TrackedTarget::Stand(game.lv.entities.armor_stands.last().unwrap().core.id)
+            assert!(game.run_command(
+                lp,
+                "summon minecraft:armor_stand 3.5 64.0 4.5 {NoGravity:1b}"
+            ));
+            TrackedTarget::Stand(lp.common.lv.entities.armor_stands.last().unwrap().core.id)
         }
         "leash_knot" => {
-            assert!(game.run_command("summon minecraft:leash_knot 3.5 64.375 4.5 {}"));
-            TrackedTarget::ExplicitKnot(game.server.lv.others.0.last().unwrap().id)
+            assert!(game.run_command(lp, "summon minecraft:leash_knot 3.5 64.375 4.5 {}"));
+            TrackedTarget::ExplicitKnot(lp.lv.others.0.last().unwrap().id)
         }
         "leash_knot_tied" => {
             assert!(game.run_command(
+                lp,
                 "summon minecraft:pig 3.5 64.0 6.5 {NoAI:1b,Silent:1b,leash:[I;3,64,4]}"
             ));
-            game.tick_server(false).unwrap();
-            let id = *game
-                .server
+            game.tick_server(lp, false).unwrap();
+            let id = *lp
                 .lv
                 .knot_state
                 .knot_ids
@@ -276,15 +287,16 @@ pub(crate) fn summon_target(
         }
         "cushion" => {
             assert!(game.run_command(
+                lp,
                 r#"summon minecraft:cushion 3.5 64.0 4.5 {block_pos:[I;3,64,4],color:"white"}"#
             ));
-            TrackedTarget::Cushion(game.lv.entities.cushions.last().unwrap().id)
+            TrackedTarget::Cushion(lp.common.lv.entities.cushions.last().unwrap().id)
         }
         "dropped_item" => {
             assert!(game.run_command(
-                r#"summon minecraft:item 3.5 64.0 4.5 {Item:{id:"minecraft:diamond",count:1},Motion:[0.0d,0.0d,0.0d],PickupDelay:32767}"#
+                lp, r#"summon minecraft:item 3.5 64.0 4.5 {Item:{id:"minecraft:diamond",count:1},Motion:[0.0d,0.0d,0.0d],PickupDelay:32767}"#
             ));
-            TrackedTarget::Item(game.lv.entities.dropped.last().unwrap().core.id)
+            TrackedTarget::Item(lp.common.lv.entities.dropped.last().unwrap().core.id)
         }
         other => panic!("unexpected fishing witness target {other}"),
     }
@@ -292,24 +304,28 @@ pub(crate) fn summon_target(
 
 pub(crate) fn target_kinematics(
     game: &sunrise_gameplay::game::ServerGame<'_>,
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
     target: TrackedTarget,
 ) -> Option<(Vec3, Vec3)> {
     match target {
-        TrackedTarget::Falling(id) => game
+        TrackedTarget::Falling(id) => lp
+            .common
             .lv
             .entities
             .falling
             .iter()
             .find(|f| f.core.id == id)
             .map(|f| (f.core.position, f.core.velocity)),
-        TrackedTarget::Stand(id) => game
+        TrackedTarget::Stand(id) => lp
+            .common
             .lv
             .entities
             .armor_stands
             .iter()
             .find(|a| a.core.id == id)
             .map(|a| (a.core.position, a.core.velocity)),
-        TrackedTarget::Item(id) => game
+        TrackedTarget::Item(id) => lp
+            .common
             .lv
             .entities
             .dropped
@@ -322,6 +338,7 @@ pub(crate) fn target_kinematics(
 
 pub(crate) fn check_hook_tick(
     game: &sunrise_gameplay::game::ServerGame<'_>,
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
     label: &str,
     expected: &FishingTick,
     expected_hooked_id: Option<u32>,
@@ -348,7 +365,7 @@ pub(crate) fn check_hook_tick(
         ));
     }
 
-    let Some(h) = game.pl.hook.as_ref() else {
+    let Some(h) = lp.common.pl.hook.as_ref() else {
         errors.push(format!("{label} t={}: hook vanished", expected.tick));
         return;
     };
@@ -405,6 +422,7 @@ pub(crate) fn check_hook_tick(
 
 pub(crate) fn spawn_test_hook(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     pos: Vec3,
     vel: Vec3,
     hook_seed: i64,
@@ -415,7 +433,7 @@ pub(crate) fn spawn_test_hook(
     hook.yaw = -90.0;
     hook.velocity = vel;
     hook.random = LegacyRandom::new(hook_seed);
-    game.install_fishing_hook(hook);
+    game.install_fishing_hook(lp, hook);
 }
 
 use crate::game::client_side::fishing_client::fishing_targets_tests::{run_case, run_extra_case};
@@ -430,26 +448,28 @@ pub(crate) fn run_witness_fishing_bobber_targets() {
     let witness = load_witness();
     let mut resources = None;
     let mut fixture = setup_game(&mut resources);
-    let game = fixture.game_mut();
+    let mut game = fixture.game_mut();
     let mut failures = Vec::new();
-    for case in &witness.cases {
-        let errs = run_case(game, case, witness.hook_seed, witness.level_seed);
-        if !errs.is_empty() {
-            failures.push(errs.join("\n  "));
+    game.with_turn(|game, lp| {
+        for case in &witness.cases {
+            let errs = run_case(game, lp, case, witness.hook_seed, witness.level_seed);
+            if !errs.is_empty() {
+                failures.push(errs.join("\n  "));
+            }
         }
-    }
-    for case in &witness.extra_cases {
-        let errs = run_extra_case(game, case, witness.hook_seed, witness.level_seed);
-        if !errs.is_empty() {
-            failures.push(errs.join("\n  "));
+        for case in &witness.extra_cases {
+            let errs = run_extra_case(game, lp, case, witness.hook_seed, witness.level_seed);
+            if !errs.is_empty() {
+                failures.push(errs.join("\n  "));
+            }
         }
-    }
-    assert!(
-        failures.is_empty(),
-        "{} fishing witness cases failed:\n{}",
-        failures.len(),
-        failures.join("\n")
-    );
+        assert!(
+            failures.is_empty(),
+            "{} fishing witness cases failed:\n{}",
+            failures.len(),
+            failures.join("\n")
+        );
+    });
 }
 
 use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;

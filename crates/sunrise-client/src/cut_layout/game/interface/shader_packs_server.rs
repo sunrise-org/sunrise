@@ -19,26 +19,26 @@ pub(crate) mod player_status_tests {
     #[test]
     #[ignore = "daily"]
     fn pack_status_follows_the_player() {
-        sunrise_client_gameplay::game::native_entity_refs::tests::with_client_game(|game| {
+        sunrise_client_gameplay::game::native_entity_refs::tests::with_client_game(|game| { game.with_here(|game, lp2| {
             stand_player(game);
 
-            let status = game.pack_player_status();
+            let status = game.pack_player_status(lp2);
             assert!(status.alive);
             assert!(!status.glowing && !status.in_lava && !status.ridden && !status.wet);
 
             // Rain over the player's open plains column, and none once it stops.
             rain_on_the_player(game, true);
-            assert!(game.pack_player_status().wet, "rain");
+            assert!(game.pack_player_status(lp2).wet, "rain");
             rain_on_the_player(game, false);
-            assert!(!game.pack_player_status().wet);
-            game.pl.player.as_mut().unwrap().fluids.was_touching_water = true;
-            assert!(game.pack_player_status().wet, "water");
-            game.pl.player.as_mut().unwrap().fluids.was_touching_water = false;
+            assert!(!game.pack_player_status(lp2).wet);
+            lp2.common.pl.player.as_mut().unwrap().fluids.was_touching_water = true;
+            assert!(game.pack_player_status(lp2).wet, "water");
+            lp2.common.pl.player.as_mut().unwrap().fluids.was_touching_water = false;
 
-            game.pl
+            lp2.common.pl
                 .potion_effects
                 .add(EffectInstance::new("glowing", 200, 0));
-            assert!(game.pack_player_status().glowing);
+            assert!(game.pack_player_status(lp2).glowing);
 
             let lava = game
                 .pack
@@ -46,8 +46,8 @@ pub(crate) mod player_status_tests {
                 .registry
                 .default_state("minecraft:lava")
                 .unwrap();
-            assert!(game.lv.world.set_stored(0, 64, 0, lava));
-            let meta = sunrise_gameplay_common::game::side_ops::world::WorldSideGameExt::side_game_side_meta(&*game);
+            assert!(lp2.common.lv.world.set_stored(0, 64, 0, lava));
+            let meta = sunrise_gameplay_common::game::side_ops::world::WorldSideGameExt::side_game_side_meta(&*game, lp2);
             let side = game_side!(lp.common; 
                 game.common,
                 meta,
@@ -63,8 +63,8 @@ pub(crate) mod player_status_tests {
             let mut world = MotionWorld {
                 side: &side,
                 entities: &[],
-                player: game.common.pl.player.as_mut().unwrap(),
-                scene: &mut game.common.lv.world,
+                player: lp2.common.pl.player.as_mut().unwrap(),
+                scene: &mut lp2.common.lv.world,
                 assets: &game.common.pack.assets,
                 collision_binding: game.common.collision,
                 resources: game.common.motion,
@@ -75,15 +75,15 @@ pub(crate) mod player_status_tests {
                 block_registries: None,
             };
             world.fluid_base_tick().unwrap();
-            assert!(game.pack_player_status().in_lava);
+            assert!(game.pack_player_status(lp2).in_lava);
 
-            game.pl
+            lp2.common.pl
                 .player
                 .as_mut()
                 .unwrap()
                 .set_health(0.0, false)
                 .unwrap();
-            assert!(!game.pack_player_status().alive);
-        });
+            assert!(!game.pack_player_status(lp2).alive);
+        });});
     }
 }

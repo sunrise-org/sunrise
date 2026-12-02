@@ -6,66 +6,71 @@ use winit::keyboard::KeyCode;
 #[ignore = "daily"]
 fn the_inventory_poll_releases_live_queues_only_when_it_opens_a_screen() {
     with_pressing_game(|game, packets, _| {
-        game.pl.selected = 0;
-        for key in [
-            KeyCode::KeyQ,
-            KeyCode::Digit3,
-            KeyCode::Digit2,
-            KeyCode::Digit2,
-            KeyCode::KeyE,
-            KeyCode::KeyF,
-        ] {
-            game.key_pressed(key, key).unwrap();
-        }
-        assert_eq!((game.client.screen, game.pl.selected), (Screen::Playing, 0));
-        assert!(sent(packets).is_empty());
-        game.remote_handle_input();
-        assert_eq!(
-            (game.client.screen, game.pl.selected),
-            (Screen::Inventory, 2)
-        );
-        assert!(
-            sent(packets).is_empty(),
-            "ordinary E released swap and drop before they could act"
-        );
-        assert_eq!(game.pending_mapping_clicks("key.hotbar.2"), 0);
+        game.with_here(|game, lp| {
+            lp.common.pl.selected = 0;
+            for key in [
+                KeyCode::KeyQ,
+                KeyCode::Digit3,
+                KeyCode::Digit2,
+                KeyCode::Digit2,
+                KeyCode::KeyE,
+                KeyCode::KeyF,
+            ] {
+                game.key_pressed(lp, key, key).unwrap();
+            }
+            assert_eq!(
+                (game.client.screen, lp.common.pl.selected),
+                (Screen::Playing, 0)
+            );
+            assert!(sent(packets).is_empty());
+            game.remote_handle_input(lp);
+            assert_eq!(
+                (game.client.screen, lp.common.pl.selected),
+                (Screen::Inventory, 2)
+            );
+            assert!(
+                sent(packets).is_empty(),
+                "ordinary E released swap and drop before they could act"
+            );
+            assert_eq!(game.pending_mapping_clicks("key.hotbar.2"), 0);
 
-        game.set_screen(Screen::Playing);
-        game.remote_send_carried();
-        sent(packets);
-        let mut boat = sunrise_gameplay_common::game::boats_common::Boat::new(
-            47,
-            "oak".into(),
-            Vec3::ZERO,
-            0.0,
-        );
-        boat.chest = true;
-        game.lv.entities.boats.push(boat);
-        game.pl.riding = Some(47);
-        for key in [
-            KeyCode::KeyQ,
-            KeyCode::Digit3,
-            KeyCode::Digit2,
-            KeyCode::Digit2,
-            KeyCode::KeyE,
-            KeyCode::KeyF,
-        ] {
-            game.key_pressed(key, key).unwrap();
-        }
-        assert!(sent(packets).is_empty());
-        game.remote_handle_input();
-        assert_eq!(game.client.screen, Screen::Playing);
-        assert_eq!(game.pl.selected, 2);
-        assert_eq!(game.pending_mapping_clicks("key.hotbar.2"), 1);
-        assert_eq!(
-            sent(packets),
-            [
-                "minecraft:player_command",
-                "minecraft:player_action",
-                "minecraft:player_action"
-            ]
-        );
-        game.remote_handle_input();
-        assert_eq!(game.pl.selected, 1);
+            game.set_screen(lp, Screen::Playing);
+            game.remote_send_carried(lp);
+            sent(packets);
+            let mut boat = sunrise_gameplay_common::game::boats_common::Boat::new(
+                47,
+                "oak".into(),
+                Vec3::ZERO,
+                0.0,
+            );
+            boat.chest = true;
+            lp.common.lv.entities.boats.push(boat);
+            lp.common.pl.riding = Some(47);
+            for key in [
+                KeyCode::KeyQ,
+                KeyCode::Digit3,
+                KeyCode::Digit2,
+                KeyCode::Digit2,
+                KeyCode::KeyE,
+                KeyCode::KeyF,
+            ] {
+                game.key_pressed(lp, key, key).unwrap();
+            }
+            assert!(sent(packets).is_empty());
+            game.remote_handle_input(lp);
+            assert_eq!(game.client.screen, Screen::Playing);
+            assert_eq!(lp.common.pl.selected, 2);
+            assert_eq!(game.pending_mapping_clicks("key.hotbar.2"), 1);
+            assert_eq!(
+                sent(packets),
+                [
+                    "minecraft:player_command",
+                    "minecraft:player_action",
+                    "minecraft:player_action"
+                ]
+            );
+            game.remote_handle_input(lp);
+            assert_eq!(lp.common.pl.selected, 1);
+        });
     });
 }

@@ -273,26 +273,29 @@ pub(crate) fn with_probe(
     };
     let mods = vec![entry].into();
     mod_platform::testing::with_mods(mods, || {
-        let check = |game: &mut sunrise_gameplay::game::ServerGame<'_>| {
+        let check = |game: &mut sunrise_gameplay::game::ServerGame<'_>,
+                     lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
             game.options.dedicated = Some(Vec::new());
-            game.lv
+            lp.common
+                .lv
                 .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            game.lv
+            lp.common
+                .lv
                 .block_ticks
                 .add_empty_chunk(ChunkPos::new(0, 0))
                 .unwrap();
             game.build_registries();
             game.set_allow_commands(true);
-            assert!(game.run_command("forceload add 0 0"));
-            game.pl.player = Some(Box::new(PlayerMotion::new(
+            assert!(game.run_command(lp, "forceload add 0 0"));
+            lp.common.pl.player = Some(Box::new(PlayerMotion::new(
                 game.motion,
                 Vec3::new(0.5, 64.0, 8.5),
             )));
-            bind_local_player(game, 7, 7);
-            game.pl.selected = 0;
-            game.pl.inventory[0] = Some(ItemStack::new("minecraft:fishing_rod", 1));
+            bind_local_player(game, lp, 7, 7);
+            lp.common.pl.selected = 0;
+            lp.common.pl.inventory[0] = Some(ItemStack::new("minecraft:fishing_rod", 1));
             game.server.next_entity = 100;
             test(game, &observed);
         };

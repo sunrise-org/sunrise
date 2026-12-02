@@ -46,38 +46,47 @@ fn game<'a>(
         crate::game::profile_resolver,
     )
     .unwrap();
-    game.build_registries();
-    game.set_allow_commands(true);
-    game.lv
-        .world
-        .chunks
-        .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-    game.lv
-        .block_ticks
-        .add_empty_chunk(ChunkPos::new(0, 0))
-        .unwrap();
-    for command in ["forceload add 0 0", "fill 0 63 0 15 63 15 stone"] {
-        assert!(game.run_command(command), "{command}");
-    }
-    game.pl.player = Some(Box::new(PlayerMotion::new(
-        game.motion,
-        Vec3::new(0.5, 64.0, 8.5),
-    )));
-    game.pl.selected = 0;
-    game.set_mode_id(0);
-    game.pl.inventory[0] = Some(ItemStack::new("minecraft:fishing_rod", 1));
+    game.with_turn(|game, lp| {
+        game.build_registries();
+        game.set_allow_commands(true);
+        lp.common
+            .lv
+            .world
+            .chunks
+            .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+        lp.common
+            .lv
+            .block_ticks
+            .add_empty_chunk(ChunkPos::new(0, 0))
+            .unwrap();
+        for command in ["forceload add 0 0", "fill 0 63 0 15 63 15 stone"] {
+            assert!(game.run_command(lp, command), "{command}");
+        }
+        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+            game.motion,
+            Vec3::new(0.5, 64.0, 8.5),
+        )));
+        lp.common.pl.selected = 0;
+        game.set_mode_id(lp, 0);
+        lp.common.pl.inventory[0] = Some(ItemStack::new("minecraft:fishing_rod", 1));
+    });
     game
 }
 
 /// A bobber at `from` flying east at 0.5 a tick, ticked until the custom
 /// statistic `stat` counts its first hit (or 20 ticks).
-fn cast_east(game: &mut sunrise_gameplay::game::ServerGame<'_>, from: Vec3, stat: &str) {
+fn cast_east(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    from: Vec3,
+    stat: &str,
+) {
     let mut hook = Hook::remote(7, from, [0, 0, 0, 7]);
     hook.velocity = Vec3::new(0.5, 0.0, 0.0);
-    game.install_fishing_hook(hook);
+    game.install_fishing_hook(lp, hook);
     for _ in 0..20 {
-        game.tick_fishing();
-        if game.pl.stats.get("custom", stat) > 0 {
+        game.tick_fishing(lp);
+        if lp.common.pl.stats.get("custom", stat) > 0 {
             break;
         }
     }
@@ -85,10 +94,11 @@ fn cast_east(game: &mut sunrise_gameplay::game::ServerGame<'_>, from: Vec3, stat
 
 fn property(
     game: &sunrise_gameplay::game::ServerGame<'_>,
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
     at: [i32; 3],
     key: &str,
 ) -> Option<String> {
-    let state = game.lv.world.block(at[0], at[1], at[2]);
+    let state = lp.common.lv.world.block(at[0], at[1], at[2]);
     game.pack
         .assets
         .registry
@@ -101,19 +111,24 @@ fn property(
 fn a_bobber_powers_a_target_block_and_counts_the_hit() {
     let mut resources = None;
     let mut game = game(&mut resources);
-    assert!(game.run_command("setblock 4 64 2 minecraft:target"));
-    // Nothing under its flight: the target is the first block it meets.
-    assert!(game.run_command("fill 0 63 0 3 63 4 minecraft:air"));
-    assert_eq!(property(&game, [4, 64, 2], "power").as_deref(), Some("0"));
-    // checkCollision's ray (the bobber's centre) comes before move(): from 2.7 its
-    // third tick's ray, 3.66 to 4.08, crosses the face before the box can stop
-    // it at 3.875.
-    cast_east(&mut game, Vec3::new(2.7, 64.6, 2.5), "minecraft:target_hit");
-    let power: u32 = property(&game, [4, 64, 2], "power")
-        .and_then(|p| p.parse().ok())
-        .expect("a power");
-    assert!(power > 0, "the target stayed unpowered");
-    assert_eq!(game.pl.stats.get("custom", "minecraft:target_hit"), 1);
+    game.with_turn(|game, lp| {
+        assert!(game.run_command(lp, "setblock 4 64 2 minecraft:target"));
+        // Nothing under its flight: the target is the first block it meets.
+        assert!(game.run_command(lp, "fill 0 63 0 3 63 4 minecraft:air"));
+        assert_eq!(
+            property(game, lp, [4, 64, 2], "power").as_deref(),
+            Some("0")
+        );
+        // checkCollision's ray (the bobber's centre) comes before move(): from 2.7 its
+        // third tick's ray, 3.66 to 4.08, crosses the face before the box can stop
+        // it at 3.875.
+        cast_east(game, lp, Vec3::new(2.7, 64.6, 2.5), "minecraft:target_hit");
+        let power: u32 = property(game, lp, [4, 64, 2], "power")
+            .and_then(|p| p.parse().ok())
+            .expect("a power");
+        assert!(power > 0, "the target stayed unpowered");
+        assert_eq!(lp.common.pl.stats.get("custom", "minecraft:target_hit"), 1);
+    });
 }
 
 #[test]
@@ -121,10 +136,15 @@ fn a_bobber_powers_a_target_block_and_counts_the_hit() {
 fn a_bobber_rings_a_floor_bell_on_its_side() {
     let mut resources = None;
     let mut game = game(&mut resources);
-    assert!(game.run_command("setblock 4 64 5 minecraft:bell[attachment=floor,facing=east]"));
-    // Struck on the west face (the bell's axis), low enough for isProperHit.
-    cast_east(&mut game, Vec3::new(2.5, 64.6, 5.5), "minecraft:bell_ring");
-    assert_eq!(game.pl.stats.get("custom", "minecraft:bell_ring"), 1);
+    game.with_turn(|game, lp| {
+        assert!(game.run_command(
+            lp,
+            "setblock 4 64 5 minecraft:bell[attachment=floor,facing=east]"
+        ));
+        // Struck on the west face (the bell's axis), low enough for isProperHit.
+        cast_east(game, lp, Vec3::new(2.5, 64.6, 5.5), "minecraft:bell_ring");
+        assert_eq!(lp.common.pl.stats.get("custom", "minecraft:bell_ring"), 1);
+    });
 }
 
 use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;

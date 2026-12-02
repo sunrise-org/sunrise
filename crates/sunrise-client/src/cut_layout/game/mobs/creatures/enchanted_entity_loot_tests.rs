@@ -46,8 +46,13 @@ pub(crate) fn listening(seen: &Arc<Mutex<Vec<Heard>>>, level: u32) -> mod_api::M
 }
 #[allow(unused_imports)]
 pub(crate) use crate::game::server_side::creatures_server::enchanted_entity_loot_tests::zombie;
-pub(crate) fn dropped(game: &sunrise_gameplay::game::ServerGame<'_>, item: &str) -> u32 {
-    let drops = game
+pub(crate) fn dropped(
+    game: &sunrise_gameplay::game::ServerGame<'_>,
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    item: &str,
+) -> u32 {
+    let drops = lp
+        .common
         .lv
         .entities
         .dropped
@@ -74,17 +79,19 @@ fn a_death_with_no_attacker_is_asked_at_level_0() {
     let mods = listening(&seen, 1000);
     mod_platform::testing::with_mods(mods, || {
         with_game(|game| {
-            game.load_server_loot();
-            let victim = zombie(game, Damage::fall());
-            game.mob_die(&victim);
-            assert_eq!(
-                *seen.lock().unwrap(),
-                [Heard {
-                    attacker: None,
-                    ..heard("minecraft:zombie", "", "minecraft:fall", 0)
-                }]
-            );
-            assert!(dropped(game, "minecraft:rotten_flesh") > 2);
+            game.with_turn(|game, lp| {
+                game.load_server_loot();
+                let victim = zombie(game, lp, Damage::fall());
+                game.mob_die(lp, &victim);
+                assert_eq!(
+                    *seen.lock().unwrap(),
+                    [Heard {
+                        attacker: None,
+                        ..heard("minecraft:zombie", "", "minecraft:fall", 0)
+                    }]
+                );
+                assert!(dropped(game, lp, "minecraft:rotten_flesh") > 2);
+            });
         });
     });
 }
@@ -98,12 +105,14 @@ fn an_answer_of_the_same_level_leaves_the_drops_alone() {
         let mut counts = Vec::new();
         mod_platform::testing::with_mods(mods, || {
             with_game(|game| {
-                game.load_server_loot();
-                for _ in 0..8 {
-                    let victim = zombie(game, Damage::mob(0, [0.0; 3]));
-                    game.mob_die(&victim);
-                    counts.push(dropped(game, "minecraft:rotten_flesh"));
-                }
+                game.with_turn(|game, lp| {
+                    game.load_server_loot();
+                    for _ in 0..8 {
+                        let victim = zombie(game, lp, Damage::mob(0, [0.0; 3]));
+                        game.mob_die(lp, &victim);
+                        counts.push(dropped(game, lp, "minecraft:rotten_flesh"));
+                    }
+                })
             });
         });
         counts

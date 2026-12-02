@@ -171,12 +171,14 @@ fn the_totem_hook_fires_after_the_health_is_gone_and_a_cancel_lets_the_mob_die()
         ..Heard::default()
     };
     let heard = heard(setup, |game| {
-        let mut hit = zombie(game, 226005);
-        hit.extra
-            .set_main_hand(Some("minecraft:totem_of_undying".into()));
-        game.lv.entities.mobs.push(hit);
-        assert!(game.mob_hits_mob(226005, 1000.0, Damage::of(DamageKind::Generic)));
-        assert_eq!(game.lv.entities.mobs[0].health, 0.0);
+        game.with_turn(|game, lp| {
+            let mut hit = zombie(game, 226005);
+            hit.extra
+                .set_main_hand(Some("minecraft:totem_of_undying".into()));
+            lp.common.lv.entities.mobs.push(hit);
+            assert!(game.mob_hits_mob(lp, 226005, 1000.0, Damage::of(DamageKind::Generic)));
+            assert_eq!(lp.common.lv.entities.mobs[0].health, 0.0);
+        });
     });
     assert_eq!(
         heard.totem,
@@ -195,28 +197,30 @@ fn an_uncanceled_totem_saves_the_mob() {
             ..Heard::default()
         },
         |game| {
-            let mut hit = zombie(game, 226006);
-            let main = sunrise_items::items::ItemStack::new("minecraft:totem_of_undying", 1);
-            let mut off = sunrise_items::items::ItemStack::new("minecraft:stick", 2);
-            off.data_mut().set_other(
-                "minecraft:death_protection",
-                Some(Tag::compound([] as [(&str, Tag); 0])),
-            );
-            hit.extra.set_main_hand_stack(Some(main.clone()));
-            hit.extra
-                .set_slot_stack(sunrise_items::equipment::OFFHAND, Some(off));
-            game.lv.entities.mobs.push(hit);
-            assert!(game.mob_hits_mob(226006, 1000.0, Damage::of(DamageKind::Generic)));
-            let hit = &game.lv.entities.mobs[0];
-            assert_eq!(hit.health, 1.0);
-            assert_eq!(hit.extra.main_hand_stack(), Some(&main));
-            assert_eq!(
+            game.with_turn(|game, lp| {
+                let mut hit = zombie(game, 226006);
+                let main = sunrise_items::items::ItemStack::new("minecraft:totem_of_undying", 1);
+                let mut off = sunrise_items::items::ItemStack::new("minecraft:stick", 2);
+                off.data_mut().set_other(
+                    "minecraft:death_protection",
+                    Some(Tag::compound([] as [(&str, Tag); 0])),
+                );
+                hit.extra.set_main_hand_stack(Some(main.clone()));
                 hit.extra
-                    .slot_stack(sunrise_items::equipment::OFFHAND)
-                    .unwrap()
-                    .count,
-                1
-            );
+                    .set_slot_stack(sunrise_items::equipment::OFFHAND, Some(off));
+                lp.common.lv.entities.mobs.push(hit);
+                assert!(game.mob_hits_mob(lp, 226006, 1000.0, Damage::of(DamageKind::Generic)));
+                let hit = &lp.common.lv.entities.mobs[0];
+                assert_eq!(hit.health, 1.0);
+                assert_eq!(hit.extra.main_hand_stack(), Some(&main));
+                assert_eq!(
+                    hit.extra
+                        .slot_stack(sunrise_items::equipment::OFFHAND)
+                        .unwrap()
+                        .count,
+                    1
+                );
+            });
         },
     );
     assert_eq!(
@@ -240,17 +244,19 @@ fn a_mods_protector_from_outside_the_hands_saves_the_mob() {
             ..Heard::default()
         },
         |game| {
-            let mut hit = zombie(game, 226008);
-            hit.extra.set_main_hand_stack(Some(totem.clone()));
-            game.lv.entities.mobs.push(hit);
-            assert!(game.mob_hits_mob(226008, 1000.0, Damage::of(DamageKind::Generic)));
-            let hit = &game.lv.entities.mobs[0];
-            assert_eq!(hit.health, 1.0, "saved");
-            assert_eq!(
-                hit.extra.main_hand_stack(),
-                Some(&totem),
-                "the refused hand keeps its totem"
-            );
+            game.with_turn(|game, lp| {
+                let mut hit = zombie(game, 226008);
+                hit.extra.set_main_hand_stack(Some(totem.clone()));
+                lp.common.lv.entities.mobs.push(hit);
+                assert!(game.mob_hits_mob(lp, 226008, 1000.0, Damage::of(DamageKind::Generic)));
+                let hit = &lp.common.lv.entities.mobs[0];
+                assert_eq!(hit.health, 1.0, "saved");
+                assert_eq!(
+                    hit.extra.main_hand_stack(),
+                    Some(&totem),
+                    "the refused hand keeps its totem"
+                );
+            });
         },
     );
     assert_eq!(saved.order, ["shield", "totem", "protection", "post"]);
@@ -261,10 +267,12 @@ fn a_mods_protector_from_outside_the_hands_saves_the_mob() {
             ..Heard::default()
         },
         |game| {
-            let attacker = zombie(game, 226009);
-            game.lv.entities.mobs.push(attacker);
-            assert!(game.mob_hits_mob(226009, 1000.0, Damage::of(DamageKind::Generic)));
-            assert_eq!(game.lv.entities.mobs[0].health, 0.0);
+            game.with_turn(|game, lp| {
+                let attacker = zombie(game, 226009);
+                lp.common.lv.entities.mobs.push(attacker);
+                assert!(game.mob_hits_mob(lp, 226009, 1000.0, Damage::of(DamageKind::Generic)));
+                assert_eq!(lp.common.lv.entities.mobs[0].health, 0.0);
+            });
         },
     );
     assert_eq!(died.order, ["shield", "protection", "post"]);

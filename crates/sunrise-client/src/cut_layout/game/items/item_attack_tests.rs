@@ -136,8 +136,13 @@ fn hold(game: &mut sunrise_gameplay::game::ServerGame<'_>, item: &str) {
         .unwrap();
 }
 
-fn health(game: &sunrise_gameplay::game::ServerGame<'_>, id: u32) -> f32 {
-    game.lv
+fn health(
+    game: &sunrise_gameplay::game::ServerGame<'_>,
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    id: u32,
+) -> f32 {
+    lp.common
+        .lv
         .entities
         .mobs
         .iter()
@@ -155,63 +160,78 @@ fn a_part_cancels_the_blow_before_it_lands() {
     let probe = Probe::default();
     with_probe(&probe, || {
         with_guests(|game| {
-            let zombie = game
-                .spawn_mob("minecraft:zombie", [3.5, 64.0, 6.5], true, SpawnSite::Raw)
-                .unwrap();
-            let other = game
-                .spawn_mob("minecraft:zombie", [2.0, 64.0, 6.0], true, SpawnSite::Raw)
-                .unwrap();
-            let gi = game.guest_index(12).unwrap();
-            let full = health(game, zombie);
+            game.with_turn(|game, lp| {
+                let zombie = game
+                    .spawn_mob(
+                        lp,
+                        "minecraft:zombie",
+                        [3.5, 64.0, 6.5],
+                        true,
+                        SpawnSite::Raw,
+                    )
+                    .unwrap();
+                let other = game
+                    .spawn_mob(
+                        lp,
+                        "minecraft:zombie",
+                        [2.0, 64.0, 6.0],
+                        true,
+                        SpawnSite::Raw,
+                    )
+                    .unwrap();
+                let gi = game.guest_index(12).unwrap();
+                let full = health(game, lp, zombie);
 
-            // The Part cancels: the target keeps its health, no hit lands and the
-            // sword takes no wear.
-            probe.0.lock().unwrap().cancel_attack = true;
-            hold(game, "minecraft:iron_sword");
-            assert!(!game.guest_attack(12, gi, zombie as i32).unwrap());
-            assert_eq!(health(game, zombie), full);
-            assert_eq!(held(game).damage, 0);
-            {
+                // The Part cancels: the target keeps its health, no hit lands and the
+                // sword takes no wear.
+                probe.0.lock().unwrap().cancel_attack = true;
+                hold(game, "minecraft:iron_sword");
+                assert!(!game.guest_attack(lp, 12, gi, zombie as i32).unwrap());
+                assert_eq!(health(game, lp, zombie), full);
+                assert_eq!(held(game).damage, 0);
+                {
+                    let heard = probe.0.lock().unwrap();
+                    assert_eq!(
+                        heard.attacks,
+                        [(
+                            12,
+                            zombie as i32,
+                            "minecraft:zombie".to_owned(),
+                            "minecraft:iron_sword".to_owned()
+                        )]
+                    );
+                    assert!(heard.hits.is_empty(), "heard {:?}", heard.hits);
+                }
+
+                // An item without the Part hits as before, and the Part is not asked.
+                hold(game, "minecraft:stone_sword");
+                assert!(game.guest_attack(lp, 12, gi, other as i32).unwrap());
+                assert!(health(game, lp, other) < full);
+                assert_eq!(probe.0.lock().unwrap().attacks.len(), 1);
+
+                // The Part lets the blow through: the hit lands, `hurt_enemy` hears it
+                // and the sword wears.
+                probe.0.lock().unwrap().cancel_attack = false;
+                let mob = lp
+                    .common
+                    .lv
+                    .entities
+                    .mobs
+                    .iter_mut()
+                    .find(|mob| mob.core.id == zombie)
+                    .unwrap();
+                Arc::make_mut(&mut mob.kind).id = "attack_probe:sparring_mob".into();
+                hold(game, "minecraft:iron_sword");
+                assert!(game.guest_attack(lp, 12, gi, zombie as i32).unwrap());
+                assert!(health(game, lp, zombie) < full);
+                assert_eq!(held(game).damage, 1);
                 let heard = probe.0.lock().unwrap();
+                assert_eq!(heard.attacks.len(), 2);
                 assert_eq!(
-                    heard.attacks,
-                    [(
-                        12,
-                        zombie as i32,
-                        "minecraft:zombie".to_owned(),
-                        "minecraft:iron_sword".to_owned()
-                    )]
+                    heard.hits,
+                    [(zombie, "attack_probe:sparring_mob".to_owned())]
                 );
-                assert!(heard.hits.is_empty(), "heard {:?}", heard.hits);
-            }
-
-            // An item without the Part hits as before, and the Part is not asked.
-            hold(game, "minecraft:stone_sword");
-            assert!(game.guest_attack(12, gi, other as i32).unwrap());
-            assert!(health(game, other) < full);
-            assert_eq!(probe.0.lock().unwrap().attacks.len(), 1);
-
-            // The Part lets the blow through: the hit lands, `hurt_enemy` hears it
-            // and the sword wears.
-            probe.0.lock().unwrap().cancel_attack = false;
-            let mob = game
-                .lv
-                .entities
-                .mobs
-                .iter_mut()
-                .find(|mob| mob.core.id == zombie)
-                .unwrap();
-            Arc::make_mut(&mut mob.kind).id = "attack_probe:sparring_mob".into();
-            hold(game, "minecraft:iron_sword");
-            assert!(game.guest_attack(12, gi, zombie as i32).unwrap());
-            assert!(health(game, zombie) < full);
-            assert_eq!(held(game).damage, 1);
-            let heard = probe.0.lock().unwrap();
-            assert_eq!(heard.attacks.len(), 2);
-            assert_eq!(
-                heard.hits,
-                [(zombie, "attack_probe:sparring_mob".to_owned())]
-            );
+            });
         });
     });
 }
@@ -221,10 +241,12 @@ fn a_part_cancels_the_blow_before_it_lands() {
 fn inventory_tick_edits_the_acting_guests_live_slot() {
     with_probe(&Probe::default(), || {
         with_guests(|game| {
-            hold(game, "minecraft:iron_sword");
-            game.as_guest(12, |game| game.native_inventory_ticks())
-                .unwrap();
-            assert_eq!(held(game).damage, 1);
+            game.with_turn(|game, lp| {
+                hold(game, "minecraft:iron_sword");
+                game.as_guest(lp, 12, |game, lp| game.native_inventory_ticks(lp))
+                    .unwrap();
+                assert_eq!(held(game).damage, 1);
+            });
         });
     });
 }
@@ -237,35 +259,37 @@ fn a_part_keeps_the_swing_from_starting() {
     let probe = Probe::default();
     with_probe(&probe, || {
         with_game(|game| {
-            let mut player = PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5));
-            player.entity_id = 7;
-            game.pl.player = Some(Box::new(player));
-            game.common.pl.inventory[game.common.pl.selected] =
-                Some(ItemStack::new("minecraft:stick", 1));
-            game.pl.offhand = Some(ItemStack::new("minecraft:stone", 1));
+            game.with_turn(|game, lp| {
+                let mut player = PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5));
+                player.entity_id = 7;
+                lp.common.pl.player = Some(Box::new(player));
+                lp.common.pl.inventory[lp.common.pl.selected] =
+                    Some(ItemStack::new("minecraft:stick", 1));
+                lp.common.pl.offhand = Some(ItemStack::new("minecraft:stone", 1));
 
-            // Not canceled: the swing starts as before.
-            game.swing_hand(Hand::Main, SwingAnimation::DEFAULT);
-            assert_eq!(game.pl.swings_started, 1);
-            assert!(game.pl.swing.current.is_some());
-            assert_eq!(
-                probe.0.lock().unwrap().swings,
-                [(Some(7), Hand::Main, "minecraft:stick".to_owned())]
-            );
+                // Not canceled: the swing starts as before.
+                game.swing_hand(lp, Hand::Main, SwingAnimation::DEFAULT);
+                assert_eq!(lp.common.pl.swings_started, 1);
+                assert!(lp.common.pl.swing.current.is_some());
+                assert_eq!(
+                    probe.0.lock().unwrap().swings,
+                    [(Some(7), Hand::Main, "minecraft:stick".to_owned())]
+                );
 
-            // Canceled: no swing starts.
-            game.pl.swing = Default::default();
-            game.pl.swings_started = 0;
-            probe.0.lock().unwrap().cancel_swing = true;
-            game.swing_hand(Hand::Main, SwingAnimation::DEFAULT);
-            assert_eq!(game.pl.swings_started, 0);
-            assert!(game.pl.swing.current.is_none());
-            assert_eq!(probe.0.lock().unwrap().swings.len(), 2);
+                // Canceled: no swing starts.
+                lp.common.pl.swing = Default::default();
+                lp.common.pl.swings_started = 0;
+                probe.0.lock().unwrap().cancel_swing = true;
+                game.swing_hand(lp, Hand::Main, SwingAnimation::DEFAULT);
+                assert_eq!(lp.common.pl.swings_started, 0);
+                assert!(lp.common.pl.swing.current.is_none());
+                assert_eq!(probe.0.lock().unwrap().swings.len(), 2);
 
-            // The off hand holds an item without the Part: it swings, unasked.
-            game.swing_hand(Hand::Off, SwingAnimation::DEFAULT);
-            assert_eq!(game.pl.swings_started, 1);
-            assert_eq!(probe.0.lock().unwrap().swings.len(), 2);
+                // The off hand holds an item without the Part: it swings, unasked.
+                game.swing_hand(lp, Hand::Off, SwingAnimation::DEFAULT);
+                assert_eq!(lp.common.pl.swings_started, 1);
+                assert_eq!(probe.0.lock().unwrap().swings.len(), 2);
+            });
         });
     });
 }

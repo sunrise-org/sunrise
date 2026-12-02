@@ -19,22 +19,25 @@ pub(crate) fn standing_game<'a>(
     resources: &'a mut Option<std::sync::Arc<sunrise_gameplay_common::game::Resources>>,
 ) -> sunrise_gameplay::game::game_tests::tests::TestServerGame<'a> {
     let mut fixture = server_game(resources);
-    let game = fixture.game_mut();
+    let mut game = fixture.game_mut();
     let feet = Vec3::new(8.5, 70.0, 8.5);
-    game.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-        game.motion,
-        feet,
-    )));
-    game.lv
-        .world
-        .chunks
-        .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-    game.load_ticking_neighbourhood(0, 0);
-    game.update_chunk_tickets();
-    assert!(game.entity_ticking_area()(8, 8));
-    game.server.ticked_entities_through = u32::MAX;
-    game.start_audio_capture();
-    fixture
+    game.with_turn(|game, lp| {
+        lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+            game.motion,
+            feet,
+        )));
+        lp.common
+            .lv
+            .world
+            .chunks
+            .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+        lp.common.load_ticking_neighbourhood(0, 0);
+        game.update_chunk_tickets(lp);
+        assert!(game.entity_ticking_area(lp)(8, 8));
+        game.server.ticked_entities_through = u32::MAX;
+        game.start_audio_capture();
+        fixture
+    })
 }
 
 #[cfg(feature = "client")]
@@ -59,37 +62,40 @@ pub(crate) use crate::game::client_side::item_entities_client::thrown_items_test
 fn a_thrown_item_takes_the_throwers_random_not_the_levels() {
     let mut resources = None;
     let mut fixture = standing_game(&mut resources);
-    let game = fixture.game_mut();
-    game.pl.yaw = 0.0;
-    game.pl.pitch = 0.0;
-    game.common.pl.inventory[game.common.pl.selected] = Some(ItemStack::new("minecraft:stone", 4));
-    let level = game.lv.world.random.state();
-    game.drop_held_item(false);
-    let thrown = game
-        .lv
-        .entities
-        .dropped
-        .last()
-        .expect("the drop key threw the stack");
-    let velocity = thrown.core.velocity;
-    assert!(
-        (velocity.z - 0.3).abs() <= 0.02,
-        "the eye throw goes 0.3 along the view: {velocity:?}"
-    );
-    assert!(velocity.x.abs() <= 0.02, "{velocity:?}");
-    assert!((0.0..=0.2).contains(&velocity.y), "{velocity:?}");
-    assert_eq!(
-        game.lv.world.random.state(),
-        level,
-        "the throw drew from the level's random"
-    );
-    // The next throw scatters differently: the thrower's stream is live.
-    game.drop_held_item(false);
-    assert_ne!(
-        game.lv.entities.dropped.last().unwrap().core.velocity,
-        velocity
-    );
-    assert_eq!(game.lv.world.random.state(), level);
+    let mut game = fixture.game_mut();
+    game.with_turn(|game, lp| {
+        lp.common.pl.yaw = 0.0;
+        lp.common.pl.pitch = 0.0;
+        lp.common.pl.inventory[lp.common.pl.selected] = Some(ItemStack::new("minecraft:stone", 4));
+        let level = lp.common.lv.world.random.state();
+        game.drop_held_item(lp, false);
+        let thrown = lp
+            .common
+            .lv
+            .entities
+            .dropped
+            .last()
+            .expect("the drop key threw the stack");
+        let velocity = thrown.core.velocity;
+        assert!(
+            (velocity.z - 0.3).abs() <= 0.02,
+            "the eye throw goes 0.3 along the view: {velocity:?}"
+        );
+        assert!(velocity.x.abs() <= 0.02, "{velocity:?}");
+        assert!((0.0..=0.2).contains(&velocity.y), "{velocity:?}");
+        assert_eq!(
+            lp.common.lv.world.random.state(),
+            level,
+            "the throw drew from the level's random"
+        );
+        // The next throw scatters differently: the thrower's stream is live.
+        game.drop_held_item(lp, false);
+        assert_ne!(
+            lp.common.lv.entities.dropped.last().unwrap().core.velocity,
+            velocity
+        );
+        assert_eq!(lp.common.lv.world.random.state(), level);
+    });
 }
 
 /// `Player.dropEquipment` -> `Inventory.dropAll(randomly)`: each stack a dying
@@ -99,36 +105,40 @@ fn a_thrown_item_takes_the_throwers_random_not_the_levels() {
 fn a_death_scatter_takes_the_throwers_random_not_the_levels() {
     let mut resources = None;
     let mut fixture = standing_game(&mut resources);
-    let game = fixture.game_mut();
-    game.pl.inventory[0] = Some(ItemStack::new("minecraft:stone", 2));
-    let level = game.lv.world.random.state();
-    game.drop_inventory(
-        [8.5, 70.0, 8.5],
-        &sunrise_gameplay_common::game::creatures::DyingDrops {
-            entity: 0,
-            kind: "minecraft:player",
-            player: None,
-            source: None,
-            recently_hit: false,
-        },
-    );
-    let thrown = game
-        .lv
-        .entities
-        .dropped
-        .first()
-        .expect("the stack was thrown");
-    assert_eq!(
-        thrown.core.velocity.y,
-        f64::from(0.2f32),
-        "a scatter rises 0.2"
-    );
-    assert!(thrown.core.velocity.x.abs() <= 0.5 && thrown.core.velocity.z.abs() <= 0.5);
-    assert_eq!(
-        game.lv.world.random.state(),
-        level,
-        "the scatter drew from the level's random"
-    );
+    let mut game = fixture.game_mut();
+    game.with_turn(|game, lp| {
+        lp.common.pl.inventory[0] = Some(ItemStack::new("minecraft:stone", 2));
+        let level = lp.common.lv.world.random.state();
+        game.drop_inventory(
+            lp,
+            [8.5, 70.0, 8.5],
+            &sunrise_gameplay_common::game::creatures::DyingDrops {
+                entity: 0,
+                kind: "minecraft:player",
+                player: None,
+                source: None,
+                recently_hit: false,
+            },
+        );
+        let thrown = lp
+            .common
+            .lv
+            .entities
+            .dropped
+            .first()
+            .expect("the stack was thrown");
+        assert_eq!(
+            thrown.core.velocity.y,
+            f64::from(0.2f32),
+            "a scatter rises 0.2"
+        );
+        assert!(thrown.core.velocity.x.abs() <= 0.5 && thrown.core.velocity.z.abs() <= 0.5);
+        assert_eq!(
+            lp.common.lv.world.random.state(),
+            level,
+            "the scatter drew from the level's random"
+        );
+    });
 }
 
 /// `ClientPacketListener.handleTakeItemEntity` pitches the pickup from the
@@ -155,55 +165,64 @@ fn a_pickup_pitch_is_not_drawn_from_the_levels_random() {
     }
     let mut resources = None;
     let mut fixture = standing_game(&mut resources);
-    let game = fixture.game_mut();
-    game.spawn_item(
-        ItemStack::new("minecraft:stone", 2),
-        [8.5, 70.0, 8.5],
-        [0.0; 3],
-        0,
-    );
-    let level = game.lv.world.random.state();
-    game.tick_items();
-    assert!(
-        game.lv.entities.dropped.is_empty(),
-        "the item was picked up"
-    );
-    assert_eq!(
-        game.lv.world.random.state(),
-        level,
-        "the pickup drew from the level's random"
-    );
-
-    with_guests(|game| {
-        let at = [3.0, 64.0, 5.0];
-        let (listener, rx) = guest(14, 14, at);
-        let hub = &mut game.server.lan.as_mut().unwrap().hub;
-        hub.guests.push(listener);
-        let C::Sound(pickup) = hub.sound_packet("minecraft:entity.item.pickup", at, 0.2, 2.0, 7, 0)
-        else {
-            unreachable!();
-        };
-        game.build_registries();
-        game.as_guest(12, |game| {
-            game.pl.player.as_mut().unwrap().random = EntityRandom::own(LegacyRandom::new(0x5eed));
-        })
-        .unwrap();
-        let level = game.lv.world.random.state();
-        assert!(game.as_console(|game| game.run_command("give guest12 minecraft:stone 2")));
-        let sounds: Vec<_> = packets(&rx)
-            .into_iter()
-            .filter_map(|p| match p {
-                C::Sound(p) if p.sound == pickup.sound => Some((p.volume, p.pitch.to_bits())),
-                _ => None,
-            })
-            .collect();
-        // Java Random(0x5eed): four draws for the fake item, then two for the pitch.
-        assert_eq!(sounds, [(0.2, 0x3fdcbf84)]);
-        assert_eq!(
-            game.lv.world.random.state(),
-            level,
-            "/give drew from the level's random"
+    let mut game = fixture.game_mut();
+    game.with_turn(|game, lp| {
+        game.spawn_item(
+            lp,
+            ItemStack::new("minecraft:stone", 2),
+            [8.5, 70.0, 8.5],
+            [0.0; 3],
+            0,
         );
+        let level = lp.common.lv.world.random.state();
+        game.tick_items(lp);
+        assert!(
+            lp.common.lv.entities.dropped.is_empty(),
+            "the item was picked up"
+        );
+        assert_eq!(
+            lp.common.lv.world.random.state(),
+            level,
+            "the pickup drew from the level's random"
+        );
+
+        with_guests(|game| {
+            game.with_turn(|game, lp| {
+                let at = [3.0, 64.0, 5.0];
+                let (listener, rx) = guest(14, 14, at);
+                let hub = &mut game.server.lan.as_mut().unwrap().hub;
+                hub.guests.push(listener);
+                let C::Sound(pickup) =
+                    hub.sound_packet("minecraft:entity.item.pickup", at, 0.2, 2.0, 7, 0)
+                else {
+                    unreachable!();
+                };
+                game.build_registries();
+                game.as_guest(lp, 12, |game, lp| {
+                    lp.common.pl.player.as_mut().unwrap().random =
+                        EntityRandom::own(LegacyRandom::new(0x5eed));
+                })
+                .unwrap();
+                let level = lp.common.lv.world.random.state();
+                assert!(game.as_console(|game| game.run_command("give guest12 minecraft:stone 2")));
+                let sounds: Vec<_> = packets(&rx)
+                    .into_iter()
+                    .filter_map(|p| match p {
+                        C::Sound(p) if p.sound == pickup.sound => {
+                            Some((p.volume, p.pitch.to_bits()))
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                // Java Random(0x5eed): four draws for the fake item, then two for the pitch.
+                assert_eq!(sounds, [(0.2, 0x3fdcbf84)]);
+                assert_eq!(
+                    lp.common.lv.world.random.state(),
+                    level,
+                    "/give drew from the level's random"
+                );
+            });
+        });
     });
 }
 
@@ -220,44 +239,47 @@ pub(crate) use crate::game::client_side::item_entities_client::thrown_items_test
 #[ignore = "daily"]
 fn a_client_pickup_sound_takes_the_listeners_random() {
     with_remote_game(|game| {
-        let at = Vec3::new(2.5, 64.0, 2.5);
-        game.lv.entities.dropped.push(ItemEntity::new(
-            9,
-            ItemStack::new("minecraft:stone", 1),
-            at,
-            Vec3::ZERO,
-            0.0,
-        ));
-        game.lv
-            .entities
-            .orbs
-            .push(ExperienceOrb::new(10, at, Vec3::ZERO, 1));
-        let take = |item: i32| {
-            C::TakeItemEntity(play::TakeItemEntity {
-                item,
-                player: 1,
-                amount: 1,
-            })
-        };
-        let level = game.lv.world.random.state();
-        game.handle_packet(take(9)).unwrap();
-        let (volume, pitch) = sound(game, "minecraft:entity.item.pickup");
-        assert_eq!(volume, 0.2);
-        assert!((0.6..5.4).contains(&pitch), "pitch {pitch}");
-        assert_eq!(
-            game.lv.world.random.state(),
-            level,
-            "the client's pickup drew from the level's random"
-        );
-        game.handle_packet(take(10)).unwrap();
-        let (volume, pitch) = sound(game, "minecraft:entity.experience_orb.pickup");
-        assert_eq!(volume, 0.1);
-        assert!((0.55..1.25).contains(&pitch), "pitch {pitch}");
-        assert_eq!(
-            game.lv.world.random.state(),
-            level,
-            "the client's orb pickup drew from the level's random"
-        );
+        game.with_here(|game, lp| {
+            let at = Vec3::new(2.5, 64.0, 2.5);
+            lp.common.lv.entities.dropped.push(ItemEntity::new(
+                9,
+                ItemStack::new("minecraft:stone", 1),
+                at,
+                Vec3::ZERO,
+                0.0,
+            ));
+            lp.common
+                .lv
+                .entities
+                .orbs
+                .push(ExperienceOrb::new(10, at, Vec3::ZERO, 1));
+            let take = |item: i32| {
+                C::TakeItemEntity(play::TakeItemEntity {
+                    item,
+                    player: 1,
+                    amount: 1,
+                })
+            };
+            let level = lp.common.lv.world.random.state();
+            game.handle_packet(lp, take(9)).unwrap();
+            let (volume, pitch) = sound(game, "minecraft:entity.item.pickup");
+            assert_eq!(volume, 0.2);
+            assert!((0.6..5.4).contains(&pitch), "pitch {pitch}");
+            assert_eq!(
+                lp.common.lv.world.random.state(),
+                level,
+                "the client's pickup drew from the level's random"
+            );
+            game.handle_packet(lp, take(10)).unwrap();
+            let (volume, pitch) = sound(game, "minecraft:entity.experience_orb.pickup");
+            assert_eq!(volume, 0.1);
+            assert!((0.55..1.25).contains(&pitch), "pitch {pitch}");
+            assert_eq!(
+                lp.common.lv.world.random.state(),
+                level,
+                "the client's orb pickup drew from the level's random"
+            );
+        });
     });
 }
 
@@ -268,36 +290,38 @@ fn a_client_pickup_sound_takes_the_listeners_random() {
 #[ignore = "daily"]
 fn a_client_take_shrinks_an_item_and_removes_it_only_when_empty() {
     with_remote_game(|game| {
-        let at = Vec3::new(2.5, 64.0, 2.5);
-        game.lv.entities.dropped.push(ItemEntity::new(
-            9,
-            ItemStack::new("minecraft:emerald", 8),
-            at,
-            Vec3::ZERO,
-            0.0,
-        ));
-        let take = |amount: i32| {
-            C::TakeItemEntity(play::TakeItemEntity {
-                item: 9,
-                player: 1,
-                amount,
-            })
-        };
-        game.handle_packet(take(0)).unwrap();
-        assert_eq!(
-            game.lv.entities.dropped[0].stack.count, 8,
-            "an animation of nothing taken"
-        );
-        game.handle_packet(take(3)).unwrap();
-        assert_eq!(
-            game.lv.entities.dropped[0].stack.count, 5,
-            "a partial pickup leaves the rest"
-        );
-        game.handle_packet(take(5)).unwrap();
-        assert!(
-            game.lv.entities.dropped.iter().all(|d| d.core.id != 9),
-            "an emptied stack goes"
-        );
+        game.with_here(|game, lp| {
+            let at = Vec3::new(2.5, 64.0, 2.5);
+            lp.common.lv.entities.dropped.push(ItemEntity::new(
+                9,
+                ItemStack::new("minecraft:emerald", 8),
+                at,
+                Vec3::ZERO,
+                0.0,
+            ));
+            let take = |amount: i32| {
+                C::TakeItemEntity(play::TakeItemEntity {
+                    item: 9,
+                    player: 1,
+                    amount,
+                })
+            };
+            game.handle_packet(lp, take(0)).unwrap();
+            assert_eq!(
+                lp.common.lv.entities.dropped[0].stack.count, 8,
+                "an animation of nothing taken"
+            );
+            game.handle_packet(lp, take(3)).unwrap();
+            assert_eq!(
+                lp.common.lv.entities.dropped[0].stack.count, 5,
+                "a partial pickup leaves the rest"
+            );
+            game.handle_packet(lp, take(5)).unwrap();
+            assert!(
+                lp.common.lv.entities.dropped.iter().all(|d| d.core.id != 9),
+                "an emptied stack goes"
+            );
+        });
     });
 }
 
@@ -309,34 +333,37 @@ fn a_client_take_shrinks_an_item_and_removes_it_only_when_empty() {
 fn a_burning_items_sound_is_not_drawn_from_the_levels_random() {
     let mut resources = None;
     let mut fixture = standing_game(&mut resources);
-    let game = fixture.game_mut();
-    let lava = game
-        .pack
-        .assets
-        .registry
-        .default_state("minecraft:lava")
-        .unwrap();
-    game.lv.world.set(12, 70, 8, lava).unwrap();
-    game.spawn_item(
-        ItemStack::new("minecraft:stone", 1),
-        [12.5, 70.0, 8.5],
-        [0.0; 3],
-        0,
-    );
-    // `Entity.lavaHurt` sounds on the tenth tick of a contact that leaves the
-    // item alive (`should_playLavaHurtSound`), so the item is about to be 10.
-    game.lv.entities.dropped[0].ticks = 9;
-    let level = game.lv.world.random.state();
-    game.tick_items();
-    let (volume, pitch) = server_sound(game, "minecraft:entity.generic.burn");
-    assert_eq!(volume, 0.4);
-    // `2.0 + nextFloat * 0.4`.
-    assert!((2.0..2.4).contains(&pitch), "pitch {pitch}");
-    assert_eq!(
-        game.lv.world.random.state(),
-        level,
-        "the burn sound drew from the level's random"
-    );
+    let mut game = fixture.game_mut();
+    game.with_turn(|game, lp| {
+        let lava = game
+            .pack
+            .assets
+            .registry
+            .default_state("minecraft:lava")
+            .unwrap();
+        lp.common.lv.world.set(12, 70, 8, lava).unwrap();
+        game.spawn_item(
+            lp,
+            ItemStack::new("minecraft:stone", 1),
+            [12.5, 70.0, 8.5],
+            [0.0; 3],
+            0,
+        );
+        // `Entity.lavaHurt` sounds on the tenth tick of a contact that leaves the
+        // item alive (`should_playLavaHurtSound`), so the item is about to be 10.
+        lp.common.lv.entities.dropped[0].ticks = 9;
+        let level = lp.common.lv.world.random.state();
+        game.tick_items(lp);
+        let (volume, pitch) = server_sound(game, "minecraft:entity.generic.burn");
+        assert_eq!(volume, 0.4);
+        // `2.0 + nextFloat * 0.4`.
+        assert!((2.0..2.4).contains(&pitch), "pitch {pitch}");
+        assert_eq!(
+            lp.common.lv.world.random.state(),
+            level,
+            "the burn sound drew from the level's random"
+        );
+    });
 }
 
 #[cfg(feature = "client")]

@@ -41,11 +41,13 @@ pub(crate) mod attach_tests {
             crate::game::profile_resolver,
         )
         .unwrap();
-        game.pl.creative = false;
-        game.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-            game.motion,
-            Vec3::new(0.5, 64.0, 0.5),
-        )));
+        game.with_turn(|game, lp| {
+            lp.common.pl.creative = false;
+            lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+                game.motion,
+                Vec3::new(0.5, 64.0, 0.5),
+            )));
+        });
         game
     }
 
@@ -71,37 +73,43 @@ pub(crate) mod attach_tests {
 
         let mut resources = None;
         let mut game = game(&mut resources);
-        for (id, kind, species) in [
-            (1, "minecraft:happy_ghast", Species::HappyGhast),
-            (2, "minecraft:cow", Species::Cow),
-        ] {
-            let kind = game.res.mob_types().get(kind).expect(kind).clone();
-            game.lv
-                .entities
-                .mobs
-                .push(Mob::new(id, kind, Vec3::new(0.5, 64.0, 0.5), 0.0));
-            assert_eq!(game.lv.entities.mobs.last().unwrap().species(), species);
-        }
-        let at = |index: usize, blocks: f64| {
-            let c = centre(&game.lv.entities.mobs[index]);
-            glam::DVec3::new(c.x + blocks, c.y, c.z)
-        };
-        assert!(
-            game.can_attach_lead(0, at(0, 15.0)),
-            "a happy ghast takes a lead 15 blocks out, as vanilla ties it"
-        );
-        assert!(
-            !game.can_attach_lead(0, at(0, 17.0)),
-            "past its 16-block snap distance it cannot be tied"
-        );
-        assert!(
-            game.can_attach_lead(1, at(1, 11.0)),
-            "a cow takes a lead inside the default distance"
-        );
-        assert!(
-            !game.can_attach_lead(1, at(1, 13.0)),
-            "a cow still snaps its lead past 12 blocks"
-        );
+        game.with_turn(|game, lp| {
+            for (id, kind, species) in [
+                (1, "minecraft:happy_ghast", Species::HappyGhast),
+                (2, "minecraft:cow", Species::Cow),
+            ] {
+                let kind = game.res.mob_types().get(kind).expect(kind).clone();
+                lp.common
+                    .lv
+                    .entities
+                    .mobs
+                    .push(Mob::new(id, kind, Vec3::new(0.5, 64.0, 0.5), 0.0));
+                assert_eq!(
+                    lp.common.lv.entities.mobs.last().unwrap().species(),
+                    species
+                );
+            }
+            let at = |index: usize, blocks: f64| {
+                let c = centre(&lp.common.lv.entities.mobs[index]);
+                glam::DVec3::new(c.x + blocks, c.y, c.z)
+            };
+            assert!(
+                game.can_attach_lead(lp, 0, at(0, 15.0)),
+                "a happy ghast takes a lead 15 blocks out, as vanilla ties it"
+            );
+            assert!(
+                !game.can_attach_lead(lp, 0, at(0, 17.0)),
+                "past its 16-block snap distance it cannot be tied"
+            );
+            assert!(
+                game.can_attach_lead(lp, 1, at(1, 11.0)),
+                "a cow takes a lead inside the default distance"
+            );
+            assert!(
+                !game.can_attach_lead(lp, 1, at(1, 13.0)),
+                "a cow still snaps its lead past 12 blocks"
+            );
+        });
     }
 
     /// `Entity.interact` with a lead: `setLeashedTo` → `LeashData.setLeashHolder`
@@ -118,36 +126,44 @@ pub(crate) mod attach_tests {
 
         let mut resources = None;
         let mut game = game(&mut resources);
-        let kind = game
-            .res
-            .mob_types()
-            .get("minecraft:cow")
-            .expect("cow")
-            .clone();
-        let mut cow = Mob::new(1, kind, Vec3::new(1.5, 64.0, 0.5), 0.0);
-        cow.extra.leash_pending = Some(Pending::Uuid([9, 9, 9, 9]));
-        game.lv.entities.mobs.push(cow);
-        game.common.pl.inventory[game.common.pl.selected] =
-            Some(sunrise_items::items::ItemStack::new("minecraft:lead", 1));
+        game.with_turn(|game, lp| {
+            let kind = game
+                .res
+                .mob_types()
+                .get("minecraft:cow")
+                .expect("cow")
+                .clone();
+            let mut cow = Mob::new(1, kind, Vec3::new(1.5, 64.0, 0.5), 0.0);
+            cow.extra.leash_pending = Some(Pending::Uuid([9, 9, 9, 9]));
+            lp.common.lv.entities.mobs.push(cow);
+            lp.common.pl.inventory[lp.common.pl.selected] =
+                Some(sunrise_items::items::ItemStack::new("minecraft:lead", 1));
 
-        assert!(game.interact_leash(0, "minecraft:lead"));
-        assert_eq!(game.lv.entities.mobs[0].extra.leash, Some(Holder::Player));
-        assert!(
-            game.common.pl.inventory[game.common.pl.selected].is_none(),
-            "the lead is spent"
-        );
-        game.lv.entities.mobs[0].age = 101;
-        game.tick_leads();
-        assert_eq!(game.lv.entities.mobs[0].extra.leash, Some(Holder::Player));
-        assert!(
-            !game
-                .lv
-                .entities
-                .dropped
-                .iter()
-                .any(|d| &*d.stack.item == "minecraft:lead"),
-            "the forgotten holder drops no second lead"
-        );
+            assert!(game.interact_leash(lp, 0, "minecraft:lead"));
+            assert_eq!(
+                lp.common.lv.entities.mobs[0].extra.leash,
+                Some(Holder::Player)
+            );
+            assert!(
+                lp.common.pl.inventory[lp.common.pl.selected].is_none(),
+                "the lead is spent"
+            );
+            lp.common.lv.entities.mobs[0].age = 101;
+            game.tick_leads(lp);
+            assert_eq!(
+                lp.common.lv.entities.mobs[0].extra.leash,
+                Some(Holder::Player)
+            );
+            assert!(
+                !lp.common
+                    .lv
+                    .entities
+                    .dropped
+                    .iter()
+                    .any(|d| &*d.stack.item == "minecraft:lead"),
+                "the forgotten holder drops no second lead"
+            );
+        });
     }
 }
 

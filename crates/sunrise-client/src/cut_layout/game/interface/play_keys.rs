@@ -15,22 +15,25 @@ pub(crate) mod pause_close_tests {
     #[ignore = "daily"]
     fn escape_out_of_the_pause_menu_closes_no_container() {
         with_client_game(|game| {
-            let (mut peer, _writer) = crate::game::remote::tests::connect_menu_test(game);
-            peer.set_read_timeout(Some(std::time::Duration::from_millis(50)))
-                .unwrap();
-            while peer.recv().is_ok() {}
-            for (screen, closes) in [(Screen::Paused, 0), (Screen::Inventory, 1)] {
-                game.set_screen(screen);
-                game.key_pressed(KeyCode::Escape, KeyCode::Escape).unwrap();
-                assert_eq!(game.client.screen, Screen::Playing);
-                let mut sent = 0;
-                while let Ok((id, bytes)) = peer.recv() {
-                    if matches!(S::decode(id, &bytes), Ok(S::ContainerClose(_))) {
-                        sent += 1;
+            game.with_here(|game, lp| {
+                let (mut peer, _writer) = crate::game::remote::tests::connect_menu_test(game, lp);
+                peer.set_read_timeout(Some(std::time::Duration::from_millis(50)))
+                    .unwrap();
+                while peer.recv().is_ok() {}
+                for (screen, closes) in [(Screen::Paused, 0), (Screen::Inventory, 1)] {
+                    game.set_screen(lp, screen);
+                    game.key_pressed(lp, KeyCode::Escape, KeyCode::Escape)
+                        .unwrap();
+                    assert_eq!(game.client.screen, Screen::Playing);
+                    let mut sent = 0;
+                    while let Ok((id, bytes)) = peer.recv() {
+                        if matches!(S::decode(id, &bytes), Ok(S::ContainerClose(_))) {
+                            sent += 1;
+                        }
                     }
+                    assert_eq!(sent, closes, "Escape out of {screen:?}");
                 }
-                assert_eq!(sent, closes, "Escape out of {screen:?}");
-            }
+            })
         });
     }
 }
@@ -74,37 +77,41 @@ pub(crate) mod creative_close_tests {
         let mods: mod_api::Mods = vec![ModEntry::new("veto", Box::new(Veto(veto.clone())))].into();
         mod_platform::testing::with_mods(mods, || {
             with_client_game(|game| {
-                let (mut peer, _writer) = crate::game::remote::tests::connect_menu_test(game);
-                peer.set_read_timeout(Some(std::time::Duration::from_millis(50)))
-                    .unwrap();
-                let closes = |peer: &mut sunrise_protocol::connection::ConnReader| {
-                    let mut closed = Vec::new();
-                    while let Ok((id, bytes)) = peer.recv() {
-                        if let Ok(S::ContainerClose(p)) = S::decode(id, &bytes) {
-                            closed.push(p.container);
+                game.with_here(|game, lp| {
+                    let (mut peer, _writer) =
+                        crate::game::remote::tests::connect_menu_test(game, lp);
+                    peer.set_read_timeout(Some(std::time::Duration::from_millis(50)))
+                        .unwrap();
+                    let closes = |peer: &mut sunrise_protocol::connection::ConnReader| {
+                        let mut closed = Vec::new();
+                        while let Ok((id, bytes)) = peer.recv() {
+                            if let Ok(S::ContainerClose(p)) = S::decode(id, &bytes) {
+                                closed.push(p.container);
+                            }
                         }
-                    }
-                    closed
-                };
-                veto.store(false, Ordering::SeqCst);
-                game.set_screen(Screen::Creative);
-                closes(&mut peer);
-                veto.store(true, Ordering::SeqCst);
-                game.key_pressed(KeyCode::Escape, KeyCode::Escape).unwrap();
-                assert_eq!(
-                    game.client.screen,
-                    Screen::Creative,
-                    "a vetoed close keeps the screen"
-                );
-                assert!(closes(&mut peer).is_empty());
-                veto.store(false, Ordering::SeqCst);
-                for key in [KeyCode::Escape, KeyCode::KeyE] {
-                    game.set_screen(Screen::Creative);
+                        closed
+                    };
+                    veto.store(false, Ordering::SeqCst);
+                    game.set_screen(lp, Screen::Creative);
                     closes(&mut peer);
-                    game.key_pressed(key, key).unwrap();
-                    assert_eq!(game.client.screen, Screen::Playing, "{key:?}");
-                    assert_eq!(closes(&mut peer), [0], "{key:?}");
-                }
+                    veto.store(true, Ordering::SeqCst);
+                    game.key_pressed(lp, KeyCode::Escape, KeyCode::Escape)
+                        .unwrap();
+                    assert_eq!(
+                        game.client.screen,
+                        Screen::Creative,
+                        "a vetoed close keeps the screen"
+                    );
+                    assert!(closes(&mut peer).is_empty());
+                    veto.store(false, Ordering::SeqCst);
+                    for key in [KeyCode::Escape, KeyCode::KeyE] {
+                        game.set_screen(lp, Screen::Creative);
+                        closes(&mut peer);
+                        game.key_pressed(lp, key, key).unwrap();
+                        assert_eq!(game.client.screen, Screen::Playing, "{key:?}");
+                        assert_eq!(closes(&mut peer), [0], "{key:?}");
+                    }
+                })
             });
         });
     }

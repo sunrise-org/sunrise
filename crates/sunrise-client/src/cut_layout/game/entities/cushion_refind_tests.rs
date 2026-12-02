@@ -16,26 +16,28 @@ fn a_cushion_the_listener_removed_does_not_seat_the_player() {
             );
         },
         |game, gate| {
-            game.lv.entities.cushions.push(Cushion {
-                attachment_lifetime: Default::default(),
-                join: Default::default(),
-                id: 953,
-                position: Vec3::new(2.5, 100.0, 2.5),
-                pos: [2, 100, 2],
-                yaw: 0.0,
-                color: 0,
-                check_interval: 0,
-                custom_name: None,
+            game.with_turn(|game, lp| {
+                lp.common.lv.entities.cushions.push(Cushion {
+                    attachment_lifetime: Default::default(),
+                    join: Default::default(),
+                    id: 953,
+                    position: Vec3::new(2.5, 100.0, 2.5),
+                    pos: [2, 100, 2],
+                    yaw: 0.0,
+                    color: 0,
+                    check_interval: 0,
+                    custom_name: None,
+                });
+                gate.arm();
+                let click = InteractTarget {
+                    id: 953,
+                    location: [0.0; 3],
+                };
+                assert!(game.interact_cushion(lp, Some(click)), "the click is spent");
+                assert!(gate.fired());
+                assert!(lp.common.lv.entities.cushions.is_empty());
+                assert_eq!(lp.common.pl.riding, None);
             });
-            gate.arm();
-            let click = InteractTarget {
-                id: 953,
-                location: [0.0; 3],
-            };
-            assert!(game.interact_cushion(Some(click)), "the click is spent");
-            assert!(gate.fired());
-            assert!(game.lv.entities.cushions.is_empty());
-            assert_eq!(game.pl.riding, None);
         },
     );
 }

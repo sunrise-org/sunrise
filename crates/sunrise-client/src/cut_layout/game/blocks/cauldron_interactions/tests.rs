@@ -349,8 +349,10 @@ pub(crate) fn fixture(
     )]
     .into();
     fixture_mods(mods, |game| {
-        setup(game, "minecraft:cauldron", None, "test:syrup_bottle", 2);
-        test(game, &seen);
+        game.with_turn(|game, lp| {
+            setup(game, lp, "minecraft:cauldron", None, "test:syrup_bottle", 2);
+            test(game, &seen);
+        });
     });
 }
 pub(crate) fn setup_common<'g, G: sunrise_gameplay_common::game::SideGame<'g>>(
@@ -403,13 +405,14 @@ fn setup_common_with<'g, G: sunrise_gameplay_common::game::SideGame<'g>>(
 }
 pub(crate) fn setup(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     block: &str,
     level: Option<&str>,
     item: &str,
     count: u32,
 ) {
     setup_common(game, block, level, item, count);
-    bind_local_player(game, 7, 123);
+    bind_local_player(game, lp, 7, 123);
     game.server.pending_native_sounds.clear();
     game.server.audio_capture_active = true;
     game.server.pending_sounds.clear();
@@ -446,8 +449,12 @@ pub(crate) fn unchanged<'g, G: sunrise_gameplay_common::game::SideGame<'g>>(game
         0
     );
 }
-pub(crate) fn bottles(game: &sunrise_gameplay::game::ServerGame<'_>) -> u32 {
-    game.pl
+pub(crate) fn bottles(
+    game: &sunrise_gameplay::game::ServerGame<'_>,
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+) -> u32 {
+    lp.common
+        .pl
         .inventory
         .iter()
         .flatten()
@@ -466,60 +473,72 @@ fn cauldron_syrup_applies_once() {
         return;
     }
     fixture(false, |game, seen| {
-        sunrise_gameplay::game::server_side::native_item_places::tests::open_to_lan(game);
-        assert_eq!(game.use_on_cauldron(POS).unwrap(), Outcome::Success);
-        assert_eq!(seen.calls.load(Ordering::SeqCst), 1);
-        assert_eq!(seen.actor.load(Ordering::SeqCst), 7);
-        assert_eq!(game.pl.inventory[0].as_ref().unwrap().count, 1);
-        assert_eq!(
-            state(game),
-            ("test:syrup_cauldron".into(), Some("1".into()))
-        );
-        assert_eq!(bottles(game), 1);
-        assert_eq!(game.pl.stats.get("custom", "minecraft:use_cauldron"), 1);
-        assert_eq!(game.pl.stats.get("used", "test:syrup_bottle"), 1);
-        assert_eq!(
-            game.server
-                .pending_native_sounds
-                .iter()
-                .filter(|sound| sound.sound == "minecraft:item.bucket.empty")
-                .count(),
-            1,
-        );
-        assert_eq!(events(), 1);
-        sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS.with(|events| {
+        game.with_turn(|game, lp| {
+            sunrise_gameplay::game::server_side::native_item_places::tests::open_to_lan(game, lp);
+            assert_eq!(game.use_on_cauldron(lp, POS).unwrap(), Outcome::Success);
+            assert_eq!(seen.calls.load(Ordering::SeqCst), 1);
+            assert_eq!(seen.actor.load(Ordering::SeqCst), 7);
+            assert_eq!(lp.common.pl.inventory[0].as_ref().unwrap().count, 1);
             assert_eq!(
-                events.borrow().as_ref().unwrap()[0].0,
-                "minecraft:fluid_place"
-            )
+                state(game),
+                ("test:syrup_cauldron".into(), Some("1".into()))
+            );
+            assert_eq!(bottles(game, lp), 1);
+            assert_eq!(
+                lp.common.pl.stats.get("custom", "minecraft:use_cauldron"),
+                1
+            );
+            assert_eq!(lp.common.pl.stats.get("used", "test:syrup_bottle"), 1);
+            assert_eq!(
+                game.server
+                    .pending_native_sounds
+                    .iter()
+                    .filter(|sound| sound.sound == "minecraft:item.bucket.empty")
+                    .count(),
+                1,
+            );
+            assert_eq!(events(), 1);
+            sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS.with(|events| {
+                assert_eq!(
+                    events.borrow().as_ref().unwrap()[0].0,
+                    "minecraft:fluid_place"
+                )
+            });
+            assert_eq!(seen.drops.load(Ordering::SeqCst), 0);
+
+            setup(game, lp, "minecraft:cauldron", None, "test:syrup_bottle", 2);
+            lp.common.pl.creative = true;
+            assert_eq!(game.use_on_cauldron(lp, POS).unwrap(), Outcome::Success);
+            assert_eq!(seen.calls.load(Ordering::SeqCst), 2);
+            assert_eq!(lp.common.pl.inventory[0].as_ref().unwrap().count, 2);
+            assert_eq!(
+                state(game),
+                ("test:syrup_cauldron".into(), Some("1".into()))
+            );
+            assert_eq!(bottles(game, lp), 1);
+            assert_eq!(
+                lp.common.pl.stats.get("custom", "minecraft:use_cauldron"),
+                2
+            );
+            assert_eq!(lp.common.pl.stats.get("used", "test:syrup_bottle"), 2);
+            assert_eq!(events(), 1);
+            assert_eq!(seen.drops.load(Ordering::SeqCst), 0);
+
+            let empty = game
+                .pack
+                .assets
+                .registry
+                .default_state("minecraft:cauldron")
+                .unwrap();
+            lp.common
+                .lv
+                .world
+                .set(POS[0], POS[1], POS[2], empty)
+                .unwrap();
+            assert_eq!(game.use_on_cauldron(lp, POS).unwrap(), Outcome::Success);
+            assert_eq!(lp.common.pl.inventory[0].as_ref().unwrap().count, 2);
+            assert_eq!(bottles(game, lp), 1);
         });
-        assert_eq!(seen.drops.load(Ordering::SeqCst), 0);
-
-        setup(game, "minecraft:cauldron", None, "test:syrup_bottle", 2);
-        game.pl.creative = true;
-        assert_eq!(game.use_on_cauldron(POS).unwrap(), Outcome::Success);
-        assert_eq!(seen.calls.load(Ordering::SeqCst), 2);
-        assert_eq!(game.pl.inventory[0].as_ref().unwrap().count, 2);
-        assert_eq!(
-            state(game),
-            ("test:syrup_cauldron".into(), Some("1".into()))
-        );
-        assert_eq!(bottles(game), 1);
-        assert_eq!(game.pl.stats.get("custom", "minecraft:use_cauldron"), 2);
-        assert_eq!(game.pl.stats.get("used", "test:syrup_bottle"), 2);
-        assert_eq!(events(), 1);
-        assert_eq!(seen.drops.load(Ordering::SeqCst), 0);
-
-        let empty = game
-            .pack
-            .assets
-            .registry
-            .default_state("minecraft:cauldron")
-            .unwrap();
-        game.lv.world.set(POS[0], POS[1], POS[2], empty).unwrap();
-        assert_eq!(game.use_on_cauldron(POS).unwrap(), Outcome::Success);
-        assert_eq!(game.pl.inventory[0].as_ref().unwrap().count, 2);
-        assert_eq!(bottles(game), 1);
     });
 }
 #[test]
@@ -533,29 +552,36 @@ fn cauldron_dye_tag_shadows_exact_handler_even_on_pass() {
         return;
     }
     fixture(true, |game, seen| {
-        setup(
-            game,
-            "minecraft:water_cauldron",
-            Some("2"),
-            "minecraft:leather_helmet",
-            1,
-        );
-        game.pl.inventory[0].as_mut().unwrap().data_mut().dyed_color = Some(0x123456);
-        assert_eq!(game.use_on_cauldron(POS).unwrap(), Outcome::Success);
-        assert_eq!(
-            state(game),
-            ("minecraft:water_cauldron".into(), Some("1".into()))
-        );
-        assert_eq!(
-            game.pl.inventory[0]
-                .as_ref()
+        game.with_turn(|game, lp| {
+            setup(
+                game,
+                lp,
+                "minecraft:water_cauldron",
+                Some("2"),
+                "minecraft:leather_helmet",
+                1,
+            );
+            lp.common.pl.inventory[0]
+                .as_mut()
                 .unwrap()
-                .data()
-                .and_then(|d| d.dyed_color),
-            None
-        );
-        assert_eq!(game.use_on_cauldron(POS).unwrap(), Outcome::Pass);
-        assert_eq!(seen.calls.load(Ordering::SeqCst), 0);
+                .data_mut()
+                .dyed_color = Some(0x123456);
+            assert_eq!(game.use_on_cauldron(lp, POS).unwrap(), Outcome::Success);
+            assert_eq!(
+                state(game),
+                ("minecraft:water_cauldron".into(), Some("1".into()))
+            );
+            assert_eq!(
+                lp.common.pl.inventory[0]
+                    .as_ref()
+                    .unwrap()
+                    .data()
+                    .and_then(|d| d.dyed_color),
+                None
+            );
+            assert_eq!(game.use_on_cauldron(lp, POS).unwrap(), Outcome::Pass);
+            assert_eq!(seen.calls.load(Ordering::SeqCst), 0);
+        });
     });
 }
 #[test]
@@ -569,26 +595,31 @@ fn cauldron_transfer_awards_two_statistics_once() {
         return;
     }
     fixture(false, |game, seen| {
-        for slot in game.pl.inventory.iter_mut().skip(1) {
-            *slot = Some(ItemStack::new("minecraft:stone", 64));
-        }
-        assert_eq!(game.use_on_cauldron(POS).unwrap(), Outcome::Success);
-        assert_eq!(game.pl.inventory[0].as_ref().unwrap().count, 1);
-        assert_eq!(
-            state(game),
-            ("test:syrup_cauldron".into(), Some("1".into()))
-        );
-        assert_eq!(seen.drops.load(Ordering::SeqCst), 1);
-        assert_eq!(game.lv.entities.dropped.len(), 1);
-        assert_eq!(
-            (
-                &*game.lv.entities.dropped[0].stack.item,
-                game.lv.entities.dropped[0].stack.count
-            ),
-            ("minecraft:glass_bottle", 1)
-        );
-        assert_eq!(game.pl.stats.get("custom", "minecraft:use_cauldron"), 1);
-        assert_eq!(game.pl.stats.get("used", "test:syrup_bottle"), 1);
+        game.with_turn(|game, lp| {
+            for slot in lp.common.pl.inventory.iter_mut().skip(1) {
+                *slot = Some(ItemStack::new("minecraft:stone", 64));
+            }
+            assert_eq!(game.use_on_cauldron(lp, POS).unwrap(), Outcome::Success);
+            assert_eq!(lp.common.pl.inventory[0].as_ref().unwrap().count, 1);
+            assert_eq!(
+                state(game),
+                ("test:syrup_cauldron".into(), Some("1".into()))
+            );
+            assert_eq!(seen.drops.load(Ordering::SeqCst), 1);
+            assert_eq!(lp.common.lv.entities.dropped.len(), 1);
+            assert_eq!(
+                (
+                    &*lp.common.lv.entities.dropped[0].stack.item,
+                    lp.common.lv.entities.dropped[0].stack.count
+                ),
+                ("minecraft:glass_bottle", 1)
+            );
+            assert_eq!(
+                lp.common.pl.stats.get("custom", "minecraft:use_cauldron"),
+                1
+            );
+            assert_eq!(lp.common.pl.stats.get("used", "test:syrup_bottle"), 1);
+        });
     });
 }
 
@@ -714,56 +745,58 @@ fn cauldron_world_close_discards_callbacks_before_failed_preparation() {
         return;
     }
     fixture(false, |game, seen| {
-        let old = snapshot();
-        assert!(matches!(
-            old.select("minecraft:cauldron", "test:syrup_bottle", false, |_| false),
-            Some(Entry::Mod(_))
-        ));
-        seen.fail_preparation.store(true, Ordering::SeqCst);
-        assert!(
-            game.resolve_parts()
-                .unwrap_err()
-                .to_string()
-                .contains("InvalidTag")
-        );
-        assert!(
-            Arc::ptr_eq(&old, &snapshot()),
-            "failed active reload retains its snapshot"
-        );
-        game.native_lifecycle_world_closed();
-        game.native_lifecycle
-            .begin_open(Some(mod_api::Authority::IntegratedServer));
-        assert!(
-            game.resolve_parts()
-                .unwrap_err()
-                .to_string()
-                .contains("InvalidTag")
-        );
-        assert_eq!(snapshot().blocks().len(), 4);
-        for block in [
-            "minecraft:cauldron",
-            "minecraft:water_cauldron",
-            "minecraft:lava_cauldron",
-            "minecraft:powder_snow_cauldron",
-            "test:syrup_cauldron",
-        ] {
+        game.with_turn(|game, lp| {
+            let old = snapshot();
+            assert!(matches!(
+                old.select("minecraft:cauldron", "test:syrup_bottle", false, |_| false),
+                Some(Entry::Mod(_))
+            ));
+            seen.fail_preparation.store(true, Ordering::SeqCst);
             assert!(
-                snapshot()
-                    .select(block, "test:syrup_bottle", false, |_| false)
-                    .is_none()
+                game.resolve_parts(lp)
+                    .unwrap_err()
+                    .to_string()
+                    .contains("InvalidTag")
             );
-        }
-        game.pl.inventory[0] = Some(ItemStack::new("minecraft:water_bucket", 1));
-        assert_eq!(game.use_on_cauldron(POS).unwrap(), Outcome::Success);
-        assert_eq!(
-            state(game),
-            ("minecraft:water_cauldron".into(), Some("3".into()))
-        );
-        assert_eq!(
-            &*game.pl.inventory[0].as_ref().unwrap().item,
-            "minecraft:bucket"
-        );
-        assert_eq!(seen.calls.load(Ordering::SeqCst), 0);
+            assert!(
+                Arc::ptr_eq(&old, &snapshot()),
+                "failed active reload retains its snapshot"
+            );
+            game.native_lifecycle_world_closed(lp);
+            game.native_lifecycle
+                .begin_open(Some(mod_api::Authority::IntegratedServer));
+            assert!(
+                game.resolve_parts(lp)
+                    .unwrap_err()
+                    .to_string()
+                    .contains("InvalidTag")
+            );
+            assert_eq!(snapshot().blocks().len(), 4);
+            for block in [
+                "minecraft:cauldron",
+                "minecraft:water_cauldron",
+                "minecraft:lava_cauldron",
+                "minecraft:powder_snow_cauldron",
+                "test:syrup_cauldron",
+            ] {
+                assert!(
+                    snapshot()
+                        .select(block, "test:syrup_bottle", false, |_| false)
+                        .is_none()
+                );
+            }
+            lp.common.pl.inventory[0] = Some(ItemStack::new("minecraft:water_bucket", 1));
+            assert_eq!(game.use_on_cauldron(lp, POS).unwrap(), Outcome::Success);
+            assert_eq!(
+                state(game),
+                ("minecraft:water_cauldron".into(), Some("3".into()))
+            );
+            assert_eq!(
+                &*lp.common.pl.inventory[0].as_ref().unwrap().item,
+                "minecraft:bucket"
+            );
+            assert_eq!(seen.calls.load(Ordering::SeqCst), 0);
+        });
     });
 }
 
@@ -946,37 +979,39 @@ fn cauldron_decision_controls_swing_and_fallback() {
     )]
     .into();
     fixture_mods(mods, |game| {
-        setup(game, "minecraft:cauldron", None, "minecraft:stick", 1);
-        let hit = Hit {
-            pos: POS,
-            face: [0, 1, 0],
-            point: [0.5, 65.0, 0.5],
-            inside: false,
-        };
+        game.with_turn(|game, lp| {
+            setup(game, lp, "minecraft:cauldron", None, "minecraft:stick", 1);
+            let hit = Hit {
+                pos: POS,
+                face: [0, 1, 0],
+                point: [0.5, 65.0, 0.5],
+                inside: false,
+            };
 
-        *decision.lock().unwrap() = CauldronDecision::Success;
-        game.pl.swing = Default::default();
-        let before = game.pl.swings_started;
-        assert!(game.use_hand(Some(&hit)).unwrap());
-        assert_eq!(game.pl.swings_started, before + 1);
-        assert_eq!(calls.load(Ordering::SeqCst), 1);
-        assert_eq!(fallthrough.load(Ordering::SeqCst), 0);
+            *decision.lock().unwrap() = CauldronDecision::Success;
+            lp.common.pl.swing = Default::default();
+            let before = lp.common.pl.swings_started;
+            assert!(game.use_hand(lp, Some(&hit)).unwrap());
+            assert_eq!(lp.common.pl.swings_started, before + 1);
+            assert_eq!(calls.load(Ordering::SeqCst), 1);
+            assert_eq!(fallthrough.load(Ordering::SeqCst), 0);
 
-        *decision.lock().unwrap() = CauldronDecision::Consume;
-        game.pl.swing = Default::default();
-        let before = game.pl.swings_started;
-        assert!(game.use_hand(Some(&hit)).unwrap());
-        assert_eq!(game.pl.swings_started, before);
-        assert_eq!(calls.load(Ordering::SeqCst), 2);
-        assert_eq!(fallthrough.load(Ordering::SeqCst), 0);
+            *decision.lock().unwrap() = CauldronDecision::Consume;
+            lp.common.pl.swing = Default::default();
+            let before = lp.common.pl.swings_started;
+            assert!(game.use_hand(lp, Some(&hit)).unwrap());
+            assert_eq!(lp.common.pl.swings_started, before);
+            assert_eq!(calls.load(Ordering::SeqCst), 2);
+            assert_eq!(fallthrough.load(Ordering::SeqCst), 0);
 
-        *decision.lock().unwrap() = CauldronDecision::Pass;
-        game.pl.swing = Default::default();
-        let before = game.pl.swings_started;
-        assert!(!game.use_hand(Some(&hit)).unwrap());
-        assert_eq!(game.pl.swings_started, before);
-        assert_eq!(calls.load(Ordering::SeqCst), 3);
-        assert_eq!(fallthrough.load(Ordering::SeqCst), 1);
+            *decision.lock().unwrap() = CauldronDecision::Pass;
+            lp.common.pl.swing = Default::default();
+            let before = lp.common.pl.swings_started;
+            assert!(!game.use_hand(lp, Some(&hit)).unwrap());
+            assert_eq!(lp.common.pl.swings_started, before);
+            assert_eq!(calls.load(Ordering::SeqCst), 3);
+            assert_eq!(fallthrough.load(Ordering::SeqCst), 1);
+        });
     });
 }
 
@@ -1095,34 +1130,37 @@ fn cauldron_overwrites_vanilla_and_mod_entries_and_prefers_tags_over_items() {
     ]
     .into();
     fixture_mods(mods, |game| {
-        setup(
-            game,
-            "minecraft:cauldron",
-            None,
-            "minecraft:water_bucket",
-            1,
-        );
-        assert_eq!(game.use_on_cauldron(POS).unwrap(), Outcome::Consume);
-        assert_eq!(state(game), ("minecraft:cauldron".into(), None));
-        assert_eq!(
-            &*game.pl.inventory[0].as_ref().unwrap().item,
-            "minecraft:water_bucket"
-        );
+        game.with_turn(|game, lp| {
+            setup(
+                game,
+                lp,
+                "minecraft:cauldron",
+                None,
+                "minecraft:water_bucket",
+                1,
+            );
+            assert_eq!(game.use_on_cauldron(lp, POS).unwrap(), Outcome::Consume);
+            assert_eq!(state(game), ("minecraft:cauldron".into(), None));
+            assert_eq!(
+                &*lp.common.pl.inventory[0].as_ref().unwrap().item,
+                "minecraft:water_bucket"
+            );
 
-        setup(game, "minecraft:cauldron", None, "minecraft:stick", 1);
-        assert_eq!(game.use_on_cauldron(POS).unwrap(), Outcome::Success);
+            setup(game, lp, "minecraft:cauldron", None, "minecraft:stick", 1);
+            assert_eq!(game.use_on_cauldron(lp, POS).unwrap(), Outcome::Success);
 
-        assert!(
-            game.items()
-                .item_in_tag("minecraft:arrows", "minecraft:arrow")
-        );
-        setup(game, "minecraft:cauldron", None, "minecraft:arrow", 1);
-        assert_eq!(game.use_on_cauldron(POS).unwrap(), Outcome::Success);
+            assert!(
+                game.items()
+                    .item_in_tag("minecraft:arrows", "minecraft:arrow")
+            );
+            setup(game, lp, "minecraft:cauldron", None, "minecraft:arrow", 1);
+            assert_eq!(game.use_on_cauldron(lp, POS).unwrap(), Outcome::Success);
 
-        assert_eq!(
-            log.lock().unwrap().as_slice(),
-            &["vanilla_override", "second_mod_stick", "tag_arrows"]
-        );
+            assert_eq!(
+                log.lock().unwrap().as_slice(),
+                &["vanilla_override", "second_mod_stick", "tag_arrows"]
+            );
+        });
     });
 }
 
@@ -1177,40 +1215,49 @@ fn cauldron_panicking_handler_disables_callback_and_reports_toast() {
     )]
     .into();
     fixture_mods(mods, |game| {
-        let _ = mod_api::__private::take_hook_panics();
-        setup(game, "minecraft:cauldron", None, "minecraft:stick", 1);
+        game.with_turn(|game, lp| {
+            let _ = mod_api::__private::take_hook_panics();
+            setup(game, lp, "minecraft:cauldron", None, "minecraft:stick", 1);
 
-        let before_swings = game.pl.swings_started;
-        assert_eq!(game.use_on_cauldron(POS).unwrap(), Outcome::Consume);
-        assert_eq!(game.pl.swings_started, before_swings);
-        assert_eq!(calls.load(Ordering::SeqCst), 1);
-        assert_eq!(
-            mod_api::__private::take_hook_panics(),
-            [mod_api::__private::HookPanicReport {
-                mod_id: "panic_cauldron",
-                hook: "cauldron_interaction",
-            }]
-        );
+            let before_swings = lp.common.pl.swings_started;
+            assert_eq!(game.use_on_cauldron(lp, POS).unwrap(), Outcome::Consume);
+            assert_eq!(lp.common.pl.swings_started, before_swings);
+            assert_eq!(calls.load(Ordering::SeqCst), 1);
+            assert_eq!(
+                mod_api::__private::take_hook_panics(),
+                [mod_api::__private::HookPanicReport {
+                    mod_id: "panic_cauldron",
+                    hook: "cauldron_interaction",
+                }]
+            );
 
-        assert_eq!(game.use_on_cauldron(POS).unwrap(), Outcome::Consume);
-        assert_eq!(calls.load(Ordering::SeqCst), 1);
-        assert!(mod_api::__private::take_hook_panics().is_empty());
+            assert_eq!(game.use_on_cauldron(lp, POS).unwrap(), Outcome::Consume);
+            assert_eq!(calls.load(Ordering::SeqCst), 1);
+            assert!(mod_api::__private::take_hook_panics().is_empty());
 
-        // Reloading rebuilds the cauldron table, but the panicked mod's callback stays
-        // disabled for the rest of the session.
-        game.resolve_parts().unwrap();
-        assert_eq!(game.use_on_cauldron(POS).unwrap(), Outcome::Consume);
-        assert_eq!(calls.load(Ordering::SeqCst), 1);
-        assert!(mod_api::__private::take_hook_panics().is_empty());
+            // Reloading rebuilds the cauldron table, but the panicked mod's callback stays
+            // disabled for the rest of the session.
+            game.resolve_parts(lp).unwrap();
+            assert_eq!(game.use_on_cauldron(lp, POS).unwrap(), Outcome::Consume);
+            assert_eq!(calls.load(Ordering::SeqCst), 1);
+            assert!(mod_api::__private::take_hook_panics().is_empty());
 
-        setup(game, "minecraft:cauldron", None, "minecraft:lava_bucket", 1);
-        assert_eq!(game.use_on_cauldron(POS).unwrap(), Outcome::Success);
-        assert_eq!(state(game), ("minecraft:lava_cauldron".into(), None));
-        assert_eq!(
-            &*game.pl.inventory[0].as_ref().unwrap().item,
-            "minecraft:bucket"
-        );
-        assert_eq!(calls.load(Ordering::SeqCst), 1);
+            setup(
+                game,
+                lp,
+                "minecraft:cauldron",
+                None,
+                "minecraft:lava_bucket",
+                1,
+            );
+            assert_eq!(game.use_on_cauldron(lp, POS).unwrap(), Outcome::Success);
+            assert_eq!(state(game), ("minecraft:lava_cauldron".into(), None));
+            assert_eq!(
+                &*lp.common.pl.inventory[0].as_ref().unwrap().item,
+                "minecraft:bucket"
+            );
+            assert_eq!(calls.load(Ordering::SeqCst), 1);
+        });
     });
 }
 
@@ -1696,6 +1743,7 @@ fn cauldron_packet_pass_resumes_item_use_once_without_client_prediction() {
     )]
     .into();
     fixture_mods_pair(mods, |server, client| {
+        server.with_turn(|server, lp| {
         let server_table = snapshot();
         let (mut peer, _writer) = crate::game::remote::tests::connect_menu_test(client);
         let mut read_uses = |client: &sunrise_client_gameplay::game::ClientGame<'_>| {
@@ -1820,8 +1868,8 @@ fn cauldron_packet_pass_resumes_item_use_once_without_client_prediction() {
             "no speculative follow-up on a registered click"
         );
 
-        sunrise_gameplay::game::server_side::native_item_places::tests::open_to_lan(server);
-        setup(server, "minecraft:cauldron", None, item, 1);
+        sunrise_gameplay::game::server_side::native_item_places::tests::open_to_lan(server, lp);
+        setup(server, lp, "minecraft:cauldron", None, item, 1);
         install(server_table);
         let at = if case == "refused" {
             [64.5, 64.0, 2.5]
@@ -1839,7 +1887,7 @@ fn cauldron_packet_pass_resumes_item_use_once_without_client_prediction() {
             player.offhand = Some(ItemStack::new("minecraft:water_bucket", 1));
         }
         server.server.lan.as_mut().unwrap().hub.guests.push(player);
-        server.lan_guest_packet(1, block_use);
+        server.lan_guest_packet(lp, 1, block_use);
         assert_eq!(
             calls.load(Ordering::SeqCst),
             usize::from(!matches!(
@@ -1849,7 +1897,7 @@ fn cauldron_packet_pass_resumes_item_use_once_without_client_prediction() {
         );
         if brushing {
             assert_eq!(
-                server.as_guest(1, |guest| guest.pl.using),
+                server.as_guest(lp, 1, |guest, lp| guest.pl.using),
                 Some(Some((0, 0))),
                 "the server's BrushItem.useOn started using the brush"
             );
@@ -1865,10 +1913,10 @@ fn cauldron_packet_pass_resumes_item_use_once_without_client_prediction() {
                 .next()
                 .expect("client already sent the vanilla Item.use");
             assert!(matches!(&item_use, S::UseItem(p) if p.hand == 0));
-            server.lan_guest_packet(1, item_use);
+            server.lan_guest_packet(lp, 1, item_use);
             let offhand = uses.next().expect("the vanilla click tries its other hand");
             assert!(matches!(&offhand, S::UseItemOn(p) if p.hand == 1 && p.pos == POS));
-            server.lan_guest_packet(1, offhand);
+            server.lan_guest_packet(lp, 1, offhand);
             assert_eq!(item_uses.load(Ordering::SeqCst), 1);
             return;
         }
@@ -1974,7 +2022,7 @@ fn cauldron_packet_pass_resumes_item_use_once_without_client_prediction() {
             independent
         };
         for packet in followup.into_iter().chain(independent) {
-            server.lan_guest_packet(1, packet);
+            server.lan_guest_packet(lp, 1, packet);
         }
         assert_eq!(
             item_uses.load(Ordering::SeqCst),
@@ -1988,6 +2036,7 @@ fn cauldron_packet_pass_resumes_item_use_once_without_client_prediction() {
                 "minecraft:cauldron"
             }
         );
+    });
     });
 }
 
@@ -2053,36 +2102,52 @@ fn cauldron_input_projection_failure_consumes_without_fallthrough() {
     )]
     .into();
     fixture_mods(mods, |game| {
-        let hit = Hit {
-            pos: POS,
-            face: [0, 1, 0],
-            point: [0.5, 65.0, 0.5],
-            inside: false,
-        };
-        // A malformed held stack (negative damage component fails `TryIntoApi`) is refused as
-        // `Outcome::Consume` with no swing, no callback run and no fallthrough to `Item.use`.
-        setup(game, "minecraft:cauldron", None, "minecraft:milk_bucket", 1);
-        game.pl.inventory[0]
-            .as_mut()
-            .unwrap()
-            .data_mut()
-            .set_other("minecraft:damage", Some(sunrise_core::nbt::Tag::Int(-1)));
-        let swings = game.pl.swings_started;
-        assert_eq!(game.use_on_cauldron(POS).unwrap(), Outcome::Consume);
-        assert_eq!(game.pl.swings_started, swings);
-        assert!(game.use_hand(Some(&hit)).unwrap());
-        assert_eq!(game.pl.swings_started, swings);
-        assert_eq!(calls.load(Ordering::SeqCst), 0);
-        assert_eq!(fallthrough.load(Ordering::SeqCst), 0);
-        assert!(game.pl.using.is_none());
+        game.with_turn(|game, lp| {
+            let hit = Hit {
+                pos: POS,
+                face: [0, 1, 0],
+                point: [0.5, 65.0, 0.5],
+                inside: false,
+            };
+            // A malformed held stack (negative damage component fails `TryIntoApi`) is refused as
+            // `Outcome::Consume` with no swing, no callback run and no fallthrough to `Item.use`.
+            setup(
+                game,
+                lp,
+                "minecraft:cauldron",
+                None,
+                "minecraft:milk_bucket",
+                1,
+            );
+            lp.common.pl.inventory[0]
+                .as_mut()
+                .unwrap()
+                .data_mut()
+                .set_other("minecraft:damage", Some(sunrise_core::nbt::Tag::Int(-1)));
+            let swings = lp.common.pl.swings_started;
+            assert_eq!(game.use_on_cauldron(lp, POS).unwrap(), Outcome::Consume);
+            assert_eq!(lp.common.pl.swings_started, swings);
+            assert!(game.use_hand(lp, Some(&hit)).unwrap());
+            assert_eq!(lp.common.pl.swings_started, swings);
+            assert_eq!(calls.load(Ordering::SeqCst), 0);
+            assert_eq!(fallthrough.load(Ordering::SeqCst), 0);
+            assert!(lp.common.pl.using.is_none());
 
-        // With a valid held stack, the callback runs and `Pass` falls through normally
-        // to `Item.use` (starting to drink the milk bucket, which consumes the click).
-        setup(game, "minecraft:cauldron", None, "minecraft:milk_bucket", 1);
-        assert!(game.use_hand(Some(&hit)).unwrap());
-        assert_eq!(calls.load(Ordering::SeqCst), 1);
-        assert_eq!(fallthrough.load(Ordering::SeqCst), 1);
-        assert!(game.pl.using.is_some());
+            // With a valid held stack, the callback runs and `Pass` falls through normally
+            // to `Item.use` (starting to drink the milk bucket, which consumes the click).
+            setup(
+                game,
+                lp,
+                "minecraft:cauldron",
+                None,
+                "minecraft:milk_bucket",
+                1,
+            );
+            assert!(game.use_hand(lp, Some(&hit)).unwrap());
+            assert_eq!(calls.load(Ordering::SeqCst), 1);
+            assert_eq!(fallthrough.load(Ordering::SeqCst), 1);
+            assert!(lp.common.pl.using.is_some());
+        });
     });
 }
 

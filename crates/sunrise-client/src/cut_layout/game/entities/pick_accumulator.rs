@@ -18,20 +18,20 @@ mod tests {
         use sunrise_core::geometry::Vec3;
         use sunrise_sim::motion::PlayerMotion;
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
+            game.with_turn(|game, lp| {
             game.build_registries();
             game.set_allow_commands(true);
-            game.lv.world.chunks.insert(
+            lp.common.lv.world.chunks.insert(
                 (0, 0),
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
             // A monster can't be summoned on peaceful.
-            assert!(game.run_command("difficulty normal"));
-            assert!(game.run_command("forceload add 0 0"));
+            assert!(game.run_command(lp, "difficulty normal"));
+            assert!(game.run_command(lp, "forceload add 0 0"));
             assert!(game.run_command(
-                "summon minecraft:sulfur_cube 4.5 200 4.5 {NoAI:1b,NoGravity:1b,Silent:1b,PersistenceRequired:1b,Size:1}"
+                lp, "summon minecraft:sulfur_cube 4.5 200 4.5 {NoAI:1b,NoGravity:1b,Silent:1b,PersistenceRequired:1b,Size:1}"
             ));
-            let cube = game
-                .lv
+            let cube = lp.common.lv
                 .entities
                 .mobs
                 .iter()
@@ -44,40 +44,40 @@ mod tests {
                 (min.y + max.y) / 2.0,
                 (min.z + max.z) / 2.0,
             );
-            game.pl.player = Some(Box::new(PlayerMotion::new(
+            lp.common.pl.player = Some(Box::new(PlayerMotion::new(
                 game.motion,
                 Vec3::new(0.0, 64.0, 0.0),
             )));
-            let eye = game.aim().unwrap().0[1] - 64.0;
+            let eye = game.aim(lp).unwrap().0[1] - 64.0;
             // Yaw 0 looks along +z.
-            (game.pl.yaw, game.pl.pitch) = (0.0, 0.0);
-            let eyes_at = |game: &mut sunrise_gameplay::game::ServerGame<'_>, at: Vec3| {
-                game.pl.player = Some(Box::new(PlayerMotion::new(
+            (lp.common.pl.yaw, lp.common.pl.pitch) = (0.0, 0.0);
+            let eyes_at = |game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn, at: Vec3| {
+                lp.common.pl.player = Some(Box::new(PlayerMotion::new(
                     game.motion,
                     Vec3::new(at.x, at.y - eye, at.z),
                 )));
             };
-            let picked = |game: &sunrise_gameplay::game::ServerGame<'_>| {
-                game.mob_hit()
-                    .map(|(i, _, _)| game.lv.entities.mobs[i].core.id)
+            let picked = |game: &sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
+                game.mob_hit(lp)
+                    .map(|(i, _, _)| lp.common.lv.entities.mobs[i].core.id)
             };
-            eyes_at(game, centre);
+            eyes_at(game, lp, centre);
             assert_eq!(
-                picked(game),
+                picked(game, lp),
                 Some(id),
                 "an empty cube is picked from inside"
             );
-            let cube = game
-                .lv
+            let cube = lp.common.lv
                 .entities
                 .mobs
                 .iter_mut()
                 .find(|m| m.core.id == id)
                 .unwrap();
             cube.extra.set_body(Some("minecraft:oak_planks".into()));
-            assert_eq!(picked(game), None, "a cube holding a block is not");
-            eyes_at(game, Vec3::new(centre.x, centre.y, min.z - 1.0));
-            assert_eq!(picked(game), Some(id), "from outside it still is");
+            assert_eq!(picked(game, lp), None, "a cube holding a block is not");
+            eyes_at(game, lp, Vec3::new(centre.x, centre.y, min.z - 1.0));
+            assert_eq!(picked(game, lp), Some(id), "from outside it still is");
+        });
         });
     }
 

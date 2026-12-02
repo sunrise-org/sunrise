@@ -53,48 +53,56 @@ fn client_block_part_replaces_the_template_for_either_hand() {
     sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
     mod_platform::testing::with_mods(mods, || {
         with_interaction_client_game(|game| {
-            let lever = game
-                .pack
-                .assets
-                .registry
-                .default_state("minecraft:lever")
-                .unwrap();
-            game.lv.world.set(0, 64, 0, lever).unwrap();
-            game.set_test_forced_hit(Some(hit()));
-            game.pl.offhand = Some(ItemStack::new("minecraft:stick", 1));
-            let block = Step::Phase(UsePhase::Block, LogicalSide::Client);
-            for hand in [Hand::Main, Hand::Off] {
-                for (answer, ends, swings) in [
-                    (Answer::Success, true, 1),
-                    (Answer::SuccessServer, true, 0),
-                    (Answer::Consume, true, 0),
-                    (Answer::Pass, false, 0),
-                    (Answer::Fail, false, 0),
-                ] {
-                    *observer.0.lock().unwrap() = Controls {
-                        expected_hand: Some(hand),
-                        block_part_answer: Some(answer),
-                        record_empty: true,
-                        ..Controls::default()
-                    };
-                    let before = game.pl.swings_started;
-                    assert_eq!(
-                        game.remote_use_item_on(hand, mod_api::InteractionAttempt::Press, None),
-                        ends,
-                        "{hand:?} {answer:?}"
-                    );
-                    assert_eq!(game.pl.swings_started - before, swings);
-                    assert_eq!(game.lv.world.block(0, 64, 0), lever);
-                    let state = observer.0.lock().unwrap();
-                    assert_eq!(state.use_item_on_packets, 1);
-                    assert_eq!(state.use_item_packets, 0);
-                    let mut expected = vec![block.clone(), Step::BlockPart];
-                    if !ends {
-                        expected.push(Step::Phase(UsePhase::ItemAfterBlock, LogicalSide::Client));
+            game.with_here(|game, lp| {
+                let lever = game
+                    .pack
+                    .assets
+                    .registry
+                    .default_state("minecraft:lever")
+                    .unwrap();
+                lp.common.lv.world.set(0, 64, 0, lever).unwrap();
+                game.set_test_forced_hit(Some(hit()));
+                lp.common.pl.offhand = Some(ItemStack::new("minecraft:stick", 1));
+                let block = Step::Phase(UsePhase::Block, LogicalSide::Client);
+                for hand in [Hand::Main, Hand::Off] {
+                    for (answer, ends, swings) in [
+                        (Answer::Success, true, 1),
+                        (Answer::SuccessServer, true, 0),
+                        (Answer::Consume, true, 0),
+                        (Answer::Pass, false, 0),
+                        (Answer::Fail, false, 0),
+                    ] {
+                        *observer.0.lock().unwrap() = Controls {
+                            expected_hand: Some(hand),
+                            block_part_answer: Some(answer),
+                            record_empty: true,
+                            ..Controls::default()
+                        };
+                        let before = lp.common.pl.swings_started;
+                        assert_eq!(
+                            game.remote_use_item_on(
+                                lp,
+                                hand,
+                                mod_api::InteractionAttempt::Press,
+                                None
+                            ),
+                            ends,
+                            "{hand:?} {answer:?}"
+                        );
+                        assert_eq!(lp.common.pl.swings_started - before, swings);
+                        assert_eq!(lp.common.lv.world.block(0, 64, 0), lever);
+                        let state = observer.0.lock().unwrap();
+                        assert_eq!(state.use_item_on_packets, 1);
+                        assert_eq!(state.use_item_packets, 0);
+                        let mut expected = vec![block.clone(), Step::BlockPart];
+                        if !ends {
+                            expected
+                                .push(Step::Phase(UsePhase::ItemAfterBlock, LogicalSide::Client));
+                        }
+                        assert_eq!(state.steps, expected);
                     }
-                    assert_eq!(state.steps, expected);
                 }
-            }
+            })
         });
     });
 }
@@ -111,91 +119,108 @@ fn client_empty_block_part_runs_only_for_the_selected_main_hand_fallback() {
     sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
     mod_platform::testing::with_mods(mods, || {
         with_interaction_client_game(|game| {
-            let registry = game.pack.assets.registry;
-            let stone = registry.default_state("minecraft:stone").unwrap();
-            let lever = game
-                .with_props(
-                    registry.default_state("minecraft:lever").unwrap(),
-                    &[("face", "floor")],
-                )
-                .unwrap();
-            game.lv.world.set(0, 63, 0, stone).unwrap();
-            game.lv.world.set(0, 64, 0, lever).unwrap();
-            game.set_test_forced_hit(Some(hit()));
-            game.pl.offhand = Some(ItemStack::new("minecraft:stick", 1));
-            for hand in [Hand::Main, Hand::Off] {
-                for (event_answer, part_answer) in [
-                    (None, None),
-                    (None, Some(Answer::TryWithEmptyHand)),
-                    (Some(Answer::TryWithEmptyHand), Some(Answer::Fail)),
-                ] {
+            game.with_here(|game, lp| {
+                let registry = game.pack.assets.registry;
+                let stone = registry.default_state("minecraft:stone").unwrap();
+                let lever = game
+                    .with_props(
+                        registry.default_state("minecraft:lever").unwrap(),
+                        &[("face", "floor")],
+                    )
+                    .unwrap();
+                lp.common.lv.world.set(0, 63, 0, stone).unwrap();
+                lp.common.lv.world.set(0, 64, 0, lever).unwrap();
+                game.set_test_forced_hit(Some(hit()));
+                lp.common.pl.offhand = Some(ItemStack::new("minecraft:stick", 1));
+                for hand in [Hand::Main, Hand::Off] {
+                    for (event_answer, part_answer) in [
+                        (None, None),
+                        (None, Some(Answer::TryWithEmptyHand)),
+                        (Some(Answer::TryWithEmptyHand), Some(Answer::Fail)),
+                    ] {
+                        *observer.0.lock().unwrap() = Controls {
+                            expected_hand: Some(hand),
+                            block_answer: event_answer,
+                            block_part_answer: part_answer,
+                            record_empty: true,
+                            empty_part_answer: Some(Answer::SuccessServer),
+                            ..Controls::default()
+                        };
+                        let before = lp.common.pl.swings_started;
+                        assert_eq!(
+                            game.remote_use_item_on(
+                                lp,
+                                hand,
+                                mod_api::InteractionAttempt::Press,
+                                None
+                            ),
+                            hand == Hand::Main
+                        );
+                        assert_eq!(lp.common.pl.swings_started, before);
+                        assert_eq!(lp.common.lv.world.block(0, 64, 0), lever);
+                        let state = observer.0.lock().unwrap();
+                        assert_eq!(state.use_item_on_packets, 1);
+                        let mut expected = vec![Step::Phase(UsePhase::Block, LogicalSide::Client)];
+                        if event_answer.is_none() {
+                            expected.push(Step::BlockPart);
+                        }
+                        expected.push(if hand == Hand::Main {
+                            Step::EmptyPart(Hand::Main, true)
+                        } else {
+                            Step::Phase(UsePhase::ItemAfterBlock, LogicalSide::Client)
+                        });
+                        assert_eq!(state.steps, expected);
+                    }
+                }
+                // The empty-hand Part replaces the lever's toggle even when its
+                // answer falls through. The selected item phase and Part run next.
+                for answer in [Answer::Pass, Answer::Fail, Answer::TryWithEmptyHand] {
                     *observer.0.lock().unwrap() = Controls {
-                        expected_hand: Some(hand),
-                        block_answer: event_answer,
-                        block_part_answer: part_answer,
                         record_empty: true,
-                        empty_part_answer: Some(Answer::SuccessServer),
+                        empty_part_answer: Some(answer),
+                        client_use_on_answer: Some(Answer::Consume),
                         ..Controls::default()
                     };
-                    let before = game.pl.swings_started;
-                    assert_eq!(
-                        game.remote_use_item_on(hand, mod_api::InteractionAttempt::Press, None),
-                        hand == Hand::Main
+                    let before = lp.common.pl.swings_started;
+                    assert!(
+                        game.remote_use_item_on(
+                            lp,
+                            Hand::Main,
+                            mod_api::InteractionAttempt::Press,
+                            None
+                        ),
+                        "{answer:?}"
                     );
-                    assert_eq!(game.pl.swings_started, before);
-                    assert_eq!(game.lv.world.block(0, 64, 0), lever);
+                    assert_eq!(lp.common.pl.swings_started, before);
+                    assert_eq!(lp.common.lv.world.block(0, 64, 0), lever);
                     let state = observer.0.lock().unwrap();
                     assert_eq!(state.use_item_on_packets, 1);
-                    let mut expected = vec![Step::Phase(UsePhase::Block, LogicalSide::Client)];
-                    if event_answer.is_none() {
-                        expected.push(Step::BlockPart);
-                    }
-                    expected.push(if hand == Hand::Main {
-                        Step::EmptyPart(Hand::Main, true)
-                    } else {
-                        Step::Phase(UsePhase::ItemAfterBlock, LogicalSide::Client)
-                    });
-                    assert_eq!(state.steps, expected);
+                    assert_eq!(state.use_item_packets, 0);
+                    assert_eq!(
+                        state.steps,
+                        [
+                            Step::Phase(UsePhase::Block, LogicalSide::Client),
+                            Step::BlockPart,
+                            Step::EmptyPart(Hand::Main, true),
+                            Step::Phase(UsePhase::ItemAfterBlock, LogicalSide::Client),
+                            Step::UseOnPart(LogicalSide::Client),
+                        ],
+                        "{answer:?}",
+                    );
                 }
-            }
-            // The empty-hand Part replaces the lever's toggle even when its
-            // answer falls through. The selected item phase and Part run next.
-            for answer in [Answer::Pass, Answer::Fail, Answer::TryWithEmptyHand] {
-                *observer.0.lock().unwrap() = Controls {
-                    record_empty: true,
-                    empty_part_answer: Some(answer),
-                    client_use_on_answer: Some(Answer::Consume),
-                    ..Controls::default()
-                };
-                let before = game.pl.swings_started;
-                assert!(
-                    game.remote_use_item_on(Hand::Main, mod_api::InteractionAttempt::Press, None),
-                    "{answer:?}"
-                );
-                assert_eq!(game.pl.swings_started, before);
-                assert_eq!(game.lv.world.block(0, 64, 0), lever);
-                let state = observer.0.lock().unwrap();
-                assert_eq!(state.use_item_on_packets, 1);
-                assert_eq!(state.use_item_packets, 0);
-                assert_eq!(
-                    state.steps,
-                    [
-                        Step::Phase(UsePhase::Block, LogicalSide::Client),
-                        Step::BlockPart,
-                        Step::EmptyPart(Hand::Main, true),
-                        Step::Phase(UsePhase::ItemAfterBlock, LogicalSide::Client),
-                        Step::UseOnPart(LogicalSide::Client),
-                    ],
-                    "{answer:?}",
-                );
-            }
-            // When neither Part answers, the ordinary lever prediction still runs.
-            *observer.0.lock().unwrap() = Controls::default();
-            let before = game.pl.swings_started;
-            assert!(game.remote_use_item_on(Hand::Main, mod_api::InteractionAttempt::Press, None));
-            assert_eq!(game.pl.swings_started - before, 1);
-            assert_ne!(game.lv.world.block(0, 64, 0), lever);
-            assert_eq!(observer.0.lock().unwrap().use_item_on_packets, 1);
+                // When neither Part answers, the ordinary lever prediction still runs.
+                *observer.0.lock().unwrap() = Controls::default();
+                let before = lp.common.pl.swings_started;
+                assert!(game.remote_use_item_on(
+                    lp,
+                    Hand::Main,
+                    mod_api::InteractionAttempt::Press,
+                    None
+                ));
+                assert_eq!(lp.common.pl.swings_started - before, 1);
+                assert_ne!(lp.common.lv.world.block(0, 64, 0), lever);
+                assert_eq!(observer.0.lock().unwrap().use_item_on_packets, 1);
+            });
         });
     });
 }
@@ -212,34 +237,41 @@ fn an_unrepresentable_held_stack_defers_to_client_block_prediction() {
     sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
     mod_platform::testing::with_mods(mods, || {
         with_interaction_client_game(|game| {
-            let registry = game.pack.assets.registry;
-            let stone = registry.default_state("minecraft:stone").unwrap();
-            let lever = game
-                .with_props(
-                    registry.default_state("minecraft:lever").unwrap(),
-                    &[("face", "floor")],
-                )
-                .unwrap();
-            game.lv.world.set(0, 63, 0, stone).unwrap();
-            game.lv.world.set(0, 64, 0, lever).unwrap();
-            game.set_test_forced_hit(Some(hit()));
-            let selected = game.pl.selected;
-            game.pl.inventory[selected] = Some(ItemStack::new("minecraft:stick", 0));
-            *observer.0.lock().unwrap() = Controls {
-                record_first: true,
-                record_empty: true,
-                first_part_answer: Some(Answer::Consume),
-                block_part_answer: Some(Answer::Consume),
-                empty_part_answer: Some(Answer::Consume),
-                ..Controls::default()
-            };
-            let before = game.pl.swings_started;
-            assert!(game.remote_use_item_on(Hand::Main, mod_api::InteractionAttempt::Press, None));
-            assert_eq!(game.pl.swings_started - before, 1);
-            assert_ne!(game.lv.world.block(0, 64, 0), lever);
-            let state = observer.0.lock().unwrap();
-            assert!(state.steps.is_empty());
-            assert_eq!(state.use_item_on_packets, 1);
+            game.with_here(|game, lp| {
+                let registry = game.pack.assets.registry;
+                let stone = registry.default_state("minecraft:stone").unwrap();
+                let lever = game
+                    .with_props(
+                        registry.default_state("minecraft:lever").unwrap(),
+                        &[("face", "floor")],
+                    )
+                    .unwrap();
+                lp.common.lv.world.set(0, 63, 0, stone).unwrap();
+                lp.common.lv.world.set(0, 64, 0, lever).unwrap();
+                game.set_test_forced_hit(Some(hit()));
+                let selected = lp.common.pl.selected;
+                lp.common.pl.inventory[selected] = Some(ItemStack::new("minecraft:stick", 0));
+                *observer.0.lock().unwrap() = Controls {
+                    record_first: true,
+                    record_empty: true,
+                    first_part_answer: Some(Answer::Consume),
+                    block_part_answer: Some(Answer::Consume),
+                    empty_part_answer: Some(Answer::Consume),
+                    ..Controls::default()
+                };
+                let before = lp.common.pl.swings_started;
+                assert!(game.remote_use_item_on(
+                    lp,
+                    Hand::Main,
+                    mod_api::InteractionAttempt::Press,
+                    None
+                ));
+                assert_eq!(lp.common.pl.swings_started - before, 1);
+                assert_ne!(lp.common.lv.world.block(0, 64, 0), lever);
+                let state = observer.0.lock().unwrap();
+                assert!(state.steps.is_empty());
+                assert_eq!(state.use_item_on_packets, 1);
+            });
         });
     });
 }
@@ -248,30 +280,37 @@ fn an_unrepresentable_held_stack_defers_to_client_block_prediction() {
 #[ignore = "daily"]
 fn a_stale_client_block_click_discards_the_part_decision() {
     with_interaction_client_game(|game| {
-        let registry = game.pack.assets.registry;
-        let stone = registry.default_state("minecraft:stone").unwrap();
-        let lever = registry.default_state("minecraft:lever").unwrap();
-        for replace_target in [true, false] {
-            game.lv.world.set(0, 64, 0, lever).unwrap();
-            let selected = game.pl.selected;
-            game.pl.inventory[selected] = Some(ItemStack::new("minecraft:stick", 1));
-            let held = game.pl.inventory[selected].clone();
-            let click = game.block_click(&hit(), Hand::Main, None);
-            let mut calls = 0;
-            let answer =
-                game.with_block_click_part(&click, lever, held.as_ref(), |game, answer| {
-                    calls += 1;
-                    if replace_target {
-                        game.lv.world.set(0, 64, 0, stone).unwrap();
-                    } else {
-                        let selected = game.pl.selected;
-                        game.pl.inventory[selected].as_mut().unwrap().count += 1;
-                    }
-                    *answer = Some(Answer::Success);
-                });
-            assert_eq!(calls, 1);
-            assert_eq!(answer, Err(StaleBlockClick));
-        }
+        game.with_here(|game, lp| {
+            let registry = game.pack.assets.registry;
+            let stone = registry.default_state("minecraft:stone").unwrap();
+            let lever = registry.default_state("minecraft:lever").unwrap();
+            for replace_target in [true, false] {
+                lp.common.lv.world.set(0, 64, 0, lever).unwrap();
+                let selected = lp.common.pl.selected;
+                lp.common.pl.inventory[selected] = Some(ItemStack::new("minecraft:stick", 1));
+                let held = lp.common.pl.inventory[selected].clone();
+                let click = game.block_click(lp, &hit(), Hand::Main, None);
+                let mut calls = 0;
+                let answer = game.with_block_click_part(
+                    lp,
+                    &click,
+                    lever,
+                    held.as_ref(),
+                    |game, lp, answer| {
+                        calls += 1;
+                        if replace_target {
+                            lp.common.lv.world.set(0, 64, 0, stone).unwrap();
+                        } else {
+                            let selected = lp.common.pl.selected;
+                            lp.common.pl.inventory[selected].as_mut().unwrap().count += 1;
+                        }
+                        *answer = Some(Answer::Success);
+                    },
+                );
+                assert_eq!(calls, 1);
+                assert_eq!(answer, Err(StaleBlockClick));
+            }
+        })
     });
 }
 
@@ -291,63 +330,69 @@ fn a_slot_changing_client_part_keeps_the_original_slot_for_the_block_request() {
     sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
     mod_platform::testing::with_mods(mods, || {
         with_client_game(|game| {
-            let mut reader = logged_in(game);
-            game.set_local_mode(sunrise_command::args::GameMode::Creative);
-            game.lv
-                .world
-                .chunks
-                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            let lever = game
-                .pack
-                .assets
-                .registry
-                .default_state("minecraft:lever")
-                .unwrap();
-            game.lv.world.set(0, 64, 0, lever).unwrap();
-            game.set_test_forced_hit(Some(hit()));
-            game.pl.selected = 2;
-            game.pl.inventory[2] = Some(ItemStack::new("minecraft:stick", 1));
-            game.pl.inventory[4] = Some(ItemStack::new("minecraft:stone", 1));
-            game.pl.offhand = Some(ItemStack::new("minecraft:shield", 1));
-            *observer.0.lock().unwrap() = Controls {
-                block_part_select_slot: Some(4),
-                block_part_answer: Some(Answer::Success),
-                ..Controls::default()
-            };
-            let before = game.pl.swings_started;
-            game.remote_use(mod_api::InteractionAttempt::Press);
+            game.with_here(|game, lp| {
+                let mut reader = logged_in(game, lp);
+                game.set_local_mode(lp, sunrise_command::args::GameMode::Creative);
+                lp.common
+                    .lv
+                    .world
+                    .chunks
+                    .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+                let lever = game
+                    .pack
+                    .assets
+                    .registry
+                    .default_state("minecraft:lever")
+                    .unwrap();
+                lp.common.lv.world.set(0, 64, 0, lever).unwrap();
+                game.set_test_forced_hit(Some(hit()));
+                lp.common.pl.selected = 2;
+                lp.common.pl.inventory[2] = Some(ItemStack::new("minecraft:stick", 1));
+                lp.common.pl.inventory[4] = Some(ItemStack::new("minecraft:stone", 1));
+                lp.common.pl.offhand = Some(ItemStack::new("minecraft:shield", 1));
+                *observer.0.lock().unwrap() = Controls {
+                    block_part_select_slot: Some(4),
+                    block_part_answer: Some(Answer::Success),
+                    ..Controls::default()
+                };
+                let before = lp.common.pl.swings_started;
+                game.remote_use(lp, mod_api::InteractionAttempt::Press);
 
-            assert_eq!(game.pl.selected, 4, "the local selection still changes");
-            assert_eq!(
-                game.pl.swings_started, before,
-                "the stale answer must not swing"
-            );
-            assert_eq!(game.lv.world.block(0, 64, 0), lever);
-            let packets = sent(&mut reader);
-            assert!(
-                matches!(
-                    packets.as_slice(),
-                    [S::SetCarriedItem(play::SetCarriedItem { slot: 2 }), S::UseItemOn(request)]
-                        if request.hand == 0
-                            && request.pos == [0, 64, 0]
-                            && request.face == 1
-                            && request.cursor == [0.5, 1.0, 0.5]
-                            && !request.inside
-                            && !request.world_border
-                            && request.sequence == 1
-                ),
-                "expected the original slot followed by one unchanged request: {packets:?}",
-            );
-            let state = observer.0.lock().unwrap();
-            assert_eq!(state.click_hands, [Hand::Main]);
-            assert_eq!(
-                state.steps,
-                [
-                    Step::Phase(UsePhase::Block, LogicalSide::Client),
-                    Step::BlockPart
-                ],
-                "the stale decision must not retry or fall through",
-            );
+                assert_eq!(
+                    lp.common.pl.selected, 4,
+                    "the local selection still changes"
+                );
+                assert_eq!(
+                    lp.common.pl.swings_started, before,
+                    "the stale answer must not swing"
+                );
+                assert_eq!(lp.common.lv.world.block(0, 64, 0), lever);
+                let packets = sent(&mut reader);
+                assert!(
+                    matches!(
+                        packets.as_slice(),
+                        [S::SetCarriedItem(play::SetCarriedItem { slot: 2 }), S::UseItemOn(request)]
+                            if request.hand == 0
+                                && request.pos == [0, 64, 0]
+                                && request.face == 1
+                                && request.cursor == [0.5, 1.0, 0.5]
+                                && !request.inside
+                                && !request.world_border
+                                && request.sequence == 1
+                    ),
+                    "expected the original slot followed by one unchanged request: {packets:?}",
+                );
+                let state = observer.0.lock().unwrap();
+                assert_eq!(state.click_hands, [Hand::Main]);
+                assert_eq!(
+                    state.steps,
+                    [
+                        Step::Phase(UsePhase::Block, LogicalSide::Client),
+                        Step::BlockPart
+                    ],
+                    "the stale decision must not retry or fall through",
+                );
+            });
         });
     });
 }

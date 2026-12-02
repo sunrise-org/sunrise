@@ -9,6 +9,7 @@ use {
 
 pub(crate) fn aim_trident_at_wall(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
 ) -> mod_api::EntityRef {
     let stone = game
         .pack
@@ -16,15 +17,15 @@ pub(crate) fn aim_trident_at_wall(
         .registry
         .default_state("minecraft:stone")
         .unwrap();
-    game.lv.world.set(2, 64, 0, stone).unwrap();
+    lp.common.lv.world.set(2, 64, 0, stone).unwrap();
     let mut t = ThrownTrident::remote(71, Vec3::new(0.5, 64.5, 0.5), 0.0, 0.0);
     t.core.velocity = Vec3::new(4.0, 0.0, 0.0);
     t.owner = 7;
     t.left_owner = true;
     t.has_been_shot = false;
-    game.lv.entities.tridents.push(t);
-    game.native_joins_skip();
-    game.entity(71).unwrap()
+    lp.common.lv.entities.tridents.push(t);
+    game.native_joins_skip(lp);
+    game.entity(lp, 71).unwrap()
 }
 
 #[test]
@@ -40,29 +41,31 @@ fn an_already_discarded_trident_is_not_ticked_before_sweep() {
     }
     let journaled = std::env::var(CASE).as_deref() == Ok("journaled");
     with_probe(Action::Allow, true, |game, observed| {
-        let handle = aim_trident_at_wall(game);
-        let scope = game.storage_scope_guard(journaled);
-        let actor = &mut *scope.game;
-        assert!(actor.entity_discard(handle));
-        assert!(actor.entity(71).is_none());
-        let (age, at) = (
-            actor.lv.entities.tridents[0].age,
-            actor.lv.entities.tridents[0].core.position,
-        );
-        actor.tick_tridents();
-        assert_eq!(
-            (
+        game.with_turn(|game, lp| {
+            let handle = aim_trident_at_wall(game, lp);
+            let scope = game.storage_scope_guard(lp, journaled);
+            let actor = &mut *scope.game;
+            assert!(actor.entity_discard(handle));
+            assert!(actor.entity(71).is_none());
+            let (age, at) = (
                 actor.lv.entities.tridents[0].age,
-                actor.lv.entities.tridents[0].core.position
-            ),
-            (age, at)
-        );
-        assert!(observed.hits.lock().unwrap().is_empty());
-        assert_eq!(observed.lands.load(Ordering::Relaxed), 0);
-        scope.close(true);
-        game.native_removals_flush();
-        assert!(game.lv.entities.tridents.is_empty());
-        assert_eq!(*observed.leaves.lock().unwrap(), [71]);
+                actor.lv.entities.tridents[0].core.position,
+            );
+            actor.tick_tridents();
+            assert_eq!(
+                (
+                    actor.lv.entities.tridents[0].age,
+                    actor.lv.entities.tridents[0].core.position
+                ),
+                (age, at)
+            );
+            assert!(observed.hits.lock().unwrap().is_empty());
+            assert_eq!(observed.lands.load(Ordering::Relaxed), 0);
+            scope.close(true);
+            game.native_removals_flush(lp);
+            assert!(lp.common.lv.entities.tridents.is_empty());
+            assert_eq!(*observed.leaves.lock().unwrap(), [71]);
+        });
     });
 }
 

@@ -61,27 +61,30 @@ fn game<'a>(
         crate::game::profile_resolver,
     )
     .unwrap();
-    game.build_registries();
-    game.set_allow_commands(true);
-    assert!(game.run_command("difficulty hard"));
-    for x in -1..=0 {
-        for z in -1..=0 {
-            game.lv
-                .world
-                .chunks
-                .insert((x, z), Arc::new(Chunk::empty(x, z)));
+    game.with_turn(|game, lp| {
+        game.build_registries();
+        game.set_allow_commands(true);
+        assert!(game.run_command(lp, "difficulty hard"));
+        for x in -1..=0 {
+            for z in -1..=0 {
+                lp.common
+                    .lv
+                    .world
+                    .chunks
+                    .insert((x, z), Arc::new(Chunk::empty(x, z)));
+            }
         }
-    }
-    // `getCurrentDifficultyAt`: an old chunk is harder, so every attempt
-    // passes `isHarderThan(random * 3)` and the seed decides only the spawn.
-    game.lv.world.inhabited.insert((0, 0), 3_600_000);
-    game.lv.world.day_time = 18000;
-    game.pl.player = Some(Box::new(PlayerMotion::new(
-        game.motion,
-        Vec3::new(2.5, 99.0, 2.5),
-    )));
-    game.pl.stats.custom("time_since_rest", i32::MAX);
-    game.lv.world.random.set_seed(0x5EED);
+        // `getCurrentDifficultyAt`: an old chunk is harder, so every attempt
+        // passes `isHarderThan(random * 3)` and the seed decides only the spawn.
+        lp.common.lv.world.inhabited.insert((0, 0), 3_600_000);
+        lp.common.lv.world.day_time = 18000;
+        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+            game.motion,
+            Vec3::new(2.5, 99.0, 2.5),
+        )));
+        lp.common.pl.stats.custom("time_since_rest", i32::MAX);
+        lp.common.lv.world.random.set_seed(0x5EED);
+    });
     game
 }
 
@@ -89,6 +92,7 @@ fn game<'a>(
 /// `tables`, and the phantoms 64 spawn attempts make for the player under it.
 fn attempt(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     tables: &LightTables,
     roof: Option<&str>,
 ) -> (i32, Vec<Vec3>) {
@@ -108,15 +112,16 @@ fn attempt(
     ];
     let lights = light_chunk(&region, tables, true);
     apply_lighting(&mut chunk, lights);
-    game.lv.world.chunks.insert((0, 0), Arc::new(chunk));
-    game.lv.entities.mobs.clear();
+    lp.common.lv.world.chunks.insert((0, 0), Arc::new(chunk));
+    lp.common.lv.entities.mobs.clear();
     let mut spawned = Vec::new();
     // `random.nextInt(timeSinceRest) >= 72000` almost always passes at
     // `i32::MAX`; 64 attempts leave no room for the draw to decide the test.
     for _ in 0..64 {
-        game.pl.stats.set_phantom_tick(0);
-        game.spawn_phantoms();
-        spawned = game
+        lp.common.pl.stats.set_phantom_tick(0);
+        game.spawn_phantoms(lp);
+        spawned = lp
+            .common
             .lv
             .entities
             .mobs
@@ -128,7 +133,7 @@ fn attempt(
             break;
         }
     }
-    (i32::from(game.lv.world.light(2, 99, 2) >> 4), spawned)
+    (i32::from(lp.common.lv.world.light(2, 99, 2) >> 4), spawned)
 }
 
 #[test]
@@ -137,26 +142,28 @@ fn phantoms_spawn_under_a_glass_roof() {
     let Some(root) = resources() else { return };
     let mut resources = None;
     let mut game = game(&root, &mut resources);
-    let tables = LightTables::load(&root, game.pack.assets.registry, game.res.facts()).unwrap();
+    game.with_turn(|game, lp| {
+        let tables = LightTables::load(&root, game.pack.assets.registry, game.res.facts()).unwrap();
 
-    // Open night sky.
-    let (sky, phantoms) = attempt(&mut game, &tables, None);
-    assert_eq!(sky, 15, "open sky light");
-    assert!(!phantoms.is_empty(), "open sky spawns phantoms");
+        // Open night sky.
+        let (sky, phantoms) = attempt(game, lp, &tables, None);
+        assert_eq!(sky, 15, "open sky light");
+        assert!(!phantoms.is_empty(), "open sky spawns phantoms");
 
-    // Full collision cubes the sky light still passes.
-    for roof in ["minecraft:glass", "minecraft:red_stained_glass"] {
-        let (sky, phantoms) = attempt(&mut game, &tables, Some(roof));
-        assert_eq!(sky, 15, "{roof} passes the sky light down");
-        assert!(!phantoms.is_empty(), "phantoms spawn under {roof}");
-        // `playerPos.above(20 + nextInt(15)).east(-10 + nextInt(21))...`
-        for at in phantoms {
-            assert!(
-                (119.0..=133.0).contains(&at.y) && (at.x - 2.0).abs() <= 10.5,
-                "{at:?} is not in the spawn box above the player"
-            );
+        // Full collision cubes the sky light still passes.
+        for roof in ["minecraft:glass", "minecraft:red_stained_glass"] {
+            let (sky, phantoms) = attempt(game, lp, &tables, Some(roof));
+            assert_eq!(sky, 15, "{roof} passes the sky light down");
+            assert!(!phantoms.is_empty(), "phantoms spawn under {roof}");
+            // `playerPos.above(20 + nextInt(15)).east(-10 + nextInt(21))...`
+            for at in phantoms {
+                assert!(
+                    (119.0..=133.0).contains(&at.y) && (at.x - 2.0).abs() <= 10.5,
+                    "{at:?} is not in the spawn box above the player"
+                );
+            }
         }
-    }
+    })
 }
 
 #[test]
@@ -165,20 +172,22 @@ fn no_phantoms_under_a_roof_the_sky_light_does_not_reach() {
     let Some(root) = resources() else { return };
     let mut resources = None;
     let mut game = game(&root, &mut resources);
-    let tables = LightTables::load(&root, game.pack.assets.registry, game.res.facts()).unwrap();
+    game.with_turn(|game, lp| {
+        let tables = LightTables::load(&root, game.pack.assets.registry, game.res.facts()).unwrap();
 
-    // Stone stops the light; water and ice damp it by a level; a bottom slab
-    // is no full cube yet its up face occludes the sky-light column.
-    for roof in [
-        "minecraft:stone",
-        "minecraft:water",
-        "minecraft:ice",
-        "minecraft:stone_slab",
-    ] {
-        let (sky, phantoms) = attempt(&mut game, &tables, Some(roof));
-        assert!(sky < 15, "{roof} keeps the sky light out, got {sky}");
-        assert!(phantoms.is_empty(), "no phantom under {roof}");
-    }
+        // Stone stops the light; water and ice damp it by a level; a bottom slab
+        // is no full cube yet its up face occludes the sky-light column.
+        for roof in [
+            "minecraft:stone",
+            "minecraft:water",
+            "minecraft:ice",
+            "minecraft:stone_slab",
+        ] {
+            let (sky, phantoms) = attempt(game, lp, &tables, Some(roof));
+            assert!(sky < 15, "{roof} keeps the sky light out, got {sky}");
+            assert!(phantoms.is_empty(), "no phantom under {roof}");
+        }
+    })
 }
 
 use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;

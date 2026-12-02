@@ -38,10 +38,12 @@ fn a_tick_clone_follows_its_join_but_cannot_replace_a_later_resident() {
 #[ignore = "daily"]
 fn a_bound_boat_keeps_its_registration_through_ticks_until_discard() {
     bound_boat_server_case(|game, step| {
-        game.tick_boats();
-        assert_eq!(game.lv.entities.boats[0].age, step);
-        assert_eq!(game.lv.entities.boats[0].hurt_time, 6 - step);
-        assert!(game.lv.entities.boats[0].core.position.y < 70.0);
+        game.with_turn(|game, lp| {
+            game.tick_boats(lp);
+            assert_eq!(lp.common.lv.entities.boats[0].age, step);
+            assert_eq!(lp.common.lv.entities.boats[0].hurt_time, 6 - step);
+            assert!(lp.common.lv.entities.boats[0].core.position.y < 70.0);
+        });
     });
 }
 
@@ -50,14 +52,19 @@ fn a_bound_boat_keeps_its_registration_through_ticks_until_discard() {
 #[ignore = "daily"]
 fn a_bound_boat_commits_the_driven_client_tick() {
     bound_boat_client_case(|game, step| {
-        game.pl.riding = Some(71);
-        assert!(game.remote_ride(sunrise_sim::sprint::Keys {
-            forward: true,
-            ..Default::default()
-        },));
-        assert_eq!(game.lv.entities.boats[0].hurt_time, 6 - step);
-        assert!(game.lv.entities.boats[0].input[2]);
-        assert!(game.lv.entities.boats[0].core.position.y < 70.0);
+        game.with_here(|game, lp| {
+            lp.common.pl.riding = Some(71);
+            assert!(game.remote_ride(
+                lp,
+                sunrise_sim::sprint::Keys {
+                    forward: true,
+                    ..Default::default()
+                },
+            ));
+            assert_eq!(lp.common.lv.entities.boats[0].hurt_time, 6 - step);
+            assert!(lp.common.lv.entities.boats[0].input[2]);
+            assert!(lp.common.lv.entities.boats[0].core.position.y < 70.0);
+        });
     });
 }
 
@@ -65,124 +72,147 @@ fn a_bound_boat_commits_the_driven_client_tick() {
 #[ignore = "daily"]
 fn a_bound_ridden_boat_commits_the_server_leash_tick() {
     bound_boat_server_case(|game, step| {
-        game.pl.riding = Some(71);
-        game.tick_boats();
-        assert_eq!(game.lv.entities.boats[0].age, step);
-        assert_eq!(game.lv.entities.boats[0].hurt_time, 6);
-        assert_eq!(game.lv.entities.boats[0].core.position.y, 70.0);
+        game.with_turn(|game, lp| {
+            lp.common.pl.riding = Some(71);
+            game.tick_boats(lp);
+            assert_eq!(lp.common.lv.entities.boats[0].age, step);
+            assert_eq!(lp.common.lv.entities.boats[0].hurt_time, 6);
+            assert_eq!(lp.common.lv.entities.boats[0].core.position.y, 70.0);
+        });
     });
 }
 
 fn bound_boat_server_case(tick: impl Fn(&mut sunrise_gameplay::game::ServerGame<'_>, i32)) {
     sunrise_gameplay::game::native_entity_refs::tests::with_resident_game(|game| {
-        game.server.lv.chunk_ticking.tickets.update(None);
-        game.lv
-            .entities
-            .boats
-            .push(Boat::new(71, "oak".into(), Vec3::new(0.5, 70.0, 0.5), 0.0));
-        game.lv.entities.boats.update(0, |boat| boat.hurt_time = 6);
-        let holder = {
-            let host: &dyn mod_api::ServerHost = game;
-            host.entity(71).unwrap()
-        };
-        let index = Arc::new(Mutex::new(AttachmentIndex::default()));
-        let mut values = Attachments::default();
-        VALUE.set(&mut values, Holder::Entity(71), 10).unwrap();
-        let original = game.lv.entities.boats.update(0, |boat| {
-            boat.attachment_lifetime().bind(&mut values, &index, holder);
-            boat.attachment_lifetime().registration().unwrap()
-        });
-        let key = ("test".into(), "boat_lifetime".into());
-        let before = index.lock().unwrap().snapshot(&key);
-        assert_eq!(before.len(), 1);
-        for step in 1..=3 {
-            tick(game, step);
-            let current = game
+        game.with_turn(|game, lp| {
+            lp.lv.chunk_ticking.tickets.update(None);
+            lp.common.lv.entities.boats.push(Boat::new(
+                71,
+                "oak".into(),
+                Vec3::new(0.5, 70.0, 0.5),
+                0.0,
+            ));
+            lp.common
                 .lv
                 .entities
                 .boats
-                .update(0, |boat| boat.attachment_lifetime().registration().unwrap());
-            assert!(original.same_registration(&current));
+                .update(0, |boat| boat.hurt_time = 6);
+            let holder = {
+                let host: &dyn mod_api::ServerHost =
+                    &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
+                host.entity(71).unwrap()
+            };
+            let index = Arc::new(Mutex::new(AttachmentIndex::default()));
+            let mut values = Attachments::default();
+            VALUE.set(&mut values, Holder::Entity(71), 10).unwrap();
+            let original = lp.common.lv.entities.boats.update(0, |boat| {
+                boat.attachment_lifetime().bind(&mut values, &index, holder);
+                boat.attachment_lifetime().registration().unwrap()
+            });
+            let key = ("test".into(), "boat_lifetime".into());
+            let before = index.lock().unwrap().snapshot(&key);
+            assert_eq!(before.len(), 1);
+            for step in 1..=3 {
+                tick(game, step);
+                let current = lp
+                    .common
+                    .lv
+                    .entities
+                    .boats
+                    .update(0, |boat| boat.attachment_lifetime().registration().unwrap());
+                assert!(original.same_registration(&current));
+                assert_eq!(index.lock().unwrap().snapshot(&key).len(), 1);
+                assert_eq!(VALUE.get(&mut values, Holder::Entity(71)), Ok(10));
+            }
+            let taken = game.take_entities(lp);
             assert_eq!(index.lock().unwrap().snapshot(&key).len(), 1);
-            assert_eq!(VALUE.get(&mut values, Holder::Entity(71)), Ok(10));
-        }
-        let taken = game.take_entities();
-        assert_eq!(index.lock().unwrap().snapshot(&key).len(), 1);
-        game.restore_entities(taken);
-        VALUE.set(&mut values, Holder::Entity(71), 20).unwrap();
-        let after = index.lock().unwrap().snapshot(&key);
-        assert_eq!(after.len(), 1);
-        assert_eq!(after[0].holder, holder);
-        assert_eq!(after[0].entry.read(&VALUE), Ok(&20));
-        game.lv
-            .persist
-            .removals
-            .push(sunrise_gameplay_common::game::commands_common::Target::Boat(71));
-        let clone = game.lv.entities.boats[0].clone();
-        assert!(!game.store_boat_back(0, clone));
-        assert_eq!(index.lock().unwrap().snapshot(&key).len(), 1);
-        game.native_removals_flush();
-        assert!(game.lv.entities.boats.is_empty());
-        assert!(index.lock().unwrap().snapshot(&key).is_empty());
-        VALUE.set(&mut values, Holder::Entity(71), 30).unwrap();
-        assert!(index.lock().unwrap().snapshot(&key).is_empty());
-        assert_eq!(before[0].entry.read(&VALUE), Ok(&10));
-        assert_eq!(after[0].entry.read(&VALUE), Ok(&20));
+            game.restore_entities(lp, taken);
+            VALUE.set(&mut values, Holder::Entity(71), 20).unwrap();
+            let after = index.lock().unwrap().snapshot(&key);
+            assert_eq!(after.len(), 1);
+            assert_eq!(after[0].holder, holder);
+            assert_eq!(after[0].entry.read(&VALUE), Ok(&20));
+            lp.common
+                .lv
+                .persist
+                .removals
+                .push(sunrise_gameplay_common::game::commands_common::Target::Boat(71));
+            let clone = lp.common.lv.entities.boats[0].clone();
+            assert!(!game.store_boat_back(&mut lp.common, 0, clone));
+            assert_eq!(index.lock().unwrap().snapshot(&key).len(), 1);
+            game.native_removals_flush(lp);
+            assert!(lp.common.lv.entities.boats.is_empty());
+            assert!(index.lock().unwrap().snapshot(&key).is_empty());
+            VALUE.set(&mut values, Holder::Entity(71), 30).unwrap();
+            assert!(index.lock().unwrap().snapshot(&key).is_empty());
+            assert_eq!(before[0].entry.read(&VALUE), Ok(&10));
+            assert_eq!(after[0].entry.read(&VALUE), Ok(&20));
+        });
     });
 }
 
 #[cfg(feature = "client")]
 fn bound_boat_client_case(tick: impl Fn(&mut sunrise_client_gameplay::game::ClientGame<'_>, i32)) {
     super::super::native_entity_refs::tests::with_client_game(|game| {
-        let (client, _server) = sunrise_protocol::connection::Pipe::pair();
-        game.connect_local(client, "BoatLifetimeTest").unwrap();
-        game.client.remote.as_mut().unwrap().joined = true;
-        game.client.remote.as_mut().unwrap().first_passenger = true;
-        game.lv
-            .entities
-            .boats
-            .push(Boat::new(71, "oak".into(), Vec3::new(0.5, 70.0, 0.5), 0.0));
-        game.lv.entities.boats.update(0, |boat| boat.hurt_time = 6);
-        let holder = mod_api::EntityRef::new(game.native_lifecycle.epoch().unwrap(), 71);
-        let index = Arc::new(Mutex::new(AttachmentIndex::default()));
-        let mut values = Attachments::default();
-        VALUE.set(&mut values, Holder::Entity(71), 10).unwrap();
-        let original = game.lv.entities.boats.update(0, |boat| {
-            boat.attachment_lifetime().bind(&mut values, &index, holder);
-            boat.attachment_lifetime().registration().unwrap()
-        });
-        let key = ("test".into(), "boat_lifetime".into());
-        let before = index.lock().unwrap().snapshot(&key);
-        assert_eq!(before.len(), 1);
-        for step in 1..=3 {
-            tick(game, step);
-            let current = game
+        game.with_here(|game, lp| {
+            let (client, _server) = sunrise_protocol::connection::Pipe::pair();
+            game.connect_local(lp, client, "BoatLifetimeTest").unwrap();
+            game.client.remote.as_mut().unwrap().joined = true;
+            game.client.remote.as_mut().unwrap().first_passenger = true;
+            lp.common.lv.entities.boats.push(Boat::new(
+                71,
+                "oak".into(),
+                Vec3::new(0.5, 70.0, 0.5),
+                0.0,
+            ));
+            lp.common
                 .lv
                 .entities
                 .boats
-                .update(0, |boat| boat.attachment_lifetime().registration().unwrap());
-            assert!(original.same_registration(&current));
+                .update(0, |boat| boat.hurt_time = 6);
+            let holder = mod_api::EntityRef::new(game.native_lifecycle.epoch().unwrap(), 71);
+            let index = Arc::new(Mutex::new(AttachmentIndex::default()));
+            let mut values = Attachments::default();
+            VALUE.set(&mut values, Holder::Entity(71), 10).unwrap();
+            let original = lp.common.lv.entities.boats.update(0, |boat| {
+                boat.attachment_lifetime().bind(&mut values, &index, holder);
+                boat.attachment_lifetime().registration().unwrap()
+            });
+            let key = ("test".into(), "boat_lifetime".into());
+            let before = index.lock().unwrap().snapshot(&key);
+            assert_eq!(before.len(), 1);
+            for step in 1..=3 {
+                tick(game, step);
+                let current = lp
+                    .common
+                    .lv
+                    .entities
+                    .boats
+                    .update(0, |boat| boat.attachment_lifetime().registration().unwrap());
+                assert!(original.same_registration(&current));
+                assert_eq!(index.lock().unwrap().snapshot(&key).len(), 1);
+                assert_eq!(VALUE.get(&mut values, Holder::Entity(71)), Ok(10));
+            }
+            VALUE.set(&mut values, Holder::Entity(71), 20).unwrap();
+            let after = index.lock().unwrap().snapshot(&key);
+            assert_eq!(after.len(), 1);
+            assert_eq!(after[0].holder, holder);
+            assert_eq!(after[0].entry.read(&VALUE), Ok(&20));
+            lp.common
+                .lv
+                .persist
+                .removals
+                .push(sunrise_gameplay_common::game::commands_common::Target::Boat(71));
+            let clone = lp.common.lv.entities.boats[0].clone();
+            assert!(!game.store_boat_back(&mut lp.common, 0, clone));
             assert_eq!(index.lock().unwrap().snapshot(&key).len(), 1);
-            assert_eq!(VALUE.get(&mut values, Holder::Entity(71)), Ok(10));
-        }
-        VALUE.set(&mut values, Holder::Entity(71), 20).unwrap();
-        let after = index.lock().unwrap().snapshot(&key);
-        assert_eq!(after.len(), 1);
-        assert_eq!(after[0].holder, holder);
-        assert_eq!(after[0].entry.read(&VALUE), Ok(&20));
-        game.lv
-            .persist
-            .removals
-            .push(sunrise_gameplay_common::game::commands_common::Target::Boat(71));
-        let clone = game.lv.entities.boats[0].clone();
-        assert!(!game.store_boat_back(0, clone));
-        assert_eq!(index.lock().unwrap().snapshot(&key).len(), 1);
-        game.lv.entities.boats.clear();
-        assert!(game.lv.entities.boats.is_empty());
-        assert!(index.lock().unwrap().snapshot(&key).is_empty());
-        VALUE.set(&mut values, Holder::Entity(71), 30).unwrap();
-        assert!(index.lock().unwrap().snapshot(&key).is_empty());
-        assert_eq!(before[0].entry.read(&VALUE), Ok(&10));
-        assert_eq!(after[0].entry.read(&VALUE), Ok(&20));
+            lp.common.lv.entities.boats.clear();
+            assert!(lp.common.lv.entities.boats.is_empty());
+            assert!(index.lock().unwrap().snapshot(&key).is_empty());
+            VALUE.set(&mut values, Holder::Entity(71), 30).unwrap();
+            assert!(index.lock().unwrap().snapshot(&key).is_empty());
+            assert_eq!(before[0].entry.read(&VALUE), Ok(&10));
+            assert_eq!(after[0].entry.read(&VALUE), Ok(&20));
+        });
     });
 }

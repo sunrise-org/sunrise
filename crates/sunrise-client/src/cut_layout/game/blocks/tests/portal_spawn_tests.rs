@@ -49,28 +49,36 @@ pub(crate) fn game<'a>(
         crate::game::profile_resolver,
     )
     .unwrap();
-    game.pl.player = Some(Box::new(PlayerMotion::new(
-        game.motion,
-        Vec3::new(0.5, 64.0, 0.5),
-    )));
-    game.build_registries();
-    game.set_allow_commands(true);
-    game.lv
-        .world
-        .chunks
-        .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-    game.lv
-        .block_ticks
-        .add_empty_chunk(ChunkPos::new(0, 0))
-        .unwrap();
+    game.with_turn(|game, lp| {
+        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+            game.motion,
+            Vec3::new(0.5, 64.0, 0.5),
+        )));
+        game.build_registries();
+        game.set_allow_commands(true);
+        lp.common
+            .lv
+            .world
+            .chunks
+            .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+        lp.common
+            .lv
+            .block_ticks
+            .add_empty_chunk(ChunkPos::new(0, 0))
+            .unwrap();
+    });
     game
 }
 
 /// A portal block at (0, 64, 0) standing on `floor`.
-pub(crate) fn portal_on(game: &mut sunrise_gameplay::game::ServerGame<'_>, floor: &str) {
-    assert!(game.run_command(&format!("setblock 0 63 0 minecraft:{floor}")));
-    assert!(game.run_command("setblock 0 64 0 minecraft:nether_portal"));
-    let state = game.lv.world.block(0, 64, 0);
+pub(crate) fn portal_on(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    floor: &str,
+) {
+    assert!(game.run_command(lp, &format!("setblock 0 63 0 minecraft:{floor}")));
+    assert!(game.run_command(lp, "setblock 0 64 0 minecraft:nether_portal"));
+    let state = lp.common.lv.world.block(0, 64, 0);
     assert_eq!(
         &*game.res.facts().get(state).name,
         "minecraft:nether_portal",
@@ -78,8 +86,12 @@ pub(crate) fn portal_on(game: &mut sunrise_gameplay::game::ServerGame<'_>, floor
     );
 }
 
-pub(crate) fn spawned(game: &sunrise_gameplay::game::ServerGame<'_>) -> Vec<String> {
-    game.lv
+pub(crate) fn spawned(
+    game: &sunrise_gameplay::game::ServerGame<'_>,
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+) -> Vec<String> {
+    lp.common
+        .lv
         .entities
         .mobs
         .iter()
@@ -95,15 +107,17 @@ pub(crate) fn spawned(game: &sunrise_gameplay::game::ServerGame<'_>) -> Vec<Stri
 fn a_portal_over_glowstone_or_bedrock_spawns_no_piglin() {
     let mut resources = None;
     let mut game = game(&mut resources);
-    for floor in ["glowstone", "bedrock"] {
-        portal_on(&mut game, floor);
-        game.portal_spawn([0, 64, 0]);
-        assert_eq!(
-            spawned(&game),
-            Vec::<String>::new(),
-            "a portal over {floor} spawns no piglin"
-        );
-    }
+    game.with_turn(|game, lp| {
+        for floor in ["glowstone", "bedrock"] {
+            portal_on(game, lp, floor);
+            game.portal_spawn(lp, [0, 64, 0]);
+            assert_eq!(
+                spawned(game, lp),
+                Vec::<String>::new(),
+                "a portal over {floor} spawns no piglin"
+            );
+        }
+    })
 }
 
 use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;

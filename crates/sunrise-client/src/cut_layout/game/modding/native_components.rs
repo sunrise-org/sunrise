@@ -34,62 +34,80 @@ pub(crate) mod enchantment_conflict_tests {
     #[ignore = "daily"]
     fn enchanting_a_resource_uses_the_active_levels_random_and_preserves_the_input() {
         with_game(|game| {
-            let level = game.level("minecraft:overworld").unwrap();
-            let stale = LevelRef::new(WorldEpoch::new(level.epoch().get() + 1), level.dimension());
-            let stack = ItemStack::new("minecraft:book", 1);
-            let resource = ItemResource::of(&test_snapshot(&stack));
-            let pool = Identifier::parse("minecraft:in_enchanting_table").unwrap();
-            let missing = Identifier::parse("fixture:missing").unwrap();
-            let mut expected_random = game.lv.world.random.clone();
+            game.with_turn(|game, lp| {
+                let level = game.level(lp, "minecraft:overworld").unwrap();
+                let stale =
+                    LevelRef::new(WorldEpoch::new(level.epoch().get() + 1), level.dimension());
+                let stack = ItemStack::new("minecraft:book", 1);
+                let resource = ItemResource::of(&test_snapshot(&stack));
+                let pool = Identifier::parse("minecraft:in_enchanting_table").unwrap();
+                let missing = Identifier::parse("fixture:missing").unwrap();
+                let mut expected_random = lp.common.lv.world.random.clone();
 
-            assert!(
-                resource
-                    .enchant_randomly(game, stale, 30, &pool)
-                    .unwrap()
-                    .is_none()
-            );
-            assert!(
-                resource
-                    .enchant_randomly(game, level, 30, &missing)
-                    .unwrap()
-                    .is_none()
-            );
-            assert_eq!(
-                game.lv.world.random.clone().next_long(),
-                expected_random.clone().next_long()
-            );
+                assert!(
+                    resource
+                        .enchant_randomly(
+                            &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                            stale,
+                            30,
+                            &pool
+                        )
+                        .unwrap()
+                        .is_none()
+                );
+                assert!(
+                    resource
+                        .enchant_randomly(
+                            &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                            level,
+                            30,
+                            &missing
+                        )
+                        .unwrap()
+                        .is_none()
+                );
+                assert_eq!(
+                    lp.common.lv.world.random.clone().next_long(),
+                    expected_random.clone().next_long()
+                );
 
-            // Vanilla still rolls enchantments and advances the RNG at zero power.
-            let power = 0;
-            let definitions = &game.stations().enchantments;
-            let expected = definitions.select(
-                game.items(),
-                &mut expected_random,
-                &stack,
-                power,
-                definitions.tag("minecraft:in_enchanting_table"),
-            );
-            assert!(!expected.is_empty());
-            let result = resource
-                .enchant_randomly(game, level, power, &pool)
-                .unwrap()
-                .unwrap();
-            let result = stack_value(result.as_stack()).unwrap();
-            assert_eq!(&*result.item, "minecraft:enchanted_book");
-            assert_eq!(result.stored_enchantments().len(), expected.len());
-            for (id, level) in expected {
-                assert!(result.stored_enchantments().contains(&(id, level)));
-            }
-            assert!(
-                stack_value(resource.as_stack())
+                // Vanilla still rolls enchantments and advances the RNG at zero power.
+                let power = 0;
+                let definitions = &game.stations().enchantments;
+                let expected = definitions.select(
+                    game.items(),
+                    &mut expected_random,
+                    &stack,
+                    power,
+                    definitions.tag("minecraft:in_enchanting_table"),
+                );
+                assert!(!expected.is_empty());
+                let result = resource
+                    .enchant_randomly(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        level,
+                        power,
+                        &pool,
+                    )
                     .unwrap()
-                    .all_enchantments()
-                    .is_empty()
-            );
-            assert_eq!(
-                game.lv.world.random.next_long(),
-                expected_random.next_long()
-            );
+                    .unwrap();
+                let result = stack_value(result.as_stack()).unwrap();
+                assert_eq!(&*result.item, "minecraft:enchanted_book");
+                assert_eq!(result.stored_enchantments().len(), expected.len());
+                for (id, level) in expected {
+                    assert!(result.stored_enchantments().contains(&(id, level)));
+                }
+                assert!(
+                    stack_value(resource.as_stack())
+                        .unwrap()
+                        .all_enchantments()
+                        .is_empty()
+                );
+                assert_eq!(
+                    lp.common.lv.world.random.next_long(),
+                    expected_random.next_long()
+                );
+            });
         });
     }
 
@@ -100,22 +118,42 @@ pub(crate) mod enchantment_conflict_tests {
     #[ignore = "daily"]
     fn durability_to_repair_from_xp_runs_the_stacks_repair_with_xp_effects() {
         with_game(|game| {
-            let mut mending = ItemStack::new("minecraft:diamond_pickaxe", 1);
-            mending.enchant("minecraft:mending", 1);
-            let mending = ItemResource::of(&test_snapshot(&mending));
-            let mut unbreaking = ItemStack::new("minecraft:diamond_pickaxe", 1);
-            unbreaking.enchant("minecraft:unbreaking", 3);
-            let unbreaking = ItemResource::of(&test_snapshot(&unbreaking));
-            let expected_random = game.lv.world.random.clone();
+            game.with_turn(|game, lp| {
+                let mut mending = ItemStack::new("minecraft:diamond_pickaxe", 1);
+                mending.enchant("minecraft:mending", 1);
+                let mending = ItemResource::of(&test_snapshot(&mending));
+                let mut unbreaking = ItemStack::new("minecraft:diamond_pickaxe", 1);
+                unbreaking.enchant("minecraft:unbreaking", 3);
+                let unbreaking = ItemResource::of(&test_snapshot(&unbreaking));
+                let expected_random = lp.common.lv.world.random.clone();
 
-            assert_eq!(mending.durability_to_repair_from_xp(game, 7), 14);
-            assert_eq!(mending.durability_to_repair_from_xp(game, 0), 0);
-            // Vanilla starts from the points and lets the effects change them: none, none changed.
-            assert_eq!(unbreaking.durability_to_repair_from_xp(game, 7), 7);
-            assert_eq!(
-                game.lv.world.random.clone().next_long(),
-                expected_random.clone().next_long()
-            );
+                assert_eq!(
+                    mending.durability_to_repair_from_xp(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        7
+                    ),
+                    14
+                );
+                assert_eq!(
+                    mending.durability_to_repair_from_xp(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        0
+                    ),
+                    0
+                );
+                // Vanilla starts from the points and lets the effects change them: none, none changed.
+                assert_eq!(
+                    unbreaking.durability_to_repair_from_xp(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        7
+                    ),
+                    7
+                );
+                assert_eq!(
+                    lp.common.lv.world.random.clone().next_long(),
+                    expected_random.clone().next_long()
+                );
+            });
         });
     }
 
@@ -241,346 +279,445 @@ pub(crate) mod item_resource_property_tests {
         )
         .unwrap();
         sunrise_gameplay::game::native_entity_refs::tests::with_game_at(root.clone(), |game| {
-            let save_root = game.test_save_root();
-            game.test_acquire_session_lock(&save_root);
-            let wood = ItemResource::of(&sunrise_gameplay_common::game::api_values::test_snapshot(
-                &ItemStack::new("minecraft:wooden_sword", 1),
-            ));
-            let plank =
-                ItemResource::of(&sunrise_gameplay_common::game::api_values::test_snapshot(
-                    &ItemStack::new("minecraft:oak_planks", 1),
+            game.with_turn(|game, lp| {
+                let save_root = game.test_save_root(lp);
+                game.test_acquire_session_lock(&save_root);
+                let wood =
+                    ItemResource::of(&sunrise_gameplay_common::game::api_values::test_snapshot(
+                        &ItemStack::new("minecraft:wooden_sword", 1),
+                    ));
+                let plank =
+                    ItemResource::of(&sunrise_gameplay_common::game::api_values::test_snapshot(
+                        &ItemStack::new("minecraft:oak_planks", 1),
+                    ));
+                assert!(wood.repairable(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    &plank
                 ));
-            assert!(wood.repairable(game, &plank));
-            assert!(sunrise_sim::stations::is_valid_repair_item(
-                &game.items().enchantments,
-                game.items(),
-                &engine(&wood, 1),
-                &engine(&plank, 1)
-            ));
-            assert!(!sunrise_items::enchant::Enchantments::item_in(
-                game.items(),
-                &["#planks".into()],
-                "minecraft:iron_ingot"
-            ));
-            let stack = ItemStack::new("minecraft:iron_sword", 1);
-            let resource = ItemResource::of(
-                &sunrise_gameplay_common::game::api_values::test_snapshot(&stack),
-            );
-            let bar = resource.bar(game).unwrap();
-            // The independent oracle records the equivalent effective damage as a stack patch.
-            let expected: Value = include_str!(concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/../../tests/fixtures/item_resource_properties_expected.jsonl"
-            ))
-            .lines()
-            .map(|line| serde_json::from_str::<Value>(line).unwrap())
-            .find(|row| row["name"] == "prototype-damage-equivalent")
-            .unwrap();
-            assert_eq!(
-                serde_json::json!({"width":bar.width,"color":bar.color}),
-                expected["bar"]
-            );
-            let info = game.items().get(&stack.item);
-            assert_eq!(stack.effective_damage(info), 75);
-            assert_eq!(
-                sunrise_client::hud_overlays::damage_bar(
-                    stack.effective_damage(info),
-                    stack.max_damage(info)
-                ),
-                Some((bar.width, bar.color))
-            );
-            let damage = ComponentId::new("minecraft:damage").unwrap();
-            let zero = resource.with_component(game, &damage, Tag::Int(0)).unwrap();
-            assert_eq!(zero.component(&damage), Some(Tag::Int(0)));
-            assert_eq!(engine(&zero, 1).effective_damage(info), 0);
-            assert!(zero.bar(game).is_none());
-            let removed = resource.without_component(game, &damage);
-            assert_eq!(engine(&removed, 1).effective_damage(info), 0);
-            assert!(removed.bar(game).is_none());
-
-            let bundle_stack = ItemStack::new("minecraft:bundle", 1);
-            let stone = ItemStack::new("minecraft:stone", 1);
-            let bundle = ItemResource::of(&test_snapshot(&bundle_stack));
-            // Vanilla BundleItem: half a stack weighs 1/2, showing 1 + floor(12 / 2)
-            // pixels in the not-full colour. Bar, capacity, tooltip and nested weight
-            // all read the same effective component.
-            let bar = bundle.bar(game).unwrap();
-            assert_eq!((bar.width, bar.color), (7, 0x7087FF));
-            let items = game.items();
-            assert_eq!(
-                sunrise_client::bundle::Contents::of(items, &bundle_stack)
-                    .unwrap()
-                    .items(),
-                &[ItemStack::new("minecraft:stone", 32)]
-            );
-            assert_eq!(
-                sunrise_client::bundle::Contents::room_in_stack(items, &bundle_stack, &stone),
-                Some(32)
-            );
-            let layout =
-                sunrise_client::bundle::tooltip_layout(items, &bundle_stack, 0.0, 0.0, 96.0, 2)
+                assert!(sunrise_sim::stations::is_valid_repair_item(
+                    &game.items().enchantments,
+                    game.items(),
+                    &engine(&wood, 1),
+                    &engine(&plank, 1)
+                ));
+                assert!(!sunrise_items::enchant::Enchantments::item_in(
+                    game.items(),
+                    &["#planks".into()],
+                    "minecraft:iron_ingot"
+                ));
+                let stack = ItemStack::new("minecraft:iron_sword", 1);
+                let resource = ItemResource::of(
+                    &sunrise_gameplay_common::game::api_values::test_snapshot(&stack),
+                );
+                let bar = resource
+                    .bar(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp })
                     .unwrap();
-            assert_eq!(layout.slots.len(), 1);
-            assert_eq!(layout.slots[0].1, ItemStack::new("minecraft:stone", 32));
-            assert_eq!(layout.fill, 47.0);
-            assert_eq!(layout.label, None);
-
-            // An explicitly empty or removed component suppresses the prototype's
-            // contents rather than inheriting them.
-            let contents = ComponentId::new("minecraft:bundle_contents").unwrap();
-            let empty = bundle
-                .with_component(game, &contents, Tag::List(Vec::new()))
+                // The independent oracle records the equivalent effective damage as a stack patch.
+                let expected: Value = include_str!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../../tests/fixtures/item_resource_properties_expected.jsonl"
+                ))
+                .lines()
+                .map(|line| serde_json::from_str::<Value>(line).unwrap())
+                .find(|row| row["name"] == "prototype-damage-equivalent")
                 .unwrap();
-            let empty_stack = engine(&empty, 1);
-            assert!(empty.bar(game).is_none());
-            assert!(
-                sunrise_client::bundle::Contents::of(items, &empty_stack)
-                    .unwrap()
-                    .items()
-                    .is_empty()
-            );
-            assert_eq!(
-                sunrise_client::bundle::Contents::room_in_stack(items, &empty_stack, &stone),
-                Some(64)
-            );
-            assert_eq!(
-                sunrise_client::bundle::tooltip_layout(items, &empty_stack, 0.0, 0.0, 96.0, 2)
-                    .unwrap()
-                    .label,
-                Some("item.minecraft.bundle.empty")
-            );
-
-            // Emptying a bundle with nonempty defaults preserves explicit emptiness.
-            let mut emptied = bundle_stack.clone();
-            let mut mutable = sunrise_client::bundle::Contents::of(items, &emptied).unwrap();
-            assert_eq!(
-                mutable.remove_one(items),
-                Some(ItemStack::new("minecraft:stone", 32))
-            );
-            mutable.store(items, &mut emptied);
-            assert!(
-                sunrise_client::bundle::Contents::of(items, &emptied)
-                    .unwrap()
-                    .items()
-                    .is_empty()
-            );
-            assert_eq!(
-                sunrise_client::bundle::Contents::room_in_stack(items, &emptied, &stone),
-                Some(64)
-            );
-            assert_eq!(
-                sunrise_client::bundle::tooltip_layout(items, &emptied, 0.0, 0.0, 96.0, 2)
-                    .unwrap()
-                    .label,
-                Some("item.minecraft.bundle.empty")
-            );
-            assert!(
-                ItemResource::of(&test_snapshot(&emptied))
-                    .bar(game)
-                    .is_none()
-            );
-
-            let removed_bundle = bundle.without_component(game, &contents);
-            let removed_bundle_stack = engine(&removed_bundle, 1);
-
-            // An authoritative inventory update carries the patch, not the effective
-            // prototype value. Check all three states through the real slot codec.
-            use sunrise_protocol::{
-                buf::{Codec, Reader},
-                item::{Component, component::BUNDLE_CONTENTS},
-                packets::play::ContainerSetSlot,
-                registry::{Builtin, Dynamic},
-            };
-            let builtin = Builtin::load(&Builtin::find(&resources).unwrap()).unwrap();
-            let synced = Dynamic::default();
-            for (stack, expected) in [
-                (&bundle_stack, Some(32)),
-                (&emptied, Some(0)),
-                (&removed_bundle_stack, None),
-            ] {
-                let packet = ContainerSetSlot {
-                    container: 0,
-                    state: 1,
-                    slot: 36,
-                    item: sunrise_client::lan::guest::stack_to_network(
-                        |name| builtin.get("minecraft:item").unwrap().id(name).unwrap(),
-                        |registry, name| builtin.get(registry)?.id(name),
-                        &Some(stack.clone()),
+                assert_eq!(
+                    serde_json::json!({"width":bar.width,"color":bar.color}),
+                    expected["bar"]
+                );
+                let info = game.items().get(&stack.item);
+                assert_eq!(stack.effective_damage(info), 75);
+                assert_eq!(
+                    sunrise_client::hud_overlays::damage_bar(
+                        stack.effective_damage(info),
+                        stack.max_damage(info)
                     ),
-                };
-                let mut writer = sunrise_core::vanilla_bytes::Writer::new();
-                ContainerSetSlot::write(&packet, &mut writer);
-                let received = ContainerSetSlot::read(&mut Reader::new(&writer.data))
-                    .unwrap()
-                    .item
+                    Some((bar.width, bar.color))
+                );
+                let damage = ComponentId::new("minecraft:damage").unwrap();
+                let zero = resource
+                    .with_component(
+                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                        &damage,
+                        Tag::Int(0),
+                    )
                     .unwrap();
-                match expected {
-                    Some(0) => assert!(matches!(
-                        received.component(BUNDLE_CONTENTS),
-                        Some(Component::Stacks(contents)) if contents.is_empty()
-                    )),
-                    _ => assert!(received.component(BUNDLE_CONTENTS).is_none()),
-                }
-                assert_eq!(
-                    received.removed.contains(&BUNDLE_CONTENTS),
-                    expected.is_none()
+                assert_eq!(zero.component(&damage), Some(Tag::Int(0)));
+                assert_eq!(engine(&zero, 1).effective_damage(info), 0);
+                assert!(
+                    zero.bar(&sunrise_gameplay::game::server_side::ServerAtRef {
+                        g: game,
+                        lp: &*lp
+                    })
+                    .is_none()
                 );
-                let adopted = sunrise_client::item_sync::from_network(&received, &builtin, &synced);
-                let contents = sunrise_client::bundle::contents_of(items, &adopted);
+                let removed = resource.without_component(
+                    &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                    &damage,
+                );
+                assert_eq!(engine(&removed, 1).effective_damage(info), 0);
+                assert!(
+                    removed
+                        .bar(&sunrise_gameplay::game::server_side::ServerAtRef {
+                            g: game,
+                            lp: &*lp
+                        })
+                        .is_none()
+                );
+
+                let bundle_stack = ItemStack::new("minecraft:bundle", 1);
+                let stone = ItemStack::new("minecraft:stone", 1);
+                let bundle = ItemResource::of(&test_snapshot(&bundle_stack));
+                // Vanilla BundleItem: half a stack weighs 1/2, showing 1 + floor(12 / 2)
+                // pixels in the not-full colour. Bar, capacity, tooltip and nested weight
+                // all read the same effective component.
+                let bar = bundle
+                    .bar(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp })
+                    .unwrap();
+                assert_eq!((bar.width, bar.color), (7, 0x7087FF));
+                let items = game.items();
                 assert_eq!(
-                    contents.map(|contents| contents.iter().map(|stack| stack.count).sum::<u32>()),
-                    expected,
+                    sunrise_client::bundle::Contents::of(items, &bundle_stack)
+                        .unwrap()
+                        .items(),
+                    &[ItemStack::new("minecraft:stone", 32)]
                 );
                 assert_eq!(
-                    sunrise_items::properties::stack_bar(items, &adopted, items.get(&adopted.item))
-                        .map(|bar| bar.width),
-                    (expected == Some(32)).then_some(7),
+                    sunrise_client::bundle::Contents::room_in_stack(items, &bundle_stack, &stone),
+                    Some(32)
                 );
-            }
+                let layout =
+                    sunrise_client::bundle::tooltip_layout(items, &bundle_stack, 0.0, 0.0, 96.0, 2)
+                        .unwrap();
+                assert_eq!(layout.slots.len(), 1);
+                assert_eq!(layout.slots[0].1, ItemStack::new("minecraft:stone", 32));
+                assert_eq!(layout.fill, 47.0);
+                assert_eq!(layout.label, None);
 
-            assert!(removed_bundle.bar(game).is_none());
-            assert!(sunrise_client::bundle::Contents::of(items, &removed_bundle_stack).is_none());
-            assert_eq!(
-                sunrise_client::bundle::Contents::room_in_stack(
-                    items,
-                    &removed_bundle_stack,
-                    &stone
-                ),
-                None
-            );
-            assert!(
-                sunrise_client::bundle::tooltip_layout(
-                    items,
-                    &removed_bundle_stack,
-                    0.0,
-                    0.0,
-                    96.0,
-                    2
-                )
-                .is_none()
-            );
+                // An explicitly empty or removed component suppresses the prototype's
+                // contents rather than inheriting them.
+                let contents = ComponentId::new("minecraft:bundle_contents").unwrap();
+                let empty = bundle
+                    .with_component(
+                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                        &contents,
+                        Tag::List(Vec::new()),
+                    )
+                    .unwrap();
+                let empty_stack = engine(&empty, 1);
+                assert!(
+                    empty
+                        .bar(&sunrise_gameplay::game::server_side::ServerAtRef {
+                            g: game,
+                            lp: &*lp
+                        })
+                        .is_none()
+                );
+                assert!(
+                    sunrise_client::bundle::Contents::of(items, &empty_stack)
+                        .unwrap()
+                        .items()
+                        .is_empty()
+                );
+                assert_eq!(
+                    sunrise_client::bundle::Contents::room_in_stack(items, &empty_stack, &stone),
+                    Some(64)
+                );
+                assert_eq!(
+                    sunrise_client::bundle::tooltip_layout(items, &empty_stack, 0.0, 0.0, 96.0, 2)
+                        .unwrap()
+                        .label,
+                    Some("item.minecraft.bundle.empty")
+                );
 
-            // Nested prototype-backed bundle: 1/2 contents + 1/16 overhead = 9/16,
-            // leaving 28/64 room and drawing 1 + floor(9 * 12 / 16) = 7 pixels.
-            let mut outer = ItemStack::new("minecraft:blue_bundle", 1);
-            outer.data_mut().bundle_contents = vec![bundle_stack];
-            let outer_bar = ItemResource::of(&test_snapshot(&outer)).bar(game).unwrap();
-            assert_eq!((outer_bar.width, outer_bar.color), (7, 0x7087FF));
-            assert_eq!(
-                sunrise_client::bundle::Contents::room_in_stack(items, &outer, &stone),
-                Some(28)
-            );
-            assert_eq!(
-                sunrise_client::bundle::tooltip_layout(items, &outer, 0.0, 0.0, 96.0, 2)
-                    .unwrap()
-                    .fill,
-                52.0
-            );
-            // An outer bundle holding the emptied inner bundle counts only its 1/16 overhead.
-            let mut outer_empty_inner = ItemStack::new("minecraft:blue_bundle", 1);
-            outer_empty_inner.data_mut().bundle_contents = vec![emptied];
-            let inner_empty_bar = ItemResource::of(&test_snapshot(&outer_empty_inner))
-                .bar(game)
-                .unwrap();
-            assert_eq!(
-                (inner_empty_bar.width, inner_empty_bar.color),
-                (1, 0x7087FF)
-            );
-            assert_eq!(
-                sunrise_client::bundle::Contents::room_in_stack(items, &outer_empty_inner, &stone),
-                Some(60)
-            );
+                // Emptying a bundle with nonempty defaults preserves explicit emptiness.
+                let mut emptied = bundle_stack.clone();
+                let mut mutable = sunrise_client::bundle::Contents::of(items, &emptied).unwrap();
+                assert_eq!(
+                    mutable.remove_one(items),
+                    Some(ItemStack::new("minecraft:stone", 32))
+                );
+                mutable.store(items, &mut emptied);
+                assert!(
+                    sunrise_client::bundle::Contents::of(items, &emptied)
+                        .unwrap()
+                        .items()
+                        .is_empty()
+                );
+                assert_eq!(
+                    sunrise_client::bundle::Contents::room_in_stack(items, &emptied, &stone),
+                    Some(64)
+                );
+                assert_eq!(
+                    sunrise_client::bundle::tooltip_layout(items, &emptied, 0.0, 0.0, 96.0, 2)
+                        .unwrap()
+                        .label,
+                    Some("item.minecraft.bundle.empty")
+                );
+                assert!(
+                    ItemResource::of(&test_snapshot(&emptied))
+                        .bar(&sunrise_gameplay::game::server_side::ServerAtRef {
+                            g: game,
+                            lp: &*lp
+                        })
+                        .is_none()
+                );
 
-            // Vanilla ItemStack.isBarVisible/getBarWidth/getBarColor dispatch to the
-            // registered item behavior, independently of mutable prototype defaults.
-            let stick_stack = ItemStack::new("minecraft:stick", 1);
-            let stick = ItemResource::of(&test_snapshot(&stick_stack));
-            assert!(stick.bar(game).is_none());
-            assert!(
-                sunrise_items::properties::stack_bar(
-                    items,
-                    &stick_stack,
-                    items.get(&stick_stack.item)
-                )
-                .is_none()
-            );
-
-            let red_bundle =
-                ItemResource::of(&test_snapshot(&ItemStack::new("minecraft:red_bundle", 1)));
-            assert!(red_bundle.bar(game).is_none());
-            let patched_red = red_bundle
-                .with_component(
-                    game,
+                let removed_bundle = bundle.without_component(
+                    &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
                     &contents,
-                    Tag::List(vec![Tag::compound([
-                        ("id", Tag::String("minecraft:stone".into())),
-                        ("count", Tag::Int(32)),
-                    ])]),
-                )
-                .unwrap();
-            let red_bar = patched_red.bar(game).unwrap();
-            assert_eq!((red_bar.width, red_bar.color), (7, 0x7087FF));
+                );
+                let removed_bundle_stack = engine(&removed_bundle, 1);
 
-            let enchanted = resource
-                .with_component(
-                    game,
-                    &ComponentId::new("minecraft:enchantments").unwrap(),
-                    Tag::compound([("minecraft:sharpness", Tag::Int(1))]),
-                )
-                .unwrap();
-            let glint = game
-                .items()
-                .enchantments
-                .props(&stack.item)
-                .and_then(|p| p.glint);
-            assert_eq!(glint, Some(false));
-            assert!(!enchanted.foil(game));
-            assert!(!engine(&enchanted, 1).has_foil(glint));
-            let inherited = enchanted.without_component(
-                game,
-                &ComponentId::new("minecraft:enchantment_glint_override").unwrap(),
-            );
-            assert!(inherited.foil(game));
-            assert!(engine(&inherited, 1).has_foil(glint));
+                // An authoritative inventory update carries the patch, not the effective
+                // prototype value. Check all three states through the real slot codec.
+                use sunrise_protocol::{
+                    buf::{Codec, Reader},
+                    item::{Component, component::BUNDLE_CONTENTS},
+                    packets::play::ContainerSetSlot,
+                    registry::{Builtin, Dynamic},
+                };
+                let builtin = Builtin::load(&Builtin::find(&resources).unwrap()).unwrap();
+                let synced = Dynamic::default();
+                for (stack, expected) in [
+                    (&bundle_stack, Some(32)),
+                    (&emptied, Some(0)),
+                    (&removed_bundle_stack, None),
+                ] {
+                    let packet = ContainerSetSlot {
+                        container: 0,
+                        state: 1,
+                        slot: 36,
+                        item: sunrise_client::lan::guest::stack_to_network(
+                            |name| builtin.get("minecraft:item").unwrap().id(name).unwrap(),
+                            |registry, name| builtin.get(registry)?.id(name),
+                            &Some(stack.clone()),
+                        ),
+                    };
+                    let mut writer = sunrise_core::vanilla_bytes::Writer::new();
+                    ContainerSetSlot::write(&packet, &mut writer);
+                    let received = ContainerSetSlot::read(&mut Reader::new(&writer.data))
+                        .unwrap()
+                        .item
+                        .unwrap();
+                    match expected {
+                        Some(0) => assert!(matches!(
+                            received.component(BUNDLE_CONTENTS),
+                            Some(Component::Stacks(contents)) if contents.is_empty()
+                        )),
+                        _ => assert!(received.component(BUNDLE_CONTENTS).is_none()),
+                    }
+                    assert_eq!(
+                        received.removed.contains(&BUNDLE_CONTENTS),
+                        expected.is_none()
+                    );
+                    let adopted =
+                        sunrise_client::item_sync::from_network(&received, &builtin, &synced);
+                    let contents = sunrise_client::bundle::contents_of(items, &adopted);
+                    assert_eq!(
+                        contents
+                            .map(|contents| contents.iter().map(|stack| stack.count).sum::<u32>()),
+                        expected,
+                    );
+                    assert_eq!(
+                        sunrise_items::properties::stack_bar(
+                            items,
+                            &adopted,
+                            items.get(&adopted.item)
+                        )
+                        .map(|bar| bar.width),
+                        (expected == Some(32)).then_some(7),
+                    );
+                }
 
-            let base = ItemResource::of(&sunrise_gameplay_common::game::api_values::test_snapshot(
-                &ItemStack::new("sunrise:consumable_fixture", 2),
-            ));
-            let consumable = ComponentId::new("minecraft:consumable").unwrap();
-            let patched = base
-                .with_component(
-                    game,
-                    &consumable,
-                    Tag::compound([
-                        ("consume_seconds", Tag::Float(0.1_f32.to_bits())),
-                        ("has_consume_particles", Tag::Byte(0)),
-                    ]),
-                )
-                .unwrap();
-            let stack = engine(&patched, 2);
-            let info = game.items().get(&stack.item).unwrap().clone();
-            assert_eq!(game.use_duration(&stack), 2);
-            assert!(!game.mod_use(&stack));
-            assert!(
-                engine(&patched.without_component(game, &consumable), 1)
+                assert!(
+                    removed_bundle
+                        .bar(&sunrise_gameplay::game::server_side::ServerAtRef {
+                            g: game,
+                            lp: &*lp
+                        })
+                        .is_none()
+                );
+                assert!(
+                    sunrise_client::bundle::Contents::of(items, &removed_bundle_stack).is_none()
+                );
+                assert_eq!(
+                    sunrise_client::bundle::Contents::room_in_stack(
+                        items,
+                        &removed_bundle_stack,
+                        &stone
+                    ),
+                    None
+                );
+                assert!(
+                    sunrise_client::bundle::tooltip_layout(
+                        items,
+                        &removed_bundle_stack,
+                        0.0,
+                        0.0,
+                        96.0,
+                        2
+                    )
+                    .is_none()
+                );
+
+                // Nested prototype-backed bundle: 1/2 contents + 1/16 overhead = 9/16,
+                // leaving 28/64 room and drawing 1 + floor(9 * 12 / 16) = 7 pixels.
+                let mut outer = ItemStack::new("minecraft:blue_bundle", 1);
+                outer.data_mut().bundle_contents = vec![bundle_stack];
+                let outer_bar = ItemResource::of(&test_snapshot(&outer))
+                    .bar(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp })
+                    .unwrap();
+                assert_eq!((outer_bar.width, outer_bar.color), (7, 0x7087FF));
+                assert_eq!(
+                    sunrise_client::bundle::Contents::room_in_stack(items, &outer, &stone),
+                    Some(28)
+                );
+                assert_eq!(
+                    sunrise_client::bundle::tooltip_layout(items, &outer, 0.0, 0.0, 96.0, 2)
+                        .unwrap()
+                        .fill,
+                    52.0
+                );
+                // An outer bundle holding the emptied inner bundle counts only its 1/16 overhead.
+                let mut outer_empty_inner = ItemStack::new("minecraft:blue_bundle", 1);
+                outer_empty_inner.data_mut().bundle_contents = vec![emptied];
+                let inner_empty_bar = ItemResource::of(&test_snapshot(&outer_empty_inner))
+                    .bar(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp })
+                    .unwrap();
+                assert_eq!(
+                    (inner_empty_bar.width, inner_empty_bar.color),
+                    (1, 0x7087FF)
+                );
+                assert_eq!(
+                    sunrise_client::bundle::Contents::room_in_stack(
+                        items,
+                        &outer_empty_inner,
+                        &stone
+                    ),
+                    Some(60)
+                );
+
+                // Vanilla ItemStack.isBarVisible/getBarWidth/getBarColor dispatch to the
+                // registered item behavior, independently of mutable prototype defaults.
+                let stick_stack = ItemStack::new("minecraft:stick", 1);
+                let stick = ItemResource::of(&test_snapshot(&stick_stack));
+                assert!(
+                    stick
+                        .bar(&sunrise_gameplay::game::server_side::ServerAtRef {
+                            g: game,
+                            lp: &*lp
+                        })
+                        .is_none()
+                );
+                assert!(
+                    sunrise_items::properties::stack_bar(
+                        items,
+                        &stick_stack,
+                        items.get(&stick_stack.item)
+                    )
+                    .is_none()
+                );
+
+                let red_bundle =
+                    ItemResource::of(&test_snapshot(&ItemStack::new("minecraft:red_bundle", 1)));
+                assert!(
+                    red_bundle
+                        .bar(&sunrise_gameplay::game::server_side::ServerAtRef {
+                            g: game,
+                            lp: &*lp
+                        })
+                        .is_none()
+                );
+                let patched_red = red_bundle
+                    .with_component(
+                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                        &contents,
+                        Tag::List(vec![Tag::compound([
+                            ("id", Tag::String("minecraft:stone".into())),
+                            ("count", Tag::Int(32)),
+                        ])]),
+                    )
+                    .unwrap();
+                let red_bar = patched_red
+                    .bar(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp })
+                    .unwrap();
+                assert_eq!((red_bar.width, red_bar.color), (7, 0x7087FF));
+
+                let enchanted = resource
+                    .with_component(
+                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                        &ComponentId::new("minecraft:enchantments").unwrap(),
+                        Tag::compound([("minecraft:sharpness", Tag::Int(1))]),
+                    )
+                    .unwrap();
+                let glint = game
+                    .items()
+                    .enchantments
+                    .props(&stack.item)
+                    .and_then(|p| p.glint);
+                assert_eq!(glint, Some(false));
+                assert!(
+                    !enchanted
+                        .foil(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp })
+                );
+                assert!(!engine(&enchanted, 1).has_foil(glint));
+                let inherited = enchanted.without_component(
+                    &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                    &ComponentId::new("minecraft:enchantment_glint_override").unwrap(),
+                );
+                assert!(
+                    inherited
+                        .foil(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp })
+                );
+                assert!(engine(&inherited, 1).has_foil(glint));
+
+                let base =
+                    ItemResource::of(&sunrise_gameplay_common::game::api_values::test_snapshot(
+                        &ItemStack::new("sunrise:consumable_fixture", 2),
+                    ));
+                let consumable = ComponentId::new("minecraft:consumable").unwrap();
+                let patched = base
+                    .with_component(
+                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                        &consumable,
+                        Tag::compound([
+                            ("consume_seconds", Tag::Float(0.1_f32.to_bits())),
+                            ("has_consume_particles", Tag::Byte(0)),
+                        ]),
+                    )
+                    .unwrap();
+                let stack = engine(&patched, 2);
+                let info = game.items().get(&stack.item).unwrap().clone();
+                assert_eq!(game.use_duration(lp, &stack), 2);
+                assert!(!game.mod_use(lp, &stack));
+                assert!(
+                    engine(
+                        &patched.without_component(
+                            &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                            &consumable
+                        ),
+                        1
+                    )
                     .consumable(Some(&info))
                     .is_none()
-            );
-            game.pl.creative = false;
-            game.server_set_acting_use(true);
-            game.common.pl.inventory[game.common.pl.selected] = Some(stack);
-            assert!(game.server_start_eating(&info));
-            assert!(game.pl.using.is_some());
-            game.tick_using_server();
-            assert_eq!(game.held().unwrap().count, 2);
-            game.tick_using_server();
-            assert!(game.pl.using.is_none());
-            assert_eq!(
-                game.held().unwrap().count,
-                1,
-                "completion must consume the patched mod item"
-            );
-            game.test_clear_session_lock();
+                );
+                lp.common.pl.creative = false;
+                game.server_set_acting_use(lp, true);
+                lp.common.pl.inventory[lp.common.pl.selected] = Some(stack);
+                assert!(game.server_start_eating(lp, &info));
+                assert!(lp.common.pl.using.is_some());
+                game.tick_using_server(lp);
+                assert_eq!(game.held(&lp.common).unwrap().count, 2);
+                game.tick_using_server(lp);
+                assert!(lp.common.pl.using.is_none());
+                assert_eq!(
+                    game.held(&lp.common).unwrap().count,
+                    1,
+                    "completion must consume the patched mod item"
+                );
+                game.test_clear_session_lock();
+            });
         });
         fs::remove_dir_all(root).unwrap();
     }
@@ -616,10 +753,13 @@ pub(crate) mod combat_query_tests {
         sunrise_gameplay_common::game::native_components::{ItemStack, stack_attack_bonus_preview},
     };
 
-    fn actor(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> mod_api::LivingRef {
-        game.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
-        sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 20, 123);
-        mod_api::LivingRef::new(game.entity(20).unwrap())
+    fn actor(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    ) -> mod_api::LivingRef {
+        lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+        sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, lp, 20, 123);
+        mod_api::LivingRef::new(game.entity(lp, 20).unwrap())
     }
     fn resource(stack: &ItemStack) -> mod_api::ItemResource {
         mod_api::ItemResource::of(&test_snapshot(stack))
@@ -673,6 +813,7 @@ pub(crate) mod combat_query_tests {
     /// A zombie `id` in the level in place, and its handle.
     fn knockback_zombie(
         game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
         id: u32,
     ) -> mod_api::EntityRef {
         let kind = game
@@ -681,22 +822,25 @@ pub(crate) mod combat_query_tests {
             .get("minecraft:zombie")
             .unwrap()
             .clone();
-        game.lv.world.chunks.insert(
+        lp.common.lv.world.chunks.insert(
             (0, 0),
             std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
         );
-        game.lv
+        lp.common
+            .lv
             .entities
             .mobs
             .push(sunrise_sim::mobs::Mob::new(id, kind, Vec3::ZERO, 0.0));
-        game.entity(id).unwrap()
+        game.entity(lp, id).unwrap()
     }
 
     fn knockback_mob<'a>(
         game: &'a mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
         id: u32,
     ) -> &'a mut sunrise_sim::mobs::Mob {
-        game.lv
+        lp.common
+            .lv
             .entities
             .mobs
             .iter_mut()
@@ -714,58 +858,61 @@ pub(crate) mod combat_query_tests {
         mod_platform::__private::test_platform::install();
         mod_platform::testing::with_mods(Default::default(), || {
             with_game(|game| {
-                let definition = |entries: serde_json::Value| {
-                    json!({
-                        "description": "Knockback", "supported_items": "minecraft:stick",
-                        "weight": 1, "max_level": 1, "anvil_cost": 1,
-                        "min_cost": {"base": 1, "per_level_above_first": 0},
-                        "max_cost": {"base": 1, "per_level_above_first": 0},
-                        "slots": ["mainhand"], "effects": {"minecraft:knockback": entries}
-                    })
-                };
-                let source = |attacker: &str, direct: &str, is_direct: bool| {
-                    json!({"condition": "minecraft:damage_source_properties",
-                    "predicate": {
-                        "tags": [{"id": "#minecraft:is_projectile", "expected": false}],
-                        "source_entity": {"type": attacker},
-                        "direct_entity": {"type": direct},
-                        "is_direct": is_direct
-                    }})
-                };
-                let fall = |role: &str| {
-                    json!({"condition": "minecraft:entity_properties", "entity": role,
+                game.with_turn(|game, lp| {
+                    let definition = |entries: serde_json::Value| {
+                        json!({
+                            "description": "Knockback", "supported_items": "minecraft:stick",
+                            "weight": 1, "max_level": 1, "anvil_cost": 1,
+                            "min_cost": {"base": 1, "per_level_above_first": 0},
+                            "max_cost": {"base": 1, "per_level_above_first": 0},
+                            "slots": ["mainhand"], "effects": {"minecraft:knockback": entries}
+                        })
+                    };
+                    let source = |attacker: &str, direct: &str, is_direct: bool| {
+                        json!({"condition": "minecraft:damage_source_properties",
+                        "predicate": {
+                            "tags": [{"id": "#minecraft:is_projectile", "expected": false}],
+                            "source_entity": {"type": attacker},
+                            "direct_entity": {"type": direct},
+                            "is_direct": is_direct
+                        }})
+                    };
+                    let fall = |role: &str| {
+                        json!({"condition": "minecraft:entity_properties", "entity": role,
                         "predicate": {"minecraft:movement": {"fall_distance": {"min": 5.0}}}})
-                };
-                let add = json!({"type": "minecraft:add", "value": 10.0});
-                let split = definition(json!([{
-                    "requirements": source("minecraft:player", "minecraft:zombie", false),
-                    "effect": add
-                }]));
-                let same = definition(json!([{
-                    "requirements": source("minecraft:zombie", "minecraft:zombie", true),
-                    "effect": add
-                }]));
-                let falling = definition(json!([{
-                    "requirements": {"condition": "minecraft:all_of", "terms": [
-                        fall("this"), fall("attacker"), fall("direct_attacker")
-                    ]},
-                    "effect": add
-                }]));
-                // The requirement draws from the level's random, the value from the victim's.
-                let random = definition(json!([{
-                    "requirements": {"condition": "minecraft:random_chance", "chance": 1.0},
-                    "effect": {"type": "minecraft:remove_binomial", "chance": 0.5}
-                }]));
-                stage_knockback_table(
-                    game,
-                    [
-                        ("test:split", &split),
-                        ("test:same", &same),
-                        ("test:falling", &falling),
-                        ("test:random", &random),
-                    ],
-                );
-                test(game);
+                    };
+                    let add = json!({"type": "minecraft:add", "value": 10.0});
+                    let split = definition(json!([{
+                        "requirements": source("minecraft:player", "minecraft:zombie", false),
+                        "effect": add
+                    }]));
+                    let same = definition(json!([{
+                        "requirements": source("minecraft:zombie", "minecraft:zombie", true),
+                        "effect": add
+                    }]));
+                    let falling = definition(json!([{
+                        "requirements": {"condition": "minecraft:all_of", "terms": [
+                            fall("this"), fall("attacker"), fall("direct_attacker")
+                        ]},
+                        "effect": add
+                    }]));
+                    // The requirement draws from the level's random, the value from the victim's.
+                    let random = definition(json!([{
+                        "requirements": {"condition": "minecraft:random_chance", "chance": 1.0},
+                        "effect": {"type": "minecraft:remove_binomial", "chance": 0.5}
+                    }]));
+                    stage_knockback_table(
+                        game,
+                        lp,
+                        [
+                            ("test:split", &split),
+                            ("test:same", &same),
+                            ("test:falling", &falling),
+                            ("test:random", &random),
+                        ],
+                    );
+                    test(game);
+                });
             });
         });
     }
@@ -774,6 +921,7 @@ pub(crate) mod combat_query_tests {
     /// tests do, so the server's `item_enchantments` answers them.
     fn stage_knockback_table<'a>(
         game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
         entries: impl IntoIterator<Item = (&'a str, &'a serde_json::Value)>,
     ) {
         use sunrise_gameplay_common::game::tables::GameItems as _;
@@ -797,10 +945,10 @@ pub(crate) mod combat_query_tests {
         )
         .unwrap();
         game.server.world_root = root.path().to_path_buf();
-        let packs = game.reload_datapacks(false, &[]).unwrap();
+        let packs = game.reload_datapacks(lp, false, &[]).unwrap();
         let resources = game.options.resources.clone();
         game.server.world_tables.0 = game
-            .stage_world_tables(&packs, false, &resources)
+            .stage_world_tables(lp, &packs, false, &resources)
             .unwrap()
             .tables;
         game.server
@@ -821,57 +969,84 @@ pub(crate) mod combat_query_tests {
             "cut_layout::game::native_components::combat_query_tests::modify_knockback_follows_the_damage_source_and_motion",
             || {
                 with_knockback_table(|game| {
-                    let player = actor(game).entity();
-                    let victim = knockback_zombie(game, 5000);
-                    let other = knockback_zombie(game, 5001);
-                    let stale = mod_api::EntityRef::new(mod_api::WorldEpoch::new(999), 5002);
-                    let with = |enchantment: &str| {
-                        let mut stack = ItemStack::new("minecraft:stick", 1);
-                        stack.enchant(enchantment, 1);
-                        resource(&stack)
-                    };
-                    let (split, same, falling) =
-                        (with("test:split"), with("test:same"), with("test:falling"));
-                    let hit = "minecraft:player_attack";
-                    let (p, o, s) = (Some(player), Some(other), Some(stale));
-                    let read =
-                        |game: &mut sunrise_gameplay::game::ServerGame<'_>,
-                         stack: &mod_api::ItemResource,
-                         damage_type: &str,
-                         direct: Option<mod_api::EntityRef>,
-                         causing: Option<mod_api::EntityRef>| {
-                            stack.modify_knockback(game, victim, damage_type, direct, causing, 1.0)
+                    game.with_turn(|game, lp| {
+                        let player = actor(game, lp).entity();
+                        let victim = knockback_zombie(game, lp, 5000);
+                        let other = knockback_zombie(game, lp, 5001);
+                        let stale = mod_api::EntityRef::new(mod_api::WorldEpoch::new(999), 5002);
+                        let with = |enchantment: &str| {
+                            let mut stack = ItemStack::new("minecraft:stick", 1);
+                            stack.enchant(enchantment, 1);
+                            resource(&stack)
                         };
-                    // `direct != causing`: the player's hit through a zombie matches; a
-                    // projectile damage type, the player as the direct entity, an absent or a
-                    // stale direct entity do not.
-                    assert_eq!(read(game, &split, hit, o, p), Some(11.0));
-                    assert_eq!(read(game, &split, "minecraft:arrow", o, p), Some(1.0));
-                    assert_eq!(read(game, &split, hit, p, p), Some(1.0));
-                    assert_eq!(read(game, &split, hit, None, p), Some(1.0));
-                    assert_eq!(read(game, &split, hit, s, p), Some(1.0));
-                    // `causing` falls back to `direct`, also when `causing` is stale.
-                    assert_eq!(read(game, &split, hit, o, None), Some(1.0));
-                    assert_eq!(read(game, &same, hit, o, None), Some(11.0));
-                    assert_eq!(read(game, &same, hit, o, s), Some(11.0));
-                    assert_eq!(read(game, &same, hit, o, p), Some(1.0));
-                    // The victim's, the attacker's and the direct entity's fall distance.
-                    let fall = |game: &mut sunrise_gameplay::game::ServerGame<'_>,
-                                this: f64,
-                                attacker: f64,
-                                direct: f64| {
-                        knockback_mob(game, 5000).fall_distance = this;
-                        game.pl.player.as_mut().unwrap().fall_distance = attacker;
-                        knockback_mob(game, 5001).fall_distance = direct;
-                        read(game, &falling, hit, o, p)
-                    };
-                    assert_eq!(fall(game, 6.0, 6.0, 6.0), Some(11.0));
-                    assert_eq!(fall(game, 0.0, 6.0, 6.0), Some(1.0));
-                    assert_eq!(fall(game, 6.0, 0.0, 6.0), Some(1.0));
-                    assert_eq!(fall(game, 6.0, 6.0, 0.0), Some(1.0));
-                    // A stale victim and an unregistered damage type answer None.
-                    assert_eq!(split.modify_knockback(game, stale, hit, o, p, 1.0), None);
-                    assert_eq!(read(game, &split, "test:unknown", o, p), None);
+                        let (split, same, falling) =
+                            (with("test:split"), with("test:same"), with("test:falling"));
+                        let hit = "minecraft:player_attack";
+                        let (p, o, s) = (Some(player), Some(other), Some(stale));
+                        let read =
+                            |game: &mut sunrise_gameplay::game::ServerGame<'_>,
+                             lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+                             stack: &mod_api::ItemResource,
+                             damage_type: &str,
+                             direct: Option<mod_api::EntityRef>,
+                             causing: Option<mod_api::EntityRef>| {
+                                stack.modify_knockback(
+                                    &sunrise_gameplay::game::server_side::ServerAtRef {
+                                        g: game,
+                                        lp: &*lp,
+                                    },
+                                    victim,
+                                    damage_type,
+                                    direct,
+                                    causing,
+                                    1.0,
+                                )
+                            };
+                        // `direct != causing`: the player's hit through a zombie matches; a
+                        // projectile damage type, the player as the direct entity, an absent or a
+                        // stale direct entity do not.
+                        assert_eq!(read(game, lp, &split, hit, o, p), Some(11.0));
+                        assert_eq!(read(game, lp, &split, "minecraft:arrow", o, p), Some(1.0));
+                        assert_eq!(read(game, lp, &split, hit, p, p), Some(1.0));
+                        assert_eq!(read(game, lp, &split, hit, None, p), Some(1.0));
+                        assert_eq!(read(game, lp, &split, hit, s, p), Some(1.0));
+                        // `causing` falls back to `direct`, also when `causing` is stale.
+                        assert_eq!(read(game, lp, &split, hit, o, None), Some(1.0));
+                        assert_eq!(read(game, lp, &same, hit, o, None), Some(11.0));
+                        assert_eq!(read(game, lp, &same, hit, o, s), Some(11.0));
+                        assert_eq!(read(game, lp, &same, hit, o, p), Some(1.0));
+                        // The victim's, the attacker's and the direct entity's fall distance.
+                        let fall = |game: &mut sunrise_gameplay::game::ServerGame<'_>,
+                                    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+                                    this: f64,
+                                    attacker: f64,
+                                    direct: f64| {
+                            knockback_mob(game, lp, 5000).fall_distance = this;
+                            lp.common.pl.player.as_mut().unwrap().fall_distance = attacker;
+                            knockback_mob(game, lp, 5001).fall_distance = direct;
+                            read(game, lp, &falling, hit, o, p)
+                        };
+                        assert_eq!(fall(game, lp, 6.0, 6.0, 6.0), Some(11.0));
+                        assert_eq!(fall(game, lp, 0.0, 6.0, 6.0), Some(1.0));
+                        assert_eq!(fall(game, lp, 6.0, 0.0, 6.0), Some(1.0));
+                        assert_eq!(fall(game, lp, 6.0, 6.0, 0.0), Some(1.0));
+                        // A stale victim and an unregistered damage type answer None.
+                        assert_eq!(
+                            split.modify_knockback(
+                                &sunrise_gameplay::game::server_side::ServerAtRef {
+                                    g: game,
+                                    lp: &*lp
+                                },
+                                stale,
+                                hit,
+                                o,
+                                p,
+                                1.0
+                            ),
+                            None
+                        );
+                        assert_eq!(read(game, lp, &split, "test:unknown", o, p), None);
+                    });
                 });
             },
         );
@@ -889,51 +1064,95 @@ pub(crate) mod combat_query_tests {
             "cut_layout::game::native_components::combat_query_tests::modify_knockback_draws_from_both_streams_on_copies_and_refuses_other_levels",
             || {
                 with_knockback_table(|game| {
-                    let player = actor(game).entity();
-                    let victim = knockback_zombie(game, 5000);
-                    let other = knockback_zombie(game, 5001);
-                    let mut stack = ItemStack::new("minecraft:stick", 1);
-                    stack.enchant("test:random", 1);
-                    let random = resource(&stack);
-                    let hit = "minecraft:player_attack";
-                    let (p, o) = (Some(player), Some(other));
-                    for seed in 0..16 {
-                        knockback_mob(game, 5000).random = LegacyRandom::new(seed);
-                        // Three removals out of the three the base holds, each a draw of the
-                        // victim's stream below 0.5.
-                        let mut expected = LegacyRandom::new(seed);
-                        let removed = (0..3).filter(|_| expected.next_float() < 0.5).count();
-                        let mut victim_before = knockback_mob(game, 5000).random.clone();
-                        let mut level_before = game.lv.world.random.clone();
-                        let first = random.modify_knockback(game, victim, hit, o, p, 3.0);
-                        assert_eq!(first, Some(3.0 - removed as f32), "seed {seed}");
+                    game.with_turn(|game, lp| {
+                        let player = actor(game, lp).entity();
+                        let victim = knockback_zombie(game, lp, 5000);
+                        let other = knockback_zombie(game, lp, 5001);
+                        let mut stack = ItemStack::new("minecraft:stick", 1);
+                        stack.enchant("test:random", 1);
+                        let random = resource(&stack);
+                        let hit = "minecraft:player_attack";
+                        let (p, o) = (Some(player), Some(other));
+                        for seed in 0..16 {
+                            knockback_mob(game, lp, 5000).random = LegacyRandom::new(seed);
+                            // Three removals out of the three the base holds, each a draw of the
+                            // victim's stream below 0.5.
+                            let mut expected = LegacyRandom::new(seed);
+                            let removed = (0..3).filter(|_| expected.next_float() < 0.5).count();
+                            let mut victim_before = knockback_mob(game, lp, 5000).random.clone();
+                            let mut level_before = lp.common.lv.world.random.clone();
+                            let first = random.modify_knockback(
+                                &sunrise_gameplay::game::server_side::ServerAtRef {
+                                    g: game,
+                                    lp: &*lp,
+                                },
+                                victim,
+                                hit,
+                                o,
+                                p,
+                                3.0,
+                            );
+                            assert_eq!(first, Some(3.0 - removed as f32), "seed {seed}");
+                            assert_eq!(
+                                random.modify_knockback(
+                                    &sunrise_gameplay::game::server_side::ServerAtRef {
+                                        g: game,
+                                        lp: &*lp
+                                    },
+                                    victim,
+                                    hit,
+                                    o,
+                                    p,
+                                    3.0
+                                ),
+                                first,
+                                "a repeat reads the same"
+                            );
+                            assert_eq!(
+                                lp.common.lv.world.random.next_float(),
+                                level_before.next_float()
+                            );
+                            let mut victim_after = knockback_mob(game, lp, 5000).random.clone();
+                            assert_eq!(victim_after.next_long(), victim_before.next_long());
+                        }
+                        let nether = sunrise_gameplay_common::game::Dim::Nether;
+                        assert!(game.enter_command_level(lp, nether).is_some());
+                        let here = knockback_zombie(game, lp, 5003);
+                        let read =
+                            |game: &mut sunrise_gameplay::game::ServerGame<'_>,
+                             lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+                             victim: mod_api::EntityRef,
+                             direct: Option<mod_api::EntityRef>,
+                             causing: Option<mod_api::EntityRef>| {
+                                random.modify_knockback(
+                                    &sunrise_gameplay::game::server_side::ServerAtRef {
+                                        g: game,
+                                        lp: &*lp,
+                                    },
+                                    victim,
+                                    hit,
+                                    direct,
+                                    causing,
+                                    3.0,
+                                )
+                            };
                         assert_eq!(
-                            random.modify_knockback(game, victim, hit, o, p, 3.0),
-                            first,
-                            "a repeat reads the same"
+                            read(game, lp, victim, o, p),
+                            None,
+                            "a victim in another level"
                         );
-                        assert_eq!(game.lv.world.random.next_float(), level_before.next_float());
-                        let mut victim_after = knockback_mob(game, 5000).random.clone();
-                        assert_eq!(victim_after.next_long(), victim_before.next_long());
-                    }
-                    let nether = sunrise_gameplay_common::game::Dim::Nether;
-                    assert!(game.enter_command_level(nether).is_some());
-                    let here = knockback_zombie(game, 5003);
-                    let read =
-                        |game: &mut sunrise_gameplay::game::ServerGame<'_>,
-                         victim: mod_api::EntityRef,
-                         direct: Option<mod_api::EntityRef>,
-                         causing: Option<mod_api::EntityRef>| {
-                            random.modify_knockback(game, victim, hit, direct, causing, 3.0)
-                        };
-                    assert_eq!(read(game, victim, o, p), None, "a victim in another level");
-                    assert_eq!(read(game, here, o, None), None, "a direct entity elsewhere");
-                    assert_eq!(
-                        read(game, here, None, o),
-                        None,
-                        "a causing entity elsewhere"
-                    );
-                    assert!(read(game, here, None, None).is_some());
+                        assert_eq!(
+                            read(game, lp, here, o, None),
+                            None,
+                            "a direct entity elsewhere"
+                        );
+                        assert_eq!(
+                            read(game, lp, here, None, o),
+                            None,
+                            "a causing entity elsewhere"
+                        );
+                        assert!(read(game, lp, here, None, None).is_some());
+                    });
                 });
             },
         );
@@ -943,176 +1162,278 @@ pub(crate) mod combat_query_tests {
     #[ignore = "daily"]
     fn stack_combat_queries_match_attacks_and_preserve_equipment_and_rng() {
         with_game(|game| {
-            let attacker = actor(game);
-            let target = attacker.entity();
-            let sword = ItemStack::new("minecraft:diamond_sword", 1);
-            game.common.pl.inventory[game.common.pl.selected] = Some(sword.clone());
-            let plain = resource(&sword);
-            assert_eq!(
-                plain.attack_damage_bonus(game, attacker, target, 7.0),
-                Some(0.0)
-            );
-            assert_eq!(
-                plain
-                    .damage_source(game, attacker)
-                    .unwrap()
-                    .damage_type
-                    .to_string(),
-                "minecraft:player_attack"
-            );
-            let range = plain.entity_attack_range(game, attacker).unwrap();
-            assert_eq!((range.min, range.max, range.hitbox_margin), (0.0, 3.0, 0.0));
-            let mut weapon = sword.clone();
-            weapon.enchant("minecraft:sharpness", 3);
-            let enchanted = resource(&weapon);
-            let mut random = game.lv.world.random.clone();
-            assert_eq!(
-                enchanted.attack_damage_bonus(game, attacker, target, 7.0),
-                Some(2.0)
-            );
-            assert_eq!(game.lv.world.random.next_float(), random.next_float());
-            assert_eq!(
-                game.held().unwrap().enchantments().len(),
-                0,
-                "query did not equip the weapon"
-            );
-            game.common.pl.inventory[game.common.pl.selected] = Some(weapon.clone());
-            assert_eq!(
-                enchanted
-                    .attack_damage_bonus(game, attacker, target, 7.0)
-                    .unwrap(),
-                game.enchanted_damage("minecraft:player", 7.0, Some(target.id())) - 7.0
-            );
-            patch(
-                &mut weapon,
-                "!minecraft:enchantments",
-                serde_json::json!({}),
-            );
-            // Explicit removal is tested on a stack without a simultaneous positive override.
-            weapon.data_mut().enchantments.clear();
-            assert_eq!(
-                resource(&weapon).attack_damage_bonus(game, attacker, target, 7.0),
-                Some(0.0)
-            );
-
-            let mut spear = ItemStack::new("minecraft:wooden_spear", 1);
-            patch(
-                &mut spear,
-                "minecraft:attack_range",
-                serde_json::json!({"min_reach": 2.0, "max_reach": 4.5, "hitbox_margin": 0.125}),
-            );
-            let range = resource(&spear)
-                .entity_attack_range(game, attacker)
-                .unwrap();
-            assert_eq!(
-                (range.min, range.max, range.hitbox_margin),
-                (2.0, 4.5, 0.125)
-            );
-            game.common.pl.inventory[game.common.pl.selected] = Some(spear.clone());
-            let eye = game.eye_position().unwrap();
-            for distance in [1.875, 4.625, 7.625, 7.626] {
-                let box_ = Aabb::new(
-                    Vec3::new(eye[0] - 0.3, eye[1] - 1.0, eye[2] + distance),
-                    Vec3::new(eye[0] + 0.3, eye[1] + 1.0, eye[2] + distance + 0.6),
+            game.with_turn(|game, lp| {
+                let attacker = actor(game, lp);
+                let target = attacker.entity();
+                let sword = ItemStack::new("minecraft:diamond_sword", 1);
+                lp.common.pl.inventory[lp.common.pl.selected] = Some(sword.clone());
+                let plain = resource(&sword);
+                assert_eq!(
+                    plain.attack_damage_bonus(
+                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                        attacker,
+                        target,
+                        7.0
+                    ),
+                    Some(0.0)
                 );
                 assert_eq!(
-                    game.within_attack_range(&box_),
-                    range.contains(distance, 3.0)
+                    plain
+                        .damage_source(
+                            &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                            attacker
+                        )
+                        .unwrap()
+                        .damage_type
+                        .to_string(),
+                    "minecraft:player_attack"
                 );
-            }
-            spear.data_mut().set_other("minecraft:attack_range", None);
-            patch(&mut spear, "!minecraft:attack_range", serde_json::json!({}));
-            assert_eq!(
-                resource(&spear)
-                    .entity_attack_range(game, attacker)
-                    .unwrap(),
-                plain.entity_attack_range(game, attacker).unwrap()
-            );
+                let range = plain
+                    .entity_attack_range(
+                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                        attacker,
+                    )
+                    .unwrap();
+                assert_eq!((range.min, range.max, range.hitbox_margin), (0.0, 3.0, 0.0));
+                let mut weapon = sword.clone();
+                weapon.enchant("minecraft:sharpness", 3);
+                let enchanted = resource(&weapon);
+                let mut random = lp.common.lv.world.random.clone();
+                assert_eq!(
+                    enchanted.attack_damage_bonus(
+                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                        attacker,
+                        target,
+                        7.0
+                    ),
+                    Some(2.0)
+                );
+                assert_eq!(lp.common.lv.world.random.next_float(), random.next_float());
+                assert_eq!(
+                    game.held(&lp.common).unwrap().enchantments().len(),
+                    0,
+                    "query did not equip the weapon"
+                );
+                lp.common.pl.inventory[lp.common.pl.selected] = Some(weapon.clone());
+                assert_eq!(
+                    enchanted
+                        .attack_damage_bonus(
+                            &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                            attacker,
+                            target,
+                            7.0
+                        )
+                        .unwrap(),
+                    game.enchanted_damage(lp, "minecraft:player", 7.0, Some(target.id())) - 7.0
+                );
+                patch(
+                    &mut weapon,
+                    "!minecraft:enchantments",
+                    serde_json::json!({}),
+                );
+                // Explicit removal is tested on a stack without a simultaneous positive override.
+                weapon.data_mut().enchantments.clear();
+                assert_eq!(
+                    resource(&weapon).attack_damage_bonus(
+                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                        attacker,
+                        target,
+                        7.0
+                    ),
+                    Some(0.0)
+                );
 
-            let mut mace = ItemStack::new("minecraft:mace", 1);
-            mace.enchant("minecraft:density", 2);
-            game.pl.player.as_mut().unwrap().fall_distance = 4.0;
-            let preview = resource(&mace);
-            assert_eq!(
-                preview
-                    .damage_source(game, attacker)
-                    .unwrap()
-                    .damage_type
-                    .to_string(),
-                "minecraft:mace_smash"
-            );
-            assert_eq!(
-                preview.attack_damage_bonus(game, attacker, target, 6.0),
-                Some(18.0)
-            );
-            game.common.pl.inventory[game.common.pl.selected] = Some(mace.clone());
-            assert_eq!(game.smash_damage_bonus("minecraft:player", None), 18.0);
-            patch(
-                &mut mace,
-                "minecraft:damage_type",
-                serde_json::json!("minecraft:magic"),
-            );
-            let overridden = resource(&mace).damage_source(game, attacker).unwrap();
-            assert_eq!(overridden.damage_type.to_string(), "minecraft:magic");
-            assert_eq!(overridden.direct, Some(target));
-            assert_eq!(overridden.causing, Some(target));
-            game.common.pl.inventory[game.common.pl.selected] = Some(mace);
-            assert_eq!(
-                sunrise_gameplay_common::game::creatures::source_damage_type(
-                    game.attack_source([0.0; 3])
-                ),
-                "minecraft:magic"
-            );
+                let mut spear = ItemStack::new("minecraft:wooden_spear", 1);
+                patch(
+                    &mut spear,
+                    "minecraft:attack_range",
+                    serde_json::json!({"min_reach": 2.0, "max_reach": 4.5, "hitbox_margin": 0.125}),
+                );
+                let range = resource(&spear)
+                    .entity_attack_range(
+                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                        attacker,
+                    )
+                    .unwrap();
+                assert_eq!(
+                    (range.min, range.max, range.hitbox_margin),
+                    (2.0, 4.5, 0.125)
+                );
+                lp.common.pl.inventory[lp.common.pl.selected] = Some(spear.clone());
+                let eye = game.eye_position(&lp.common).unwrap();
+                for distance in [1.875, 4.625, 7.625, 7.626] {
+                    let box_ = Aabb::new(
+                        Vec3::new(eye[0] - 0.3, eye[1] - 1.0, eye[2] + distance),
+                        Vec3::new(eye[0] + 0.3, eye[1] + 1.0, eye[2] + distance + 0.6),
+                    );
+                    assert_eq!(
+                        game.within_attack_range(&mut lp.common, &box_),
+                        range.contains(distance, 3.0)
+                    );
+                }
+                spear.data_mut().set_other("minecraft:attack_range", None);
+                patch(&mut spear, "!minecraft:attack_range", serde_json::json!({}));
+                assert_eq!(
+                    resource(&spear)
+                        .entity_attack_range(
+                            &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                            attacker
+                        )
+                        .unwrap(),
+                    plain
+                        .entity_attack_range(
+                            &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                            attacker
+                        )
+                        .unwrap()
+                );
 
-            let kind = game
-                .res
-                .mob_types()
-                .get("minecraft:zombie")
-                .unwrap()
-                .clone();
-            game.lv.world.chunks.insert(
-                (0, 0),
-                std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
-            );
-            game.lv
-                .entities
-                .mobs
-                .push(sunrise_sim::mobs::Mob::new(21, kind, Vec3::ZERO, 0.0));
-            let zombie = mod_api::LivingRef::new(game.entity(21).unwrap());
-            assert_eq!(
-                plain
-                    .damage_source(game, zombie)
+                let mut mace = ItemStack::new("minecraft:mace", 1);
+                mace.enchant("minecraft:density", 2);
+                lp.common.pl.player.as_mut().unwrap().fall_distance = 4.0;
+                let preview = resource(&mace);
+                assert_eq!(
+                    preview
+                        .damage_source(
+                            &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                            attacker
+                        )
+                        .unwrap()
+                        .damage_type
+                        .to_string(),
+                    "minecraft:mace_smash"
+                );
+                assert_eq!(
+                    preview.attack_damage_bonus(
+                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                        attacker,
+                        target,
+                        6.0
+                    ),
+                    Some(18.0)
+                );
+                lp.common.pl.inventory[lp.common.pl.selected] = Some(mace.clone());
+                assert_eq!(game.smash_damage_bonus(lp, "minecraft:player", None), 18.0);
+                patch(
+                    &mut mace,
+                    "minecraft:damage_type",
+                    serde_json::json!("minecraft:magic"),
+                );
+                let overridden = resource(&mace)
+                    .damage_source(
+                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                        attacker,
+                    )
+                    .unwrap();
+                assert_eq!(overridden.damage_type.to_string(), "minecraft:magic");
+                assert_eq!(overridden.direct, Some(target));
+                assert_eq!(overridden.causing, Some(target));
+                lp.common.pl.inventory[lp.common.pl.selected] = Some(mace);
+                assert_eq!(
+                    sunrise_gameplay_common::game::creatures::source_damage_type(
+                        game.attack_source(lp, [0.0; 3])
+                    ),
+                    "minecraft:magic"
+                );
+
+                let kind = game
+                    .res
+                    .mob_types()
+                    .get("minecraft:zombie")
                     .unwrap()
-                    .damage_type
-                    .to_string(),
-                "minecraft:mob_attack"
-            );
-            assert_eq!(plain.entity_attack_range(game, zombie).unwrap().max, 3.0);
-            let mob_spear = resource(&ItemStack::new("minecraft:wooden_spear", 1))
-                .entity_attack_range(game, zombie)
-                .unwrap();
-            assert_eq!(
-                (mob_spear.min, mob_spear.max, mob_spear.hitbox_margin),
-                (1.0, 2.25, 0.125)
-            );
-            assert_eq!(
-                enchanted.attack_damage_bonus(game, zombie, target, 7.0),
-                Some(2.0)
-            );
-            let stale =
-                mod_api::LivingRef::new(mod_api::EntityRef::new(mod_api::WorldEpoch::new(999), 20));
-            assert!(plain.entity_attack_range(game, stale).is_none());
-            assert!(plain.damage_source(game, stale).is_none());
-            assert!(
-                plain
-                    .attack_damage_bonus(game, stale, target, 1.0)
-                    .is_none()
-            );
-            assert!(
-                plain
-                    .attack_damage_bonus(game, attacker, stale.entity(), 1.0)
-                    .is_none()
-            );
+                    .clone();
+                lp.common.lv.world.chunks.insert(
+                    (0, 0),
+                    std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
+                );
+                lp.common.lv.entities.mobs.push(sunrise_sim::mobs::Mob::new(
+                    21,
+                    kind,
+                    Vec3::ZERO,
+                    0.0,
+                ));
+                let zombie = mod_api::LivingRef::new(game.entity(lp, 21).unwrap());
+                assert_eq!(
+                    plain
+                        .damage_source(
+                            &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                            zombie
+                        )
+                        .unwrap()
+                        .damage_type
+                        .to_string(),
+                    "minecraft:mob_attack"
+                );
+                assert_eq!(
+                    plain
+                        .entity_attack_range(
+                            &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                            zombie
+                        )
+                        .unwrap()
+                        .max,
+                    3.0
+                );
+                let mob_spear = resource(&ItemStack::new("minecraft:wooden_spear", 1))
+                    .entity_attack_range(
+                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                        zombie,
+                    )
+                    .unwrap();
+                assert_eq!(
+                    (mob_spear.min, mob_spear.max, mob_spear.hitbox_margin),
+                    (1.0, 2.25, 0.125)
+                );
+                assert_eq!(
+                    enchanted.attack_damage_bonus(
+                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                        zombie,
+                        target,
+                        7.0
+                    ),
+                    Some(2.0)
+                );
+                let stale = mod_api::LivingRef::new(mod_api::EntityRef::new(
+                    mod_api::WorldEpoch::new(999),
+                    20,
+                ));
+                assert!(
+                    plain
+                        .entity_attack_range(
+                            &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                            stale
+                        )
+                        .is_none()
+                );
+                assert!(
+                    plain
+                        .damage_source(
+                            &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                            stale
+                        )
+                        .is_none()
+                );
+                assert!(
+                    plain
+                        .attack_damage_bonus(
+                            &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                            stale,
+                            target,
+                            1.0
+                        )
+                        .is_none()
+                );
+                assert!(
+                    plain
+                        .attack_damage_bonus(
+                            &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                            attacker,
+                            stale.entity(),
+                            1.0
+                        )
+                        .is_none()
+                );
+            });
         });
     }
 
@@ -1120,117 +1441,184 @@ pub(crate) mod combat_query_tests {
     #[ignore = "daily"]
     fn stack_combat_immunity_honors_default_override_tag_and_removal() {
         with_game(|game| {
-            let attacker = actor(game);
-            let mut stack = ItemStack::new("minecraft:netherite_chestplate", 1);
-            let mut source = resource(&stack).damage_source(game, attacker).unwrap();
-            source.damage_type = mod_api::Identifier::parse("minecraft:lava").unwrap();
-            assert_eq!(resource(&stack).can_be_hurt_by(game, &source), Some(false));
-            assert_eq!(
-                game.stack_can_be_hurt_by(&stack, "minecraft:lava"),
-                Some(false)
-            );
-            source.damage_type = mod_api::Identifier::parse("minecraft:cactus").unwrap();
-            assert_eq!(resource(&stack).can_be_hurt_by(game, &source), Some(true));
-            patch(
-                &mut stack,
-                "minecraft:damage_resistant",
-                serde_json::json!({"types": ["minecraft:cactus"]}),
-            );
-            assert_eq!(resource(&stack).can_be_hurt_by(game, &source), Some(false));
-            assert_eq!(
-                game.stack_can_be_hurt_by(&stack, "minecraft:cactus"),
-                Some(false)
-            );
-            source.damage_type = mod_api::Identifier::parse("minecraft:lava").unwrap();
-            assert_eq!(resource(&stack).can_be_hurt_by(game, &source), Some(true));
-            patch(
-                &mut stack,
-                "minecraft:damage_resistant",
-                serde_json::json!({"types": "#minecraft:is_fire"}),
-            );
-            assert_eq!(resource(&stack).can_be_hurt_by(game, &source), Some(false));
-            stack
-                .data_mut()
-                .set_other("minecraft:damage_resistant", None);
-            patch(
-                &mut stack,
-                "!minecraft:damage_resistant",
-                serde_json::json!({}),
-            );
-            assert_eq!(resource(&stack).can_be_hurt_by(game, &source), Some(true));
-            source.damage_type = mod_api::Identifier::parse("test:unknown").unwrap();
-            assert_eq!(resource(&stack).can_be_hurt_by(game, &source), None);
+            game.with_turn(|game, lp| {
+                let attacker = actor(game, lp);
+                let mut stack = ItemStack::new("minecraft:netherite_chestplate", 1);
+                let mut source = resource(&stack)
+                    .damage_source(
+                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                        attacker,
+                    )
+                    .unwrap();
+                source.damage_type = mod_api::Identifier::parse("minecraft:lava").unwrap();
+                assert_eq!(
+                    resource(&stack).can_be_hurt_by(
+                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                        &source
+                    ),
+                    Some(false)
+                );
+                assert_eq!(
+                    game.stack_can_be_hurt_by(&stack, "minecraft:lava"),
+                    Some(false)
+                );
+                source.damage_type = mod_api::Identifier::parse("minecraft:cactus").unwrap();
+                assert_eq!(
+                    resource(&stack).can_be_hurt_by(
+                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                        &source
+                    ),
+                    Some(true)
+                );
+                patch(
+                    &mut stack,
+                    "minecraft:damage_resistant",
+                    serde_json::json!({"types": ["minecraft:cactus"]}),
+                );
+                assert_eq!(
+                    resource(&stack).can_be_hurt_by(
+                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                        &source
+                    ),
+                    Some(false)
+                );
+                assert_eq!(
+                    game.stack_can_be_hurt_by(&stack, "minecraft:cactus"),
+                    Some(false)
+                );
+                source.damage_type = mod_api::Identifier::parse("minecraft:lava").unwrap();
+                assert_eq!(
+                    resource(&stack).can_be_hurt_by(
+                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                        &source
+                    ),
+                    Some(true)
+                );
+                patch(
+                    &mut stack,
+                    "minecraft:damage_resistant",
+                    serde_json::json!({"types": "#minecraft:is_fire"}),
+                );
+                assert_eq!(
+                    resource(&stack).can_be_hurt_by(
+                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                        &source
+                    ),
+                    Some(false)
+                );
+                stack
+                    .data_mut()
+                    .set_other("minecraft:damage_resistant", None);
+                patch(
+                    &mut stack,
+                    "!minecraft:damage_resistant",
+                    serde_json::json!({}),
+                );
+                assert_eq!(
+                    resource(&stack).can_be_hurt_by(
+                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                        &source
+                    ),
+                    Some(true)
+                );
+                source.damage_type = mod_api::Identifier::parse("test:unknown").unwrap();
+                assert_eq!(
+                    resource(&stack).can_be_hurt_by(
+                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                        &source
+                    ),
+                    None
+                );
+            });
         });
     }
     #[test]
     #[ignore = "daily"]
     fn stack_combat_prototype_overrides_and_removals_match_attacks() {
         with_game(|game| {
-            let attacker = actor(game);
-            let target = attacker.entity();
-            let prototypes = std::sync::Arc::make_mut(
-                &mut std::sync::Arc::make_mut(&mut game.pack.item_models).prototypes,
-            );
-            let prototype = prototypes.get_mut("minecraft:diamond_sword").unwrap();
-            prototype.insert(
-                "minecraft:enchantments".into(),
-                serde_json::json!({"minecraft:sharpness": 3}),
-            );
-            prototype.insert(
-                "minecraft:damage_type".into(),
-                serde_json::json!("minecraft:magic"),
-            );
-            let mut sword = ItemStack::new("minecraft:diamond_sword", 1);
-            let defaults = resource(&sword);
-            assert_eq!(
-                defaults.attack_damage_bonus(game, attacker, target, 7.0),
-                Some(2.0)
-            );
-            assert_eq!(
-                defaults
-                    .damage_source(game, attacker)
-                    .unwrap()
-                    .damage_type
-                    .to_string(),
-                "minecraft:magic"
-            );
-            game.common.pl.inventory[game.common.pl.selected] = Some(sword.clone());
-            assert_eq!(
-                game.enchanted_damage("minecraft:player", 7.0, Some(target.id())),
-                9.0
-            );
-            assert_eq!(
-                sunrise_gameplay_common::game::creatures::source_damage_type(
-                    game.attack_source([0.0; 3])
-                ),
-                "minecraft:magic"
-            );
-            patch(&mut sword, "!minecraft:enchantments", serde_json::json!({}));
-            patch(&mut sword, "!minecraft:damage_type", serde_json::json!({}));
-            let removed = resource(&sword);
-            assert_eq!(
-                removed.attack_damage_bonus(game, attacker, target, 7.0),
-                Some(0.0)
-            );
-            assert_eq!(
-                removed
-                    .damage_source(game, attacker)
-                    .unwrap()
-                    .damage_type
-                    .to_string(),
-                "minecraft:player_attack"
-            );
-            game.common.pl.inventory[game.common.pl.selected] = Some(sword);
-            assert_eq!(
-                game.enchanted_damage("minecraft:player", 7.0, Some(target.id())),
-                7.0
-            );
-            assert_eq!(
-                sunrise_gameplay_common::game::creatures::source_damage_type(
-                    game.attack_source([0.0; 3])
-                ),
-                "minecraft:player_attack"
-            );
+            game.with_turn(|game, lp| {
+                let attacker = actor(game, lp);
+                let target = attacker.entity();
+                let prototypes = std::sync::Arc::make_mut(
+                    &mut std::sync::Arc::make_mut(&mut game.pack.item_models).prototypes,
+                );
+                let prototype = prototypes.get_mut("minecraft:diamond_sword").unwrap();
+                prototype.insert(
+                    "minecraft:enchantments".into(),
+                    serde_json::json!({"minecraft:sharpness": 3}),
+                );
+                prototype.insert(
+                    "minecraft:damage_type".into(),
+                    serde_json::json!("minecraft:magic"),
+                );
+                let mut sword = ItemStack::new("minecraft:diamond_sword", 1);
+                let defaults = resource(&sword);
+                assert_eq!(
+                    defaults.attack_damage_bonus(
+                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                        attacker,
+                        target,
+                        7.0
+                    ),
+                    Some(2.0)
+                );
+                assert_eq!(
+                    defaults
+                        .damage_source(
+                            &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                            attacker
+                        )
+                        .unwrap()
+                        .damage_type
+                        .to_string(),
+                    "minecraft:magic"
+                );
+                lp.common.pl.inventory[lp.common.pl.selected] = Some(sword.clone());
+                assert_eq!(
+                    game.enchanted_damage(lp, "minecraft:player", 7.0, Some(target.id())),
+                    9.0
+                );
+                assert_eq!(
+                    sunrise_gameplay_common::game::creatures::source_damage_type(
+                        game.attack_source(lp, [0.0; 3])
+                    ),
+                    "minecraft:magic"
+                );
+                patch(&mut sword, "!minecraft:enchantments", serde_json::json!({}));
+                patch(&mut sword, "!minecraft:damage_type", serde_json::json!({}));
+                let removed = resource(&sword);
+                assert_eq!(
+                    removed.attack_damage_bonus(
+                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                        attacker,
+                        target,
+                        7.0
+                    ),
+                    Some(0.0)
+                );
+                assert_eq!(
+                    removed
+                        .damage_source(
+                            &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                            attacker
+                        )
+                        .unwrap()
+                        .damage_type
+                        .to_string(),
+                    "minecraft:player_attack"
+                );
+                lp.common.pl.inventory[lp.common.pl.selected] = Some(sword);
+                assert_eq!(
+                    game.enchanted_damage(lp, "minecraft:player", 7.0, Some(target.id())),
+                    7.0
+                );
+                assert_eq!(
+                    sunrise_gameplay_common::game::creatures::source_damage_type(
+                        game.attack_source(lp, [0.0; 3])
+                    ),
+                    "minecraft:player_attack"
+                );
+            });
         });
     }
 }

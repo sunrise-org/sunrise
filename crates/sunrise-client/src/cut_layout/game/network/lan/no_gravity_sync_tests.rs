@@ -13,10 +13,11 @@ use sunrise_sim::{entities::ItemEntity, mobs::Mob};
 /// is its default (so a flag taken away goes out too).
 fn no_gravity_entry(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     id: u32,
 ) -> (Option<Value>, bool) {
     let mut states = States::default();
-    game.lan_entities(&mut states, false, 0, None);
+    game.lan_entities(lp, &mut states, false, 0, None);
     let e = states
         .as_slice()
         .iter()
@@ -37,35 +38,39 @@ fn no_gravity_entry(
 #[ignore = "daily"]
 fn an_items_and_a_mobs_no_gravity_reaches_the_tracker() {
     with_resident_game(|game| {
-        let _rx = sunrise_gameplay::game::server_side::lan::world_spawn_sync_tests::host_for(game);
-        // A pig and a dropped item with the flag, as a summon's `NoGravity:1b` loads them.
-        let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-        let mut mob = Mob::new(101, kind, Vec3::new(1.5, 70.0, 1.5), 0.0);
-        mob.no_gravity = true;
-        game.lv.entities.mobs.push(mob);
-        let stack = ItemStack::new("minecraft:diamond", 1);
-        let mut drop = ItemEntity::new(102, stack, Vec3::new(2.5, 70.0, 1.5), Vec3::ZERO, 0.0);
-        drop.no_gravity = true;
-        game.lv.entities.dropped.push(drop);
-        game.server.next_entity = 102;
-        let (pig, item) = (101, 102);
-        assert!(
-            game.lv.entities.mobs.last().unwrap().no_gravity
-                && game.lv.entities.dropped.last().unwrap().no_gravity
-        );
-        for id in [pig, item] {
-            assert_eq!(
-                no_gravity_entry(game, id),
-                (Some(Value::Bool(true)), true),
-                "{id}"
+        game.with_turn(|game, lp| {
+            let _rx = sunrise_gameplay::game::server_side::lan::world_spawn_sync_tests::host_for(
+                game, lp,
             );
-        }
+            // A pig and a dropped item with the flag, as a summon's `NoGravity:1b` loads them.
+            let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
+            let mut mob = Mob::new(101, kind, Vec3::new(1.5, 70.0, 1.5), 0.0);
+            mob.no_gravity = true;
+            lp.common.lv.entities.mobs.push(mob);
+            let stack = ItemStack::new("minecraft:diamond", 1);
+            let mut drop = ItemEntity::new(102, stack, Vec3::new(2.5, 70.0, 1.5), Vec3::ZERO, 0.0);
+            drop.no_gravity = true;
+            lp.common.lv.entities.dropped.push(drop);
+            game.server.next_entity = 102;
+            let (pig, item) = (101, 102);
+            assert!(
+                lp.common.lv.entities.mobs.last().unwrap().no_gravity
+                    && lp.common.lv.entities.dropped.last().unwrap().no_gravity
+            );
+            for id in [pig, item] {
+                assert_eq!(
+                    no_gravity_entry(game, lp, id),
+                    (Some(Value::Bool(true)), true),
+                    "{id}"
+                );
+            }
 
-        // `setNoGravity(false)`: nothing past the default, which the tracker sends.
-        game.lv.entities.mobs.last_mut().unwrap().no_gravity = false;
-        game.lv.entities.dropped.last_mut().unwrap().no_gravity = false;
-        for id in [pig, item] {
-            assert_eq!(no_gravity_entry(game, id), (None, true), "{id}");
-        }
+            // `setNoGravity(false)`: nothing past the default, which the tracker sends.
+            lp.common.lv.entities.mobs.last_mut().unwrap().no_gravity = false;
+            lp.common.lv.entities.dropped.last_mut().unwrap().no_gravity = false;
+            for id in [pig, item] {
+                assert_eq!(no_gravity_entry(game, lp, id), (None, true), "{id}");
+            }
+        })
     });
 }

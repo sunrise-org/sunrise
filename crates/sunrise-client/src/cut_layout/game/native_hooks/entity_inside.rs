@@ -23,85 +23,91 @@ pub(crate) mod entity_inside_tests {
             sunrise_gameplay_common::game::api_values::TryIntoEngine,
         };
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-            game.options.dedicated = Some(Vec::new());
-            let state = |name| game.pack.assets.registry.default_state(name).unwrap();
-            let (farmland, dirt, stone, air) = (
-                state("minecraft:farmland"),
-                state("minecraft:dirt"),
-                state("minecraft:stone"),
-                state("minecraft:air"),
-            );
-            game.lv.world.chunks.insert(
-                (0, 0),
-                std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
-            );
-            game.lv.world.set(1, 64, 1, farmland).unwrap();
-            game.lv.world.set(2, 64, 1, farmland).unwrap();
-            game.lv.world.set(3, 64, 1, stone).unwrap();
-            game.lv.world.set(4, 64, 1, dirt).unwrap();
-            game.lv.world.set(5, 64, 1, dirt).unwrap();
-            let drops_before = game.lv.entities.dropped.len();
-            let at = |x| BlockPos::new(x, 64, 1);
-            let requested = vec![
-                mod_api::LandingWrite::SetBlock(stone.try_into_api().unwrap()),
-                mod_api::LandingWrite::SetBlock(dirt.try_into_api().unwrap()),
-            ];
-            // Exercise the same complete-batch boundary as generated dispatch before
-            // entering the engine queue, then prove its ordered writes reach the world.
-            let staged = requested.try_into_engine(&*game).unwrap();
-            landed(farmland, at(1), staged);
-            landed(dirt, at(4), vec![LandingWrite::DestroyBlock { drop: true }]);
-            landed(
-                dirt,
-                at(5),
-                vec![LandingWrite::DestroyBlock { drop: false }],
-            );
-            // The block changed after the landing: dropped.
-            landed(stone, at(2), vec![LandingWrite::SetBlock(dirt)]);
-            landed(
-                stone,
-                at(3),
-                vec![LandingWrite::DestroyBlock { drop: false }],
-            );
-            // Nothing asked: nothing kept.
-            landed(farmland, at(1), Vec::new());
-            assert_eq!(
-                game.lv.world.block(1, 64, 1),
-                farmland,
-                "nothing writes mid-batch"
-            );
-            game.lv.world.block_log = Some(Vec::new());
-            game.drain_entity_inside();
-            assert_eq!(game.lv.world.block(1, 64, 1), dirt);
-            assert_eq!(game.lv.world.block(2, 64, 1), farmland);
-            assert_eq!(game.lv.world.block(3, 64, 1), air, "the stone is destroyed");
-            assert_eq!(game.lv.world.block(4, 64, 1), air);
-            assert_eq!(game.lv.world.block(5, 64, 1), air);
-            assert_eq!(
-                game.lv.entities.dropped.len(),
-                drops_before + 1,
-                "only drop=true creates dirt resources"
-            );
-            let dropped = &game.lv.entities.dropped[drops_before];
-            assert_eq!(dropped.stack.item.as_ref(), "minecraft:dirt");
-            assert_eq!(
-                dropped.core.position.x.floor() as i32,
-                4,
-                "resources came from drop=true, not the neighboring drop=false block"
-            );
-            // Both writes reach the clients (`setBlockAndUpdate` and `destroyBlock` are
-            // flag 3); the dropped one sends nothing.
-            let log = game.lv.world.block_log.take().unwrap();
-            assert!(log.contains(&(1, 64, 1)), "the set block is sent: {log:?}");
-            assert!(
-                log.contains(&(3, 64, 1)),
-                "the destroyed block is sent: {log:?}"
-            );
-            assert!(
-                !log.contains(&(2, 64, 1)),
-                "the dropped write sends nothing"
-            );
-            assert!(take_pending().is_empty());
+            game.with_turn(|game, lp| {
+                game.options.dedicated = Some(Vec::new());
+                let state = |name| game.pack.assets.registry.default_state(name).unwrap();
+                let (farmland, dirt, stone, air) = (
+                    state("minecraft:farmland"),
+                    state("minecraft:dirt"),
+                    state("minecraft:stone"),
+                    state("minecraft:air"),
+                );
+                lp.common.lv.world.chunks.insert(
+                    (0, 0),
+                    std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
+                );
+                lp.common.lv.world.set(1, 64, 1, farmland).unwrap();
+                lp.common.lv.world.set(2, 64, 1, farmland).unwrap();
+                lp.common.lv.world.set(3, 64, 1, stone).unwrap();
+                lp.common.lv.world.set(4, 64, 1, dirt).unwrap();
+                lp.common.lv.world.set(5, 64, 1, dirt).unwrap();
+                let drops_before = lp.common.lv.entities.dropped.len();
+                let at = |x| BlockPos::new(x, 64, 1);
+                let requested = vec![
+                    mod_api::LandingWrite::SetBlock(stone.try_into_api().unwrap()),
+                    mod_api::LandingWrite::SetBlock(dirt.try_into_api().unwrap()),
+                ];
+                // Exercise the same complete-batch boundary as generated dispatch before
+                // entering the engine queue, then prove its ordered writes reach the world.
+                let staged = requested.try_into_engine(&*game).unwrap();
+                landed(farmland, at(1), staged);
+                landed(dirt, at(4), vec![LandingWrite::DestroyBlock { drop: true }]);
+                landed(
+                    dirt,
+                    at(5),
+                    vec![LandingWrite::DestroyBlock { drop: false }],
+                );
+                // The block changed after the landing: dropped.
+                landed(stone, at(2), vec![LandingWrite::SetBlock(dirt)]);
+                landed(
+                    stone,
+                    at(3),
+                    vec![LandingWrite::DestroyBlock { drop: false }],
+                );
+                // Nothing asked: nothing kept.
+                landed(farmland, at(1), Vec::new());
+                assert_eq!(
+                    lp.common.lv.world.block(1, 64, 1),
+                    farmland,
+                    "nothing writes mid-batch"
+                );
+                lp.common.lv.world.block_log = Some(Vec::new());
+                game.drain_entity_inside(lp);
+                assert_eq!(lp.common.lv.world.block(1, 64, 1), dirt);
+                assert_eq!(lp.common.lv.world.block(2, 64, 1), farmland);
+                assert_eq!(
+                    lp.common.lv.world.block(3, 64, 1),
+                    air,
+                    "the stone is destroyed"
+                );
+                assert_eq!(lp.common.lv.world.block(4, 64, 1), air);
+                assert_eq!(lp.common.lv.world.block(5, 64, 1), air);
+                assert_eq!(
+                    lp.common.lv.entities.dropped.len(),
+                    drops_before + 1,
+                    "only drop=true creates dirt resources"
+                );
+                let dropped = &lp.common.lv.entities.dropped[drops_before];
+                assert_eq!(dropped.stack.item.as_ref(), "minecraft:dirt");
+                assert_eq!(
+                    dropped.core.position.x.floor() as i32,
+                    4,
+                    "resources came from drop=true, not the neighboring drop=false block"
+                );
+                // Both writes reach the clients (`setBlockAndUpdate` and `destroyBlock` are
+                // flag 3); the dropped one sends nothing.
+                let log = lp.common.lv.world.block_log.take().unwrap();
+                assert!(log.contains(&(1, 64, 1)), "the set block is sent: {log:?}");
+                assert!(
+                    log.contains(&(3, 64, 1)),
+                    "the destroyed block is sent: {log:?}"
+                );
+                assert!(
+                    !log.contains(&(2, 64, 1)),
+                    "the dropped write sends nothing"
+                );
+                assert!(take_pending().is_empty());
+            });
         });
     }
 }
@@ -145,25 +151,28 @@ pub(crate) mod sweep_tests {
         let mods = install_inside_mod("inside-push", &part);
         mod_platform::testing::with_mods(mods, || {
             sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-                let _ = sunrise_sim::block_contact::HOOKS.set(BLOCK_CONTACT_HOOKS);
-                let (before, after, dead) = sweep_game_player(game);
-                assert!(!dead);
-                assert_eq!(
-                    *part.contacts.lock().unwrap(),
-                    vec![[1, 100, 0], [2, 100, 0]],
-                    "both contacts, in walk order"
-                );
-                assert!(
-                    (after - before - 1.0).abs() < 1e-9,
-                    "both pushes reached the player: {after}"
-                );
-                let effect = game
-                    .pl
-                    .potion_effects
-                    .get("wither")
-                    .expect("the wither effect applied synchronously to the player");
-                assert_eq!(effect.duration, 40);
-                assert!(sunrise_sim::block_contact::take_pending().is_empty());
+                game.with_turn(|game, lp| {
+                    let _ = sunrise_sim::block_contact::HOOKS.set(BLOCK_CONTACT_HOOKS);
+                    let (before, after, dead) = sweep_game_player(game, lp);
+                    assert!(!dead);
+                    assert_eq!(
+                        *part.contacts.lock().unwrap(),
+                        vec![[1, 100, 0], [2, 100, 0]],
+                        "both contacts, in walk order"
+                    );
+                    assert!(
+                        (after - before - 1.0).abs() < 1e-9,
+                        "both pushes reached the player: {after}"
+                    );
+                    let effect = lp
+                        .common
+                        .pl
+                        .potion_effects
+                        .get("wither")
+                        .expect("the wither effect applied synchronously to the player");
+                    assert_eq!(effect.duration, 40);
+                    assert!(sunrise_sim::block_contact::take_pending().is_empty());
+                });
             });
         });
     }
@@ -183,19 +192,21 @@ pub(crate) mod sweep_tests {
         let mods = install_inside_mod("inside-kill", &part);
         mod_platform::testing::with_mods(mods, || {
             sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-                let _ = sunrise_sim::block_contact::HOOKS.set(BLOCK_CONTACT_HOOKS);
-                let (before, after, dead) = sweep_game_player(game);
-                assert_eq!(
-                    part.contacts.lock().unwrap().len(),
-                    2,
-                    "the walk itself reaches both contacts"
-                );
-                assert!(dead, "the killing write applied");
-                assert_eq!(
-                    after.to_bits(),
-                    before.to_bits(),
-                    "the writes after the death never apply"
-                );
+                game.with_turn(|game, lp| {
+                    let _ = sunrise_sim::block_contact::HOOKS.set(BLOCK_CONTACT_HOOKS);
+                    let (before, after, dead) = sweep_game_player(game, lp);
+                    assert_eq!(
+                        part.contacts.lock().unwrap().len(),
+                        2,
+                        "the walk itself reaches both contacts"
+                    );
+                    assert!(dead, "the killing write applied");
+                    assert_eq!(
+                        after.to_bits(),
+                        before.to_bits(),
+                        "the writes after the death never apply"
+                    );
+                });
             });
         });
     }
@@ -214,8 +225,9 @@ pub(crate) mod sweep_tests {
         let mods = install_inside_mod("inside-panic", &part);
         mod_platform::testing::with_mods(mods, || {
             sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
+                game.with_turn(|game, lp| {
                 let _ = sunrise_sim::block_contact::HOOKS.set(BLOCK_CONTACT_HOOKS);
-                let (before, after, dead) = sweep_game_player(game);
+                let (before, after, dead) = sweep_game_player(game, lp);
                 assert!(!dead);
                 assert_eq!(
                     part.contacts.lock().unwrap().len(),
@@ -231,11 +243,11 @@ pub(crate) mod sweep_tests {
                 );
                 assert_eq!(after, before, "the panicking part never pushed");
                 assert!(
-                    game.pl.player.as_ref().unwrap().fire_ticks <= 0,
+                    lp.common.pl.player.as_ref().unwrap().fire_ticks <= 0,
                     "the failed part's staged lava ignition never applied"
                 );
                 assert!(
-                    game.pl
+                    lp.common.pl
                         .player
                         .as_ref()
                         .unwrap()
@@ -247,6 +259,7 @@ pub(crate) mod sweep_tests {
                         )),
                     "the vanilla moments still ran"
                 );
+            });
             });
         });
     }
@@ -266,23 +279,26 @@ pub(crate) mod sweep_tests {
         // against the other tests' real one.)
         let _ = sunrise_sim::block_contact::HOOKS.set(BLOCK_CONTACT_HOOKS);
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-            let (before, after, dead) = sweep_game_player(game);
-            assert!(!dead);
-            assert!((after - before).abs() < 1e-9, "no writes without a part");
-            assert!(
-                game.pl
-                    .player
-                    .as_ref()
-                    .unwrap()
-                    .events
-                    .iter()
-                    .any(|event| matches!(
-                        event,
-                        sunrise_sim::motion::MotionEvent::EnterBlock { .. }
-                    )),
-                "the vanilla moments still ran"
-            );
-            assert!(sunrise_sim::block_contact::take_pending().is_empty());
+            game.with_turn(|game, lp| {
+                let (before, after, dead) = sweep_game_player(game, lp);
+                assert!(!dead);
+                assert!((after - before).abs() < 1e-9, "no writes without a part");
+                assert!(
+                    lp.common
+                        .pl
+                        .player
+                        .as_ref()
+                        .unwrap()
+                        .events
+                        .iter()
+                        .any(|event| matches!(
+                            event,
+                            sunrise_sim::motion::MotionEvent::EnterBlock { .. }
+                        )),
+                    "the vanilla moments still ran"
+                );
+                assert!(sunrise_sim::block_contact::take_pending().is_empty());
+            });
         });
     }
     /// A part's `AddEffect` keeps its collector position across the event channel:
@@ -299,16 +315,18 @@ pub(crate) mod sweep_tests {
         let mods = install_inside_mod("inside-order", &part);
         mod_platform::testing::with_mods(mods, || {
             sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
+                game.with_turn(|game, lp| {
                 let _ = sunrise_sim::block_contact::HOOKS.set(BLOCK_CONTACT_HOOKS);
-                let (_, _, dead) = sweep_game_player(game);
+                let (_, _, dead) = sweep_game_player(game, lp);
                 assert!(!dead);
                 assert_eq!(
                     *part.applied_order.lock().unwrap(),
                     vec![("minecraft:wither", 40), ("minecraft:speed", 20),],
                     "each contact's callbacks flush in InsideEffect order: the FREEZE slot before the EXTINGUISH slot (second identical add_effect returns false)"
                 );
-                assert_eq!(game.pl.potion_effects.get("wither").unwrap().duration, 40);
-                assert_eq!(game.pl.potion_effects.get("speed").unwrap().duration, 20);
+                assert_eq!(lp.common.pl.potion_effects.get("wither").unwrap().duration, 40);
+                assert_eq!(lp.common.pl.potion_effects.get("speed").unwrap().duration, 20);
+            });
             });
         });
     }
@@ -326,44 +344,48 @@ pub(crate) mod sweep_tests {
         let mods = install_inside_mod("inside-once", &part);
         mod_platform::testing::with_mods(mods, || {
             sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-                game.options.dedicated = Some(Vec::new());
-                let _ = sunrise_sim::block_contact::HOOKS.set(BLOCK_CONTACT_HOOKS);
-                let stone = game
-                    .pack
-                    .assets
-                    .registry
-                    .default_state("minecraft:stone")
-                    .unwrap();
-                game.lv.world.chunks.insert(
-                    (0, 0),
-                    std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
-                );
-                for x in [1, 2] {
-                    game.lv.world.set(x, 100, 0, stone).unwrap();
-                }
-                if game.pl.player.is_none() {
-                    game.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                        game.motion,
+                game.with_turn(|game, lp| {
+                    game.options.dedicated = Some(Vec::new());
+                    let _ = sunrise_sim::block_contact::HOOKS.set(BLOCK_CONTACT_HOOKS);
+                    let stone = game
+                        .pack
+                        .assets
+                        .registry
+                        .default_state("minecraft:stone")
+                        .unwrap();
+                    lp.common.lv.world.chunks.insert(
+                        (0, 0),
+                        std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
+                    );
+                    for x in [1, 2] {
+                        lp.common.lv.world.set(x, 100, 0, stone).unwrap();
+                    }
+                    if lp.common.pl.player.is_none() {
+                        lp.common.pl.player =
+                            Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+                                game.motion,
+                                sunrise_core::geometry::Vec3::new(0.5, 100.0, 0.5),
+                            )));
+                    }
+                    lp.common.pl.player.as_mut().unwrap().history.add(
+                        sunrise_world::entity_move::MovementRecord {
+                            from: sunrise_core::geometry::Vec3::new(0.5, 100.0, 0.5),
+                            to: sunrise_core::geometry::Vec3::new(2.5, 100.0, 0.5),
+                            original: None,
+                        },
+                    );
+                    sweep_game_player_live(
+                        game,
+                        lp,
                         sunrise_core::geometry::Vec3::new(0.5, 100.0, 0.5),
-                    )));
-                }
-                game.pl.player.as_mut().unwrap().history.add(
-                    sunrise_world::entity_move::MovementRecord {
-                        from: sunrise_core::geometry::Vec3::new(0.5, 100.0, 0.5),
-                        to: sunrise_core::geometry::Vec3::new(2.5, 100.0, 0.5),
-                        original: None,
-                    },
-                );
-                sweep_game_player_live(
-                    game,
-                    sunrise_core::geometry::Vec3::new(0.5, 100.0, 0.5),
-                    true,
-                );
-                assert_eq!(
-                    *part.contacts.lock().unwrap(),
-                    vec![[1, 100, 0], [2, 100, 0]],
-                    "one contact a block, the damage pass's, not the stuck pass's too"
-                );
+                        true,
+                    );
+                    assert_eq!(
+                        *part.contacts.lock().unwrap(),
+                        vec![[1, 100, 0], [2, 100, 0]],
+                        "one contact a block, the damage pass's, not the stuck pass's too"
+                    );
+                });
             });
         });
     }
@@ -376,58 +398,62 @@ pub(crate) mod sweep_tests {
             return;
         }
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-            game.options.dedicated = Some(Vec::new());
-            let stone = game
-                .pack
-                .assets
-                .registry
-                .default_state("minecraft:stone")
-                .unwrap();
-            game.lv.world.chunks.insert(
-                (0, 0),
-                std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
-            );
-            for x in [1, 2] {
-                game.lv.world.set(x, 100, 0, stone).unwrap();
-            }
-            if game.pl.player.is_none() {
-                game.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                    game.motion,
+            game.with_turn(|game, lp| {
+                game.options.dedicated = Some(Vec::new());
+                let stone = game
+                    .pack
+                    .assets
+                    .registry
+                    .default_state("minecraft:stone")
+                    .unwrap();
+                lp.common.lv.world.chunks.insert(
+                    (0, 0),
+                    std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
+                );
+                for x in [1, 2] {
+                    lp.common.lv.world.set(x, 100, 0, stone).unwrap();
+                }
+                if lp.common.pl.player.is_none() {
+                    lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+                        game.motion,
+                        sunrise_core::geometry::Vec3::new(0.5, 100.0, 0.5),
+                    )));
+                }
+                lp.common.pl.player.as_mut().unwrap().history.add(
+                    sunrise_world::entity_move::MovementRecord {
+                        from: sunrise_core::geometry::Vec3::new(0.5, 100.0, 0.5),
+                        to: sunrise_core::geometry::Vec3::new(2.5, 100.0, 0.5),
+                        original: None,
+                    },
+                );
+                let _ = sunrise_sim::block_contact::HOOKS.set(BLOCK_CONTACT_HOOKS);
+                let velocity = lp.common.pl.player.as_ref().unwrap().velocity.x;
+                sweep_game_player_live(
+                    game,
+                    lp,
                     sunrise_core::geometry::Vec3::new(0.5, 100.0, 0.5),
-                )));
-            }
-            game.pl.player.as_mut().unwrap().history.add(
-                sunrise_world::entity_move::MovementRecord {
-                    from: sunrise_core::geometry::Vec3::new(0.5, 100.0, 0.5),
-                    to: sunrise_core::geometry::Vec3::new(2.5, 100.0, 0.5),
-                    original: None,
-                },
-            );
-            let _ = sunrise_sim::block_contact::HOOKS.set(BLOCK_CONTACT_HOOKS);
-            let velocity = game.pl.player.as_ref().unwrap().velocity.x;
-            sweep_game_player_live(
-                game,
-                sunrise_core::geometry::Vec3::new(0.5, 100.0, 0.5),
-                true,
-            );
-            assert_eq!(
-                game.pl.player.as_ref().unwrap().velocity.x,
-                velocity,
-                "no writes without a part"
-            );
-            let entered = game
-                .pl
-                .player
-                .as_ref()
-                .unwrap()
-                .events
-                .iter()
-                .filter(|event| {
-                    matches!(event, sunrise_sim::motion::MotionEvent::EnterBlock { .. })
-                })
-                .count();
-            assert_eq!(entered, 2, "each block still reported, vanilla's moments");
-            assert!(sunrise_sim::block_contact::take_pending().is_empty());
+                    true,
+                );
+                assert_eq!(
+                    lp.common.pl.player.as_ref().unwrap().velocity.x,
+                    velocity,
+                    "no writes without a part"
+                );
+                let entered = lp
+                    .common
+                    .pl
+                    .player
+                    .as_ref()
+                    .unwrap()
+                    .events
+                    .iter()
+                    .filter(|event| {
+                        matches!(event, sunrise_sim::motion::MotionEvent::EnterBlock { .. })
+                    })
+                    .count();
+                assert_eq!(entered, 2, "each block still reported, vanilla's moments");
+                assert!(sunrise_sim::block_contact::take_pending().is_empty());
+            });
         });
     }
     /// A part's pushes reach the item in its own tick, one contact a block.
@@ -441,26 +467,28 @@ pub(crate) mod sweep_tests {
         let mods = install_inside_mod("inside-item", &part);
         mod_platform::testing::with_mods(mods, || {
             sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-                let _ = sunrise_sim::block_contact::HOOKS.set(BLOCK_CONTACT_HOOKS);
-                let mut item = item_at_blocks(game);
-                let before = item.core.velocity.x;
-                sunrise_sim::block_contact::in_level(
-                    sunrise_sim::parallel::TickThread::mint(),
-                    Some("minecraft:overworld"),
-                    || {
-                        game.sweep_item_inside(&mut item, None);
-                    },
-                );
-                assert_eq!(
-                    *part.contacts.lock().unwrap(),
-                    vec![[1, 100, 0], [2, 100, 0]],
-                    "one contact a block, in walk order"
-                );
-                assert!(
-                    (item.core.velocity.x - before - 1.0).abs() < 1e-9,
-                    "both pushes reached the item"
-                );
-                assert!(sunrise_sim::block_contact::take_pending().is_empty());
+                game.with_turn(|game, lp| {
+                    let _ = sunrise_sim::block_contact::HOOKS.set(BLOCK_CONTACT_HOOKS);
+                    let mut item = item_at_blocks(game, lp);
+                    let before = item.core.velocity.x;
+                    sunrise_sim::block_contact::in_level(
+                        sunrise_sim::parallel::TickThread::mint(),
+                        Some("minecraft:overworld"),
+                        || {
+                            game.sweep_item_inside(lp, &mut item, None);
+                        },
+                    );
+                    assert_eq!(
+                        *part.contacts.lock().unwrap(),
+                        vec![[1, 100, 0], [2, 100, 0]],
+                        "one contact a block, in walk order"
+                    );
+                    assert!(
+                        (item.core.velocity.x - before - 1.0).abs() < 1e-9,
+                        "both pushes reached the item"
+                    );
+                    assert!(sunrise_sim::block_contact::take_pending().is_empty());
+                });
             });
         });
     }
@@ -480,20 +508,21 @@ pub(crate) mod sweep_tests {
         let mods = install_inside_mod("inside-item-panic", &part);
         mod_platform::testing::with_mods(mods, || {
             sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
+                game.with_turn(|game, lp| {
                 let _ = sunrise_sim::block_contact::HOOKS.set(BLOCK_CONTACT_HOOKS);
-                let item = item_at_blocks(game);
-                game.lv.entities.dropped.push(item);
-                let rows = game.lv.entities.dropped.len();
-                let mut items = game.lv.entities.dropped.lift();
+                let item = item_at_blocks(game, lp);
+                lp.common.lv.entities.dropped.push(item);
+                let rows = lp.common.lv.entities.dropped.len();
+                let mut items = lp.common.lv.entities.dropped.lift();
                 let before = items[0].core.velocity.x;
                 sunrise_sim::block_contact::in_level(
                     sunrise_sim::parallel::TickThread::mint(),
                     Some("minecraft:overworld"),
                     || {
-                        game.sweep_item_inside(&mut items[0], None);
+                        game.sweep_item_inside(lp, &mut items[0], None);
                     },
                 );
-                game.put_back_dropped(items);
+                game.put_back_dropped(&mut lp.common, items);
                 assert_eq!(
                     part.contacts.lock().unwrap().len(),
                     1,
@@ -507,21 +536,22 @@ pub(crate) mod sweep_tests {
                     }]
                 );
                 assert_eq!(
-                    game.lv.entities.dropped.len(),
+                    lp.common.lv.entities.dropped.len(),
                     rows,
                     "the lifted row returned"
                 );
-                let item = game.lv.entities.dropped.first().unwrap();
+                let item = lp.common.lv.entities.dropped.first().unwrap();
                 assert_eq!(
                     item.core.velocity.x, before,
                     "the failed part's staged writes never applied"
                 );
                 // The level went back: its blocks read as they were.
                 assert!(
-                    game.lv.world.block(1, 100, 0).0 != 0,
+                    lp.common.lv.world.block(1, 100, 0).0 != 0,
                     "the level reads as it was"
                 );
                 assert!(sunrise_sim::block_contact::take_pending().is_empty());
+            });
             });
         });
     }
@@ -534,22 +564,24 @@ pub(crate) mod sweep_tests {
             return;
         }
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-            let _ = sunrise_sim::block_contact::HOOKS.set(BLOCK_CONTACT_HOOKS);
-            let mut item = item_at_blocks(game);
-            let before = (item.core.velocity.x, item.health, item.fire_ticks);
-            sunrise_sim::block_contact::in_level(
-                sunrise_sim::parallel::TickThread::mint(),
-                Some("minecraft:overworld"),
-                || {
-                    game.sweep_item_inside(&mut item, None);
-                },
-            );
-            assert_eq!(
-                (item.core.velocity.x, item.health, item.fire_ticks),
-                before,
-                "no writes without a part"
-            );
-            assert!(sunrise_sim::block_contact::take_pending().is_empty());
+            game.with_turn(|game, lp| {
+                let _ = sunrise_sim::block_contact::HOOKS.set(BLOCK_CONTACT_HOOKS);
+                let mut item = item_at_blocks(game, lp);
+                let before = (item.core.velocity.x, item.health, item.fire_ticks);
+                sunrise_sim::block_contact::in_level(
+                    sunrise_sim::parallel::TickThread::mint(),
+                    Some("minecraft:overworld"),
+                    || {
+                        game.sweep_item_inside(lp, &mut item, None);
+                    },
+                );
+                assert_eq!(
+                    (item.core.velocity.x, item.health, item.fire_ticks),
+                    before,
+                    "no writes without a part"
+                );
+                assert!(sunrise_sim::block_contact::take_pending().is_empty());
+            });
         });
     }
     /// The projectile's batch sweep: a part's push reaches it, one contact a
@@ -564,75 +596,77 @@ pub(crate) mod sweep_tests {
         let mods = install_inside_mod("inside-shot", &part);
         mod_platform::testing::with_mods(mods, || {
             sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-                let _ = sunrise_sim::block_contact::HOOKS.set(BLOCK_CONTACT_HOOKS);
-                let stone = game
-                    .pack
-                    .assets
-                    .registry
-                    .default_state("minecraft:stone")
-                    .unwrap();
-                game.lv.world.chunks.insert(
-                    (0, 0),
-                    std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
-                );
-                for x in [1, 2] {
-                    game.lv.world.set(x, 100, 0, stone).unwrap();
-                }
-                let mut shot = sunrise_sim::projectiles::Projectile::new(
-                    sunrise_sim::projectiles::ProjectileKind::Snowball,
-                    sunrise_core::geometry::Vec3::new(2.5, 100.0, 0.5),
-                    None,
-                );
-                shot.core.id = 9;
-                shot.previous = sunrise_core::geometry::Vec3::new(0.5, 100.0, 0.5);
-                let before = shot.core.velocity.x;
-                sunrise_sim::block_contact::in_level(
-                    sunrise_sim::parallel::TickThread::mint(),
-                    Some("minecraft:overworld"),
-                    || {
-                        game.sweep_projectile_inside(&mut shot, None);
-                    },
-                );
-                assert_eq!(
-                    *part.contacts.lock().unwrap(),
-                    vec![[1, 100, 0], [2, 100, 0]],
-                    "one contact a block, in walk order"
-                );
-                assert!(
-                    (shot.core.velocity.x - before - 1.0).abs() < 1e-9,
-                    "both pushes reached the projectile"
-                );
-                // A removed arrow's flush stops: nothing applies past its death.
-                part.contacts.lock().unwrap().clear();
-                let mut arrow = sunrise_sim::projectiles::Projectile::new(
-                    sunrise_sim::projectiles::ProjectileKind::Arrow {
-                        base_damage: 1.0,
-                        critical: false,
-                        effect: None,
-                    },
-                    sunrise_core::geometry::Vec3::new(2.5, 100.0, 0.5),
-                    None,
-                );
-                arrow.core.id = 10;
-                arrow.previous = sunrise_core::geometry::Vec3::new(0.5, 100.0, 0.5);
-                arrow.core.velocity = sunrise_core::geometry::Vec3::ZERO;
-                let arrow_state = &mut arrow.arrow;
-                if let Some(a) = arrow_state.as_mut() {
-                    a.removed = true;
-                }
-                let before = arrow.core.velocity.x;
-                sunrise_sim::block_contact::in_level(
-                    sunrise_sim::parallel::TickThread::mint(),
-                    Some("minecraft:overworld"),
-                    || {
-                        game.sweep_projectile_inside(&mut arrow, None);
-                    },
-                );
-                assert!(
-                    part.contacts.lock().unwrap().is_empty(),
-                    "a removed projectile is not walked"
-                );
-                assert!((arrow.core.velocity.x - before).abs() < 1e-9);
+                game.with_turn(|game, lp| {
+                    let _ = sunrise_sim::block_contact::HOOKS.set(BLOCK_CONTACT_HOOKS);
+                    let stone = game
+                        .pack
+                        .assets
+                        .registry
+                        .default_state("minecraft:stone")
+                        .unwrap();
+                    lp.common.lv.world.chunks.insert(
+                        (0, 0),
+                        std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
+                    );
+                    for x in [1, 2] {
+                        lp.common.lv.world.set(x, 100, 0, stone).unwrap();
+                    }
+                    let mut shot = sunrise_sim::projectiles::Projectile::new(
+                        sunrise_sim::projectiles::ProjectileKind::Snowball,
+                        sunrise_core::geometry::Vec3::new(2.5, 100.0, 0.5),
+                        None,
+                    );
+                    shot.core.id = 9;
+                    shot.previous = sunrise_core::geometry::Vec3::new(0.5, 100.0, 0.5);
+                    let before = shot.core.velocity.x;
+                    sunrise_sim::block_contact::in_level(
+                        sunrise_sim::parallel::TickThread::mint(),
+                        Some("minecraft:overworld"),
+                        || {
+                            game.sweep_projectile_inside(lp, &mut shot, None);
+                        },
+                    );
+                    assert_eq!(
+                        *part.contacts.lock().unwrap(),
+                        vec![[1, 100, 0], [2, 100, 0]],
+                        "one contact a block, in walk order"
+                    );
+                    assert!(
+                        (shot.core.velocity.x - before - 1.0).abs() < 1e-9,
+                        "both pushes reached the projectile"
+                    );
+                    // A removed arrow's flush stops: nothing applies past its death.
+                    part.contacts.lock().unwrap().clear();
+                    let mut arrow = sunrise_sim::projectiles::Projectile::new(
+                        sunrise_sim::projectiles::ProjectileKind::Arrow {
+                            base_damage: 1.0,
+                            critical: false,
+                            effect: None,
+                        },
+                        sunrise_core::geometry::Vec3::new(2.5, 100.0, 0.5),
+                        None,
+                    );
+                    arrow.core.id = 10;
+                    arrow.previous = sunrise_core::geometry::Vec3::new(0.5, 100.0, 0.5);
+                    arrow.core.velocity = sunrise_core::geometry::Vec3::ZERO;
+                    let arrow_state = &mut arrow.arrow;
+                    if let Some(a) = arrow_state.as_mut() {
+                        a.removed = true;
+                    }
+                    let before = arrow.core.velocity.x;
+                    sunrise_sim::block_contact::in_level(
+                        sunrise_sim::parallel::TickThread::mint(),
+                        Some("minecraft:overworld"),
+                        || {
+                            game.sweep_projectile_inside(lp, &mut arrow, None);
+                        },
+                    );
+                    assert!(
+                        part.contacts.lock().unwrap().is_empty(),
+                        "a removed projectile is not walked"
+                    );
+                    assert!((arrow.core.velocity.x - before).abs() < 1e-9);
+                });
             });
         });
     }
@@ -645,38 +679,40 @@ pub(crate) mod sweep_tests {
             return;
         }
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-            let _ = sunrise_sim::block_contact::HOOKS.set(BLOCK_CONTACT_HOOKS);
-            let stone = game
-                .pack
-                .assets
-                .registry
-                .default_state("minecraft:stone")
-                .unwrap();
-            game.lv.world.chunks.insert(
-                (0, 0),
-                std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
-            );
-            game.lv.world.set(1, 100, 0, stone).unwrap();
-            let mut shot = sunrise_sim::projectiles::Projectile::new(
-                sunrise_sim::projectiles::ProjectileKind::LlamaSpit,
-                sunrise_core::geometry::Vec3::new(1.5, 100.0, 0.5),
-                None,
-            );
-            shot.previous = sunrise_core::geometry::Vec3::new(0.5, 100.0, 0.5);
-            let before = (shot.core.velocity.x, shot.fire_ticks, shot.fall_distance);
-            sunrise_sim::block_contact::in_level(
-                sunrise_sim::parallel::TickThread::mint(),
-                Some("minecraft:overworld"),
-                || {
-                    game.sweep_projectile_inside(&mut shot, None);
-                },
-            );
-            assert_eq!(
-                (shot.core.velocity.x, shot.fire_ticks, shot.fall_distance),
-                before,
-                "no writes without a part"
-            );
-            assert!(sunrise_sim::block_contact::take_pending().is_empty());
+            game.with_turn(|game, lp| {
+                let _ = sunrise_sim::block_contact::HOOKS.set(BLOCK_CONTACT_HOOKS);
+                let stone = game
+                    .pack
+                    .assets
+                    .registry
+                    .default_state("minecraft:stone")
+                    .unwrap();
+                lp.common.lv.world.chunks.insert(
+                    (0, 0),
+                    std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
+                );
+                lp.common.lv.world.set(1, 100, 0, stone).unwrap();
+                let mut shot = sunrise_sim::projectiles::Projectile::new(
+                    sunrise_sim::projectiles::ProjectileKind::LlamaSpit,
+                    sunrise_core::geometry::Vec3::new(1.5, 100.0, 0.5),
+                    None,
+                );
+                shot.previous = sunrise_core::geometry::Vec3::new(0.5, 100.0, 0.5);
+                let before = (shot.core.velocity.x, shot.fire_ticks, shot.fall_distance);
+                sunrise_sim::block_contact::in_level(
+                    sunrise_sim::parallel::TickThread::mint(),
+                    Some("minecraft:overworld"),
+                    || {
+                        game.sweep_projectile_inside(lp, &mut shot, None);
+                    },
+                );
+                assert_eq!(
+                    (shot.core.velocity.x, shot.fire_ticks, shot.fall_distance),
+                    before,
+                    "no writes without a part"
+                );
+                assert!(sunrise_sim::block_contact::take_pending().is_empty());
+            });
         });
     }
     /// An arrow's contacts, on the same batch sweep the other projectiles':
@@ -692,56 +728,58 @@ pub(crate) mod sweep_tests {
         let mods = install_inside_mod("inside-arrow", &part);
         mod_platform::testing::with_mods(mods, || {
             sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-                let _ = sunrise_sim::block_contact::HOOKS.set(BLOCK_CONTACT_HOOKS);
-                let stone = game
-                    .pack
-                    .assets
-                    .registry
-                    .default_state("minecraft:stone")
-                    .unwrap();
-                game.lv.world.chunks.insert(
-                    (0, 0),
-                    std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
-                );
-                for x in [1, 2] {
-                    game.lv.world.set(x, 100, 0, stone).unwrap();
-                }
-                let flying = arrow_shot(9, (0.5, 100.0, 0.5), (2.5, 100.0, 0.5));
-                let before = flying.core.velocity.x;
-                let mut flying = flying;
-                sunrise_sim::block_contact::in_level(
-                    sunrise_sim::parallel::TickThread::mint(),
-                    Some("minecraft:overworld"),
-                    || {
-                        game.sweep_projectile_inside(&mut flying, None);
-                    },
-                );
-                assert_eq!(
-                    *part.contacts.lock().unwrap(),
-                    vec![[1, 100, 0], [2, 100, 0]],
-                    "the flying arrow meets its blocks in walk order, once each"
-                );
-                assert!(
-                    (flying.core.velocity.x - before - 1.0).abs() < 1e-9,
-                    "the part's pushes applied to the arrow"
-                );
-                part.contacts.lock().unwrap().clear();
-                // A stuck arrow: no move, the block it sits in still tells the part.
-                let mut stuck = arrow_shot(10, (1.5, 100.0, 0.5), (1.5, 100.0, 0.5));
-                stuck.core.velocity = sunrise_core::geometry::Vec3::ZERO;
-                sunrise_sim::block_contact::in_level(
-                    sunrise_sim::parallel::TickThread::mint(),
-                    Some("minecraft:overworld"),
-                    || {
-                        game.sweep_projectile_inside(&mut stuck, None);
-                    },
-                );
-                assert_eq!(
-                    *part.contacts.lock().unwrap(),
-                    vec![[1, 100, 0]],
-                    "the stuck arrow keeps the contact of its block"
-                );
-                assert!(sunrise_sim::block_contact::take_pending().is_empty());
+                game.with_turn(|game, lp| {
+                    let _ = sunrise_sim::block_contact::HOOKS.set(BLOCK_CONTACT_HOOKS);
+                    let stone = game
+                        .pack
+                        .assets
+                        .registry
+                        .default_state("minecraft:stone")
+                        .unwrap();
+                    lp.common.lv.world.chunks.insert(
+                        (0, 0),
+                        std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
+                    );
+                    for x in [1, 2] {
+                        lp.common.lv.world.set(x, 100, 0, stone).unwrap();
+                    }
+                    let flying = arrow_shot(9, (0.5, 100.0, 0.5), (2.5, 100.0, 0.5));
+                    let before = flying.core.velocity.x;
+                    let mut flying = flying;
+                    sunrise_sim::block_contact::in_level(
+                        sunrise_sim::parallel::TickThread::mint(),
+                        Some("minecraft:overworld"),
+                        || {
+                            game.sweep_projectile_inside(lp, &mut flying, None);
+                        },
+                    );
+                    assert_eq!(
+                        *part.contacts.lock().unwrap(),
+                        vec![[1, 100, 0], [2, 100, 0]],
+                        "the flying arrow meets its blocks in walk order, once each"
+                    );
+                    assert!(
+                        (flying.core.velocity.x - before - 1.0).abs() < 1e-9,
+                        "the part's pushes applied to the arrow"
+                    );
+                    part.contacts.lock().unwrap().clear();
+                    // A stuck arrow: no move, the block it sits in still tells the part.
+                    let mut stuck = arrow_shot(10, (1.5, 100.0, 0.5), (1.5, 100.0, 0.5));
+                    stuck.core.velocity = sunrise_core::geometry::Vec3::ZERO;
+                    sunrise_sim::block_contact::in_level(
+                        sunrise_sim::parallel::TickThread::mint(),
+                        Some("minecraft:overworld"),
+                        || {
+                            game.sweep_projectile_inside(lp, &mut stuck, None);
+                        },
+                    );
+                    assert_eq!(
+                        *part.contacts.lock().unwrap(),
+                        vec![[1, 100, 0]],
+                        "the stuck arrow keeps the contact of its block"
+                    );
+                    assert!(sunrise_sim::block_contact::take_pending().is_empty());
+                });
             });
         });
     }
@@ -761,6 +799,7 @@ pub(crate) mod sweep_tests {
         let mods = install_inside_mod("inside-arrow-panic", &part);
         mod_platform::testing::with_mods(mods, || {
             sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
+                game.with_turn(|game, lp| {
                 let _ = sunrise_sim::block_contact::HOOKS.set(BLOCK_CONTACT_HOOKS);
                 let stone = game
                     .pack
@@ -768,28 +807,28 @@ pub(crate) mod sweep_tests {
                     .registry
                     .default_state("minecraft:stone")
                     .unwrap();
-                game.lv.world.chunks.insert(
+                lp.common.lv.world.chunks.insert(
                     (0, 0),
                     std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
                 );
                 for x in [1, 2] {
-                    game.lv.world.set(x, 100, 0, stone).unwrap();
+                    lp.common.lv.world.set(x, 100, 0, stone).unwrap();
                 }
                 // The arrow joins the level's own list: the batch's lifted row.
                 let shot = arrow_shot(11, (0.5, 100.0, 0.5), (2.5, 100.0, 0.5));
                 let velocity = shot.core.velocity.x;
                 let id = shot.core.id;
-                game.lv.entities.projectiles.push(shot);
-                let rows = game.lv.entities.projectiles.len();
-                let mut projectiles = game.lv.entities.projectiles.lift();
+                lp.common.lv.entities.projectiles.push(shot);
+                let rows = lp.common.lv.entities.projectiles.len();
+                let mut projectiles = lp.common.lv.entities.projectiles.lift();
                 sunrise_sim::block_contact::in_level(
                     sunrise_sim::parallel::TickThread::mint(),
                     Some("minecraft:overworld"),
                     || {
-                        projectiles.update(0, |p| game.sweep_projectile_inside(p, None));
+                        projectiles.update(0, |p| game.sweep_projectile_inside(lp, p, None));
                     },
                 );
-                game.lv.entities.projectiles.restore(
+                lp.common.lv.entities.projectiles.restore(
                     projectiles,
                     sunrise_sim::join_seq::RestoreOrder::SpawnsFirst,
                 );
@@ -806,12 +845,11 @@ pub(crate) mod sweep_tests {
                     }]
                 );
                 assert_eq!(
-                    game.lv.entities.projectiles.len(),
+                    lp.common.lv.entities.projectiles.len(),
                     rows,
                     "the lifted row returned, exactly once"
                 );
-                let arrow = game
-                    .lv
+                let arrow = lp.common.lv
                     .entities
                     .projectiles
                     .iter()
@@ -823,6 +861,7 @@ pub(crate) mod sweep_tests {
                     "the panicking callback's staged writes never applied"
                 );
                 assert!(sunrise_sim::block_contact::take_pending().is_empty());
+            });
             });
         });
     }

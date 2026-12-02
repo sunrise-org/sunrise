@@ -64,85 +64,91 @@ fn installed_native_listener_intercepts_ai_setter_and_preserves_species_effects(
     .into();
     mod_platform::testing::with_mods(mods, || {
         with_game(|game| {
-            game.options.dedicated = Some(Vec::new());
-            let kind = game
-                .res
-                .mob_types()
-                .get("minecraft:iron_golem")
-                .unwrap()
-                .clone();
-            let target = Mob::new(9010, kind, Vec3::new(2.0, 64.0, 0.0), 0.0);
-            let seen = [target.seen(None, game.items())];
-            let epoch = game.native_lifecycle.epoch().unwrap();
-            let replacement = LivingRef::new(EntityRef::new(epoch, target.core.id));
-            let world = game.mob_world_base(&seen);
-            assert!(world.mob_hooks.is_some());
-            assert!(world.goal_host.is_some());
-
-            // Both paths use the installed dispatcher, with the brain flag
-            // derived from the actor's species rather than supplied by a test.
-            for (id, species, brain) in [
-                (9001, "minecraft:enderman", false),
-                (9002, "minecraft:breeze", true),
-            ] {
-                let kind = game.res.mob_types().get(species).unwrap().clone();
-                let mut actor = Mob::new(id, kind, Vec3::ZERO, 0.0);
-                actor.age = 321;
-                actor.set_target(Some(Who::Mob(target.core.id)));
-                let flag_before = actor.extra.flag;
-                let counter_before = actor.extra.counter;
-                *decision.lock().unwrap() = Decision::Cancel;
-                assert_eq!(actor.set_ai_target(&world, None), mobs::TargetChange::Keep);
-                assert_eq!(actor.ai.target, Some(Who::Mob(target.core.id)));
-                assert_eq!(
-                    (actor.extra.flag, actor.extra.counter),
-                    (flag_before, counter_before)
-                );
-
-                *decision.lock().unwrap() =
-                    Decision::Replace(Some(LivingRef::new(EntityRef::new(epoch, 99999))));
-                assert_eq!(actor.set_ai_target(&world, None), mobs::TargetChange::Keep);
-                assert_eq!(actor.ai.target, Some(Who::Mob(target.core.id)));
-                assert_eq!(
-                    (actor.extra.flag, actor.extra.counter),
-                    (flag_before, counter_before)
-                );
-
-                *decision.lock().unwrap() = Decision::Replace(None);
-                assert_eq!(
-                    actor.set_ai_target(&world, Some(Who::Mob(target.core.id))),
-                    mobs::TargetChange::Set(None)
-                );
-                assert_eq!(actor.ai.target, None);
-                if !brain {
-                    assert!(!actor.extra.flag);
-                    assert_eq!(actor.extra.counter, 0);
+            game.with_turn(|game, lp| {
+                game.options.dedicated = Some(Vec::new());
+                let kind = game
+                    .res
+                    .mob_types()
+                    .get("minecraft:iron_golem")
+                    .unwrap()
+                    .clone();
+                let target = Mob::new(9010, kind, Vec3::new(2.0, 64.0, 0.0), 0.0);
+                let seen = [target.seen(None, game.items())];
+                let epoch = game.native_lifecycle.epoch().unwrap();
+                let replacement = LivingRef::new(EntityRef::new(epoch, target.core.id));
+                let world = sunrise_gameplay::game::server_side::ServerAtRef {
+                    g: &*game,
+                    lp: &*lp,
                 }
+                .mob_world_base(&seen);
+                assert!(world.mob_hooks.is_some());
+                assert!(world.goal_host.is_some());
 
-                *decision.lock().unwrap() = Decision::Replace(Some(replacement));
-                assert_eq!(
-                    actor.set_ai_target(&world, None),
-                    mobs::TargetChange::Set(Some(Who::Mob(target.core.id)))
-                );
-                assert_eq!(actor.ai.target, Some(Who::Mob(target.core.id)));
-                if !brain {
-                    assert!(actor.extra.flag);
-                    assert_eq!(actor.extra.counter, 321);
+                // Both paths use the installed dispatcher, with the brain flag
+                // derived from the actor's species rather than supplied by a test.
+                for (id, species, brain) in [
+                    (9001, "minecraft:enderman", false),
+                    (9002, "minecraft:breeze", true),
+                ] {
+                    let kind = game.res.mob_types().get(species).unwrap().clone();
+                    let mut actor = Mob::new(id, kind, Vec3::ZERO, 0.0);
+                    actor.age = 321;
+                    actor.set_target(Some(Who::Mob(target.core.id)));
+                    let flag_before = actor.extra.flag;
+                    let counter_before = actor.extra.counter;
+                    *decision.lock().unwrap() = Decision::Cancel;
+                    assert_eq!(actor.set_ai_target(&world, None), mobs::TargetChange::Keep);
+                    assert_eq!(actor.ai.target, Some(Who::Mob(target.core.id)));
+                    assert_eq!(
+                        (actor.extra.flag, actor.extra.counter),
+                        (flag_before, counter_before)
+                    );
+
+                    *decision.lock().unwrap() =
+                        Decision::Replace(Some(LivingRef::new(EntityRef::new(epoch, 99999))));
+                    assert_eq!(actor.set_ai_target(&world, None), mobs::TargetChange::Keep);
+                    assert_eq!(actor.ai.target, Some(Who::Mob(target.core.id)));
+                    assert_eq!(
+                        (actor.extra.flag, actor.extra.counter),
+                        (flag_before, counter_before)
+                    );
+
+                    *decision.lock().unwrap() = Decision::Replace(None);
+                    assert_eq!(
+                        actor.set_ai_target(&world, Some(Who::Mob(target.core.id))),
+                        mobs::TargetChange::Set(None)
+                    );
+                    assert_eq!(actor.ai.target, None);
+                    if !brain {
+                        assert!(!actor.extra.flag);
+                        assert_eq!(actor.extra.counter, 0);
+                    }
+
+                    *decision.lock().unwrap() = Decision::Replace(Some(replacement));
+                    assert_eq!(
+                        actor.set_ai_target(&world, None),
+                        mobs::TargetChange::Set(Some(Who::Mob(target.core.id)))
+                    );
+                    assert_eq!(actor.ai.target, Some(Who::Mob(target.core.id)));
+                    if !brain {
+                        assert!(actor.extra.flag);
+                        assert_eq!(actor.extra.counter, 321);
+                    }
                 }
-            }
-            assert_eq!(
-                *calls.lock().unwrap(),
-                [
-                    (9001, false, None),
-                    (9001, false, None),
-                    (9001, false, Some(9010)),
-                    (9001, false, None),
-                    (9002, true, None),
-                    (9002, true, None),
-                    (9002, true, Some(9010)),
-                    (9002, true, None),
-                ]
-            );
+                assert_eq!(
+                    *calls.lock().unwrap(),
+                    [
+                        (9001, false, None),
+                        (9001, false, None),
+                        (9001, false, Some(9010)),
+                        (9001, false, None),
+                        (9002, true, None),
+                        (9002, true, None),
+                        (9002, true, Some(9010)),
+                        (9002, true, None),
+                    ]
+                );
+            });
         });
     });
 }

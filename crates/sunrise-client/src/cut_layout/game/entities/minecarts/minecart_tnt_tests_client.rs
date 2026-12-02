@@ -9,21 +9,26 @@ fn flint_and_steel_passes_on_a_tnt_cart_without_lighting_it() {
     let Some(mut fixture) = server(&mut resources) else {
         return;
     };
-    let game = fixture.game_mut();
-    tnt_cart(game, 42, false);
-    let selected = game.pl.selected;
-    game.pl.inventory[selected] = Some(ItemStack::new("minecraft:flint_and_steel", 1));
-    game.start_audio_capture();
-    let used = game.interact_cart(Some(InteractTarget {
-        id: 42,
-        location: [0.0, 0.0, 0.0],
-    }));
-    assert!(!used, "Entity.interact passes to the held item");
-    assert_eq!(
-        game.lv.entities.carts[0].fuse, -1,
-        "flint and steel lit the cart"
-    );
-    let sounds = std::mem::take(&mut game.server.pending_sounds);
-    game.stop_audio_capture();
-    assert!(sounds.is_empty(), "{sounds:?}");
+    let mut game = fixture.game_mut();
+    game.with_turn(|game, lp| {
+        tnt_cart(game, lp, 42, false);
+        let selected = lp.common.pl.selected;
+        lp.common.pl.inventory[selected] = Some(ItemStack::new("minecraft:flint_and_steel", 1));
+        game.start_audio_capture();
+        let used = game.interact_cart(
+            lp,
+            Some(InteractTarget {
+                id: 42,
+                location: [0.0, 0.0, 0.0],
+            }),
+        );
+        assert!(!used, "Entity.interact passes to the held item");
+        assert_eq!(
+            lp.common.lv.entities.carts[0].fuse, -1,
+            "flint and steel lit the cart"
+        );
+        let sounds = std::mem::take(&mut game.server.pending_sounds);
+        game.stop_audio_capture();
+        assert!(sounds.is_empty(), "{sounds:?}");
+    });
 }

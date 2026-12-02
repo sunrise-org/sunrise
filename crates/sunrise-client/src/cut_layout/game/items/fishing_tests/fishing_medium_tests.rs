@@ -81,19 +81,23 @@ fn mods(probes: &[(&'static str, &Arc<Mutex<Probe>>)]) -> mod_api::Mods {
 
 /// A server's caster (UUID 7, entity 20) at `FEET` over an empty chunk of air, rod in hand,
 /// with the server's loot tables loaded.
-fn caster(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
-    game.lv
+fn caster(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+) {
+    lp.common
+        .lv
         .world
         .chunks
         .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-    game.pl.player = Some(Box::new(PlayerMotion::new(
+    lp.common.pl.player = Some(Box::new(PlayerMotion::new(
         game.motion,
         Vec3::new(FEET[0], FEET[1], FEET[2]),
     )));
-    game.common.pl.inventory[game.common.pl.selected] =
+    lp.common.pl.inventory[lp.common.pl.selected] =
         Some(ItemStack::new("minecraft:fishing_rod", 1));
-    game.server.pl.lan_acting_uuid = Some(7);
-    game.server.pl.lan_acting_entity = Some(20);
+    lp.pl.lan_acting_uuid = Some(7);
+    lp.pl.lan_acting_entity = Some(20);
     let loot = sunrise_world::loot::LootData::load(
         &game.options.resources,
         &Default::default(),
@@ -103,18 +107,26 @@ fn caster(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
     game.server.server_loot.0.set(Some(Arc::new(loot)));
 }
 /// Cast a bobber at (5.5, 66, 0.5), over the air, and tick it `ticks` times: its id.
-fn cast(game: &mut sunrise_gameplay::game::ServerGame<'_>, ticks: usize) -> u32 {
+fn cast(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    ticks: usize,
+) -> u32 {
     let id = game.take_entity_id();
     let mut bobber = Hook::remote(id, Vec3::new(5.5, 66.0, 0.5), [0; 4]);
     bobber.random = LegacyRandom::new(1);
-    game.install_fishing_hook(bobber);
+    game.install_fishing_hook(lp, bobber);
     for _ in 0..ticks {
-        game.tick_fishing();
+        game.tick_fishing(lp);
     }
     id
 }
-fn bobber_y(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> f64 {
-    game.pl
+fn bobber_y(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+) -> f64 {
+    lp.common
+        .pl
         .hook
         .as_mut()
         .expect("the bobber stays out")
@@ -127,10 +139,12 @@ fn bobber_y(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> f64 {
 fn with_no_listener_the_bobber_falls() {
     mod_platform::testing::with_mods(Default::default(), || {
         with_game(|game| {
-            caster(game);
-            cast(game, 40);
-            assert!(bobber_y(game) < 58.0, "fell to {}", bobber_y(game));
-            assert_eq!(game.hook_status().unwrap()["state"], "Flying");
+            game.with_turn(|game, lp| {
+                caster(game, lp);
+                cast(game, lp, 40);
+                assert!(bobber_y(game, lp) < 58.0, "fell to {}", bobber_y(game, lp));
+                assert_eq!(game.hook_status(&lp.common).unwrap()["state"], "Flying");
+            });
         });
     });
 }
@@ -151,87 +165,96 @@ fn a_mods_medium_floats_the_bobber_and_its_catch_rolls_the_checked_table() {
     medium.lock().unwrap().lure_ticks = None;
     mod_platform::testing::with_mods(mods(&[("medium", &medium)]), || {
         with_game(|game| {
-            let scratch = tempfile::tempdir().unwrap();
-            game.server.world_root = scratch.path().into();
-            caster(game);
+            game.with_turn(|game, lp| {
+                let scratch = tempfile::tempdir().unwrap();
+                game.server.world_root = scratch.path().into();
+                caster(game, lp);
 
-            // Answered None: asked, and the bobber falls as vanilla's.
-            cast(game, 40);
-            assert!(bobber_y(game) < 58.0, "fell to {}", bobber_y(game));
-            assert!(medium.lock().unwrap().asks > 0);
+                // Answered None: asked, and the bobber falls as vanilla's.
+                cast(game, lp, 40);
+                assert!(bobber_y(game, lp) < 58.0, "fell to {}", bobber_y(game, lp));
+                assert!(medium.lock().unwrap().asks > 0);
 
-            // A medium: the bobber floats at its surface, 60, and the caster is told.
-            medium.lock().unwrap().table = Some(Some(JUNK.into()));
-            let id = cast(game, 100);
-            assert_eq!(game.hook_status().unwrap()["state"], "Bobbing");
-            assert_eq!(game.pl.hook.as_mut().unwrap().nibble, 0);
-            let y = bobber_y(game);
-            assert!((59.0..61.0).contains(&y), "floats at {y}");
-            assert_eq!(game.hook_status().unwrap()["loot_table"], JUNK);
-            let told = medium.lock().unwrap().told;
-            assert_eq!(
-                told,
-                Some((
-                    game.level("minecraft:overworld").unwrap(),
-                    id,
-                    game.player(7),
-                    Some(FEET),
-                ))
-            );
-            assert!(told.unwrap().2.is_some(), "the caster is a player handle");
-
-            // Its catch rolls the junk table, which has no fish (vanilla's mostly does).
-            let rod = ItemStack::new("minecraft:fishing_rod", 1);
-            let mut hook = game.pl.hook.extract().unwrap();
-            let before = game.lv.entities.dropped.len();
-            for _ in 0..6 {
-                hook.nibble = 1;
-                game.retrieve_hook_extracted(&rod, &mut hook);
-            }
-            game.pl.hook.put_back(hook);
-            let caught: Vec<String> = game.lv.entities.dropped[before..]
-                .iter()
-                .map(|item| item.stack.item.to_string())
-                .collect();
-            assert!(!caught.is_empty());
-            assert!(
-                caught.iter().all(|item| !FISH.contains(&item.as_str())),
-                "{caught:?}"
-            );
-
-            // A hooked bobber is not asked.
-            let asks = medium.lock().unwrap().asks;
-            game.pl.hook.as_mut().unwrap().state = State::Hooked(12345);
-            game.tick_fishing();
-            assert_eq!(medium.lock().unwrap().asks, asks);
-            game.pl.hook.discard();
-
-            // Answered None later, the bobber no longer keeps the old table.
-            cast(game, 100);
-            medium.lock().unwrap().table = None;
-            game.tick_fishing();
-            assert!(game.hook_status().unwrap()["loot_table"].is_null());
-            game.pl.hook.discard();
-
-            // An id that names no table, or is not an identifier, rolls vanilla's table and
-            // warns once for that mod and id; the medium still holds the bobber.
-            for id in ["minecraft:no_such_table", "Not An Id!"] {
-                medium.lock().unwrap().table = Some(Some(id.into()));
-                cast(game, 100);
-                assert_eq!(game.hook_status().unwrap()["state"], "Bobbing", "{id}");
-                assert!(game.hook_status().unwrap()["loot_table"].is_null(), "{id}");
-                let warned = WARNED_TABLES.lock().unwrap();
+                // A medium: the bobber floats at its surface, 60, and the caster is told.
+                medium.lock().unwrap().table = Some(Some(JUNK.into()));
+                let id = cast(game, lp, 100);
+                assert_eq!(game.hook_status(&lp.common).unwrap()["state"], "Bobbing");
+                assert_eq!(lp.common.pl.hook.as_mut().unwrap().nibble, 0);
+                let y = bobber_y(game, lp);
+                assert!((59.0..61.0).contains(&y), "floats at {y}");
+                assert_eq!(game.hook_status(&lp.common).unwrap()["loot_table"], JUNK);
+                let told = medium.lock().unwrap().told;
                 assert_eq!(
-                    warned
-                        .iter()
-                        .filter(|(m, t)| *m == "medium" && t == id)
-                        .count(),
-                    1,
-                    "{id}"
+                    told,
+                    Some((
+                        game.level(lp, "minecraft:overworld").unwrap(),
+                        id,
+                        game.player(lp, 7),
+                        Some(FEET),
+                    ))
                 );
-                drop(warned);
-                game.pl.hook.discard();
-            }
+                assert!(told.unwrap().2.is_some(), "the caster is a player handle");
+
+                // Its catch rolls the junk table, which has no fish (vanilla's mostly does).
+                let rod = ItemStack::new("minecraft:fishing_rod", 1);
+                let mut hook = lp.common.pl.hook.extract().unwrap();
+                let before = lp.common.lv.entities.dropped.len();
+                for _ in 0..6 {
+                    hook.nibble = 1;
+                    game.retrieve_hook_extracted(lp, &rod, &mut hook);
+                }
+                lp.common.pl.hook.put_back(hook);
+                let caught: Vec<String> = lp.common.lv.entities.dropped[before..]
+                    .iter()
+                    .map(|item| item.stack.item.to_string())
+                    .collect();
+                assert!(!caught.is_empty());
+                assert!(
+                    caught.iter().all(|item| !FISH.contains(&item.as_str())),
+                    "{caught:?}"
+                );
+
+                // A hooked bobber is not asked.
+                let asks = medium.lock().unwrap().asks;
+                lp.common.pl.hook.as_mut().unwrap().state = State::Hooked(12345);
+                game.tick_fishing(lp);
+                assert_eq!(medium.lock().unwrap().asks, asks);
+                lp.common.pl.hook.discard();
+
+                // Answered None later, the bobber no longer keeps the old table.
+                cast(game, lp, 100);
+                medium.lock().unwrap().table = None;
+                game.tick_fishing(lp);
+                assert!(game.hook_status(&lp.common).unwrap()["loot_table"].is_null());
+                lp.common.pl.hook.discard();
+
+                // An id that names no table, or is not an identifier, rolls vanilla's table and
+                // warns once for that mod and id; the medium still holds the bobber.
+                for id in ["minecraft:no_such_table", "Not An Id!"] {
+                    medium.lock().unwrap().table = Some(Some(id.into()));
+                    cast(game, lp, 100);
+                    assert_eq!(
+                        game.hook_status(&lp.common).unwrap()["state"],
+                        "Bobbing",
+                        "{id}"
+                    );
+                    assert!(
+                        game.hook_status(&lp.common).unwrap()["loot_table"].is_null(),
+                        "{id}"
+                    );
+                    let warned = WARNED_TABLES.lock().unwrap();
+                    assert_eq!(
+                        warned
+                            .iter()
+                            .filter(|(m, t)| *m == "medium" && t == id)
+                            .count(),
+                        1,
+                        "{id}"
+                    );
+                    drop(warned);
+                    lp.common.pl.hook.discard();
+                }
+            })
         });
     });
 }
@@ -243,16 +266,18 @@ fn the_first_mod_in_order_to_answer_wins() {
     let second = probe(Some(Some("minecraft:gameplay/fishing/fish")));
     mod_platform::testing::with_mods(mods(&[("first", &first), ("second", &second)]), || {
         with_game(|game| {
-            caster(game);
-            let at = Vec3::new(5.5, 59.5, 0.5);
-            let feet = Some(Vec3::new(FEET[0], FEET[1], FEET[2]));
-            let answer = game.hook_medium(1, at, feet, true).unwrap();
-            assert_eq!(answer.mod_id, "first");
-            assert_eq!(answer.answer.loot_table.as_deref(), Some(JUNK));
-            assert_eq!(second.lock().unwrap().asks, 0, "the first answer ends it");
-            first.lock().unwrap().table = None;
-            let answer = game.hook_medium(1, at, feet, true).unwrap();
-            assert_eq!(answer.mod_id, "second");
+            game.with_turn(|game, lp| {
+                caster(game, lp);
+                let at = Vec3::new(5.5, 59.5, 0.5);
+                let feet = Some(Vec3::new(FEET[0], FEET[1], FEET[2]));
+                let answer = game.hook_medium(lp, 1, at, feet, true).unwrap();
+                assert_eq!(answer.mod_id, "first");
+                assert_eq!(answer.answer.loot_table.as_deref(), Some(JUNK));
+                assert_eq!(second.lock().unwrap().asks, 0, "the first answer ends it");
+                first.lock().unwrap().table = None;
+                let answer = game.hook_medium(lp, 1, at, feet, true).unwrap();
+                assert_eq!(answer.mod_id, "second");
+            });
         });
     });
 }
@@ -263,36 +288,39 @@ fn a_client_keeps_only_the_surface_and_draws_the_bobber_floating() {
     let medium = probe(Some(Some(JUNK)));
     mod_platform::testing::with_mods(mods(&[("medium", &medium)]), || {
         with_client_game(|game| {
-            let (client, _server) = sunrise_protocol::connection::Pipe::pair();
-            game.connect_local(client, "Fisher").unwrap();
-            game.client.remote.as_mut().unwrap().logged_in = true;
-            game.lv
-                .world
-                .chunks
-                .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-            let feet = Vec3::new(FEET[0], FEET[1], FEET[2]);
-            let answer = game
-                .hook_medium(1, Vec3::new(5.5, 59.5, 0.5), Some(feet), true)
-                .unwrap();
-            assert_eq!(answer.answer.surface, 60.0);
-            assert_eq!(answer.answer.loot_table, None);
-            assert_eq!(answer.answer.lure_ticks, None);
-            assert!(game.local_player().is_some());
-            assert_eq!(medium.lock().unwrap().told.unwrap().2, game.local_player());
+            game.with_here(|game, lp| {
+                let (client, _server) = sunrise_protocol::connection::Pipe::pair();
+                game.connect_local(lp, client, "Fisher").unwrap();
+                game.client.remote.as_mut().unwrap().logged_in = true;
+                lp.common
+                    .lv
+                    .world
+                    .chunks
+                    .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
+                let feet = Vec3::new(FEET[0], FEET[1], FEET[2]);
+                let answer = game
+                    .hook_medium(lp, 1, Vec3::new(5.5, 59.5, 0.5), Some(feet), true)
+                    .unwrap();
+                assert_eq!(answer.answer.surface, 60.0);
+                assert_eq!(answer.answer.loot_table, None);
+                assert_eq!(answer.answer.lure_ticks, None);
+                assert!(game.local_player().is_some());
+                assert_eq!(medium.lock().unwrap().told.unwrap().2, game.local_player());
 
-            let mut state = (
-                Vec3::new(5.5, 62.0, 0.5),
-                Vec3::ZERO,
-                State::Flying,
-                Default::default(),
-            );
-            let mut random = LegacyRandom::new(7);
-            for tick in 0..100 {
-                state = game.client_hook_step(1, Some(feet), true, state, &mut random);
-                if tick > 60 {
-                    assert!((59.0..61.0).contains(&state.0.y), "client at {}", state.0.y);
+                let mut state = (
+                    Vec3::new(5.5, 62.0, 0.5),
+                    Vec3::ZERO,
+                    State::Flying,
+                    Default::default(),
+                );
+                let mut random = LegacyRandom::new(7);
+                for tick in 0..100 {
+                    state = game.client_hook_step(lp, 1, Some(feet), true, state, &mut random);
+                    if tick > 60 {
+                        assert!((59.0..61.0).contains(&state.0.y), "client at {}", state.0.y);
+                    }
                 }
-            }
+            })
         });
     });
 }

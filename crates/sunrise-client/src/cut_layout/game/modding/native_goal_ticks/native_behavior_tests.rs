@@ -115,20 +115,29 @@ fn wrapped(min: i32, max: i32, behavior: Box<dyn Behavior>) -> mobs::mod_behavio
 /// level random the test owns, all handed to `drive` together.
 fn with_mob_world(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     drive: impl FnOnce(&mut Mob, &MobWorld<'_>, &mut DamageLevel<'_>),
 ) {
     game.options.dedicated = Some(Vec::new());
-    let mut mobs = game.lv.entities.mobs.lift();
+    let mut mobs = lp.common.lv.entities.mobs.lift();
     let snapshot: Vec<_> = mobs
         .iter()
         .map(|m| creatures::seen(m, game.level.player_uuid, game.items()))
         .collect();
-    let mut w = game.mob_world_base(&snapshot);
-    w.goal_host = Some(&*game);
+    let mut w = sunrise_gameplay::game::server_side::ServerAtRef {
+        g: &*game,
+        lp: &*lp,
+    }
+    .mob_world_base(&snapshot);
+    w.goal_host = Some(&sunrise_gameplay::game::server_side::ServerAtRef {
+        g: &*game,
+        lp: &*lp,
+    });
     let mut test_level = sunrise_sim::health::TestLevel::new(0);
     let mut level = test_level.level();
     drive(&mut mobs[0], &w, &mut level);
-    game.lv
+    lp.common
+        .lv
         .entities
         .mobs
         .restore(mobs, RestoreOrder::SurvivorsFirst);
@@ -212,15 +221,17 @@ fn a_start_that_passes_its_checks_draws_once_and_runs() {
     let _test = TEST.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     CALLS.lock().unwrap().clear();
     with_game(|game| {
-        zombie(game, 8, [3.5, 65.0, 3.5]);
-        let mut probe = wrapped(3, 3, Box::new(Probe::still_for(10)));
-        with_mob_world(game, |mob, w, level| {
-            let before = random_of(level);
-            assert!(probe.try_start(mob, w, level.random(), 0));
-            assert_ne!(random_of(level), before, "the duration is one draw");
+        game.with_turn(|game, lp| {
+            zombie(game, lp, 8, [3.5, 65.0, 3.5]);
+            let mut probe = wrapped(3, 3, Box::new(Probe::still_for(10)));
+            with_mob_world(game, lp, |mob, w, level| {
+                let before = random_of(level);
+                assert!(probe.try_start(mob, w, level.random(), 0));
+                assert_ne!(random_of(level), before, "the duration is one draw");
+            });
+            assert!(probe.running());
+            assert_eq!(*CALLS.lock().unwrap(), ["probe/check", "probe/start"]);
         });
-        assert!(probe.running());
-        assert_eq!(*CALLS.lock().unwrap(), ["probe/check", "probe/start"]);
     });
 }
 
@@ -230,30 +241,32 @@ fn a_failed_entry_condition_draws_nothing_and_calls_nothing() {
     let _test = TEST.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     CALLS.lock().unwrap().clear();
     with_game(|game| {
-        zombie(game, 8, [3.5, 65.0, 3.5]);
-        // No species' brain keeps a wired memory yet, so `Present` fails.
-        let mut probe = mobs::mod_behaviors::ModBehavior::new(RegisteredBehavior {
-            mod_id: "test",
-            part: "ZombieBehaviors",
-            activity: Activity::Idle,
-            priority: 5,
-            min: 3,
-            max: 3,
-            entry: &[(BrainMemory::WalkTarget, MemoryStatus::Present)],
-            behavior: Box::new(Probe::still_for(10)),
+        game.with_turn(|game, lp| {
+            zombie(game, lp, 8, [3.5, 65.0, 3.5]);
+            // No species' brain keeps a wired memory yet, so `Present` fails.
+            let mut probe = mobs::mod_behaviors::ModBehavior::new(RegisteredBehavior {
+                mod_id: "test",
+                part: "ZombieBehaviors",
+                activity: Activity::Idle,
+                priority: 5,
+                min: 3,
+                max: 3,
+                entry: &[(BrainMemory::WalkTarget, MemoryStatus::Present)],
+                behavior: Box::new(Probe::still_for(10)),
+            });
+            with_mob_world(game, lp, |mob, w, level| {
+                let before = random_of(level);
+                assert!(!probe.try_start(mob, w, level.random(), 0));
+                assert_eq!(random_of(level), before, "a failed start draws nothing");
+            });
+            assert!(!probe.running());
+            assert!(
+                CALLS
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .is_empty()
+            );
         });
-        with_mob_world(game, |mob, w, level| {
-            let before = random_of(level);
-            assert!(!probe.try_start(mob, w, level.random(), 0));
-            assert_eq!(random_of(level), before, "a failed start draws nothing");
-        });
-        assert!(!probe.running());
-        assert!(
-            CALLS
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .is_empty()
-        );
     });
 }
 
@@ -263,30 +276,32 @@ fn the_duration_ends_it_and_can_still_use_keeps_it() {
     let _test = TEST.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     CALLS.lock().unwrap().clear();
     with_game(|game| {
-        zombie(game, 8, [3.5, 65.0, 3.5]);
-        // A fixed window of 3: `end = 0 + 3`, stopped at the first tick
-        // past it.
-        let mut probe = wrapped(3, 3, Box::new(Probe::still_for(10)));
-        with_mob_world(game, |mob, w, level| {
-            assert!(probe.try_start(mob, w, level.random(), 0));
-            probe.tick_or_stop(mob, w, 1);
-            probe.tick_or_stop(mob, w, 2);
-            probe.tick_or_stop(mob, w, 3);
-            assert!(probe.running(), "timestamp > end is the stop");
-            probe.tick_or_stop(mob, w, 4);
+        game.with_turn(|game, lp| {
+            zombie(game, lp, 8, [3.5, 65.0, 3.5]);
+            // A fixed window of 3: `end = 0 + 3`, stopped at the first tick
+            // past it.
+            let mut probe = wrapped(3, 3, Box::new(Probe::still_for(10)));
+            with_mob_world(game, |mob, w, level| {
+                assert!(probe.try_start(mob, w, level.random(), 0));
+                probe.tick_or_stop(mob, w, 1);
+                probe.tick_or_stop(mob, w, 2);
+                probe.tick_or_stop(mob, w, 3);
+                assert!(probe.running(), "timestamp > end is the stop");
+                probe.tick_or_stop(mob, w, 4);
+            });
+            assert!(!probe.running());
+            assert_eq!(
+                *CALLS.lock().unwrap(),
+                [
+                    "probe/check",
+                    "probe/start",
+                    "probe/tick",
+                    "probe/tick",
+                    "probe/tick",
+                    "probe/stop"
+                ]
+            );
         });
-        assert!(!probe.running());
-        assert_eq!(
-            *CALLS.lock().unwrap(),
-            [
-                "probe/check",
-                "probe/start",
-                "probe/tick",
-                "probe/tick",
-                "probe/tick",
-                "probe/stop"
-            ]
-        );
     });
 }
 
@@ -296,19 +311,21 @@ fn without_can_still_use_it_lives_one_brain_tick() {
     let _test = TEST.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     CALLS.lock().unwrap().clear();
     with_game(|game| {
-        zombie(game, 8, [3.5, 65.0, 3.5]);
-        // `still_for(0)`: `can_still_use` answers false the first time, as
-        // a behavior that does not override it does.
-        let mut probe = wrapped(60, 60, Box::new(Probe::still_for(0)));
-        with_mob_world(game, |mob, w, level| {
-            assert!(probe.try_start(mob, w, level.random(), 0));
-            probe.tick_or_stop(mob, w, 0);
+        game.with_turn(|game, lp| {
+            zombie(game, lp, 8, [3.5, 65.0, 3.5]);
+            // `still_for(0)`: `can_still_use` answers false the first time, as
+            // a behavior that does not override it does.
+            let mut probe = wrapped(60, 60, Box::new(Probe::still_for(0)));
+            with_mob_world(game, |mob, w, level| {
+                assert!(probe.try_start(mob, w, level.random(), 0));
+                probe.tick_or_stop(mob, w, 0);
+            });
+            assert!(!probe.running());
+            assert_eq!(
+                *CALLS.lock().unwrap(),
+                ["probe/check", "probe/start", "probe/stop"]
+            );
         });
-        assert!(!probe.running());
-        assert_eq!(
-            *CALLS.lock().unwrap(),
-            ["probe/check", "probe/start", "probe/stop"]
-        );
     });
 }
 
@@ -318,19 +335,21 @@ fn a_panic_is_contained_and_the_behavior_is_done() {
     let _test = TEST.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     CALLS.lock().unwrap().clear();
     with_game(|game| {
-        zombie(game, 8, [3.5, 65.0, 3.5]);
-        let mut panicking = Probe::still_for(10);
-        panicking.panic_in_start = true;
-        let mut probe = wrapped(3, 3, Box::new(panicking));
-        with_mob_world(game, |mob, w, level| {
-            // The start itself panics; the runner contains it, so the call
-            // returns (as a failed start) instead of unwinding.
-            assert!(!probe.try_start(mob, w, level.random(), 0));
-            assert!(!probe.running());
-            // The behavior is gone: no further call reaches it.
-            assert!(!probe.try_start(mob, w, level.random(), 1));
+        game.with_turn(|game, lp| {
+            zombie(game, lp, 8, [3.5, 65.0, 3.5]);
+            let mut panicking = Probe::still_for(10);
+            panicking.panic_in_start = true;
+            let mut probe = wrapped(3, 3, Box::new(panicking));
+            with_mob_world(game, |mob, w, level| {
+                // The start itself panics; the runner contains it, so the call
+                // returns (as a failed start) instead of unwinding.
+                assert!(!probe.try_start(mob, w, level.random(), 0));
+                assert!(!probe.running());
+                // The behavior is gone: no further call reaches it.
+                assert!(!probe.try_start(mob, w, level.random(), 1));
+            });
+            assert_eq!(*CALLS.lock().unwrap(), ["probe/check", "probe/start"]);
         });
-        assert_eq!(*CALLS.lock().unwrap(), ["probe/check", "probe/start"]);
     });
 }
 
@@ -341,14 +360,16 @@ fn a_type_with_no_brain_is_refused_at_construction() {
     REFUSALS.lock().unwrap().clear();
     install_game_mods();
     with_game(|game| {
-        zombie(game, 8, [3.5, 65.0, 3.5]);
-        assert_eq!(
-            *REFUSALS
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner()),
-            [mod_api::BehaviorRefusal::NoBrain],
-            "the part learned at construction that a zombie has no brain"
-        );
+        game.with_turn(|game, lp| {
+            zombie(game, lp, 8, [3.5, 65.0, 3.5]);
+            assert_eq!(
+                *REFUSALS
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner()),
+                [mod_api::BehaviorRefusal::NoBrain],
+                "the part learned at construction that a zombie has no brain"
+            );
+        });
     });
 }
 
@@ -388,7 +409,12 @@ fn with_game_states(
 }
 
 /// A villager in the game's list, as `Mob::new` builds it, with staged mod parts flushed.
-fn villager(game: &mut sunrise_gameplay::game::ServerGame<'_>, id: u32, at: [f64; 3]) {
+fn villager(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    id: u32,
+    at: [f64; 3],
+) {
     use sunrise_core::geometry::Vec3;
     let kind = game
         .res
@@ -398,9 +424,9 @@ fn villager(game: &mut sunrise_gameplay::game::ServerGame<'_>, id: u32, at: [f64
         .clone();
     let mut m = Mob::new(id, kind, Vec3::new(at[0], at[1], at[2]), 0.0);
     m.ground.on_ground = true;
-    game.lv.entities.mobs.push(m);
-    let join = game.lv.entities.mobs.last().unwrap().core.join;
-    game.flush_resident_mob_parts(id, join);
+    lp.common.lv.entities.mobs.push(m);
+    let join = lp.common.lv.entities.mobs.last().unwrap().core.join;
+    game.flush_resident_mob_parts(lp, id, join);
 }
 
 /// One pass over the villager's own brain tick as `server_ai_step` reaches
@@ -409,6 +435,7 @@ fn villager(game: &mut sunrise_gameplay::game::ServerGame<'_>, id: u32, at: [f64
 /// run of ticks draws one stream.
 fn with_villager_tick(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     id: u32,
     game_time: i64,
     day_time: i64,
@@ -416,41 +443,58 @@ fn with_villager_tick(
     f: impl FnOnce(&mut Mob, &MobWorld<'_>, &mut DamageLevel<'_>, &mut Vec<mobs::MobEvent>),
 ) {
     game.options.dedicated = Some(Vec::new());
-    game.lv.world.game_time = game_time;
-    game.lv.world.day_time = day_time;
-    let mut mobs = game.lv.entities.mobs.lift();
+    lp.common.lv.world.game_time = game_time;
+    lp.common.lv.world.day_time = day_time;
+    let mut mobs = lp.common.lv.entities.mobs.lift();
     let snapshot: Vec<_> = mobs
         .iter()
         .map(|m| creatures::seen(m, game.level.player_uuid, game.items()))
         .collect();
-    let mut w = game.mob_world_base(&snapshot);
-    w.goal_host = Some(&*game);
+    let mut w = sunrise_gameplay::game::server_side::ServerAtRef {
+        g: &*game,
+        lp: &*lp,
+    }
+    .mob_world_base(&snapshot);
+    w.goal_host = Some(&sunrise_gameplay::game::server_side::ServerAtRef {
+        g: &*game,
+        lp: &*lp,
+    });
     let mut events = Vec::new();
     let index = mobs.iter().position(|m| m.core.id == id).unwrap();
     f(&mut mobs[index], &w, level, &mut events);
     let join = mobs[index].core.join;
-    game.lv
+    lp.common
+        .lv
         .entities
         .mobs
         .restore(mobs, RestoreOrder::SurvivorsFirst);
-    game.flush_resident_mob_parts(id, join);
+    game.flush_resident_mob_parts(lp, id, join);
 }
 
 /// `villager_brain::tick` once at this time, on the caller's level random.
 fn villager_tick(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     id: u32,
     game_time: i64,
     day_time: i64,
     level: &mut DamageLevel<'_>,
 ) {
-    if let Some(m) = game.lv.entities.mobs.iter_mut().find(|m| m.core.id == id) {
+    if let Some(m) = lp
+        .common
+        .lv
+        .entities
+        .mobs
+        .iter_mut()
+        .find(|m| m.core.id == id)
+    {
         mobs::villager_brain::ensure_brain(m, game_time, day_time);
         let join = m.core.join;
-        game.flush_resident_mob_parts(id, join);
+        game.flush_resident_mob_parts(lp, id, join);
     }
     with_villager_tick(
         game,
+        lp,
         id,
         game_time,
         day_time,
@@ -465,13 +509,15 @@ fn villager_tick(
 /// zero-cost test compares.
 fn random_states(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     id: u32,
     level: &mut DamageLevel<'_>,
 ) -> ((u64, Option<f64>), (u64, Option<f64>)) {
-    let mobs = game.lv.entities.mobs.lift();
+    let mobs = lp.common.lv.entities.mobs.lift();
     let mob = mobs.iter().find(|m| m.core.id == id).unwrap();
     let mob_state = (&mob.random).into();
-    game.lv
+    lp.common
+        .lv
         .entities
         .mobs
         .restore(mobs, RestoreOrder::SurvivorsFirst);
@@ -493,34 +539,37 @@ fn behaviors_join_after_vanilla_of_their_priority_and_activity() {
     }));
     install_game_mods();
     with_game(|game| {
-        villager(game, 8, [3.5, 65.0, 3.5]);
-        let mut test_level = sunrise_sim::health::TestLevel::new(0);
-        let mut level = test_level.level();
-        villager_tick(game, 8, 100, 3000, &mut level);
-        let keys = mobs::villager_brain::entry_keys(
-            game.lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == 8)
-                .unwrap(),
-        )
-        .unwrap();
-        let mods: Vec<_> = keys.iter().enumerate().filter(|(_, k)| k.2).collect();
-        assert_eq!(mods.len(), 2, "both behaviors joined");
-        for (i, key) in &mods {
-            let before = keys
-                .iter()
-                .take(*i)
-                .filter(|k| !k.2 && k.0 == key.0 && k.1 == key.1)
-                .count();
-            assert!(before > 0, "vanilla ({:?}, {:?}) comes first", key.0, key.1);
-            let after_vanilla = keys
-                .iter()
-                .skip(i + 1)
-                .any(|k| !k.2 && k.0 == key.0 && k.1 == key.1);
-            assert!(!after_vanilla, "no vanilla of the pair follows the mod's");
-        }
+        game.with_turn(|game, lp| {
+            villager(game, lp, 8, [3.5, 65.0, 3.5]);
+            let mut test_level = sunrise_sim::health::TestLevel::new(0);
+            let mut level = test_level.level();
+            villager_tick(game, lp, 8, 100, 3000, &mut level);
+            let keys = mobs::villager_brain::entry_keys(
+                lp.common
+                    .lv
+                    .entities
+                    .mobs
+                    .iter()
+                    .find(|m| m.core.id == 8)
+                    .unwrap(),
+            )
+            .unwrap();
+            let mods: Vec<_> = keys.iter().enumerate().filter(|(_, k)| k.2).collect();
+            assert_eq!(mods.len(), 2, "both behaviors joined");
+            for (i, key) in &mods {
+                let before = keys
+                    .iter()
+                    .take(*i)
+                    .filter(|k| !k.2 && k.0 == key.0 && k.1 == key.1)
+                    .count();
+                assert!(before > 0, "vanilla ({:?}, {:?}) comes first", key.0, key.1);
+                let after_vanilla = keys
+                    .iter()
+                    .skip(i + 1)
+                    .any(|k| !k.2 && k.0 == key.0 && k.1 == key.1);
+                assert!(!after_vanilla, "no vanilla of the pair follows the mod's");
+            }
+        })
     });
 }
 
@@ -536,25 +585,27 @@ fn a_behavior_writes_the_walk_target_and_the_refusals_hold() {
     }));
     install_game_mods();
     with_game(|game| {
-        villager(game, 8, [3.5, 65.0, 3.5]);
-        zombie(game, 9, [5.5, 65.0, 5.5]);
-        let mut test_level = sunrise_sim::health::TestLevel::new(0);
-        let mut level = test_level.level();
-        // Idle at day 3000 (no job site): the behavior starts.
-        villager_tick(game, 8, 100, 3000, &mut level);
-        let reads = READS
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clone();
-        assert_eq!(
-            reads[0], "Some(BrainWalkTarget { at: [7.5, 64.5, 9.5], speed: 0.5, close: 1 })",
-            "the walk target reads back at the block's centre"
-        );
-        assert_eq!(reads[1], "None", "no look target is set");
-        assert_eq!(
-            reads[2], "false",
-            "the villager brain keeps no attack target"
-        );
+        game.with_turn(|game, lp| {
+            villager(game, lp, 8, [3.5, 65.0, 3.5]);
+            zombie(game, lp, 9, [5.5, 65.0, 5.5]);
+            let mut test_level = sunrise_sim::health::TestLevel::new(0);
+            let mut level = test_level.level();
+            // Idle at day 3000 (no job site): the behavior starts.
+            villager_tick(game, lp, 8, 100, 3000, &mut level);
+            let reads = READS
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clone();
+            assert_eq!(
+                reads[0], "Some(BrainWalkTarget { at: [7.5, 64.5, 9.5], speed: 0.5, close: 1 })",
+                "the walk target reads back at the block's centre"
+            );
+            assert_eq!(reads[1], "None", "no look target is set");
+            assert_eq!(
+                reads[2], "false",
+                "the villager brain keeps no attack target"
+            );
+        });
     });
 }
 
@@ -580,28 +631,30 @@ fn only_an_active_activity_starts_but_core_always_does() {
     }));
     install_game_mods();
     with_game(|game| {
-        villager(game, 8, [3.5, 65.0, 3.5]);
-        let mut test_level = sunrise_sim::health::TestLevel::new(0);
-        let mut level = test_level.level();
-        for i in 0..10 {
-            villager_tick(game, 8, 100 + i, 3000, &mut level);
-        }
-        let calls = CALLS
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clone();
-        assert!(
-            calls.iter().all(|c| !c.starts_with("hide/")),
-            "a hidden activity never starts: {calls:?}"
-        );
-        assert!(
-            calls.iter().any(|c| c.starts_with("idle/")),
-            "the active activity starts: {calls:?}"
-        );
-        assert!(
-            calls.iter().any(|c| c.starts_with("core/")),
-            "core always starts: {calls:?}"
-        );
+        game.with_turn(|game, lp| {
+            villager(game, lp, 8, [3.5, 65.0, 3.5]);
+            let mut test_level = sunrise_sim::health::TestLevel::new(0);
+            let mut level = test_level.level();
+            for i in 0..10 {
+                villager_tick(game, lp, 8, 100 + i, 3000, &mut level);
+            }
+            let calls = CALLS
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clone();
+            assert!(
+                calls.iter().all(|c| !c.starts_with("hide/")),
+                "a hidden activity never starts: {calls:?}"
+            );
+            assert!(
+                calls.iter().any(|c| c.starts_with("idle/")),
+                "the active activity starts: {calls:?}"
+            );
+            assert!(
+                calls.iter().any(|c| c.starts_with("core/")),
+                "core always starts: {calls:?}"
+            );
+        });
     });
 }
 
@@ -617,36 +670,38 @@ fn a_running_behavior_keeps_ticking_across_the_activity_change() {
     }));
     install_game_mods();
     with_game(|game| {
-        villager(game, 8, [3.5, 65.0, 3.5]);
-        let mut test_level = sunrise_sim::health::TestLevel::new(0);
-        let mut level = test_level.level();
-        // Day: Idle starts the behavior. Night (day 13000): Rest takes the
-        // activity, and the running behavior keeps ticking anyway, as
-        // vanilla's `tickEachRunningBehavior` ignores activities.
-        for i in 0..5 {
-            villager_tick(game, 8, 100 + i, 3000, &mut level);
-        }
-        let starts = CALLS
-            .lock()
-            .unwrap()
-            .iter()
-            .filter(|c| *c == "one/start")
-            .count();
-        assert_eq!(starts, 1, "it started once");
-        for i in 0..5 {
-            villager_tick(game, 8, 110 + i, 13000, &mut level);
-        }
-        let calls = CALLS
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clone();
-        let ticks_after = calls.iter().filter(|c| *c == "one/tick").count();
-        assert!(ticks_after >= 5, "still ticking at night: {calls:?}");
-        assert_eq!(
-            calls.iter().filter(|c| *c == "one/start").count(),
-            1,
-            "no restart: {calls:?}"
-        );
+        game.with_turn(|game, lp| {
+            villager(game, lp, 8, [3.5, 65.0, 3.5]);
+            let mut test_level = sunrise_sim::health::TestLevel::new(0);
+            let mut level = test_level.level();
+            // Day: Idle starts the behavior. Night (day 13000): Rest takes the
+            // activity, and the running behavior keeps ticking anyway, as
+            // vanilla's `tickEachRunningBehavior` ignores activities.
+            for i in 0..5 {
+                villager_tick(game, lp, 8, 100 + i, 3000, &mut level);
+            }
+            let starts = CALLS
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|c| *c == "one/start")
+                .count();
+            assert_eq!(starts, 1, "it started once");
+            for i in 0..5 {
+                villager_tick(game, lp, 8, 110 + i, 13000, &mut level);
+            }
+            let calls = CALLS
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clone();
+            let ticks_after = calls.iter().filter(|c| *c == "one/tick").count();
+            assert!(ticks_after >= 5, "still ticking at night: {calls:?}");
+            assert_eq!(
+                calls.iter().filter(|c| *c == "one/start").count(),
+                1,
+                "no restart: {calls:?}"
+            );
+        });
     });
 }
 
@@ -662,48 +717,50 @@ fn refresh_stops_a_running_behavior_and_the_rebuild_is_fresh() {
     }));
     install_game_mods();
     with_game(|game| {
-        villager(game, 8, [3.5, 65.0, 3.5]);
-        let mut test_level = sunrise_sim::health::TestLevel::new(0);
-        let mut level = test_level.level();
-        villager_tick(game, 8, 100, 3000, &mut level);
-        assert_eq!(
-            CALLS
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .clone(),
-            ["one/check", "one/start", "one/tick"],
-            "it runs, ticked in the same brain tick that started it"
-        );
-        // `Villager.refreshBrain`: stopAll, then the brain rebuilt from its
-        // memories — the behaviors re-registered fresh.
-        with_villager_tick(game, 8, 101, 3000, &mut level, |m, w, level, events| {
-            mobs::villager_brain::age_boundary_reached(m, w, level, events);
+        game.with_turn(|game, lp| {
+            villager(game, lp, 8, [3.5, 65.0, 3.5]);
+            let mut test_level = sunrise_sim::health::TestLevel::new(0);
+            let mut level = test_level.level();
+            villager_tick(game, lp, 8, 100, 3000, &mut level);
+            assert_eq!(
+                CALLS
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .clone(),
+                ["one/check", "one/start", "one/tick"],
+                "it runs, ticked in the same brain tick that started it"
+            );
+            // `Villager.refreshBrain`: stopAll, then the brain rebuilt from its
+            // memories — the behaviors re-registered fresh.
+            with_villager_tick(game, lp, 8, 101, 3000, &mut level, |m, w, level, events| {
+                mobs::villager_brain::age_boundary_reached(m, w, level, events);
+            });
+            assert_eq!(
+                CALLS
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .clone(),
+                ["one/check", "one/start", "one/tick", "one/stop"],
+                "refreshBrain stopped it"
+            );
+            villager_tick(game, lp, 8, 102, 3000, &mut level);
+            assert_eq!(
+                CALLS
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .clone(),
+                [
+                    "one/check",
+                    "one/start",
+                    "one/tick",
+                    "one/stop",
+                    "one/check",
+                    "one/start",
+                    "one/tick"
+                ],
+                "the rebuilt brain runs a fresh one"
+            );
         });
-        assert_eq!(
-            CALLS
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .clone(),
-            ["one/check", "one/start", "one/tick", "one/stop"],
-            "refreshBrain stopped it"
-        );
-        villager_tick(game, 8, 102, 3000, &mut level);
-        assert_eq!(
-            CALLS
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .clone(),
-            [
-                "one/check",
-                "one/start",
-                "one/tick",
-                "one/stop",
-                "one/check",
-                "one/start",
-                "one/tick"
-            ],
-            "the rebuilt brain runs a fresh one"
-        );
     });
 }
 
@@ -715,15 +772,16 @@ fn a_villager_without_mod_behaviors_draws_what_a_parts_free_one_does() {
     // times, one level random of the test's own.
     fn fifty_ticks(
         game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     ) -> ((u64, Option<f64>), (u64, Option<f64>)) {
-        villager(game, 8, [3.5, 65.0, 3.5]);
+        villager(game, lp, 8, [3.5, 65.0, 3.5]);
         let mut test_level = sunrise_sim::health::TestLevel::new(0);
         let mut level = test_level.level();
         for i in 0..50 {
-            villager_tick(game, 8, 100 + i, 3000, &mut level);
+            villager_tick(game, lp, 8, 100 + i, 3000, &mut level);
         }
-        let states = random_states(game, 8, &mut level);
-        game.lv.entities.mobs.clear();
+        let states = random_states(game, lp, 8, &mut level);
+        lp.common.lv.entities.mobs.clear();
         states
     }
     // Phase A: no parts at all (each game resolves whatever is installed as
@@ -750,31 +808,46 @@ fn a_villager_without_mod_behaviors_draws_what_a_parts_free_one_does() {
 // ---- The animal brain (the second wiring) --------------------------------
 
 /// A mob of `kind` in the game's list, as `Mob::new` builds it, with staged mod parts flushed.
-fn mob_of(game: &mut sunrise_gameplay::game::ServerGame<'_>, kind: &str, id: u32, at: [f64; 3]) {
+fn mob_of(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    kind: &str,
+    id: u32,
+    at: [f64; 3],
+) {
     use sunrise_core::geometry::Vec3;
     let kind = game.res.mob_types().get(kind).unwrap().clone();
     let mut m = Mob::new(id, kind, Vec3::new(at[0], at[1], at[2]), 0.0);
     m.ground.on_ground = true;
-    game.lv.entities.mobs.push(m);
-    let join = game.lv.entities.mobs.last().unwrap().core.join;
-    game.flush_resident_mob_parts(id, join);
+    lp.common.lv.entities.mobs.push(m);
+    let join = lp.common.lv.entities.mobs.last().unwrap().core.join;
+    game.flush_resident_mob_parts(lp, id, join);
 }
 
 /// `animal_brain::tick` once at this time, on the caller's level random.
 fn animal_tick(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     id: u32,
     game_time: i64,
     day_time: i64,
     level: &mut DamageLevel<'_>,
 ) {
-    if let Some(m) = game.lv.entities.mobs.iter_mut().find(|m| m.core.id == id) {
+    if let Some(m) = lp
+        .common
+        .lv
+        .entities
+        .mobs
+        .iter_mut()
+        .find(|m| m.core.id == id)
+    {
         mobs::animal_brain::ensure_brain(m);
         let join = m.core.join;
-        game.flush_resident_mob_parts(id, join);
+        game.flush_resident_mob_parts(lp, id, join);
     }
     with_villager_tick(
         game,
+        lp,
         id,
         game_time,
         day_time,
@@ -796,23 +869,25 @@ fn a_sniffer_behavior_sets_a_walk_target() {
     }));
     install_game_mods();
     with_game(|game| {
-        mob_of(game, "minecraft:sniffer", 8, [3.5, 65.0, 3.5]);
-        zombie(game, 9, [5.5, 65.0, 5.5]);
-        let mut test_level = sunrise_sim::health::TestLevel::new(0);
-        let mut level = test_level.level();
-        animal_tick(game, 8, 100, 3000, &mut level);
-        let reads = READS
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clone();
-        assert_eq!(
-            reads[0], "Some(BrainWalkTarget { at: [7.5, 64.5, 9.5], speed: 0.5, close: 1 })",
-            "the sniffer's walk target reads back at the block's centre"
-        );
-        assert_eq!(
-            reads[2], "false",
-            "the sniffer brain keeps no attack target, so the write refuses"
-        );
+        game.with_turn(|game, lp| {
+            mob_of(game, lp, "minecraft:sniffer", 8, [3.5, 65.0, 3.5]);
+            zombie(game, lp, 9, [5.5, 65.0, 5.5]);
+            let mut test_level = sunrise_sim::health::TestLevel::new(0);
+            let mut level = test_level.level();
+            animal_tick(game, lp, 8, 100, 3000, &mut level);
+            let reads = READS
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clone();
+            assert_eq!(
+                reads[0], "Some(BrainWalkTarget { at: [7.5, 64.5, 9.5], speed: 0.5, close: 1 })",
+                "the sniffer's walk target reads back at the block's centre"
+            );
+            assert_eq!(
+                reads[2], "false",
+                "the sniffer brain keeps no attack target, so the write refuses"
+            );
+        });
     });
 }
 
@@ -835,63 +910,69 @@ fn animal_behaviors_join_after_vanilla_of_their_priority() {
     let bare = {
         let mut bare = None;
         with_game(|game| {
-            mob_of(game, "minecraft:sniffer", 8, [3.5, 65.0, 3.5]);
-            let mut test_level = sunrise_sim::health::TestLevel::new(0);
-            let mut level = test_level.level();
-            animal_tick(game, 8, 100, 3000, &mut level);
-            bare = Some(
-                mobs::animal_brain::entry_keys(
-                    game.lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .find(|m| m.core.id == 8)
-                        .unwrap(),
-                )
-                .unwrap(),
-            );
+            game.with_turn(|game, lp| {
+                mob_of(game, lp, "minecraft:sniffer", 8, [3.5, 65.0, 3.5]);
+                let mut test_level = sunrise_sim::health::TestLevel::new(0);
+                let mut level = test_level.level();
+                animal_tick(game, lp, 8, 100, 3000, &mut level);
+                bare = Some(
+                    mobs::animal_brain::entry_keys(
+                        lp.common
+                            .lv
+                            .entities
+                            .mobs
+                            .iter()
+                            .find(|m| m.core.id == 8)
+                            .unwrap(),
+                    )
+                    .unwrap(),
+                );
+            });
         });
         bare.unwrap()
     };
     install_game_mods();
     with_game(|game| {
-        mob_of(game, "minecraft:sniffer", 8, [3.5, 65.0, 3.5]);
-        let mut test_level = sunrise_sim::health::TestLevel::new(0);
-        let mut level = test_level.level();
-        animal_tick(game, 8, 100, 3000, &mut level);
-        let joined = mobs::animal_brain::entry_keys(
-            game.lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == 8)
-                .unwrap(),
-        )
-        .unwrap();
-        let vanilla: Vec<_> = joined.iter().filter(|k| !k.2).cloned().collect();
-        assert_eq!(vanilla, bare, "vanilla's order stands");
-        let core_mod = joined
-            .iter()
-            .position(|k| k.2 && k.0 == 0 && k.1 == mobs::animal_brain::Act::Core)
+        game.with_turn(|game, lp| {
+            mob_of(game, lp, "minecraft:sniffer", 8, [3.5, 65.0, 3.5]);
+            let mut test_level = sunrise_sim::health::TestLevel::new(0);
+            let mut level = test_level.level();
+            animal_tick(game, lp, 8, 100, 3000, &mut level);
+            let joined = mobs::animal_brain::entry_keys(
+                lp.common
+                    .lv
+                    .entities
+                    .mobs
+                    .iter()
+                    .find(|m| m.core.id == 8)
+                    .unwrap(),
+            )
             .unwrap();
-        let idle_vanilla = joined
-            .iter()
-            .position(|k| !k.2 && k.0 == 0 && k.1 == mobs::animal_brain::Act::Idle)
-            .unwrap();
-        assert!(core_mod < idle_vanilla, "Core's whole bucket precedes Idle");
-        for (i, key) in joined.iter().enumerate().filter(|(_, k)| k.2) {
-            let before = joined
+            let vanilla: Vec<_> = joined.iter().filter(|k| !k.2).cloned().collect();
+            assert_eq!(vanilla, bare, "vanilla's order stands");
+            let core_mod = joined
                 .iter()
-                .take(i)
-                .filter(|k| !k.2 && k.0 == key.0 && k.1 == key.1)
-                .count();
-            assert!(before > 0, "vanilla ({key:?}) comes first");
-            let after_vanilla = joined
+                .position(|k| k.2 && k.0 == 0 && k.1 == mobs::animal_brain::Act::Core)
+                .unwrap();
+            let idle_vanilla = joined
                 .iter()
-                .skip(i + 1)
-                .any(|k| !k.2 && k.0 == key.0 && k.1 == key.1);
-            assert!(!after_vanilla, "no vanilla of the pair follows the mod's");
-        }
+                .position(|k| !k.2 && k.0 == 0 && k.1 == mobs::animal_brain::Act::Idle)
+                .unwrap();
+            assert!(core_mod < idle_vanilla, "Core's whole bucket precedes Idle");
+            for (i, key) in joined.iter().enumerate().filter(|(_, k)| k.2) {
+                let before = joined
+                    .iter()
+                    .take(i)
+                    .filter(|k| !k.2 && k.0 == key.0 && k.1 == key.1)
+                    .count();
+                assert!(before > 0, "vanilla ({key:?}) comes first");
+                let after_vanilla = joined
+                    .iter()
+                    .skip(i + 1)
+                    .any(|k| !k.2 && k.0 == key.0 && k.1 == key.1);
+                assert!(!after_vanilla, "no vanilla of the pair follows the mod's");
+            }
+        })
     });
 }
 
@@ -909,48 +990,59 @@ fn grown_up_stops_a_running_ghastling_behavior() {
         }));
     install_game_mods();
     with_game(|game| {
-        mob_of(game, "minecraft:happy_ghast", 8, [3.5, 70.0, 3.5]);
-        {
-            let mut mobs = game.lv.entities.mobs.lift();
-            mobs::finalize::set_baby(&mut mobs[0], true);
-            game.lv
-                .entities
-                .mobs
-                .restore(mobs, RestoreOrder::SurvivorsFirst);
-        }
-        let mut test_level = sunrise_sim::health::TestLevel::new(0);
-        let mut level = test_level.level();
-        animal_tick(game, 8, 100, 3000, &mut level);
-        assert_eq!(
-            CALLS
+        game.with_turn(|game, lp| {
+            mob_of(game, lp, "minecraft:happy_ghast", 8, [3.5, 70.0, 3.5]);
+            {
+                let mut mobs = lp.common.lv.entities.mobs.lift();
+                mobs::finalize::set_baby(&mut mobs[0], true);
+                lp.common
+                    .lv
+                    .entities
+                    .mobs
+                    .restore(mobs, RestoreOrder::SurvivorsFirst);
+            }
+            let mut test_level = sunrise_sim::health::TestLevel::new(0);
+            let mut level = test_level.level();
+            animal_tick(game, lp, 8, 100, 3000, &mut level);
+            assert_eq!(
+                CALLS
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .clone(),
+                ["one/check", "one/start", "one/tick"],
+                "the ghastling's behavior runs"
+            );
+            // `HappyGhast.adultGhastSetup`: `Brain.stopAll` reaches the running
+            // behavior's stop, then nothing more reaches it.
+            with_villager_tick(
+                game,
+                lp,
+                8,
+                101,
+                3000,
+                &mut level,
+                |m, w, _level, _events| {
+                    mobs::animal_brain::grown_up(m, w);
+                },
+            );
+            let calls = CALLS
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .clone(),
-            ["one/check", "one/start", "one/tick"],
-            "the ghastling's behavior runs"
-        );
-        // `HappyGhast.adultGhastSetup`: `Brain.stopAll` reaches the running
-        // behavior's stop, then nothing more reaches it.
-        with_villager_tick(game, 8, 101, 3000, &mut level, |m, w, _level, _events| {
-            mobs::animal_brain::grown_up(m, w);
+                .clone();
+            assert_eq!(
+                calls,
+                ["one/check", "one/start", "one/tick", "one/stop"],
+                "the stop callback ran once"
+            );
+            for i in 0..5 {
+                animal_tick(game, lp, 8, 102 + i, 3000, &mut level);
+            }
+            let calls = CALLS
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clone();
+            assert_eq!(calls.len(), 4, "not one call after the stop: {calls:?}");
         });
-        let calls = CALLS
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clone();
-        assert_eq!(
-            calls,
-            ["one/check", "one/start", "one/tick", "one/stop"],
-            "the stop callback ran once"
-        );
-        for i in 0..5 {
-            animal_tick(game, 8, 102 + i, 3000, &mut level);
-        }
-        let calls = CALLS
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clone();
-        assert_eq!(calls.len(), 4, "not one call after the stop: {calls:?}");
     });
 }
 
@@ -959,18 +1051,27 @@ fn grown_up_stops_a_running_ghastling_behavior() {
 /// `monster_brain::tick` once at this time, on the caller's level random.
 fn monster_tick(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     id: u32,
     game_time: i64,
     day_time: i64,
     level: &mut DamageLevel<'_>,
 ) {
-    if let Some(m) = game.lv.entities.mobs.iter_mut().find(|m| m.core.id == id) {
+    if let Some(m) = lp
+        .common
+        .lv
+        .entities
+        .mobs
+        .iter_mut()
+        .find(|m| m.core.id == id)
+    {
         mobs::monster_brain::ensure_brain(m);
         let join = m.core.join;
-        game.flush_resident_mob_parts(id, join);
+        game.flush_resident_mob_parts(lp, id, join);
     }
     with_villager_tick(
         game,
+        lp,
         id,
         game_time,
         day_time,
@@ -984,17 +1085,19 @@ fn monster_tick(
 /// `warden_brain::tick` once at this time, on the caller's level random.
 fn warden_tick(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     id: u32,
     game_time: i64,
     day_time: i64,
     level: &mut DamageLevel<'_>,
 ) {
-    if let Some(m) = game.lv.entities.mobs.iter().find(|m| m.core.id == id) {
+    if let Some(m) = lp.common.lv.entities.mobs.iter().find(|m| m.core.id == id) {
         let join = m.core.join;
-        game.flush_resident_mob_parts(id, join);
+        game.flush_resident_mob_parts(lp, id, join);
     }
     with_villager_tick(
         game,
+        lp,
         id,
         game_time,
         day_time,
@@ -1016,24 +1119,26 @@ fn a_breeze_behavior_starts_in_fight_and_writes_its_target() {
     }));
     install_game_mods();
     with_game(|game| {
-        mob_of(game, "minecraft:breeze", 8, [3.5, 65.0, 3.5]);
-        zombie(game, 9, [5.5, 65.0, 5.5]);
-        let mut test_level = sunrise_sim::health::TestLevel::new(0);
-        let mut level = test_level.level();
-        // A breeze's default activity is FIGHT.
-        monster_tick(game, 8, 100, 3000, &mut level);
-        let reads = READS
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clone();
-        assert_eq!(
-            reads[0], "Some(BrainWalkTarget { at: [7.5, 64.5, 9.5], speed: 0.5, close: 1 })",
-            "the breeze's walk target reads back"
-        );
-        assert_eq!(
-            reads[2], "true",
-            "the breeze brain keeps an attack target, so the write goes through"
-        );
+        game.with_turn(|game, lp| {
+            mob_of(game, lp, "minecraft:breeze", 8, [3.5, 65.0, 3.5]);
+            zombie(game, lp, 9, [5.5, 65.0, 5.5]);
+            let mut test_level = sunrise_sim::health::TestLevel::new(0);
+            let mut level = test_level.level();
+            // A breeze's default activity is FIGHT.
+            monster_tick(game, lp, 8, 100, 3000, &mut level);
+            let reads = READS
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clone();
+            assert_eq!(
+                reads[0], "Some(BrainWalkTarget { at: [7.5, 64.5, 9.5], speed: 0.5, close: 1 })",
+                "the breeze's walk target reads back"
+            );
+            assert_eq!(
+                reads[2], "true",
+                "the breeze brain keeps an attack target, so the write goes through"
+            );
+        });
     });
 }
 
@@ -1050,69 +1155,77 @@ fn warden_behaviors_join_after_vanilla_of_their_priority() {
     let bare = {
         let mut bare = None;
         with_game(|game| {
-            mob_of(game, "minecraft:warden", 8, [3.5, 65.0, 3.5]);
-            {
-                let mut mobs = game.lv.entities.mobs.lift();
-                mobs::warden::register(&mut mobs[0]);
-                game.lv
-                    .entities
-                    .mobs
-                    .restore(mobs, RestoreOrder::SurvivorsFirst);
-            }
-            let mut test_level = sunrise_sim::health::TestLevel::new(0);
-            let mut level = test_level.level();
-            warden_tick(game, 8, 100, 3000, &mut level);
-            bare = Some(
-                mobs::warden_brain::entry_keys(
-                    game.lv
+            game.with_turn(|game, lp| {
+                mob_of(game, lp, "minecraft:warden", 8, [3.5, 65.0, 3.5]);
+                {
+                    let mut mobs = lp.common.lv.entities.mobs.lift();
+                    mobs::warden::register(&mut mobs[0]);
+                    lp.common
+                        .lv
                         .entities
                         .mobs
-                        .iter()
-                        .find(|m| m.core.id == 8)
-                        .unwrap(),
-                )
-                .unwrap(),
-            );
+                        .restore(mobs, RestoreOrder::SurvivorsFirst);
+                }
+                let mut test_level = sunrise_sim::health::TestLevel::new(0);
+                let mut level = test_level.level();
+                warden_tick(game, lp, 8, 100, 3000, &mut level);
+                bare = Some(
+                    mobs::warden_brain::entry_keys(
+                        lp.common
+                            .lv
+                            .entities
+                            .mobs
+                            .iter()
+                            .find(|m| m.core.id == 8)
+                            .unwrap(),
+                    )
+                    .unwrap(),
+                );
+            });
         });
         bare.unwrap()
     };
     // The joined one (the mods install between the games).
     install_game_mods();
     with_game(|game| {
-        mob_of(game, "minecraft:warden", 8, [3.5, 65.0, 3.5]);
-        {
-            let mut mobs = game.lv.entities.mobs.lift();
-            mobs::warden::register(&mut mobs[0]);
-            game.lv
-                .entities
-                .mobs
-                .restore(mobs, RestoreOrder::SurvivorsFirst);
-        }
-        let mut test_level = sunrise_sim::health::TestLevel::new(0);
-        let mut level = test_level.level();
-        warden_tick(game, 8, 100, 3000, &mut level);
-        let joined = mobs::warden_brain::entry_keys(
-            game.lv
-                .entities
-                .mobs
+        game.with_turn(|game, lp| {
+            mob_of(game, lp, "minecraft:warden", 8, [3.5, 65.0, 3.5]);
+            {
+                let mut mobs = lp.common.lv.entities.mobs.lift();
+                mobs::warden::register(&mut mobs[0]);
+                lp.common
+                    .lv
+                    .entities
+                    .mobs
+                    .restore(mobs, RestoreOrder::SurvivorsFirst);
+            }
+            let mut test_level = sunrise_sim::health::TestLevel::new(0);
+            let mut level = test_level.level();
+            warden_tick(game, lp, 8, 100, 3000, &mut level);
+            let joined = mobs::warden_brain::entry_keys(
+                lp.common
+                    .lv
+                    .entities
+                    .mobs
+                    .iter()
+                    .find(|m| m.core.id == 8)
+                    .unwrap(),
+            )
+            .unwrap();
+            let vanilla: Vec<_> = joined.iter().filter(|k| !k.2).cloned().collect();
+            assert_eq!(vanilla, bare, "vanilla's order stands");
+            let (i, key) = joined
                 .iter()
-                .find(|m| m.core.id == 8)
-                .unwrap(),
-        )
-        .unwrap();
-        let vanilla: Vec<_> = joined.iter().filter(|k| !k.2).cloned().collect();
-        assert_eq!(vanilla, bare, "vanilla's order stands");
-        let (i, key) = joined
-            .iter()
-            .enumerate()
-            .find(|(_, k)| k.2)
-            .expect("the behavior joined");
-        let before = joined
-            .iter()
-            .take(i)
-            .filter(|k| !k.2 && k.0 == key.0 && k.1 == key.1)
-            .count();
-        assert!(before > 0, "vanilla ({key:?}) comes first");
+                .enumerate()
+                .find(|(_, k)| k.2)
+                .expect("the behavior joined");
+            let before = joined
+                .iter()
+                .take(i)
+                .filter(|k| !k.2 && k.0 == key.0 && k.1 == key.1)
+                .count();
+            assert!(before > 0, "vanilla ({key:?}) comes first");
+        });
     });
 }
 
@@ -1144,34 +1257,37 @@ fn a_panicking_behavior_leaves_the_rest_of_the_tick_working() {
     }));
     install_game_mods();
     with_game(|game| {
-        villager(game, 8, [3.5, 65.0, 3.5]);
-        let mut test_level = sunrise_sim::health::TestLevel::new(0);
-        let mut level = test_level.level();
-        // One behavior panics in its start; the other starts and ticks in
-        // the same brain tick, and the mob's own goal selector answers
-        // after it (no journal of the engine's stayed poisoned).
-        villager_tick(game, 8, 100, 3000, &mut level);
-        let calls = CALLS
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clone();
-        assert!(
-            calls.contains(&"boom/check".to_owned()) && calls.contains(&"boom/start".to_owned()),
-            "the panicking one was asked: {calls:?}"
-        );
-        assert!(
-            calls.contains(&"calm/check".to_owned())
-                && calls.contains(&"calm/start".to_owned())
-                && calls.contains(&"calm/tick".to_owned()),
-            "the other one runs the same tick: {calls:?}"
-        );
-        // The villager's own goal selector still ticks (the goal tests'
-        // Counter part is not installed here; the selector itself answers).
-        with_villager_tick(game, 8, 101, 3000, &mut level, |m, w, level, events| {
-            let mut cx = mobs::goals::Cx { w, level, events };
-            let mut selector = std::mem::take(&mut m.ai.goals);
-            selector.tick(m, &mut cx);
-            m.ai.goals = selector;
+        game.with_turn(|game, lp| {
+            villager(game, lp, 8, [3.5, 65.0, 3.5]);
+            let mut test_level = sunrise_sim::health::TestLevel::new(0);
+            let mut level = test_level.level();
+            // One behavior panics in its start; the other starts and ticks in
+            // the same brain tick, and the mob's own goal selector answers
+            // after it (no journal of the engine's stayed poisoned).
+            villager_tick(game, lp, 8, 100, 3000, &mut level);
+            let calls = CALLS
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clone();
+            assert!(
+                calls.contains(&"boom/check".to_owned())
+                    && calls.contains(&"boom/start".to_owned()),
+                "the panicking one was asked: {calls:?}"
+            );
+            assert!(
+                calls.contains(&"calm/check".to_owned())
+                    && calls.contains(&"calm/start".to_owned())
+                    && calls.contains(&"calm/tick".to_owned()),
+                "the other one runs the same tick: {calls:?}"
+            );
+            // The villager's own goal selector still ticks (the goal tests'
+            // Counter part is not installed here; the selector itself answers).
+            with_villager_tick(game, 8, 101, 3000, &mut level, |m, w, level, events| {
+                let mut cx = mobs::goals::Cx { w, level, events };
+                let mut selector = std::mem::take(&mut m.ai.goals);
+                selector.tick(m, &mut cx);
+                m.ai.goals = selector;
+            });
         });
     });
 }

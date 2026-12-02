@@ -38,19 +38,24 @@ pub(crate) fn with_game(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGam
         crate::game::profile_resolver,
     )
     .unwrap();
-    game.lv
-        .world
-        .chunks
-        .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-    game.lv
-        .block_ticks
-        .add_empty_chunk(ChunkPos::new(0, 0))
-        .unwrap();
-    game.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-        game.motion,
-        Vec3::new(2.5, 200.0, 2.5),
-    )));
-    game.lv.world.random = sunrise_core::random::LevelRandom::for_level(LegacyRandom::new(114));
+    game.with_turn(|game, lp| {
+        lp.common
+            .lv
+            .world
+            .chunks
+            .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+        lp.common
+            .lv
+            .block_ticks
+            .add_empty_chunk(ChunkPos::new(0, 0))
+            .unwrap();
+        lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+            game.motion,
+            Vec3::new(2.5, 200.0, 2.5),
+        )));
+        lp.common.lv.world.random =
+            sunrise_core::random::LevelRandom::for_level(LegacyRandom::new(114));
+    });
     test(&mut game);
 }
 
@@ -93,50 +98,55 @@ pub(crate) fn stop_events() {
 #[ignore = "daily"]
 fn a_detonating_rocket_posts_one_explode_from_its_owner() {
     with_game(|game| {
-        let stack = ItemStack::new("minecraft:firework_rocket", 1);
-        let mut burst = game.new_rocket(
-            Vec3::new(8.5, 202.0, 8.5),
-            &stack,
-            false,
-            &mut LegacyRandom::new(0),
-        );
-        burst.explosions = vec![twinkling()].into();
-        burst.owner = Some(Who::Player);
-        let mut plain = game.new_rocket(
-            Vec3::new(9.5, 202.0, 8.5),
-            &stack,
-            false,
-            &mut LegacyRandom::new(0),
-        );
-        plain.owner = Some(Who::Player);
-        let mut stray = game.new_rocket(
-            Vec3::new(10.5, 202.0, 8.5),
-            &stack,
-            false,
-            &mut LegacyRandom::new(0),
-        );
-        stray.explosions = vec![twinkling()].into();
+        game.with_turn(|game, lp| {
+            let stack = ItemStack::new("minecraft:firework_rocket", 1);
+            let mut burst = game.new_rocket(
+                lp,
+                Vec3::new(8.5, 202.0, 8.5),
+                &stack,
+                false,
+                &mut LegacyRandom::new(0),
+            );
+            burst.explosions = vec![twinkling()].into();
+            burst.owner = Some(Who::Player);
+            let mut plain = game.new_rocket(
+                lp,
+                Vec3::new(9.5, 202.0, 8.5),
+                &stack,
+                false,
+                &mut LegacyRandom::new(0),
+            );
+            plain.owner = Some(Who::Player);
+            let mut stray = game.new_rocket(
+                lp,
+                Vec3::new(10.5, 202.0, 8.5),
+                &stack,
+                false,
+                &mut LegacyRandom::new(0),
+            );
+            stray.explosions = vec![twinkling()].into();
 
-        start_events();
-        game.explode_rocket(&burst);
-        assert_eq!(
-            take_explosions(),
-            vec![("minecraft:explode", [8.5, 202.0, 8.5], Some(Who::Player))],
-            "the burst is heard once, at the rocket, from the player who shot it"
-        );
-        game.explode_rocket(&plain);
-        assert_eq!(
-            take_explosions(),
-            vec![("minecraft:explode", [9.5, 202.0, 8.5], Some(Who::Player))],
-            "a rocket with no explosions still posts it"
-        );
-        game.explode_rocket(&stray);
-        assert_eq!(
-            take_explosions(),
-            vec![("minecraft:explode", [10.5, 202.0, 8.5], None)],
-            "`getOwner()` is null: no source entity"
-        );
-        stop_events();
+            start_events();
+            game.explode_rocket(lp, &burst);
+            assert_eq!(
+                take_explosions(),
+                vec![("minecraft:explode", [8.5, 202.0, 8.5], Some(Who::Player))],
+                "the burst is heard once, at the rocket, from the player who shot it"
+            );
+            game.explode_rocket(lp, &plain);
+            assert_eq!(
+                take_explosions(),
+                vec![("minecraft:explode", [9.5, 202.0, 8.5], Some(Who::Player))],
+                "a rocket with no explosions still posts it"
+            );
+            game.explode_rocket(lp, &stray);
+            assert_eq!(
+                take_explosions(),
+                vec![("minecraft:explode", [10.5, 202.0, 8.5], None)],
+                "`getOwner()` is null: no source entity"
+            );
+            stop_events();
+        });
     });
 }
 
@@ -146,28 +156,36 @@ fn a_detonating_rocket_posts_one_explode_from_its_owner() {
 #[ignore = "daily"]
 fn launching_from_a_block_and_while_gliding_use_the_rocket_up() {
     with_game(|game| {
-        game.pl.creative = false;
-        let stack = ItemStack::new("minecraft:firework_rocket", 1);
-        let hit = sunrise_gameplay_common::game::Hit {
-            inside: false,
-            pos: [2, 199, 2],
-            face: [0, 1, 0],
-            point: [2.5, 200.0, 2.5],
-        };
-        for used in 1..=5 {
-            let selected = game.pl.selected;
-            game.pl.inventory[selected] = Some(stack.clone());
-            assert!(game.launch_firework(&hit, &stack), "a rocket goes up");
-            assert_eq!(
-                game.pl.stats.get("used", "minecraft:firework_rocket"),
-                used,
-                "each right-click on the block counts one use"
+        game.with_turn(|game, lp| {
+            lp.common.pl.creative = false;
+            let stack = ItemStack::new("minecraft:firework_rocket", 1);
+            let hit = sunrise_gameplay_common::game::Hit {
+                inside: false,
+                pos: [2, 199, 2],
+                face: [0, 1, 0],
+                point: [2.5, 200.0, 2.5],
+            };
+            for used in 1..=5 {
+                let selected = lp.common.pl.selected;
+                lp.common.pl.inventory[selected] = Some(stack.clone());
+                assert!(game.launch_firework(lp, &hit, &stack), "a rocket goes up");
+                assert_eq!(
+                    lp.common.pl.stats.get("used", "minecraft:firework_rocket"),
+                    used,
+                    "each right-click on the block counts one use"
+                );
+            }
+            lp.common.pl.player.as_mut().unwrap().fall_flying = true;
+            let selected = lp.common.pl.selected;
+            lp.common.pl.inventory[selected] = Some(stack.clone());
+            assert!(
+                game.boost_firework(lp, &stack),
+                "the gliding boost launches"
             );
-        }
-        game.pl.player.as_mut().unwrap().fall_flying = true;
-        let selected = game.pl.selected;
-        game.pl.inventory[selected] = Some(stack.clone());
-        assert!(game.boost_firework(&stack), "the gliding boost launches");
-        assert_eq!(game.pl.stats.get("used", "minecraft:firework_rocket"), 6);
+            assert_eq!(
+                lp.common.pl.stats.get("used", "minecraft:firework_rocket"),
+                6
+            );
+        });
     });
 }

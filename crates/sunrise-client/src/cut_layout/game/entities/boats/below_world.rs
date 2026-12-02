@@ -15,16 +15,17 @@ pub(crate) mod tests {
         use sunrise_level::chunk::Chunk;
         for min_y in [-64, 0] {
             sunrise_gameplay::game::native_entity_refs::tests::with_game(|g| {
-                g.lv.world.shape.min_y = min_y;
+                g.with_turn(|g, lp| {
+                lp.common.lv.world.shape.min_y = min_y;
                 g.build_registries();
                 g.set_allow_commands(true);
-                g.lv.world
+                lp.common.lv.world
                     .chunks
                     .insert((0, 0), std::sync::Arc::new(Chunk::empty(0, 0)));
-                g.lv.block_ticks
+                lp.common.lv.block_ticks
                     .add_empty_chunk(ChunkPos::new(0, 0))
                     .unwrap();
-                assert!(g.run_command("forceload add 0 0"));
+                assert!(g.run_command(lp, "forceload add 0 0"));
                 let line = min_y - 64;
                 for summon in [
                     format!("summon oak_boat 0.5 {line} 0.5"),
@@ -35,33 +36,34 @@ pub(crate) mod tests {
                         line - 1
                     ),
                 ] {
-                    assert!(g.run_command(&summon), "{summon}");
+                    assert!(g.run_command(lp, &summon), "{summon}");
                 }
-                g.sync_tick_chunks();
-                g.tick_boats();
-                g.tick_carts();
+                g.sync_tick_chunks(lp);
+                g.tick_boats(lp);
+                g.tick_carts(lp);
                 let boats: Vec<f64> =
-                    g.lv.entities
+                    lp.common.lv.entities
                         .boats
                         .iter()
                         .map(|b| b.core.position.x)
                         .collect();
                 assert_eq!(boats, [0.5]);
                 let carts: Vec<f64> =
-                    g.lv.entities
+                    lp.common.lv.entities
                         .carts
                         .iter()
                         .map(|c| c.core.position.x)
                         .collect();
                 assert_eq!(carts, [6.5]);
                 let spilled: u32 =
-                    g.lv.entities
+                    lp.common.lv.entities
                         .dropped
                         .iter()
                         .filter(|i| &*i.stack.item == "minecraft:diamond")
                         .map(|i| i.stack.count)
                         .sum();
                 assert_eq!(spilled, 3);
+            });
             });
         }
     }
@@ -75,52 +77,60 @@ pub(crate) mod tests {
         use sunrise_sim::motion::PlayerMotion;
         for min_y in [-64, 0] {
             sunrise_gameplay::game::native_entity_refs::tests::with_game(|g| {
-                g.lv.world.shape.min_y = min_y;
-                g.lv.world.shape.min_y = 0;
-                let doubles =
-                    |v: &[f64]| Tag::List(v.iter().map(|d| Tag::Double(d.to_bits())).collect());
-                let tag = Tag::compound([
-                    (
-                        "Pos",
-                        doubles(&[-77.75688596047263, -2146769274.8915758, -55.6734678353711]),
-                    ),
-                    ("Motion", doubles(&[-2e-323, -13104.999899947774, -2e-323])),
-                ]);
-                g.load_boat(tag, None, "minecraft:oak_boat");
-                assert_eq!(g.lv.entities.boats.len(), 1);
-                assert_eq!(g.lv.entities.boats[0].core.position.y, -20_000_000.0);
-                assert_eq!(
-                    g.lv.entities.boats[0].core.velocity,
-                    Vec3::new(-2e-323, 0.0, -2e-323)
-                );
-                g.pl.player = Some(Box::new(PlayerMotion::new(
-                    g.motion,
-                    Vec3::new(-77.75, 64.0, -55.67),
-                )));
-                g.lv.world
-                    .chunks
-                    .insert((-5, -4), std::sync::Arc::new(Chunk::empty(-5, -4)));
-                g.update_chunk_tickets();
-                assert!(g.entity_ticking_area()(-78, -56));
-                g.tick_boats();
-                assert!(g.lv.entities.boats.is_empty());
-                for y in [f64::from(i32::MIN) - 1.0, f64::from(i32::MAX) + 1.0] {
-                    g.lv.entities.boats.push(Boat::new(
-                        2,
-                        "oak".into(),
-                        Vec3::new(0.5, y, 0.5),
-                        0.0,
-                    ));
-                    assert!(g.boat_bubble_columns(0).is_empty());
-                    assert_eq!(
-                        g.boat_ground_friction(
-                            &g.lv.entities.boats[0],
-                            g.lv.entities.boats[0].bounds()
+                g.with_turn(|g, lp| {
+                    lp.common.lv.world.shape.min_y = min_y;
+                    lp.common.lv.world.shape.min_y = 0;
+                    let doubles =
+                        |v: &[f64]| Tag::List(v.iter().map(|d| Tag::Double(d.to_bits())).collect());
+                    let tag = Tag::compound([
+                        (
+                            "Pos",
+                            doubles(&[-77.75688596047263, -2146769274.8915758, -55.6734678353711]),
                         ),
-                        0.0
+                        ("Motion", doubles(&[-2e-323, -13104.999899947774, -2e-323])),
+                    ]);
+                    g.load_boat(lp, tag, None, "minecraft:oak_boat");
+                    assert_eq!(lp.common.lv.entities.boats.len(), 1);
+                    assert_eq!(
+                        lp.common.lv.entities.boats[0].core.position.y,
+                        -20_000_000.0
                     );
-                    g.lv.entities.boats.clear();
-                }
+                    assert_eq!(
+                        lp.common.lv.entities.boats[0].core.velocity,
+                        Vec3::new(-2e-323, 0.0, -2e-323)
+                    );
+                    lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+                        g.motion,
+                        Vec3::new(-77.75, 64.0, -55.67),
+                    )));
+                    lp.common
+                        .lv
+                        .world
+                        .chunks
+                        .insert((-5, -4), std::sync::Arc::new(Chunk::empty(-5, -4)));
+                    g.update_chunk_tickets(lp);
+                    assert!(g.entity_ticking_area(lp)(-78, -56));
+                    g.tick_boats(lp);
+                    assert!(lp.common.lv.entities.boats.is_empty());
+                    for y in [f64::from(i32::MIN) - 1.0, f64::from(i32::MAX) + 1.0] {
+                        lp.common.lv.entities.boats.push(Boat::new(
+                            2,
+                            "oak".into(),
+                            Vec3::new(0.5, y, 0.5),
+                            0.0,
+                        ));
+                        assert!(g.boat_bubble_columns(&lp.common, 0).is_empty());
+                        assert_eq!(
+                            g.boat_ground_friction(
+                                lp,
+                                &lp.common.lv.entities.boats[0],
+                                lp.common.lv.entities.boats[0].bounds()
+                            ),
+                            0.0
+                        );
+                        lp.common.lv.entities.boats.clear();
+                    }
+                })
             });
         }
     }

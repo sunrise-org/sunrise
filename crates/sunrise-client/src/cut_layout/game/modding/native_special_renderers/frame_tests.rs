@@ -30,90 +30,94 @@ fn a_special_dropped_item_outlines_only_its_committed_world_vertices() {
         "cut_layout::game::client_side::native_special_renderers::frame_tests::a_special_dropped_item_outlines_only_its_committed_world_vertices",
         || {
             crate::game::server_side::native_entity_refs::tests::with_client_game(|game| {
-                const ID: u32 = 1_900_000_101;
-                let (client, _server) = Pipe::pair();
-                game.connect_local(client, "SpecialOutlineTest").unwrap();
-                game.client
-                    .remote
-                    .as_mut()
-                    .unwrap()
-                    .glowing
-                    .insert(ID as i32);
-                install_special_stick(game);
-                game.client.gui.atlas.sprites.insert(
-                    "block/stone".into(),
-                    Rect {
-                        u0: 0.0,
-                        v0: 0.0,
-                        u1: 1.0,
-                        v1: 1.0,
-                        w: 16,
-                        h: 16,
-                    },
-                );
-                game.client.glint_frame = GlintFrame {
-                    millis: 0,
-                    speed: 0.5,
-                    alpha: 0.75,
-                    sprite: true,
-                };
+                game.with_here(|game, lp| {
+                    const ID: u32 = 1_900_000_101;
+                    let (client, _server) = Pipe::pair();
+                    game.connect_local(lp, client, "SpecialOutlineTest")
+                        .unwrap();
+                    game.client
+                        .remote
+                        .as_mut()
+                        .unwrap()
+                        .glowing
+                        .insert(ID as i32);
+                    install_special_stick(game);
+                    game.client.gui.atlas.sprites.insert(
+                        "block/stone".into(),
+                        Rect {
+                            u0: 0.0,
+                            v0: 0.0,
+                            u1: 1.0,
+                            v1: 1.0,
+                            w: 16,
+                            h: 16,
+                        },
+                    );
+                    game.client.glint_frame = GlintFrame {
+                        millis: 0,
+                        speed: 0.5,
+                        alpha: 0.75,
+                        sprite: true,
+                    };
 
-                // Light the eye's cell (y = 65), not the feet's cell (y = 64).
-                let mut chunk = Chunk::empty(0, 0);
-                let section = chunk.section_index(65).unwrap();
-                let mut light = Box::new([0; 4096]);
-                light[index(0, 65, 0)] = 0xA5;
-                Arc::make_mut(&mut chunk.sections[section]).light = Light::packed(light);
-                game.lv.world.chunks.insert((0, 0), Arc::new(chunk));
-                let mut stick = ItemStack::new("minecraft:stick", 1);
-                stick
-                    .data_mut()
-                    .set_other("minecraft:enchantment_glint_override", Some(Tag::Byte(1)));
-                game.lv.entities.dropped.push(ItemEntity::new(
-                    ID,
-                    stick,
-                    Vec3::new(0.5, 64.875, 0.5),
-                    Vec3::ZERO,
-                    0.0,
-                ));
-                let last = game.lv.entities.dropped.len() - 1;
+                    // Light the eye's cell (y = 65), not the feet's cell (y = 64).
+                    let mut chunk = Chunk::empty(0, 0);
+                    let section = chunk.section_index(65).unwrap();
+                    let mut light = Box::new([0; 4096]);
+                    light[index(0, 65, 0)] = 0xA5;
+                    Arc::make_mut(&mut chunk.sections[section]).light = Light::packed(light);
+                    lp.common.lv.world.chunks.insert((0, 0), Arc::new(chunk));
+                    let mut stick = ItemStack::new("minecraft:stick", 1);
+                    stick
+                        .data_mut()
+                        .set_other("minecraft:enchantment_glint_override", Some(Tag::Byte(1)));
+                    lp.common.lv.entities.dropped.push(ItemEntity::new(
+                        ID,
+                        stick,
+                        Vec3::new(0.5, 64.875, 0.5),
+                        Vec3::ZERO,
+                        0.0,
+                    ));
+                    let last = lp.common.lv.entities.dropped.len() - 1;
 
-                // Pre-existing geometry is not part of the glowing item's silhouette.
-                let prefix = Vertex {
-                    pos: [2.0, 3.0, 4.0],
-                    uv: [0.0; 2],
-                    layer: 0,
-                    color: 0xFF00_00FF,
-                    light: 0,
-                    normal: [0; 4],
-                    glint_uv: [0.0; 2],
-                };
-                let mut vertices = vec![prefix];
-                game.dropped_item_geometry(
-                    glam::DVec3::new(0.0, 64.0, 0.0),
-                    0.0,
-                    &mut vertices,
-                    last..last + 1,
-                );
-                assert_eq!(vertices.len(), 5, "one committed quad plus the prefix");
-                assert_eq!(
-                    bytemuck::bytes_of(&vertices[0]),
-                    bytemuck::bytes_of(&prefix)
-                );
-                let drawn = &vertices[1..];
-                assert!(drawn.iter().all(|v| v.light == 0x50A0)); // block 5, sky 10
-                assert!(drawn.iter().all(|v| v.layer & 0xFFFF == 7)); // solid foil overlay
-                assert_ne!(drawn[1].glint_uv, [0.0; 2]);
+                    // Pre-existing geometry is not part of the glowing item's silhouette.
+                    let prefix = Vertex {
+                        pos: [2.0, 3.0, 4.0],
+                        uv: [0.0; 2],
+                        layer: 0,
+                        color: 0xFF00_00FF,
+                        light: 0,
+                        normal: [0; 4],
+                        glint_uv: [0.0; 2],
+                    };
+                    let mut vertices = vec![prefix];
+                    game.dropped_item_geometry(
+                        lp,
+                        glam::DVec3::new(0.0, 64.0, 0.0),
+                        0.0,
+                        &mut vertices,
+                        last..last + 1,
+                    );
+                    assert_eq!(vertices.len(), 5, "one committed quad plus the prefix");
+                    assert_eq!(
+                        bytemuck::bytes_of(&vertices[0]),
+                        bytemuck::bytes_of(&prefix)
+                    );
+                    let drawn = &vertices[1..];
+                    assert!(drawn.iter().all(|v| v.light == 0x50A0)); // block 5, sky 10
+                    assert!(drawn.iter().all(|v| v.layer & 0xFFFF == 7)); // solid foil overlay
+                    assert_ne!(drawn[1].glint_uv, [0.0; 2]);
 
-                let outline = game.client.glowing_vertices.borrow();
-                assert_eq!(outline.len(), 4);
-                for (outline, vertex) in outline.iter().zip(drawn) {
-                    assert_eq!(outline.pos, vertex.pos);
-                    assert_eq!(outline.uv, vertex.uv);
-                    assert_eq!(outline.light, 0x50A0);
-                    assert_eq!(outline.color, 0xFFFF_FFFF); // unteamed glowing item
-                    assert_eq!(outline.normal, [0; 4]);
-                }
+                    let outline = game.client.glowing_vertices.borrow();
+                    assert_eq!(outline.len(), 4);
+                    for (outline, vertex) in outline.iter().zip(drawn) {
+                        assert_eq!(outline.pos, vertex.pos);
+                        assert_eq!(outline.uv, vertex.uv);
+                        assert_eq!(outline.light, 0x50A0);
+                        assert_eq!(outline.color, 0xFFFF_FFFF); // unteamed glowing item
+                        assert_eq!(outline.normal, [0; 4]);
+                    }
+                })
             });
         },
     );
@@ -204,9 +208,11 @@ pub(crate) fn install_special_stick(game: &mut sunrise_client_gameplay::game::Cl
 /// A stick of `count` resolved as a frame resolves a held item (`ItemModelResolver.updateForTopItem`).
 pub(crate) fn draw_stick(
     game: &sunrise_client_gameplay::game::ClientGame<'_>,
+    lp: &sunrise_client_gameplay::game::ClientTurn,
     count: u32,
 ) -> ItemRenderState {
     game.resolve_item(
+        lp,
         &sunrise_items::items::ItemStack::new("minecraft:stick", count),
         DisplayContext::ThirdPersonRightHand,
         None,
@@ -243,16 +249,18 @@ fn a_special_renderer_is_never_asked_inside_a_lifted_pass_isolated() {
     }
     let mut stick_definition = None;
     crate::game::server_side::native_entity_refs::tests::with_client_game(|client| {
-        install_special_stick(client);
-        stick_definition = client
-            .pack
-            .item_models
-            .definitions
-            .get("minecraft:stick")
-            .cloned();
-        let before = asked(COUNT);
-        draw_stick(client, COUNT);
-        assert_eq!(asked(COUNT), before + 1, "the frame's resolve didn't ask");
+        client.with_here(|client, lp| {
+            install_special_stick(client);
+            stick_definition = client
+                .pack
+                .item_models
+                .definitions
+                .get("minecraft:stick")
+                .cloned();
+            let before = asked(COUNT);
+            draw_stick(client, lp, COUNT);
+            assert_eq!(asked(COUNT), before + 1, "the frame's resolve didn't ask");
+        });
     });
     let stick_definition = stick_definition.unwrap();
     crate::game::server_side::entity_server::taken_pass_tests::in_both_dimensions(

@@ -54,37 +54,33 @@ fn wind_charged_mob_removal_cannot_reenter_through_its_own_burst() {
 
     let events = Arc::new(Events::default());
     with_removal_test_hooks(Reenter(events.clone()), |game| {
-        push_pig(game, 71);
-        push_pig(game, 72);
-        game.mob_object_mut(71)
-            .unwrap()
-            .extra
-            .effects
-            .push(sunrise_sim::mobs::StoredEffect::new(
-                "minecraft:wind_charged",
-                600,
-                0,
-            ));
-        game.native_joins_flush(false, 0);
-        assert!(game.try_mount_mob(72, 71));
+        game.with_turn(|game, lp| {
+            push_pig(game, lp, 71);
+            push_pig(game, lp, 72);
+            game.mob_object_mut(lp, 71).unwrap().extra.effects.push(
+                sunrise_sim::mobs::StoredEffect::new("minecraft:wind_charged", 600, 0),
+            );
+            game.native_joins_flush(lp, false, 0);
+            assert!(game.try_mount_mob(lp, 72, 71));
 
-        game.start_audio_capture();
-        finish_death_on_next_tick(game, 71);
-        game.native_leaves_flush();
+            game.start_audio_capture();
+            finish_death_on_next_tick(game, lp, 71);
+            game.native_leaves_flush(lp);
 
-        assert!(game.entity(71).is_none());
-        assert_eq!(game.native_vehicle_id(Target::Mob(72)), None);
-        assert_eq!(events.bursts.load(Ordering::Relaxed), 1);
-        assert_eq!(events.leaves.load(Ordering::Relaxed), 1);
-        assert_eq!(
-            game.server
-                .pending_sounds
-                .iter()
-                .filter(|s| s.event == "minecraft:entity.breeze.wind_burst")
-                .count(),
-            1
-        );
-        game.stop_audio_capture();
+            assert!(game.entity(lp, 71).is_none());
+            assert_eq!(game.native_vehicle_id(lp, Target::Mob(72)), None);
+            assert_eq!(events.bursts.load(Ordering::Relaxed), 1);
+            assert_eq!(events.leaves.load(Ordering::Relaxed), 1);
+            assert_eq!(
+                game.server
+                    .pending_sounds
+                    .iter()
+                    .filter(|s| s.event == "minecraft:entity.breeze.wind_burst")
+                    .count(),
+                1
+            );
+            game.stop_audio_capture();
+        });
     });
 }
 

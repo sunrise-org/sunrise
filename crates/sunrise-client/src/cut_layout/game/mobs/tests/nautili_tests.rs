@@ -51,31 +51,41 @@ fn game<'a>(
         crate::game::profile_resolver,
     )
     .unwrap();
-    game.build_registries();
-    game.set_allow_commands(true);
-    game.lv
-        .world
-        .chunks
-        .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-    game.lv
-        .block_ticks
-        .add_empty_chunk(ChunkPos::new(0, 0))
-        .unwrap();
-    game.pl.player = Some(Box::new(PlayerMotion::new(
-        game.motion,
-        Vec3::new(0.5, 64.0, 0.5),
-    )));
-    game.pl.selected = 0;
-    game.set_mode_id(0);
+    game.with_turn(|game, lp| {
+        game.build_registries();
+        game.set_allow_commands(true);
+        lp.common
+            .lv
+            .world
+            .chunks
+            .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+        lp.common
+            .lv
+            .block_ticks
+            .add_empty_chunk(ChunkPos::new(0, 0))
+            .unwrap();
+        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+            game.motion,
+            Vec3::new(0.5, 64.0, 0.5),
+        )));
+        lp.common.pl.selected = 0;
+        game.set_mode_id(lp, 0);
+    });
     game
 }
 
-fn spawn(game: &mut sunrise_gameplay::game::ServerGame<'_>, kind: &str, id: u32, at: [f64; 3]) {
-    game.lv.entities.mobs.clear();
+fn spawn(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    kind: &str,
+    id: u32,
+    at: [f64; 3],
+) {
+    lp.common.lv.entities.mobs.clear();
     let kind = game.res.mob_types().get(kind).unwrap().clone();
     let mut m = Mob::new(id, kind, Vec3::new(at[0], at[1], at[2]), 0.0);
     m.health = m.attrs.max_health;
-    game.lv.entities.mobs.push(m);
+    lp.common.lv.entities.mobs.push(m);
 }
 
 fn target(id: u32) -> Option<InteractTarget> {
@@ -93,35 +103,37 @@ fn target(id: u32) -> Option<InteractTarget> {
 fn a_click_that_does_nothing_still_keeps_the_nautilus() {
     let mut resources = None;
     let mut game = game(&mut resources);
-    for (id, item) in [(7, ""), (8, "minecraft:dirt")] {
-        spawn(&mut game, "minecraft:nautilus", id, [2.5, 64.0, 2.5]);
-        game.pl.inventory[0] = if item.is_empty() {
-            None
-        } else {
-            Some(ItemStack::new(item, 2))
-        };
-        assert!(
-            !game.lv.entities.mobs[0].persistent,
-            "{item:?} starts unkept"
-        );
-        assert!(
-            !game.interact_entity(target(id)).unwrap(),
-            "{item:?}: the click is refused"
-        );
-        assert!(
-            game.lv.entities.mobs[0].persistent,
-            "{item:?}: the click keeps it"
-        );
-        assert_eq!(
-            game.lv.entities.mobs[0].extra.in_love, 0,
-            "{item:?}: no love"
-        );
-        assert_eq!(
-            game.pl.inventory[0].as_ref().map(|s| s.count),
-            if item.is_empty() { None } else { Some(2) },
-            "{item:?}: nothing was eaten"
-        );
-    }
+    game.with_turn(|game, lp| {
+        for (id, item) in [(7, ""), (8, "minecraft:dirt")] {
+            spawn(game, lp, "minecraft:nautilus", id, [2.5, 64.0, 2.5]);
+            lp.common.pl.inventory[0] = if item.is_empty() {
+                None
+            } else {
+                Some(ItemStack::new(item, 2))
+            };
+            assert!(
+                !lp.common.lv.entities.mobs[0].persistent,
+                "{item:?} starts unkept"
+            );
+            assert!(
+                !game.interact_entity(lp, target(id)).unwrap(),
+                "{item:?}: the click is refused"
+            );
+            assert!(
+                lp.common.lv.entities.mobs[0].persistent,
+                "{item:?}: the click keeps it"
+            );
+            assert_eq!(
+                lp.common.lv.entities.mobs[0].extra.in_love, 0,
+                "{item:?}: no love"
+            );
+            assert_eq!(
+                lp.common.pl.inventory[0].as_ref().map(|s| s.count),
+                if item.is_empty() { None } else { Some(2) },
+                "{item:?}: nothing was eaten"
+            );
+        }
+    })
 }
 
 /// `Animal.mobInteract` through `ZombieNautilus` (which overrides neither
@@ -133,34 +145,36 @@ fn a_click_that_does_nothing_still_keeps_the_nautilus() {
 fn a_tame_zombie_nautilus_at_full_health_falls_in_love() {
     let mut resources = None;
     let mut game = game(&mut resources);
-    for (id, kind, eat) in [
-        (
-            11,
-            "minecraft:zombie_nautilus",
-            "minecraft:entity.zombie_nautilus.eat",
-        ),
-        (12, "minecraft:nautilus", "minecraft:entity.nautilus.eat"),
-    ] {
-        spawn(&mut game, kind, id, [2.5, 64.0, 2.5]);
-        game.lv.entities.mobs[0].extra.tame = true;
-        game.lv.entities.mobs[0].extra.owner = Some([1, 2, 3, 4]);
-        game.pl.inventory[0] = Some(ItemStack::new("minecraft:cod", 2));
-        game.start_audio_capture();
-        assert!(game.interact_entity(target(id)).unwrap(), "{kind}");
-        assert_eq!(game.lv.entities.mobs[0].extra.in_love, 600, "{kind}");
-        assert_eq!(game.lv.entities.mobs[0].extra.age, 0, "{kind}");
-        assert_eq!(
-            game.pl.inventory[0].as_ref().map(|s| s.count),
-            Some(1),
-            "{kind}: the fish is eaten"
-        );
-        let sounds = std::mem::take(&mut game.server.pending_sounds);
-        game.stop_audio_capture();
-        assert!(
-            sounds.iter().any(|s| s.event == eat),
-            "{kind}: it eats: {sounds:?}"
-        );
-    }
+    game.with_turn(|game, lp| {
+        for (id, kind, eat) in [
+            (
+                11,
+                "minecraft:zombie_nautilus",
+                "minecraft:entity.zombie_nautilus.eat",
+            ),
+            (12, "minecraft:nautilus", "minecraft:entity.nautilus.eat"),
+        ] {
+            spawn(game, lp, kind, id, [2.5, 64.0, 2.5]);
+            lp.common.lv.entities.mobs[0].extra.tame = true;
+            lp.common.lv.entities.mobs[0].extra.owner = Some([1, 2, 3, 4]);
+            lp.common.pl.inventory[0] = Some(ItemStack::new("minecraft:cod", 2));
+            game.start_audio_capture();
+            assert!(game.interact_entity(lp, target(id)).unwrap(), "{kind}");
+            assert_eq!(lp.common.lv.entities.mobs[0].extra.in_love, 600, "{kind}");
+            assert_eq!(lp.common.lv.entities.mobs[0].extra.age, 0, "{kind}");
+            assert_eq!(
+                lp.common.pl.inventory[0].as_ref().map(|s| s.count),
+                Some(1),
+                "{kind}: the fish is eaten"
+            );
+            let sounds = std::mem::take(&mut game.server.pending_sounds);
+            game.stop_audio_capture();
+            assert!(
+                sounds.iter().any(|s| s.event == eat),
+                "{kind}: it eats: {sounds:?}"
+            );
+        }
+    })
 }
 
 use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;

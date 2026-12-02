@@ -65,22 +65,22 @@ fn game<'a>(
         crate::game::profile_resolver,
     )
     .unwrap();
-    game.build_registries();
+    game.with_turn(|game, lp| {game.build_registries();
     game.set_allow_commands(true);
     for x in 0..3 {
-        game.lv
+        lp.common.lv
             .world
             .chunks
             .insert((x, 0), Arc::new(Chunk::empty(x, 0)));
-        game.lv
+        lp.common.lv
             .block_ticks
             .add_empty_chunk(ChunkPos::new(x, 0))
             .unwrap();
     }
     for x in 0..3 {
-        game.load_ticking_neighbourhood(x, 0);
+        lp.common.load_ticking_neighbourhood(x, 0);
     }
-    game.pl.player = Some(Box::new(PlayerMotion::new(
+    lp.common.pl.player = Some(Box::new(PlayerMotion::new(
         game.motion,
         Vec3::new(24.5, 201.0, 12.5),
     )));
@@ -89,7 +89,7 @@ fn game<'a>(
         ..NetConfig::lan(0, "fence-leash-test".into(), 2)
     };
     game.lan_host(
-        sunrise_gameplay::game::server_side::lan::LanSettings {
+        lp, sunrise_gameplay::game::server_side::lan::LanSettings {
             port: 0,
             guest_commands: true,
             force_game_mode: false,
@@ -144,14 +144,19 @@ fn game<'a>(
         "summon pig 16.5 201 0.5 {NoAI:1b,PersistenceRequired:1b,Health:10f,Rotation:[0f,0f],Motion:[0d,0d,0d],leash:[I;8,201,0],UUID:[I;24729,0,0,1]}",
         "summon pig 43.5 201 0.5 {NoAI:1b,PersistenceRequired:1b,Health:10f,Rotation:[0f,0f],Motion:[0d,0d,0d],leash:[I;40,201,0],UUID:[I;24729,0,0,2]}",
     ] {
-        assert!(game.run_command(command), "{command}");
-    }
+        assert!(game.run_command(lp, command), "{command}");
+    }});
     game
 }
 
-fn pig(game: &mut sunrise_gameplay::game::ServerGame<'_>, uuid: &str) -> usize {
-    match game.target_with_uuid(sunrise_sim::save::uuid_from_text(uuid).unwrap()) {
-        Some(sunrise_gameplay_common::game::commands_common::Target::Mob(id)) => game
+fn pig(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    uuid: &str,
+) -> usize {
+    match game.target_with_uuid(lp, sunrise_sim::save::uuid_from_text(uuid).unwrap()) {
+        Some(sunrise_gameplay_common::game::commands_common::Target::Mob(id)) => lp
+            .common
             .lv
             .entities
             .mobs
@@ -162,17 +167,24 @@ fn pig(game: &mut sunrise_gameplay::game::ServerGame<'_>, uuid: &str) -> usize {
     }
 }
 
-fn step(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
-    let before = game.lv.world.game_time;
-    assert!(game.run_command("tick step 1"));
-    game.tick_server(false).unwrap();
-    assert_eq!(game.lv.world.game_time, before + 1, "one tick");
+fn step(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+) {
+    let before = lp.common.lv.world.game_time;
+    assert!(game.run_command(lp, "tick step 1"));
+    game.tick_server(lp, false).unwrap();
+    assert_eq!(lp.common.lv.world.game_time, before + 1, "one tick");
 }
 
 /// `(Motion, yaw)` as saved: the velocity and the yaw.
-fn vectors(game: &mut sunrise_gameplay::game::ServerGame<'_>, uuid: &str) -> ([f64; 3], f32) {
-    let i = pig(game, uuid);
-    let m = &game.lv.entities.mobs[i];
+fn vectors(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    uuid: &str,
+) -> ([f64; 3], f32) {
+    let i = pig(game, lp, uuid);
+    let m = &lp.common.lv.entities.mobs[i];
     (
         [m.core.velocity.x, m.core.velocity.y, m.core.velocity.z],
         m.yaw,
@@ -184,11 +196,11 @@ fn vectors(game: &mut sunrise_gameplay::game::ServerGame<'_>, uuid: &str) -> ([f
 fn a_fence_leash_pulls_a_pig_as_vanilla_does() {
     let mut resources = None;
     let mut game = game(&mut resources);
-    let (elastic, slack) = (pig(&mut game, ELASTIC), pig(&mut game, SLACK));
+    game.with_turn(|game, lp| {let (elastic, slack) = (pig(game, lp, ELASTIC), pig(game, lp, SLACK));
     // Before any tick: the saved leash is only pending; the pig is at rest
     // on stone, with gravity.
     for (i, fence) in [(elastic, [8, 201, 0]), (slack, [40, 201, 0])] {
-        let m = &game.lv.entities.mobs[i];
+        let m = &lp.common.lv.entities.mobs[i];
         assert_eq!(m.extra.leash_pending, Some(Pending::Knot(fence)), "pending");
         assert_eq!(m.extra.leash, None, "not live yet");
         assert!(m.no_ai && !m.no_gravity);
@@ -200,15 +212,15 @@ fn a_fence_leash_pulls_a_pig_as_vanilla_does() {
             ([0.0; 3], 0.0)
         );
     }
-    assert!(game.run_command("execute if block 16 200 0 stone"));
-    assert!(game.run_command("execute if block 43 200 0 stone"));
-    step(&mut game);
+    assert!(game.run_command(lp, "execute if block 16 200 0 stone"));
+    assert!(game.run_command(lp, "execute if block 43 200 0 stone"));
+    step(game, lp);
     // The tick-1 boundary: the real restoration bound the live knot.
     for (uuid, fence) in [(ELASTIC, [8, 201, 0]), (SLACK, [40, 201, 0])] {
-        let i = pig(&mut game, uuid);
-        let leash = game.lv.entities.mobs[i].extra.leash;
-        let pending = game.lv.entities.mobs[i].extra.leash_pending;
-        let knot = game.server.lv.knot_state.knot_ids.get(&fence).copied();
+        let i = pig(game, lp, uuid);
+        let leash = lp.common.lv.entities.mobs[i].extra.leash;
+        let pending = lp.common.lv.entities.mobs[i].extra.leash_pending;
+        let knot = lp.lv.knot_state.knot_ids.get(&fence).copied();
         let state = knot_state(fence);
         eprintln!(
             "tick-1 binding {uuid}: leash={leash:?} pending={pending:?} knot entity={knot:?} at {:?}",
@@ -230,7 +242,7 @@ fn a_fence_leash_pulls_a_pig_as_vanilla_does() {
             ],
             "the knot the leash tick reads"
         );
-        assert!(game.run_command(&format!(
+        assert!(game.run_command(lp, &format!(
             "execute if block {} {} {} oak_fence",
             fence[0], fence[1], fence[2]
         )));
@@ -252,20 +264,20 @@ fn a_fence_leash_pulls_a_pig_as_vanilla_does() {
     let mut tick = 1;
     for (at, motion, yaw) in expected {
         while tick < at {
-            step(&mut game);
+            step(game, lp);
             tick += 1;
         }
         assert_eq!(
-            vectors(&mut game, SLACK),
+            vectors(game, lp, SLACK),
             ([0.0; 3], 0.0),
             "slack at tick {at}"
         );
         assert_eq!(
-            vectors(&mut game, ELASTIC),
+            vectors(game, lp, ELASTIC),
             (motion, yaw),
             "elastic at tick {at}"
         );
-    }
+    }})
 }
 
 use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;

@@ -11,6 +11,7 @@ use sunrise_world::loot::PackOverlay;
 
 pub(crate) fn install_dedicated_holders(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     max_level: i32,
 ) {
     let files = vec![(
@@ -45,7 +46,7 @@ pub(crate) fn install_dedicated_holders(
         hardcore: false,
         view_distance: 2,
         simulation_distance: 2,
-        dimension: game.lv.dim.id().to_owned(),
+        dimension: lp.common.lv.dim.id().to_owned(),
         allow_flight: false,
         seed: 0,
         max_players: 2,
@@ -60,7 +61,7 @@ pub(crate) fn install_dedicated_holders(
         config,
         game.loop_context.clone(),
     )));
-    game.native_lifecycle_open_started();
+    game.native_lifecycle_open_started(lp);
     game.native_lifecycle.world_open_ready();
 }
 

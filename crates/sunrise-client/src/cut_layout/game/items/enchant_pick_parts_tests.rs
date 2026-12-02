@@ -197,39 +197,41 @@ fn sharpness_at_30(
 #[ignore = "daily"]
 fn primary_answers_are_asked_at_install_and_read_by_selection() {
     with_parts(|game, answers| {
-        let registered = game.stations().enchantments.list.len();
-        assert!(registered > 0);
-        // No answer: vanilla. A stick has no sharpness; a diamond sword gets level 3, the
-        // highest whose window (23 to 43) holds 30.
-        let level_3 = vec![(SHARPNESS.to_owned(), 3)];
-        assert!(sharpness_at_30(game, "minecraft:stick").is_empty());
-        assert_eq!(sharpness_at_30(game, "minecraft:diamond_sword"), level_3);
-        // Asked once per registered enchantment and fixture item, at install.
-        let per_install = FIXTURE_ITEMS.len() * registered;
-        assert_eq!(*answers.primary_asked.lock().unwrap(), per_install);
-        *answers.primary.lock().unwrap() = vec![
-            ("minecraft:stick".into(), true),
-            ("minecraft:diamond_sword".into(), false),
-        ];
-        // Read from the table: no new answer until the parts resolve again.
-        assert!(sharpness_at_30(game, "minecraft:stick").is_empty());
-        game.resolve_parts().unwrap();
-        assert_eq!(*answers.primary_asked.lock().unwrap(), 2 * per_install);
-        assert_eq!(sharpness_at_30(game, "minecraft:stick"), level_3);
-        assert!(sharpness_at_30(game, "minecraft:diamond_sword").is_empty());
-        // Selection asks no part: the count stays.
-        for _ in 0..5 {
-            sharpness_at_30(game, "minecraft:stick");
-        }
-        assert_eq!(*answers.primary_asked.lock().unwrap(), 2 * per_install);
-        // An unsubscribed plain book keeps its default eligibility.
-        assert_eq!(sharpness_at_30(game, "minecraft:book"), level_3);
-        // The answers are this server's snapshot's: its stations and its loot items read them.
-        let items = &game.items().enchantments;
-        assert_eq!(
-            items.primary_answers().answer("minecraft:stick", SHARPNESS),
-            Some(true)
-        );
+        game.with_turn(|game, lp| {
+            let registered = game.stations().enchantments.list.len();
+            assert!(registered > 0);
+            // No answer: vanilla. A stick has no sharpness; a diamond sword gets level 3, the
+            // highest whose window (23 to 43) holds 30.
+            let level_3 = vec![(SHARPNESS.to_owned(), 3)];
+            assert!(sharpness_at_30(game, "minecraft:stick").is_empty());
+            assert_eq!(sharpness_at_30(game, "minecraft:diamond_sword"), level_3);
+            // Asked once per registered enchantment and fixture item, at install.
+            let per_install = FIXTURE_ITEMS.len() * registered;
+            assert_eq!(*answers.primary_asked.lock().unwrap(), per_install);
+            *answers.primary.lock().unwrap() = vec![
+                ("minecraft:stick".into(), true),
+                ("minecraft:diamond_sword".into(), false),
+            ];
+            // Read from the table: no new answer until the parts resolve again.
+            assert!(sharpness_at_30(game, "minecraft:stick").is_empty());
+            game.resolve_parts(lp).unwrap();
+            assert_eq!(*answers.primary_asked.lock().unwrap(), 2 * per_install);
+            assert_eq!(sharpness_at_30(game, "minecraft:stick"), level_3);
+            assert!(sharpness_at_30(game, "minecraft:diamond_sword").is_empty());
+            // Selection asks no part: the count stays.
+            for _ in 0..5 {
+                sharpness_at_30(game, "minecraft:stick");
+            }
+            assert_eq!(*answers.primary_asked.lock().unwrap(), 2 * per_install);
+            // An unsubscribed plain book keeps its default eligibility.
+            assert_eq!(sharpness_at_30(game, "minecraft:book"), level_3);
+            // The answers are this server's snapshot's: its stations and its loot items read them.
+            let items = &game.items().enchantments;
+            assert_eq!(
+                items.primary_answers().answer("minecraft:stick", SHARPNESS),
+                Some(true)
+            );
+        });
     });
 }
 
@@ -273,7 +275,7 @@ fn a_client_refresh_keeps_and_a_world_close_retires_the_servers_answers() {
             options.resources = root.clone();
             options.execution_role = ExecutionRole::Client;
             options.game_dir = Some(saves.path().to_path_buf());
-            let client = ClientGame::new(
+            let mut client = ClientGame::new(
                 &game.res,
                 loaded.client_res.unwrap(),
                 loaded.pack,
@@ -292,7 +294,9 @@ fn a_client_refresh_keeps_and_a_world_close_retires_the_servers_answers() {
             )
             .unwrap();
             *answers.primary.lock().unwrap() = Vec::new();
-            client.resolve_primary_items();
+            client.with_turn(|client, lp| {
+                client.resolve_primary_items(lp);
+            });
         }
         assert_eq!(*answers.primary_asked.lock().unwrap(), asked);
         assert_eq!(sharpness_at_30(game, "minecraft:stick"), level_3);
@@ -307,93 +311,108 @@ fn a_client_refresh_keeps_and_a_world_close_retires_the_servers_answers() {
 #[ignore = "daily"]
 fn apply_enchantments_starts_from_vanilla_and_refuses_another_count() {
     with_parts(|game, answers| {
-        let sword = ItemStack::new("minecraft:diamond_sword", 1);
-        let vanilla = sunrise_sim::stations::apply_enchantment(
-            &game.stations().enchantments,
-            game.items(),
-            7,
-            2,
-            30,
-            &sword,
-        )
-        .unwrap();
-        let list = sunrise_sim::stations::enchantment_list(
-            &game.stations().enchantments,
-            game.items(),
-            7,
-            2,
-            30,
-            &sword,
-        );
-        // No answer: vanilla's result, and the part got the list and that result.
-        assert_eq!(
-            game.table_enchant(7, 2, 30, &sword).as_ref(),
-            Some(&vanilla)
-        );
-        let asked = std::mem::take(&mut *answers.applied_asked.lock().unwrap());
-        assert_eq!(asked.len(), 1);
-        let want: Vec<_> = list.iter().map(|(id, l)| (id.to_string(), *l)).collect();
-        assert_eq!(asked[0].0, want);
-        assert_eq!(asked[0].1.count(), 1);
-        assert_eq!(asked[0].1.damage(), 0);
-        // A changed result is the table's.
-        *answers.applied.lock().unwrap() = Some((7, 1));
-        let mut changed = vanilla.clone();
-        changed.damage = 7;
-        assert_eq!(game.table_enchant(7, 2, 30, &sword), Some(changed));
-        // A count other than the input's is refused: vanilla's result.
-        *answers.applied.lock().unwrap() = Some((7, 2));
-        assert_eq!(game.table_enchant(7, 2, 30, &sword), Some(vanilla));
-        // A stick isn't enchantable: no result, and its part isn't asked.
-        answers.applied_asked.lock().unwrap().clear();
-        let stick = ItemStack::new("minecraft:stick", 1);
-        assert_eq!(game.table_enchant(7, 2, 30, &stick), None);
-        assert!(answers.applied_asked.lock().unwrap().is_empty());
+        game.with_turn(|game, lp| {
+            let sword = ItemStack::new("minecraft:diamond_sword", 1);
+            let vanilla = sunrise_sim::stations::apply_enchantment(
+                &game.stations().enchantments,
+                game.items(),
+                7,
+                2,
+                30,
+                &sword,
+            )
+            .unwrap();
+            let list = sunrise_sim::stations::enchantment_list(
+                &game.stations().enchantments,
+                game.items(),
+                7,
+                2,
+                30,
+                &sword,
+            );
+            // No answer: vanilla's result, and the part got the list and that result.
+            assert_eq!(
+                game.table_enchant(lp, 7, 2, 30, &sword).as_ref(),
+                Some(&vanilla)
+            );
+            let asked = std::mem::take(&mut *answers.applied_asked.lock().unwrap());
+            assert_eq!(asked.len(), 1);
+            let want: Vec<_> = list.iter().map(|(id, l)| (id.to_string(), *l)).collect();
+            assert_eq!(asked[0].0, want);
+            assert_eq!(asked[0].1.count(), 1);
+            assert_eq!(asked[0].1.damage(), 0);
+            // A changed result is the table's.
+            *answers.applied.lock().unwrap() = Some((7, 1));
+            let mut changed = vanilla.clone();
+            changed.damage = 7;
+            assert_eq!(game.table_enchant(lp, 7, 2, 30, &sword), Some(changed));
+            // A count other than the input's is refused: vanilla's result.
+            *answers.applied.lock().unwrap() = Some((7, 2));
+            assert_eq!(game.table_enchant(lp, 7, 2, 30, &sword), Some(vanilla));
+            // A stick isn't enchantable: no result, and its part isn't asked.
+            answers.applied_asked.lock().unwrap().clear();
+            let stick = ItemStack::new("minecraft:stick", 1);
+            assert_eq!(game.table_enchant(lp, 7, 2, 30, &stick), None);
+            assert!(answers.applied_asked.lock().unwrap().is_empty());
+        });
     });
 }
 
 /// Enchanted diamond sword, stone, then dirt × 7 in the hotbar, oak planks in main slot 20,
 /// slot 0 selected: picks the planks, and gives the selected slot and what went to slot 20.
-fn pick_planks(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> (usize, String) {
-    game.pl.inventory = vec![None; game.pl.inventory.len()];
+fn pick_planks(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+) -> (usize, String) {
+    lp.common.pl.inventory = vec![None; lp.common.pl.inventory.len()];
     let mut sword = ItemStack::new("minecraft:diamond_sword", 1);
     sword.enchant(SHARPNESS, 1);
-    game.pl.inventory[0] = Some(sword);
-    game.pl.inventory[1] = Some(ItemStack::new("minecraft:stone", 5));
+    lp.common.pl.inventory[0] = Some(sword);
+    lp.common.pl.inventory[1] = Some(ItemStack::new("minecraft:stone", 5));
     for slot in 2..9 {
-        game.pl.inventory[slot] = Some(ItemStack::new("minecraft:dirt", 5));
+        lp.common.pl.inventory[slot] = Some(ItemStack::new("minecraft:dirt", 5));
     }
-    game.pl.inventory[20] = Some(ItemStack::new("minecraft:oak_planks", 5));
-    game.pl.selected = 0;
-    assert!(game.pick_into_inventory(&ItemStack::new("minecraft:oak_planks", 1), false));
-    let moved = game.pl.inventory[20].as_ref().unwrap().item.to_string();
-    (game.pl.selected, moved)
+    lp.common.pl.inventory[20] = Some(ItemStack::new("minecraft:oak_planks", 5));
+    lp.common.pl.selected = 0;
+    assert!(game.pick_into_inventory(lp, &ItemStack::new("minecraft:oak_planks", 1), false));
+    let moved = lp.common.pl.inventory[20]
+        .as_ref()
+        .unwrap()
+        .item
+        .to_string();
+    (lp.common.pl.selected, moved)
 }
 
 #[test]
 #[ignore = "daily"]
 fn pick_asks_each_hotbar_stack_until_one_may_be_replaced() {
     with_parts(|game, answers| {
-        // Vanilla: the sword stays (enchanted), the stone goes.
-        assert_eq!(pick_planks(game), (1, "minecraft:stone".into()));
-        // The sword's part and the stone's, with vanilla's answers.
-        assert_eq!(
-            std::mem::take(&mut *answers.keeps_asked.lock().unwrap()),
-            [(0, true), (1, false)]
-        );
-        *answers.keeps.lock().unwrap() = vec![("minecraft:stone".into(), true)];
-        assert_eq!(pick_planks(game), (2, "minecraft:dirt".into()));
-        *answers.keeps.lock().unwrap() = vec![("minecraft:diamond_sword".into(), false)];
-        assert_eq!(pick_planks(game), (0, "minecraft:diamond_sword".into()));
-        // A hotbar with an empty slot asks nobody.
-        answers.keeps_asked.lock().unwrap().clear();
-        game.pl.inventory = vec![None; game.pl.inventory.len()];
-        game.pl.inventory[0] = Some(ItemStack::new("minecraft:stone", 5));
-        game.pl.inventory[20] = Some(ItemStack::new("minecraft:oak_planks", 5));
-        game.pl.selected = 0;
-        assert!(game.pick_into_inventory(&ItemStack::new("minecraft:oak_planks", 1), false));
-        assert_eq!(game.pl.selected, 1);
-        assert!(answers.keeps_asked.lock().unwrap().is_empty());
+        game.with_turn(|game, lp| {
+            // Vanilla: the sword stays (enchanted), the stone goes.
+            assert_eq!(pick_planks(game, lp), (1, "minecraft:stone".into()));
+            // The sword's part and the stone's, with vanilla's answers.
+            assert_eq!(
+                std::mem::take(&mut *answers.keeps_asked.lock().unwrap()),
+                [(0, true), (1, false)]
+            );
+            *answers.keeps.lock().unwrap() = vec![("minecraft:stone".into(), true)];
+            assert_eq!(pick_planks(game, lp), (2, "minecraft:dirt".into()));
+            *answers.keeps.lock().unwrap() = vec![("minecraft:diamond_sword".into(), false)];
+            assert_eq!(pick_planks(game, lp), (0, "minecraft:diamond_sword".into()));
+            // A hotbar with an empty slot asks nobody.
+            answers.keeps_asked.lock().unwrap().clear();
+            lp.common.pl.inventory = vec![None; lp.common.pl.inventory.len()];
+            lp.common.pl.inventory[0] = Some(ItemStack::new("minecraft:stone", 5));
+            lp.common.pl.inventory[20] = Some(ItemStack::new("minecraft:oak_planks", 5));
+            lp.common.pl.selected = 0;
+            assert!(game.pick_into_inventory(
+                lp,
+                &ItemStack::new("minecraft:oak_planks", 1),
+                false
+            ));
+            assert_eq!(lp.common.pl.selected, 1);
+            assert!(answers.keeps_asked.lock().unwrap().is_empty());
+        });
     });
 }
 
@@ -407,33 +426,36 @@ fn support_snapshot_reaches_both_anvils_and_enchant_without_dispatching_inside_t
         sunrise_gameplay_common::game::stations_common::Station,
     };
     with_parts(|game, answers| {
-        let registered = game.stations().enchantments.list.len();
-        let per_install = FIXTURE_ITEMS.len() * registered;
-        assert_eq!(*answers.support_asked.lock().unwrap(), per_install);
-        *answers.support.lock().unwrap() = vec![
-            ("minecraft:stick".into(), true),
-            ("minecraft:diamond_sword".into(), false),
-        ];
-        answers.primary_incoming.lock().unwrap().clear();
-        game.resolve_parts().unwrap();
-        assert!(
-            answers
-                .primary_incoming
-                .lock()
-                .unwrap()
-                .contains(&("minecraft:diamond_sword".into(), false)),
-            "primary listeners start from the support-layered default"
-        );
-        assert!(sharpness_at_30(game, "minecraft:diamond_sword").is_empty());
-        game.pl.creative = false;
-        game.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-            game.motion,
-            sunrise_core::geometry::Vec3::ZERO,
-        )));
-        game.build_registries();
-        let sharpness = [(Arc::<str>::from(SHARPNESS), 1)];
-        let check_anvils =
-            |game: &mut sunrise_gameplay::game::ServerGame<'_>, item: &str, allowed: bool| {
+        game.with_turn(|game, lp| {
+            let registered = game.stations().enchantments.list.len();
+            let per_install = FIXTURE_ITEMS.len() * registered;
+            assert_eq!(*answers.support_asked.lock().unwrap(), per_install);
+            *answers.support.lock().unwrap() = vec![
+                ("minecraft:stick".into(), true),
+                ("minecraft:diamond_sword".into(), false),
+            ];
+            answers.primary_incoming.lock().unwrap().clear();
+            game.resolve_parts(lp).unwrap();
+            assert!(
+                answers
+                    .primary_incoming
+                    .lock()
+                    .unwrap()
+                    .contains(&("minecraft:diamond_sword".into(), false)),
+                "primary listeners start from the support-layered default"
+            );
+            assert!(sharpness_at_30(game, "minecraft:diamond_sword").is_empty());
+            lp.common.pl.creative = false;
+            lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+                game.motion,
+                sunrise_core::geometry::Vec3::ZERO,
+            )));
+            game.build_registries();
+            let sharpness = [(Arc::<str>::from(SHARPNESS), 1)];
+            let check_anvils = |game: &mut sunrise_gameplay::game::ServerGame<'_>,
+                                lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+                                item: &str,
+                                allowed: bool| {
                 let mut book = ItemStack::new("minecraft:enchanted_book", 1);
                 book.set_crafting_enchantments(sharpness.to_vec());
                 let input = ItemStack::new(item, 1);
@@ -449,100 +471,106 @@ fn support_snapshot_reaches_both_anvils_and_enchant_without_dispatching_inside_t
                 let mut station = Station::new(StationKind::Anvil, [0, 64, 0]);
                 station.inputs[0] = Some(input);
                 station.inputs[1] = Some(book);
-                game.pl.station = Some(station);
-                game.station_changed();
-                let result = &game.pl.station.as_ref().unwrap().result;
+                lp.common.pl.station = Some(station);
+                game.station_changed(lp);
+                let result = &lp.common.pl.station.as_ref().unwrap().result;
                 assert_eq!(result.is_some(), allowed, "game anvil: {item}");
                 if allowed {
                     assert_eq!(result.as_ref().unwrap().crafting_enchantments(), sharpness);
                 }
             };
-        for role in [ExecutionRole::IntegratedServer, ExecutionRole::Client] {
-            game.options.execution_role = role;
-            if role == ExecutionRole::Client {
+            for role in [ExecutionRole::IntegratedServer, ExecutionRole::Client] {
+                game.options.execution_role = role;
+                if role == ExecutionRole::Client {
+                    let asked = *answers.support_asked.lock().unwrap();
+                    game.resolve_primary_items(lp);
+                    assert_eq!(
+                        *answers.support_asked.lock().unwrap(),
+                        asked + per_install,
+                        "the client installs its support snapshot too"
+                    );
+                }
                 let asked = *answers.support_asked.lock().unwrap();
-                game.resolve_primary_items();
+                if role == ExecutionRole::Client {
+                    // The client Host reads the supported_items set, not the answers
+                    // installed for the anvil below or the enchanted-book default.
+                    for (id, supported) in [
+                        ("minecraft:stick", false),
+                        ("minecraft:diamond_sword", true),
+                        ("minecraft:enchanted_book", false),
+                    ] {
+                        let key = mod_api::__private::item_key(id).unwrap();
+                        assert_eq!(game.enchantment_supports(SHARPNESS, key), supported, "{id}");
+                    }
+                }
+                check_anvils(game, lp, "minecraft:stick", true);
+                check_anvils(game, lp, "minecraft:diamond_sword", false);
+                check_anvils(game, lp, "minecraft:enchanted_book", true);
+                if role == ExecutionRole::IntegratedServer {
+                    lp.common.pl.selected = 0;
+                    for (item, allowed) in [
+                        ("minecraft:stick", true),
+                        ("minecraft:diamond_sword", false),
+                        ("minecraft:enchanted_book", false),
+                    ] {
+                        lp.common.pl.inventory[0] = Some(ItemStack::new(item, 1));
+                        assert_eq!(
+                            game.as_console(|g| g.run_command("enchant @s minecraft:sharpness 1")),
+                            allowed,
+                            "/enchant: {item}"
+                        );
+                        let expected = if allowed { sharpness.as_slice() } else { &[] };
+                        assert_eq!(
+                            lp.common.pl.inventory[0]
+                                .as_ref()
+                                .unwrap()
+                                .crafting_enchantments(),
+                            expected,
+                            "{item}"
+                        );
+                    }
+                }
                 assert_eq!(
                     *answers.support_asked.lock().unwrap(),
-                    asked + per_install,
-                    "the client installs its support snapshot too"
+                    asked,
+                    "anvil and /enchant read the snapshot, not listeners"
                 );
             }
-            let asked = *answers.support_asked.lock().unwrap();
-            if role == ExecutionRole::Client {
-                // The client Host reads the supported_items set, not the answers
-                // installed for the anvil below or the enchanted-book default.
-                for (id, supported) in [
-                    ("minecraft:stick", false),
-                    ("minecraft:diamond_sword", true),
-                    ("minecraft:enchanted_book", false),
-                ] {
-                    let key = mod_api::__private::item_key(id).unwrap();
-                    assert_eq!(game.enchantment_supports(SHARPNESS, key), supported, "{id}");
-                }
-            }
-            check_anvils(game, "minecraft:stick", true);
-            check_anvils(game, "minecraft:diamond_sword", false);
-            check_anvils(game, "minecraft:enchanted_book", true);
-            if role == ExecutionRole::IntegratedServer {
-                game.pl.selected = 0;
-                for (item, allowed) in [
-                    ("minecraft:stick", true),
-                    ("minecraft:diamond_sword", false),
-                    ("minecraft:enchanted_book", false),
-                ] {
-                    game.pl.inventory[0] = Some(ItemStack::new(item, 1));
-                    assert_eq!(
-                        game.as_console(|g| g.run_command("enchant @s minecraft:sharpness 1")),
-                        allowed,
-                        "/enchant: {item}"
-                    );
-                    let expected = if allowed { sharpness.as_slice() } else { &[] };
-                    assert_eq!(
-                        game.pl.inventory[0]
-                            .as_ref()
-                            .unwrap()
-                            .crafting_enchantments(),
-                        expected,
-                        "{item}"
-                    );
-                }
-            }
+            game.options.execution_role = ExecutionRole::IntegratedServer;
+            answers
+                .support
+                .lock()
+                .unwrap()
+                .push(("minecraft:enchanted_book".into(), false));
+            game.resolve_parts(lp).unwrap();
+            check_anvils(game, lp, "minecraft:enchanted_book", false);
+            answers.support.lock().unwrap().last_mut().unwrap().1 = true;
+            game.resolve_parts(lp).unwrap();
+            lp.common.pl.inventory[0] = Some(ItemStack::new("minecraft:enchanted_book", 1));
+            assert!(game.as_console(|g| g.run_command("enchant @s minecraft:sharpness 1")));
             assert_eq!(
-                *answers.support_asked.lock().unwrap(),
-                asked,
-                "anvil and /enchant read the snapshot, not listeners"
+                lp.common.pl.inventory[0]
+                    .as_ref()
+                    .unwrap()
+                    .stored_enchantments(),
+                sharpness
             );
-        }
-        game.options.execution_role = ExecutionRole::IntegratedServer;
-        answers
-            .support
-            .lock()
-            .unwrap()
-            .push(("minecraft:enchanted_book".into(), false));
-        game.resolve_parts().unwrap();
-        check_anvils(game, "minecraft:enchanted_book", false);
-        answers.support.lock().unwrap().last_mut().unwrap().1 = true;
-        game.resolve_parts().unwrap();
-        game.pl.inventory[0] = Some(ItemStack::new("minecraft:enchanted_book", 1));
-        assert!(game.as_console(|g| g.run_command("enchant @s minecraft:sharpness 1")));
-        assert_eq!(
-            game.pl.inventory[0].as_ref().unwrap().stored_enchantments(),
-            sharpness
-        );
-        answers.support.lock().unwrap().clear();
-        assert!(
-            game.stations()
-                .enchantments
-                .can_enchant(game.items(), SHARPNESS, "minecraft:stick"),
-            "changing a listener does not change an installed answer"
-        );
-        game.resolve_primary_items();
-        assert!(!game.stations().enchantments.can_enchant(
-            game.items(),
-            SHARPNESS,
-            "minecraft:stick"
-        ));
+            answers.support.lock().unwrap().clear();
+            assert!(
+                game.stations().enchantments.can_enchant(
+                    game.items(),
+                    SHARPNESS,
+                    "minecraft:stick"
+                ),
+                "changing a listener does not change an installed answer"
+            );
+            game.resolve_primary_items(lp);
+            assert!(!game.stations().enchantments.can_enchant(
+                game.items(),
+                SHARPNESS,
+                "minecraft:stick"
+            ));
+        });
     });
 }
 
@@ -550,6 +578,7 @@ fn support_snapshot_reaches_both_anvils_and_enchant_without_dispatching_inside_t
 #[ignore = "daily"]
 fn short_enchantment_item_holders_bind_for_both_selectors() {
     with_parts(|game, answers| {
+        game.with_turn(|game, lp| {
         let root = tempfile::tempdir().unwrap();
         let pack = root.path().join("datapacks/enchant_test");
         let data = pack.join("data");
@@ -583,9 +612,9 @@ fn short_enchantment_item_holders_bind_for_both_selectors() {
         )
         .unwrap();
         game.server.world_root = root.path().to_owned();
-        let packs = game.reload_datapacks(false, &[]).unwrap();
+        let packs = game.reload_datapacks(lp, false, &[]).unwrap();
         game.server.world_tables.0 = game
-            .stage_world_tables(&packs, false, &resources)
+            .stage_world_tables(lp, &packs, false, &resources)
             .unwrap()
             .tables;
         game.load_server_loot();
@@ -600,7 +629,7 @@ fn short_enchantment_item_holders_bind_for_both_selectors() {
             *answers.support.lock().unwrap() =
                 support.into_iter().map(|v| (sword.into(), v)).collect();
             answers.primary_incoming.lock().unwrap().clear();
-            game.resolve_parts().unwrap();
+            game.resolve_parts(lp).unwrap();
             let eligible = support.unwrap_or(true);
             assert!(
                 answers
@@ -616,6 +645,7 @@ fn short_enchantment_item_holders_bind_for_both_selectors() {
                 eligible.then_some(SHARPNESS)
             );
         }
+    })
     });
 }
 
@@ -652,90 +682,98 @@ fn support_resolves_once_against_the_tags_published_by_world_open_and_play_packe
     }
     mod_platform::testing::with_mods(mods, || {
         with_game(|game| {
-            let scratch = tempfile::tempdir().unwrap();
-            let registry = Arc::new(sunrise_game_data::gamerules::RuleRegistry::vanilla());
-            let create = sunrise_sim::world_options::WorldOptions::default();
-            let mut request = sunrise_gameplay::game::world_loading::WorldRequest::new(
-                "enchant_tags",
-                Some("enchant_tags"),
-                Some(1),
-                true,
-                Some(&create),
-                registry,
-            )
-            .unwrap();
-            request.save_root = scratch.path().to_owned();
-            seen.lock().unwrap().clear();
-            game.load_world(request).unwrap();
-            assert_eq!(*seen.lock().unwrap(), [Some(true)]);
-            assert!(supports(game));
-            game.clear_world_parts();
+            game.with_turn(|game, lp| {
+                let scratch = tempfile::tempdir().unwrap();
+                let registry = Arc::new(sunrise_game_data::gamerules::RuleRegistry::vanilla());
+                let create = sunrise_sim::world_options::WorldOptions::default();
+                let mut request = sunrise_gameplay::game::world_loading::WorldRequest::new(
+                    "enchant_tags",
+                    Some("enchant_tags"),
+                    Some(1),
+                    true,
+                    Some(&create),
+                    registry,
+                )
+                .unwrap();
+                request.save_root = scratch.path().to_owned();
+                seen.lock().unwrap().clear();
+                game.load_world(lp, request).unwrap();
+                assert_eq!(*seen.lock().unwrap(), [Some(true)]);
+                assert!(supports(game));
+                game.clear_world_parts();
+            });
         });
         enabled.store(false, Ordering::Relaxed);
         with_client_game(|game| {
-            let (pipe, _server) = sunrise_protocol::connection::Pipe::pair();
-            game.connect_local(pipe, "EnchantTags").unwrap();
-            let sword = game
-                .client
-                .remote
-                .as_ref()
-                .unwrap()
-                .builtin
-                .get("minecraft:item")
-                .unwrap()
-                .id("minecraft:diamond_sword")
-                .unwrap();
-            let tags = |ids| UpdateTags {
-                registries: vec![RegistryTags {
-                    registry: "minecraft:item".into(),
-                    tags: vec![TagEntry {
-                        name: "minecraft:swords".into(),
-                        ids,
+            game.with_here(|game, lp| {
+                let (pipe, _server) = sunrise_protocol::connection::Pipe::pair();
+                game.connect_local(lp, pipe, "EnchantTags").unwrap();
+                let sword = game
+                    .client
+                    .remote
+                    .as_ref()
+                    .unwrap()
+                    .builtin
+                    .get("minecraft:item")
+                    .unwrap()
+                    .id("minecraft:diamond_sword")
+                    .unwrap();
+                let tags = |ids| UpdateTags {
+                    registries: vec![RegistryTags {
+                        registry: "minecraft:item".into(),
+                        tags: vec![TagEntry {
+                            name: "minecraft:swords".into(),
+                            ids,
+                        }],
                     }],
-                }],
-            };
-            let registries = &mut game.client.remote.as_mut().unwrap().registries;
-            Arc::make_mut(registries).add_tags(&tags(vec![sword]));
-            seen.lock().unwrap().clear();
-            game.handle_packet(C::Login(play::Login {
-                player_id: 7,
-                hardcore: false,
-                levels: vec!["minecraft:overworld".into()],
-                max_players: 20,
-                chunk_radius: 8,
-                simulation_distance: 8,
-                reduced_debug_info: false,
-                show_death_screen: true,
-                limited_crafting: false,
-                spawn: play::SpawnInfo {
-                    dimension_type: 0,
-                    dimension: "minecraft:overworld".into(),
-                    seed: 1,
-                    game_type: 0,
-                    previous_game_type: None,
-                    debug: false,
-                    flat: false,
-                    last_death: None,
-                    portal_cooldown: 0,
-                    sea_level: 63,
-                },
-                online_mode: false,
-                enforces_secure_chat: false,
-            }))
-            .unwrap();
-            assert_eq!(*seen.lock().unwrap(), [Some(true)]);
-            assert!(supports(game));
-            game.handle_packet(C::UpdateTags(tags(vec![sword])))
+                };
+                let registries = &mut game.client.remote.as_mut().unwrap().registries;
+                Arc::make_mut(registries).add_tags(&tags(vec![sword]));
+                seen.lock().unwrap().clear();
+                game.handle_packet(
+                    lp,
+                    C::Login(play::Login {
+                        player_id: 7,
+                        hardcore: false,
+                        levels: vec!["minecraft:overworld".into()],
+                        max_players: 20,
+                        chunk_radius: 8,
+                        simulation_distance: 8,
+                        reduced_debug_info: false,
+                        show_death_screen: true,
+                        limited_crafting: false,
+                        spawn: play::SpawnInfo {
+                            dimension_type: 0,
+                            dimension: "minecraft:overworld".into(),
+                            seed: 1,
+                            game_type: 0,
+                            previous_game_type: None,
+                            debug: false,
+                            flat: false,
+                            last_death: None,
+                            portal_cooldown: 0,
+                            sea_level: 63,
+                        },
+                        online_mode: false,
+                        enforces_secure_chat: false,
+                    }),
+                )
                 .unwrap();
-            assert_eq!(*seen.lock().unwrap(), [Some(true), Some(true)]);
-            assert!(
-                !supports(game),
-                "the notice changed the part's answer without changing the tag"
-            );
-            game.handle_packet(C::UpdateTags(tags(Vec::new()))).unwrap();
-            assert_eq!(*seen.lock().unwrap(), [Some(true), Some(true), Some(false)]);
-            assert!(!supports(game));
-            game.clear_world_parts();
+                assert_eq!(*seen.lock().unwrap(), [Some(true)]);
+                assert!(supports(game));
+                game.handle_packet(lp, C::UpdateTags(tags(vec![sword])))
+                    .unwrap();
+                assert_eq!(*seen.lock().unwrap(), [Some(true), Some(true)]);
+                assert!(
+                    !supports(game),
+                    "the notice changed the part's answer without changing the tag"
+                );
+                game.handle_packet(lp, C::UpdateTags(tags(Vec::new())))
+                    .unwrap();
+                assert_eq!(*seen.lock().unwrap(), [Some(true), Some(true), Some(false)]);
+                assert!(!supports(game));
+                game.clear_world_parts();
+            });
         });
     });
 }

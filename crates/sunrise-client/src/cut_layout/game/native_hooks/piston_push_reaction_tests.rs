@@ -561,14 +561,15 @@ fn piston_push_reaction_real_block_entity_payload_lifecycle() {
     sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
     mod_platform::testing::with_mods(mods, || {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
+            game.with_turn(|game, lp| {
             use sunrise_items::items::ItemStack;
             use sunrise_level::{chunk::Chunk, containers::BlockEntity};
             game.options.dedicated = Some(vec![]);
-            game.lv
+            lp.common.lv
                 .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            game.lv
+            lp.common.lv
                 .block_ticks
                 .add_empty_chunk(ChunkPos::new(0, 0))
                 .unwrap();
@@ -588,15 +589,15 @@ fn piston_push_reaction_real_block_entity_payload_lifecycle() {
                 damage: 0,
                 extra: None,
             });
-            game.lv
+            lp.common.lv
                 .world
                 .block_entities
                 .insert((3, 64, 2), BlockEntity::Chest(slots.clone()));
             assert!(
-                matches!(game.lv.world.block_entities.get(&(3,64,2)), Some(BlockEntity::Chest(before)) if before == &slots)
+                matches!(lp.common.lv.world.block_entities.get(&(3,64,2)), Some(BlockEntity::Chest(before)) if before == &slots)
             );
-            assert_eq!(game.lv.world.block_entities.iter_mut().count(), 1);
-            assert!(game.lv.entities.dropped.is_empty());
+            assert_eq!(lp.common.lv.world.block_entities.iter_mut().count(), 1);
+            assert!(lp.common.lv.entities.dropped.is_empty());
             game.with_level(|b, level, ticks| {
                 b.client_block_event(
                     level,
@@ -607,9 +608,8 @@ fn piston_push_reaction_real_block_entity_payload_lifecycle() {
                 );
             });
             if moves {
-                assert_eq!(game.lv.world.block_entities.iter_mut().count(), 0);
-                let carried = game
-                    .lv
+                assert_eq!(lp.common.lv.world.block_entities.iter_mut().count(), 0);
+                let carried = lp.common.lv
                     .world
                     .block_entities
                     .carried(&(4, 64, 2))
@@ -617,13 +617,13 @@ fn piston_push_reaction_real_block_entity_payload_lifecycle() {
                 assert!(matches!(&carried.entity, BlockEntity::Chest(during) if during == &slots));
             }
             for _ in 0..4 {
-                game.lv.world.game_time += 1;
+                lp.common.lv.world.game_time += 1;
                 game.with_level(|b, level, ticks| b.client_tick_block_entities(level, ticks));
             }
-            assert!(game.lv.block_ticks.moving_pistons.is_empty());
-            assert!(game.lv.world.block_entities.carried(&(4, 64, 2)).is_none());
+            assert!(lp.common.lv.block_ticks.moving_pistons.is_empty());
+            assert!(lp.common.lv.world.block_entities.carried(&(4, 64, 2)).is_none());
             assert_eq!(
-                game.lv.world.block_entities.iter_mut().count(),
+                lp.common.lv.world.block_entities.iter_mut().count(),
                 if popped { 0 } else { 1 }
             );
             if popped {
@@ -633,10 +633,10 @@ fn piston_push_reaction_real_block_entity_payload_lifecycle() {
                     "popped never asks the carry hook"
                 );
                 assert_eq!(
-                    game.lv.world.block(4, 64, 2),
+                    lp.common.lv.world.block(4, 64, 2),
                     registry.default_state("minecraft:air").unwrap()
                 );
-                assert!(game.lv.world.block_entities.get(&(3, 64, 2)).is_none());
+                assert!(lp.common.lv.world.block_entities.get(&(3, 64, 2)).is_none());
             } else {
                 if case == "immovable-carry" {
                     assert_eq!(asks.load(Ordering::Relaxed), 0);
@@ -645,13 +645,13 @@ fn piston_push_reaction_real_block_entity_payload_lifecycle() {
                 }
                 let destination = if moves { (4, 64, 2) } else { (3, 64, 2) };
                 assert_eq!(
-                    game.lv
+                    lp.common.lv
                         .world
                         .block(destination.0, destination.1, destination.2),
                     chest
                 );
                 let Some(BlockEntity::Chest(after)) =
-                    game.lv.world.block_entities.get(&destination)
+                    lp.common.lv.world.block_entities.get(&destination)
                 else {
                     panic!("one intact chest")
                 };
@@ -660,7 +660,7 @@ fn piston_push_reaction_real_block_entity_payload_lifecycle() {
                     "all 27 slots, seven diamonds in slot 4, damage 0 and no extra fields survive"
                 );
                 let other = if moves { (3, 64, 2) } else { (4, 64, 2) };
-                assert!(game.lv.world.block_entities.get(&other).is_none());
+                assert!(lp.common.lv.world.block_entities.get(&other).is_none());
             }
             if case == "push-carry" {
                 let before = asks.load(Ordering::Relaxed);
@@ -678,7 +678,7 @@ fn piston_push_reaction_real_block_entity_payload_lifecycle() {
                     );
                 });
                 for _ in 0..4 {
-                    game.lv.world.game_time += 1;
+                    lp.common.lv.world.game_time += 1;
                     game.with_level(|b, level, ticks| b.client_tick_block_entities(level, ticks));
                 }
                 assert_eq!(
@@ -687,12 +687,11 @@ fn piston_push_reaction_real_block_entity_payload_lifecycle() {
                     "wrong-direction push only never asks carry"
                 );
                 assert!(
-                    matches!(game.lv.world.block_entities.get(&(4,64,2)), Some(BlockEntity::Chest(after)) if after == &slots)
+                    matches!(lp.common.lv.world.block_entities.get(&(4,64,2)), Some(BlockEntity::Chest(after)) if after == &slots)
                 );
-                assert_eq!(game.lv.world.block_entities.iter_mut().count(), 1);
+                assert_eq!(lp.common.lv.world.block_entities.iter_mut().count(), 1);
             }
-            let diamonds: Vec<_> = game
-                .lv
+            let diamonds: Vec<_> = lp.common.lv
                 .entities
                 .dropped
                 .iter()
@@ -706,6 +705,7 @@ fn piston_push_reaction_real_block_entity_payload_lifecycle() {
                 assert_eq!(drop.stack.damage, 0);
                 assert_eq!(drop.stack.extra, None);
             }
+        })
         });
     });
 }
@@ -738,62 +738,66 @@ fn piston_push_reaction_client_received_tags_refresh_the_cache() {
     sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
     mod_platform::testing::with_mods(mods, || {
         crate::game::server_side::native_entity_refs::tests::with_client_game(|game| {
-            use sunrise_protocol::packets::configuration::{RegistryTags, TagEntry, UpdateTags};
-            let (pipe, _server) = sunrise_protocol::connection::Pipe::pair();
-            game.connect_local(pipe, "PistonTags").unwrap();
-            let registry = game.pack.assets.registry;
-            let stone = registry.default_state("minecraft:stone").unwrap();
-            let protocol_stone = game
-                .client
-                .remote
-                .as_ref()
-                .unwrap()
-                .builtin
-                .get("minecraft:block")
-                .unwrap()
-                .id("minecraft:stone")
-                .unwrap();
-            let packet = |ids| UpdateTags {
-                registries: vec![RegistryTags {
-                    registry: "minecraft:block".into(),
-                    tags: vec![TagEntry {
-                        name: "test:anchored".into(),
-                        ids,
+            game.with_here(|game, lp| {
+                use sunrise_protocol::packets::configuration::{
+                    RegistryTags, TagEntry, UpdateTags,
+                };
+                let (pipe, _server) = sunrise_protocol::connection::Pipe::pair();
+                game.connect_local(lp, pipe, "PistonTags").unwrap();
+                let registry = game.pack.assets.registry;
+                let stone = registry.default_state("minecraft:stone").unwrap();
+                let protocol_stone = game
+                    .client
+                    .remote
+                    .as_ref()
+                    .unwrap()
+                    .builtin
+                    .get("minecraft:block")
+                    .unwrap()
+                    .id("minecraft:stone")
+                    .unwrap();
+                let packet = |ids| UpdateTags {
+                    registries: vec![RegistryTags {
+                        registry: "minecraft:block".into(),
+                        tags: vec![TagEntry {
+                            name: "test:anchored".into(),
+                            ids,
+                        }],
                     }],
-                }],
-            };
-            // Configuration's tags become active at login through install_remote_tags.
-            Arc::make_mut(&mut game.client.remote.as_mut().unwrap().registries)
-                .add_tags(&packet(vec![protocol_stone]));
-            game.install_remote_tags();
-            assert_eq!(
-                game.res.behaviours().piston_reaction(stone),
-                EngineReaction::Immoveable
-            );
-            exercise(
-                game.res.behaviours(),
-                registry,
-                stone,
-                true,
-                false,
-                false,
-                false,
-            );
-            // A reload's play-state tag packet removes the attachment, restoring stone's properties.
-            game.remote_update_tags(&packet(vec![]));
-            assert_eq!(
-                game.res.behaviours().piston_reaction(stone),
-                EngineReaction::PushPull
-            );
-            exercise(
-                game.res.behaviours(),
-                registry,
-                stone,
-                true,
-                true,
-                false,
-                true,
-            );
+                };
+                // Configuration's tags become active at login through install_remote_tags.
+                Arc::make_mut(&mut game.client.remote.as_mut().unwrap().registries)
+                    .add_tags(&packet(vec![protocol_stone]));
+                game.install_remote_tags(lp);
+                assert_eq!(
+                    game.res.behaviours().piston_reaction(stone),
+                    EngineReaction::Immoveable
+                );
+                exercise(
+                    game.res.behaviours(),
+                    registry,
+                    stone,
+                    true,
+                    false,
+                    false,
+                    false,
+                );
+                // A reload's play-state tag packet removes the attachment, restoring stone's properties.
+                game.remote_update_tags(lp, &packet(vec![]));
+                assert_eq!(
+                    game.res.behaviours().piston_reaction(stone),
+                    EngineReaction::PushPull
+                );
+                exercise(
+                    game.res.behaviours(),
+                    registry,
+                    stone,
+                    true,
+                    true,
+                    false,
+                    true,
+                );
+            });
         });
     });
 }
@@ -818,47 +822,53 @@ fn piston_push_reaction_unowned_vanilla_data_stays_refused() {
     sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
     mod_platform::testing::with_mods(mods, || {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-            use sunrise_level::chunk::Chunk;
-            game.options.dedicated = Some(vec![]);
-            game.lv
-                .world
-                .chunks
-                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            game.lv
-                .block_ticks
-                .add_empty_chunk(ChunkPos::new(0, 0))
-                .unwrap();
-            let registry = game.pack.assets.registry;
-            let comparator = registry.default_state("minecraft:comparator").unwrap();
-            let piston = state(registry, "minecraft:piston", &[("facing", "east")]);
-            let power = registry.default_state("minecraft:redstone_block").unwrap();
-            game.with_level(|_, level, _| {
-                level.set_raw(BlockPos::new(2, 64, 2), piston);
-                level.set_raw(BlockPos::new(1, 64, 2), power);
-                level.set_raw(BlockPos::new(3, 64, 2), comparator);
-            });
-            game.lv
-                .block_ticks
-                .comparator_outputs
-                .insert(BlockPos::new(3, 64, 2), 9);
-            game.with_level(|b, level, ticks| {
-                b.client_block_event(
-                    level,
-                    ticks,
-                    BlockPos::new(2, 64, 2),
-                    0,
-                    Direction::East as i32,
-                );
-            });
-            assert_eq!(game.lv.world.block(3, 64, 2), comparator);
-            assert_eq!(
-                game.lv
+            game.with_turn(|game, lp| {
+                use sunrise_level::chunk::Chunk;
+                game.options.dedicated = Some(vec![]);
+                lp.common
+                    .lv
+                    .world
+                    .chunks
+                    .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+                lp.common
+                    .lv
+                    .block_ticks
+                    .add_empty_chunk(ChunkPos::new(0, 0))
+                    .unwrap();
+                let registry = game.pack.assets.registry;
+                let comparator = registry.default_state("minecraft:comparator").unwrap();
+                let piston = state(registry, "minecraft:piston", &[("facing", "east")]);
+                let power = registry.default_state("minecraft:redstone_block").unwrap();
+                game.with_level(|_, level, _| {
+                    level.set_raw(BlockPos::new(2, 64, 2), piston);
+                    level.set_raw(BlockPos::new(1, 64, 2), power);
+                    level.set_raw(BlockPos::new(3, 64, 2), comparator);
+                });
+                lp.common
+                    .lv
                     .block_ticks
                     .comparator_outputs
-                    .get(&BlockPos::new(3, 64, 2)),
-                Some(&9)
-            );
-            assert!(game.lv.block_ticks.moving_pistons.is_empty());
+                    .insert(BlockPos::new(3, 64, 2), 9);
+                game.with_level(|b, level, ticks| {
+                    b.client_block_event(
+                        level,
+                        ticks,
+                        BlockPos::new(2, 64, 2),
+                        0,
+                        Direction::East as i32,
+                    );
+                });
+                assert_eq!(lp.common.lv.world.block(3, 64, 2), comparator);
+                assert_eq!(
+                    lp.common
+                        .lv
+                        .block_ticks
+                        .comparator_outputs
+                        .get(&BlockPos::new(3, 64, 2)),
+                    Some(&9)
+                );
+                assert!(lp.common.lv.block_ticks.moving_pistons.is_empty());
+            });
         })
     });
 }

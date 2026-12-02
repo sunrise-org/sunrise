@@ -62,201 +62,227 @@ fn breeding_announces_the_orb_before_the_lower_id_child() {
     .into();
     mod_platform::testing::with_mods(mods, || {
         super::super::native_entity_refs::tests::with_game(|game| {
-            assert!(game.mob_world_base(&[]).asks_baby_spawn);
-            let cow = game.res.mob_types().get("minecraft:cow").unwrap().clone();
-            let base = game.server.next_entity;
-            game.server.next_entity += 2;
-            game.lv.entities.mobs.push(Mob::new(
-                base + 1,
-                cow.clone(),
-                Vec3::new(0.0, 64.0, 0.0),
-                0.0,
-            ));
-            game.lv
-                .entities
-                .mobs
-                .push(Mob::new(base + 2, cow, Vec3::new(1.0, 64.0, 0.0), 0.0));
-            game.native_joins_skip();
-            let warm = game.world_variants().cow.lookup("minecraft:warm").unwrap();
-            let parent = game
-                .lv
-                .entities
-                .mobs
-                .iter_mut()
-                .find(|mob| mob.core.id == base + 1)
-                .unwrap();
-            parent.extra.cow_variant = Some(warm);
-            parent.random = sunrise_core::random::LegacyRandom::new(0);
-            parent.extra.age = 6000;
-            let child = game.breed(
-                base + 1,
-                base + 2,
-                None,
-                None,
-                None,
-                sunrise_sim::mobs::BreedExperience::Deferred,
-                true,
-            );
-            assert_eq!(child, Some(base + 3));
-            assert_eq!(
-                game.lv
+            game.with_turn(|game, lp| {
+                assert!(
+                    sunrise_gameplay::game::server_side::ServerAtRef {
+                        g: &*game,
+                        lp: &*lp
+                    }
+                    .mob_world_base(&[])
+                    .asks_baby_spawn
+                );
+                let cow = game.res.mob_types().get("minecraft:cow").unwrap().clone();
+                let base = game.server.next_entity;
+                game.server.next_entity += 2;
+                lp.common.lv.entities.mobs.push(Mob::new(
+                    base + 1,
+                    cow.clone(),
+                    Vec3::new(0.0, 64.0, 0.0),
+                    0.0,
+                ));
+                lp.common.lv.entities.mobs.push(Mob::new(
+                    base + 2,
+                    cow,
+                    Vec3::new(1.0, 64.0, 0.0),
+                    0.0,
+                ));
+                game.native_joins_skip(lp);
+                let warm = game.world_variants().cow.lookup("minecraft:warm").unwrap();
+                let parent = lp
+                    .common
+                    .lv
                     .entities
                     .mobs
-                    .iter()
-                    .find(|mob| mob.core.id == base + 3)
-                    .unwrap()
-                    .extra
-                    .age,
-                -24000
-            );
-            assert_eq!(
-                game.lv
-                    .entities
-                    .mobs
-                    .iter()
+                    .iter_mut()
                     .find(|mob| mob.core.id == base + 1)
-                    .unwrap()
-                    .extra
-                    .age,
-                6000
-            );
-            assert_eq!(
-                game.lv
+                    .unwrap();
+                parent.extra.cow_variant = Some(warm);
+                parent.random = sunrise_core::random::LegacyRandom::new(0);
+                parent.extra.age = 6000;
+                let child = game.breed(
+                    lp,
+                    base + 1,
+                    base + 2,
+                    None,
+                    None,
+                    None,
+                    sunrise_sim::mobs::BreedExperience::Deferred,
+                    true,
+                );
+                assert_eq!(child, Some(base + 3));
+                assert_eq!(
+                    lp.common
+                        .lv
+                        .entities
+                        .mobs
+                        .iter()
+                        .find(|mob| mob.core.id == base + 3)
+                        .unwrap()
+                        .extra
+                        .age,
+                    -24000
+                );
+                assert_eq!(
+                    lp.common
+                        .lv
+                        .entities
+                        .mobs
+                        .iter()
+                        .find(|mob| mob.core.id == base + 1)
+                        .unwrap()
+                        .extra
+                        .age,
+                    6000
+                );
+                assert_eq!(
+                    lp.common
+                        .lv
+                        .entities
+                        .mobs
+                        .iter()
+                        .find(|mob| mob.core.id == base + 2)
+                        .unwrap()
+                        .extra
+                        .age,
+                    6000
+                );
+                assert_eq!(
+                    *joins.lock().unwrap(),
+                    vec![
+                        (base + 4, "minecraft:experience_orb".into()),
+                        (base + 3, "minecraft:cow".into())
+                    ]
+                );
+                assert_eq!(
+                    lp.common
+                        .lv
+                        .entities
+                        .mobs
+                        .iter()
+                        .find(|mob| mob.core.id == base + 3)
+                        .unwrap()
+                        .extra
+                        .cow_variant,
+                    Some(warm)
+                );
+                assert_eq!(
+                    lp.common
+                        .lv
+                        .entities
+                        .mobs
+                        .iter()
+                        .find(|mob| mob.core.id == base + 1)
+                        .unwrap()
+                        .random
+                        .state(),
+                    234_029_835_660_143
+                );
+                joins.lock().unwrap().clear();
+                let fox = game.res.mob_types().get("minecraft:fox").unwrap().clone();
+                let fox_base = game.server.next_entity;
+                game.server.next_entity += 2;
+                lp.common.lv.entities.mobs.push(Mob::new(
+                    fox_base + 1,
+                    fox.clone(),
+                    Vec3::new(0.0, 64.0, 0.0),
+                    0.0,
+                ));
+                lp.common.lv.entities.mobs.push(Mob::new(
+                    fox_base + 2,
+                    fox,
+                    Vec3::new(1.0, 64.0, 0.0),
+                    0.0,
+                ));
+                game.native_joins_skip(lp);
+                lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+                    game.motion,
+                    Vec3::ZERO,
+                )));
+                let feeder = sunrise_sim::lan::playerdata::uuid_ints(game.native_acting_id(lp));
+                game.server.love_cause.insert(fox_base + 1, None);
+                let fox_child = game.breed(
+                    lp,
+                    fox_base + 1,
+                    fox_base + 2,
+                    None,
+                    None,
+                    None,
+                    sunrise_sim::mobs::BreedExperience::Deferred,
+                    true,
+                );
+                assert_eq!(fox_child, Some(fox_base + 3));
+                let fox_child = lp
+                    .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
-                    .find(|mob| mob.core.id == base + 2)
-                    .unwrap()
-                    .extra
-                    .age,
-                6000
-            );
-            assert_eq!(
-                *joins.lock().unwrap(),
-                vec![
-                    (base + 4, "minecraft:experience_orb".into()),
-                    (base + 3, "minecraft:cow".into())
-                ]
-            );
-            assert_eq!(
-                game.lv
+                    .find(|mob| mob.core.id == fox_base + 3)
+                    .unwrap();
+                assert!(sunrise_sim::mobs::fox::trusts(fox_child, feeder));
+                assert_eq!(
+                    *joins.lock().unwrap(),
+                    vec![
+                        (fox_base + 3, "minecraft:fox".into()),
+                        (fox_base + 4, "minecraft:experience_orb".into())
+                    ]
+                );
+                joins.lock().unwrap().clear();
+                let next = game.server.next_entity;
+                let parent = lp
+                    .common
+                    .lv
                     .entities
                     .mobs
-                    .iter()
-                    .find(|mob| mob.core.id == base + 3)
-                    .unwrap()
-                    .extra
-                    .cow_variant,
-                Some(warm)
-            );
-            assert_eq!(
-                game.lv
-                    .entities
-                    .mobs
-                    .iter()
+                    .iter_mut()
                     .find(|mob| mob.core.id == base + 1)
-                    .unwrap()
-                    .random
-                    .state(),
-                234_029_835_660_143
-            );
-            joins.lock().unwrap().clear();
-            let fox = game.res.mob_types().get("minecraft:fox").unwrap().clone();
-            let fox_base = game.server.next_entity;
-            game.server.next_entity += 2;
-            game.lv.entities.mobs.push(Mob::new(
-                fox_base + 1,
-                fox.clone(),
-                Vec3::new(0.0, 64.0, 0.0),
-                0.0,
-            ));
-            game.lv
-                .entities
-                .mobs
-                .push(Mob::new(fox_base + 2, fox, Vec3::new(1.0, 64.0, 0.0), 0.0));
-            game.native_joins_skip();
-            game.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                game.motion,
-                Vec3::ZERO,
-            )));
-            let feeder = sunrise_sim::lan::playerdata::uuid_ints(game.native_acting_id());
-            game.server.love_cause.insert(fox_base + 1, None);
-            let fox_child = game.breed(
-                fox_base + 1,
-                fox_base + 2,
-                None,
-                None,
-                None,
-                sunrise_sim::mobs::BreedExperience::Deferred,
-                true,
-            );
-            assert_eq!(fox_child, Some(fox_base + 3));
-            let fox_child = game
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .find(|mob| mob.core.id == fox_base + 3)
-                .unwrap();
-            assert!(sunrise_sim::mobs::fox::trusts(fox_child, feeder));
-            assert_eq!(
-                *joins.lock().unwrap(),
-                vec![
-                    (fox_base + 3, "minecraft:fox".into()),
-                    (fox_base + 4, "minecraft:experience_orb".into())
-                ]
-            );
-            joins.lock().unwrap().clear();
-            let next = game.server.next_entity;
-            let parent = game
-                .lv
-                .entities
-                .mobs
-                .iter_mut()
-                .find(|mob| mob.core.id == base + 1)
-                .unwrap();
-            let mut expected = parent.random.clone();
-            let choice = parent.random.next_boolean();
-            assert_eq!(choice, expected.next_boolean());
-            let random = expected.state();
-            cancel.store(true, Ordering::SeqCst);
-            let child = game.breed(
-                base + 1,
-                base + 2,
-                None,
-                Some(choice),
-                None,
-                sunrise_sim::mobs::BreedExperience::Deferred,
-                true,
-            );
-            assert_eq!(child, None);
-            // The baby is built before the hook now (its draws and entity number are spent), so a
-            // veto keeps the number vanilla's constructor took but spawns nothing.
-            assert_eq!(game.server.next_entity, next + 1);
-            assert_eq!(
-                game.lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|mob| mob.core.id == base + 1)
-                    .unwrap()
-                    .random
-                    .state(),
-                random
-            );
-            assert!(joins.lock().unwrap().is_empty());
+                    .unwrap();
+                let mut expected = parent.random.clone();
+                let choice = parent.random.next_boolean();
+                assert_eq!(choice, expected.next_boolean());
+                let random = expected.state();
+                cancel.store(true, Ordering::SeqCst);
+                let child = game.breed(
+                    lp,
+                    base + 1,
+                    base + 2,
+                    None,
+                    Some(choice),
+                    None,
+                    sunrise_sim::mobs::BreedExperience::Deferred,
+                    true,
+                );
+                assert_eq!(child, None);
+                // The baby is built before the hook now (its draws and entity number are spent), so a
+                // veto keeps the number vanilla's constructor took but spawns nothing.
+                assert_eq!(game.server.next_entity, next + 1);
+                assert_eq!(
+                    lp.common
+                        .lv
+                        .entities
+                        .mobs
+                        .iter()
+                        .find(|mob| mob.core.id == base + 1)
+                        .unwrap()
+                        .random
+                        .state(),
+                    random
+                );
+                assert!(joins.lock().unwrap().is_empty());
+            });
         });
     });
 }
 
 pub(crate) fn tick_breeding(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     parent_kind: &str,
     partner_kind: &str,
     seed: i64,
     mob_drops: bool,
 ) -> Bred {
-    game.lv.entities.mobs.clear();
+    lp.common.lv.entities.mobs.clear();
     game.ui.rules.set(
         "mob_drops",
         sunrise_game_data::gamerules::Value::Bool(mob_drops),
@@ -320,7 +346,11 @@ pub(crate) fn tick_breeding(
         let world = MobWorld {
             others: &others,
             mob_drops,
-            ..game.mob_world_base(&[])
+            ..sunrise_gameplay::game::server_side::ServerAtRef {
+                g: &*game,
+                lp: &*lp,
+            }
+            .mob_world_base(&[])
         };
         assert!(!world.asks_baby_spawn);
         for _ in 0..200 {
@@ -339,9 +369,10 @@ pub(crate) fn tick_breeding(
     }
     let experience = experience.expect("the goal must breed");
     let tick_random = parent.random.state();
-    game.lv.entities.mobs.extend([parent, partner]);
-    game.handle_mob_events(events).unwrap();
-    let parent = game
+    lp.common.lv.entities.mobs.extend([parent, partner]);
+    game.handle_mob_events(lp, events).unwrap();
+    let parent = lp
+        .common
         .lv
         .entities
         .mobs
@@ -354,7 +385,8 @@ pub(crate) fn tick_breeding(
         "Game must not redraw inheritance"
     );
     let next_random = parent.random.next_int();
-    let child = game
+    let child = lp
+        .common
         .lv
         .entities
         .mobs

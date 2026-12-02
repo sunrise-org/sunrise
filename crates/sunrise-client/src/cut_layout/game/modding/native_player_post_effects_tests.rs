@@ -137,100 +137,116 @@ fn post_effects_crud_preserves_order_and_syncs_only_target_guest() {
 #[ignore = "daily"]
 fn post_effects_reach_acting_and_displaced_players_and_refuse_stale_or_client() {
     with_guests(|game| {
-        let players = game.players().server_players();
-        let (a, b) = (players[0], players[1]);
-        let effect_a = id("example:acting");
-        let effect_b = id("example:displaced");
+        game.with_turn(|game, lp| {
+            let players = game.players().server_players();
+            let (a, b) = (players[0], players[1]);
+            let effect_a = id("example:acting");
+            let effect_b = id("example:displaced");
 
-        game.as_guest(12, |game| {
-            assert_eq!(game.players().acting_player(), Some(a));
-            assert!(a.add_post_effect(game, &effect_a).unwrap());
-            assert!(b.add_post_effect(game, &effect_b).unwrap());
+            game.as_guest(lp, 12, |game, lp| {
+                assert_eq!(game.players().acting_player(), Some(a));
+                assert!(a.add_post_effect(game, &effect_a).unwrap());
+                assert!(b.add_post_effect(game, &effect_b).unwrap());
+                assert_eq!(a.post_effects(game).unwrap(), vec![effect_a.clone()]);
+                assert_eq!(b.post_effects(game).unwrap(), vec![effect_b.clone()]);
+            })
+            .unwrap();
+
             assert_eq!(a.post_effects(game).unwrap(), vec![effect_a.clone()]);
-            assert_eq!(b.post_effects(game).unwrap(), vec![effect_b.clone()]);
-        })
-        .unwrap();
+            assert_eq!(b.post_effects(game).unwrap(), vec![effect_b]);
 
-        assert_eq!(a.post_effects(game).unwrap(), vec![effect_a.clone()]);
-        assert_eq!(b.post_effects(game).unwrap(), vec![effect_b]);
-
-        // Respawning players (placed = false, respawning = true, as during player_clone)
-        // remain accessible before hub.respawn sends ClientboundPostEffectsPacket.
-        let respawn_effect = id("example:respawn");
-        game.server
-            .lan
-            .as_mut()
-            .unwrap()
-            .hub
-            .update_guest(12, |g| {
-                g.placed = false;
-                g.respawning = true;
-            })
-            .unwrap();
-        assert!(a.add_post_effect(game, &respawn_effect).unwrap());
-        assert_eq!(
-            a.post_effects(game).unwrap(),
-            vec![effect_a.clone(), respawn_effect.clone()]
-        );
-        assert!(a.remove_post_effect(game, &respawn_effect).unwrap());
-        game.server
-            .lan
-            .as_mut()
-            .unwrap()
-            .hub
-            .update_guest(12, |g| {
-                g.placed = true;
-                g.respawning = false;
-            })
-            .unwrap();
-
-        // Stale epoch, mismatched uuid/entity, and offline handles refuse with Stale.
-        let stale = mod_api::__private::game::player_ref(
-            mod_api::EntityRef::new(
-                mod_api::WorldEpoch::new(a.entity().epoch().get() + 1),
-                a.entity().id(),
-            ),
-            a.uuid(),
-        );
-        let wrong_uuid = mod_api::__private::game::player_ref(a.entity(), 99);
-        let wrong_entity = mod_api::__private::game::player_ref(b.entity(), a.uuid());
-        for invalid in [stale, wrong_uuid, wrong_entity] {
-            assert_eq!(invalid.post_effects(game), Err(PlayerWorldRefusal::Stale));
+            // Respawning players (placed = false, respawning = true, as during player_clone)
+            // remain accessible before hub.respawn sends ClientboundPostEffectsPacket.
+            let respawn_effect = id("example:respawn");
+            game.server
+                .lan
+                .as_mut()
+                .unwrap()
+                .hub
+                .update_guest(12, |g| {
+                    g.placed = false;
+                    g.respawning = true;
+                })
+                .unwrap();
+            assert!(a.add_post_effect(game, &respawn_effect).unwrap());
             assert_eq!(
-                invalid.add_post_effect(game, &effect_a),
-                Err(PlayerWorldRefusal::Stale)
+                a.post_effects(game).unwrap(),
+                vec![effect_a.clone(), respawn_effect.clone()]
+            );
+            assert!(a.remove_post_effect(game, &respawn_effect).unwrap());
+            game.server
+                .lan
+                .as_mut()
+                .unwrap()
+                .hub
+                .update_guest(12, |g| {
+                    g.placed = true;
+                    g.respawning = false;
+                })
+                .unwrap();
+
+            // Stale epoch, mismatched uuid/entity, and offline handles refuse with Stale.
+            let stale = mod_api::__private::game::player_ref(
+                mod_api::EntityRef::new(
+                    mod_api::WorldEpoch::new(a.entity().epoch().get() + 1),
+                    a.entity().id(),
+                ),
+                a.uuid(),
+            );
+            let wrong_uuid = mod_api::__private::game::player_ref(a.entity(), 99);
+            let wrong_entity = mod_api::__private::game::player_ref(b.entity(), a.uuid());
+            for invalid in [stale, wrong_uuid, wrong_entity] {
+                assert_eq!(
+                    invalid.post_effects(&sunrise_gameplay::game::server_side::ServerAtRef {
+                        g: game,
+                        lp: &*lp
+                    }),
+                    Err(PlayerWorldRefusal::Stale)
+                );
+                assert_eq!(
+                    invalid.add_post_effect(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        &effect_a
+                    ),
+                    Err(PlayerWorldRefusal::Stale)
+                );
+                assert_eq!(
+                    invalid.remove_post_effect(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        &effect_a
+                    ),
+                    Err(PlayerWorldRefusal::Stale)
+                );
+                assert_eq!(
+                    invalid.clear_post_effects(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }
+                    ),
+                    Err(PlayerWorldRefusal::Stale)
+                );
+            }
+
+            // Client role refuses with Client (and ClientGame does not implement PlayerSessionBackend).
+            let saved_role = game.options.execution_role;
+            game.options.execution_role = ExecutionRole::Client;
+            assert_eq!(a.post_effects(game), Err(PlayerWorldRefusal::Client));
+            assert_eq!(
+                a.add_post_effect(game, &effect_a),
+                Err(PlayerWorldRefusal::Client)
             );
             assert_eq!(
-                invalid.remove_post_effect(game, &effect_a),
-                Err(PlayerWorldRefusal::Stale)
+                a.remove_post_effect(game, &effect_a),
+                Err(PlayerWorldRefusal::Client)
             );
+            assert_eq!(a.clear_post_effects(game), Err(PlayerWorldRefusal::Client));
+            game.options.execution_role = saved_role;
+
+            // Disconnected/cleared guests refuse with Stale.
+            game.server.lan.as_mut().unwrap().hub.guests.clear();
+            assert_eq!(a.post_effects(game), Err(PlayerWorldRefusal::Stale));
             assert_eq!(
-                invalid.clear_post_effects(game),
+                a.add_post_effect(game, &effect_a),
                 Err(PlayerWorldRefusal::Stale)
             );
-        }
-
-        // Client role refuses with Client (and ClientGame does not implement PlayerSessionBackend).
-        let saved_role = game.options.execution_role;
-        game.options.execution_role = ExecutionRole::Client;
-        assert_eq!(a.post_effects(game), Err(PlayerWorldRefusal::Client));
-        assert_eq!(
-            a.add_post_effect(game, &effect_a),
-            Err(PlayerWorldRefusal::Client)
-        );
-        assert_eq!(
-            a.remove_post_effect(game, &effect_a),
-            Err(PlayerWorldRefusal::Client)
-        );
-        assert_eq!(a.clear_post_effects(game), Err(PlayerWorldRefusal::Client));
-        game.options.execution_role = saved_role;
-
-        // Disconnected/cleared guests refuse with Stale.
-        game.server.lan.as_mut().unwrap().hub.guests.clear();
-        assert_eq!(a.post_effects(game), Err(PlayerWorldRefusal::Stale));
-        assert_eq!(
-            a.add_post_effect(game, &effect_a),
-            Err(PlayerWorldRefusal::Stale)
-        );
+        });
     });
 }

@@ -40,35 +40,38 @@ pub(crate) mod item_toss_tests {
         let mods = vec![ModEntry::new("toss_probe", Box::new(Tosser(heard.clone())))];
         with_mods(mods.into(), || {
             sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-                game.options.dedicated = Some(Vec::new());
-                game.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                    game.motion,
-                    sunrise_core::geometry::Vec3::ZERO,
-                )));
-                let eye = [0.5, 65.0, 0.5];
-                let before = game.lv.entities.dropped.len();
-                let stone = ItemStack::new("minecraft:stone", 1);
-                assert!(game.throw_from_eyes(stone, eye, false, true).is_none());
-                assert_eq!(*heard.lock().unwrap(), 1);
-                assert_eq!(
-                    game.lv.entities.dropped.len(),
-                    before,
-                    "a canceled toss leaves no item"
-                );
-                let dirt = ItemStack::new("minecraft:dirt", 1);
-                let id = game.throw_from_eyes(dirt, eye, false, true).unwrap();
-                assert_eq!(*heard.lock().unwrap(), 2);
-                let thrown = game
-                    .lv
-                    .entities
-                    .dropped
-                    .iter()
-                    .find(|d| d.core.id == id)
-                    .unwrap();
-                assert_eq!(thrown.pickup_delay, 0, "the listener's change stays");
-                let dirt = ItemStack::new("minecraft:dirt", 1);
-                assert!(game.throw_from_eyes(dirt, eye, true, false).is_some());
-                assert_eq!(*heard.lock().unwrap(), 2);
+                game.with_turn(|game, lp| {
+                    game.options.dedicated = Some(Vec::new());
+                    lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+                        game.motion,
+                        sunrise_core::geometry::Vec3::ZERO,
+                    )));
+                    let eye = [0.5, 65.0, 0.5];
+                    let before = lp.common.lv.entities.dropped.len();
+                    let stone = ItemStack::new("minecraft:stone", 1);
+                    assert!(game.throw_from_eyes(lp, stone, eye, false, true).is_none());
+                    assert_eq!(*heard.lock().unwrap(), 1);
+                    assert_eq!(
+                        lp.common.lv.entities.dropped.len(),
+                        before,
+                        "a canceled toss leaves no item"
+                    );
+                    let dirt = ItemStack::new("minecraft:dirt", 1);
+                    let id = game.throw_from_eyes(lp, dirt, eye, false, true).unwrap();
+                    assert_eq!(*heard.lock().unwrap(), 2);
+                    let thrown = lp
+                        .common
+                        .lv
+                        .entities
+                        .dropped
+                        .iter()
+                        .find(|d| d.core.id == id)
+                        .unwrap();
+                    assert_eq!(thrown.pickup_delay, 0, "the listener's change stays");
+                    let dirt = ItemStack::new("minecraft:dirt", 1);
+                    assert!(game.throw_from_eyes(lp, dirt, eye, true, false).is_some());
+                    assert_eq!(*heard.lock().unwrap(), 2);
+                });
             });
         });
     }
@@ -151,47 +154,58 @@ pub(crate) mod item_toss_tests {
         )];
         with_mods(mods.into(), || {
             sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-                game.options.dedicated = Some(Vec::new());
-                game.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                    game.motion,
-                    sunrise_core::geometry::Vec3::ZERO,
-                )));
-                let dirt = ItemStack::new("minecraft:dirt", 1);
-                assert!(
-                    game.throw_from_eyes(dirt, [0.5, 65.0, 0.5], false, true)
-                        .is_none()
-                );
-                game.native_joins_flush(false, 0);
-                let tossed = probe.tossed.lock().unwrap().expect("the toss was asked");
-                let spawned = probe
-                    .spawned
-                    .lock()
-                    .unwrap()
-                    .expect("the listener's item spawned");
-                let joins = probe.joins.lock().unwrap().clone();
-                assert!(!joins.contains(&tossed), "the canceled toss never joins");
-                assert!(joins.contains(&spawned), "the listener's item joins");
-                assert!(!probe.leaves.lock().unwrap().contains(&tossed));
-                assert!(game.lv.entities.dropped.iter().all(|d| d.core.id != tossed));
-                if veto_join {
-                    assert_eq!(*probe.order.lock().unwrap(), ["join"]);
+                game.with_turn(|game, lp| {
+                    game.options.dedicated = Some(Vec::new());
+                    lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+                        game.motion,
+                        sunrise_core::geometry::Vec3::ZERO,
+                    )));
+                    let dirt = ItemStack::new("minecraft:dirt", 1);
                     assert!(
-                        game.lv
+                        game.throw_from_eyes(lp, dirt, [0.5, 65.0, 0.5], false, true)
+                            .is_none()
+                    );
+                    game.native_joins_flush(lp, false, 0);
+                    let tossed = probe.tossed.lock().unwrap().expect("the toss was asked");
+                    let spawned = probe
+                        .spawned
+                        .lock()
+                        .unwrap()
+                        .expect("the listener's item spawned");
+                    let joins = probe.joins.lock().unwrap().clone();
+                    assert!(!joins.contains(&tossed), "the canceled toss never joins");
+                    assert!(joins.contains(&spawned), "the listener's item joins");
+                    assert!(!probe.leaves.lock().unwrap().contains(&tossed));
+                    assert!(
+                        lp.common
+                            .lv
                             .entities
                             .dropped
                             .iter()
-                            .all(|d| d.core.id != spawned)
+                            .all(|d| d.core.id != tossed)
                     );
-                } else {
-                    assert_eq!(*probe.order.lock().unwrap(), ["join", "spawn"]);
-                    assert!(
-                        game.lv
-                            .entities
-                            .dropped
-                            .iter()
-                            .any(|d| d.core.id == spawned)
-                    );
-                }
+                    if veto_join {
+                        assert_eq!(*probe.order.lock().unwrap(), ["join"]);
+                        assert!(
+                            lp.common
+                                .lv
+                                .entities
+                                .dropped
+                                .iter()
+                                .all(|d| d.core.id != spawned)
+                        );
+                    } else {
+                        assert_eq!(*probe.order.lock().unwrap(), ["join", "spawn"]);
+                        assert!(
+                            lp.common
+                                .lv
+                                .entities
+                                .dropped
+                                .iter()
+                                .any(|d| d.core.id == spawned)
+                        );
+                    }
+                })
             });
         });
     }

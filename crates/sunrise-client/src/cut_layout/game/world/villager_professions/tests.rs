@@ -102,9 +102,11 @@ fn fixture(mods: mod_api::Mods, run: impl FnOnce(&mut sunrise_gameplay::game::Se
     let root = resource_root(scratch.path());
     mod_platform::testing::with_mods(mods, || {
         sunrise_gameplay::game::native_entity_refs::tests::with_game_at(root, |game| {
-            game.load_world(request(&scratch.path().join("save")))
-                .unwrap();
-            run(game);
+            game.with_turn(|game, lp| {
+                game.load_world(lp, request(&scratch.path().join("save")))
+                    .unwrap();
+                run(game);
+            });
         });
     });
 }
@@ -140,26 +142,28 @@ fn villager_failed_reload_keeps_profession_poi_and_trade_snapshot() {
         )]
         .into(),
         |game| {
-            let old = game.stations().professions.clone();
-            valid.store(false, Ordering::SeqCst);
-            assert!(
-                game.reload_datapacks(true, &game.level.enabled_features.clone())
-                    .is_err()
-            );
-            assert!(Arc::ptr_eq(&old, &game.stations().professions));
-            assert!(Arc::ptr_eq(&old, &game.stations().trades.professions));
-            assert_eq!(
-                game.stations().trades.set_for("test:engineer", 1),
-                "test:engineer"
-            );
-            valid.store(true, Ordering::SeqCst);
-            game.reload_datapacks(true, &game.level.enabled_features.clone())
-                .unwrap();
-            assert!(!Arc::ptr_eq(&old, &game.stations().professions));
-            assert_eq!(
-                game.stations().professions.acquiring("test:assembler"),
-                Some(15)
-            );
+            game.with_turn(|game, lp| {
+                let old = game.stations().professions.clone();
+                valid.store(false, Ordering::SeqCst);
+                assert!(
+                    game.reload_datapacks(lp, true, &game.level.enabled_features.clone())
+                        .is_err()
+                );
+                assert!(Arc::ptr_eq(&old, &game.stations().professions));
+                assert!(Arc::ptr_eq(&old, &game.stations().trades.professions));
+                assert_eq!(
+                    game.stations().trades.set_for("test:engineer", 1),
+                    "test:engineer"
+                );
+                valid.store(true, Ordering::SeqCst);
+                game.reload_datapacks(lp, true, &game.level.enabled_features.clone())
+                    .unwrap();
+                assert!(!Arc::ptr_eq(&old, &game.stations().professions));
+                assert_eq!(
+                    game.stations().professions.acquiring("test:assembler"),
+                    Some(15)
+                );
+            });
         },
     );
 }
@@ -169,22 +173,24 @@ fn refused(mods: mod_api::Mods, expected: &[&str]) {
     let root = resource_root(scratch.path());
     mod_platform::testing::with_mods(mods, || {
         sunrise_gameplay::game::native_entity_refs::tests::with_game_at(root, |game| {
-            let old = game.stations().professions.clone();
-            let error = game
-                .load_world(request(&scratch.path().join("save")))
-                .unwrap_err()
-                .to_string();
-            for text in expected {
-                assert!(error.contains(text), "missing {text} in {error}");
-            }
-            assert!(Arc::ptr_eq(&old, &game.stations().professions));
-            assert_eq!(game.stations().professions.entries().len(), 15);
-            assert_eq!(
-                game.stations().professions.resolve("minecraft:farmer"),
-                Some(5)
-            );
-            assert_eq!(game.stations().professions.resolve("test:engineer"), None);
-            assert!(!game.stations().trades.sets.contains_key("test:engineer"));
+            game.with_turn(|game, lp| {
+                let old = game.stations().professions.clone();
+                let error = game
+                    .load_world(lp, request(&scratch.path().join("save")))
+                    .unwrap_err()
+                    .to_string();
+                for text in expected {
+                    assert!(error.contains(text), "missing {text} in {error}");
+                }
+                assert!(Arc::ptr_eq(&old, &game.stations().professions));
+                assert_eq!(game.stations().professions.entries().len(), 15);
+                assert_eq!(
+                    game.stations().professions.resolve("minecraft:farmer"),
+                    Some(5)
+                );
+                assert_eq!(game.stations().professions.resolve("test:engineer"), None);
+                assert!(!game.stations().trades.sets.contains_key("test:engineer"));
+            });
         });
     });
 }
@@ -259,36 +265,38 @@ fn villager_no_mods_world_retains_farmer_composter_and_five_levels() {
     let scratch = tempfile::tempdir().unwrap();
     mod_platform::testing::with_mods(vec![].into(), || {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-            game.load_world(request(&scratch.path().join("save")))
-                .unwrap();
-            let table = &game.stations().professions;
-            assert_eq!(table.entries().len(), 15);
-            assert_eq!(table.resolve("minecraft:farmer"), Some(5));
-            let composter = sunrise_world::chunk::BlockState {
-                name: "minecraft:composter".into(),
-                properties: Default::default(),
-            };
-            assert_eq!(table.job(table.pois.classify(&composter).unwrap()), Some(5));
-            assert_eq!(
-                game.stations().trades.set_for("minecraft:farmer", 1),
-                "minecraft:farmer/level_1"
-            );
-            assert_eq!(
-                game.stations().trades.set_for("minecraft:farmer", 2),
-                "minecraft:farmer/level_2"
-            );
-            assert_eq!(
-                game.stations().trades.set_for("minecraft:farmer", 3),
-                "minecraft:farmer/level_3"
-            );
-            assert_eq!(
-                game.stations().trades.set_for("minecraft:farmer", 4),
-                "minecraft:farmer/level_4"
-            );
-            assert_eq!(
-                game.stations().trades.set_for("minecraft:farmer", 5),
-                "minecraft:farmer/level_5"
-            );
+            game.with_turn(|game, lp| {
+                game.load_world(lp, request(&scratch.path().join("save")))
+                    .unwrap();
+                let table = &game.stations().professions;
+                assert_eq!(table.entries().len(), 15);
+                assert_eq!(table.resolve("minecraft:farmer"), Some(5));
+                let composter = sunrise_world::chunk::BlockState {
+                    name: "minecraft:composter".into(),
+                    properties: Default::default(),
+                };
+                assert_eq!(table.job(table.pois.classify(&composter).unwrap()), Some(5));
+                assert_eq!(
+                    game.stations().trades.set_for("minecraft:farmer", 1),
+                    "minecraft:farmer/level_1"
+                );
+                assert_eq!(
+                    game.stations().trades.set_for("minecraft:farmer", 2),
+                    "minecraft:farmer/level_2"
+                );
+                assert_eq!(
+                    game.stations().trades.set_for("minecraft:farmer", 3),
+                    "minecraft:farmer/level_3"
+                );
+                assert_eq!(
+                    game.stations().trades.set_for("minecraft:farmer", 4),
+                    "minecraft:farmer/level_4"
+                );
+                assert_eq!(
+                    game.stations().trades.set_for("minecraft:farmer", 5),
+                    "minecraft:farmer/level_5"
+                );
+            });
         });
     });
 }
@@ -305,11 +313,15 @@ impl Hooks for TradeFiles {
         event.files.push(("villager_trade/test:engineer_offer".into(), br#"{"gives":{"id":"minecraft:iron_ingot","count":2},"wants":{"id":"minecraft:emerald","count":3},"max_uses":12,"xp":7}"#.to_vec()));
     }
 }
-fn assert_engineer_acquisition(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
+fn assert_engineer_acquisition(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+) {
     let table = game.stations().professions.clone();
     assert_eq!(table.entries().len(), 16);
     assert_eq!(table.resolve("test:engineer"), Some(15));
-    let host: &dyn mod_api::Host = game;
+    let host: &dyn mod_api::Host =
+        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
     let engineer = host
         .registry_entry("minecraft:villager_profession", "test:engineer")
         .expect("the registered gameplay profession is a generic registry entry");
@@ -333,28 +345,32 @@ fn assert_engineer_acquisition(game: &mut sunrise_gameplay::game::ServerGame<'_>
     assert_eq!(table.trade_key("test:engineer", 1), Some("test:engineer"));
     assert_eq!(table.trade_key("test:engineer", 2), None);
     let registry = game.pack.assets.registry;
-    game.lv
+    lp.common
+        .lv
         .world
         .chunks
         .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
     for x in 0..4 {
         for z in 0..4 {
-            game.common
+            lp.common
                 .lv
                 .world
                 .set(x, 63, z, registry.default_state("minecraft:stone").unwrap())
                 .unwrap();
         }
     }
-    game.common
+    lp.common
         .lv
         .world
         .set(1, 64, 0, registry.default_state("test:assembler").unwrap())
         .unwrap();
     let save_tables = sunrise_sim::save::SaveTables::new(&game.pack.assets);
-    let poi =
-        sunrise_sim::save::encode_poi(&game.lv.world.chunks[&(0, 0)], &save_tables, Some(&table))
-            .unwrap();
+    let poi = sunrise_sim::save::encode_poi(
+        &lp.common.lv.world.chunks[&(0, 0)],
+        &save_tables,
+        Some(&table),
+    )
+    .unwrap();
     let records = poi
         .tag
         .get("Sections")
@@ -395,7 +411,11 @@ fn assert_engineer_acquisition(game: &mut sunrise_gameplay::game::ServerGame<'_>
         sunrise_sim::entity_nbt::mob_from_nbt(&raw, game.res.mob_types(), 901, Some(registry))
             .unwrap();
     mob.ground.on_ground = true;
-    let mut world = game.mob_world_base(&[]);
+    let mut world = sunrise_gameplay::game::server_side::ServerAtRef {
+        g: &*game,
+        lp: &*lp,
+    }
+    .mob_world_base(&[]);
     let mut damage = sunrise_sim::health::TestLevel::new(1);
     let mut level = damage.level();
     for time in 0..250 {
@@ -409,16 +429,17 @@ fn assert_engineer_acquisition(game: &mut sunrise_gameplay::game::ServerGame<'_>
     assert_eq!(mob.extra.profession.id(), "test:engineer");
     assert_eq!(mob.extra.home, Some([1, 64, 0]));
     assert_eq!(mob.extra.profession.index(), None);
-    game.lv.entities.mobs.push(mob);
-    let index = game
+    lp.common.lv.entities.mobs.push(mob);
+    let index = lp
+        .common
         .lv
         .entities
         .mobs
         .iter()
         .position(|mob| mob.core.id == 901)
         .unwrap();
-    game.ensure_offers(index);
-    let offers = &game.lv.entities.mobs[index]
+    game.ensure_offers(lp, index);
+    let offers = &lp.common.lv.entities.mobs[index]
         .extra
         .trade
         .as_ref()
@@ -482,53 +503,56 @@ fn villager_game_load_resolves_saved_names_for_both_species_without_reroll() {
         )]
         .into(),
         |game| {
-            for kind in ["minecraft:villager", "minecraft:zombie_villager"] {
-                let id = game.load_mob(saved_engineer(kind), None).unwrap();
-                let index = game
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .position(|mob| mob.core.id == id)
-                    .unwrap();
-                let mob = &game.lv.entities.mobs[index];
-                assert!(matches!(
-                    mob.extra.profession,
-                    sunrise_sim::mobs::villager::ProfessionState::Registered { .. }
-                ));
-                assert_eq!(
-                    game.stations()
-                        .professions
-                        .state_index(&mob.extra.profession),
-                    Some(15)
-                );
-                assert_eq!(mob.extra.profession.id(), "test:engineer");
-                let original = mob.extra.trade.as_ref().unwrap().clone();
-                if kind == "minecraft:villager" {
-                    game.ensure_offers(index);
+            game.with_turn(|game, lp| {
+                for kind in ["minecraft:villager", "minecraft:zombie_villager"] {
+                    let id = game.load_mob(lp, saved_engineer(kind), None).unwrap();
+                    let index = lp
+                        .common
+                        .lv
+                        .entities
+                        .mobs
+                        .iter()
+                        .position(|mob| mob.core.id == id)
+                        .unwrap();
+                    let mob = &lp.common.lv.entities.mobs[index];
+                    assert!(matches!(
+                        mob.extra.profession,
+                        sunrise_sim::mobs::villager::ProfessionState::Registered { .. }
+                    ));
+                    assert_eq!(
+                        game.stations()
+                            .professions
+                            .state_index(&mob.extra.profession),
+                        Some(15)
+                    );
+                    assert_eq!(mob.extra.profession.id(), "test:engineer");
+                    let original = mob.extra.trade.as_ref().unwrap().clone();
+                    if kind == "minecraft:villager" {
+                        game.ensure_offers(lp, index);
+                    }
+                    assert_eq!(
+                        lp.common.lv.entities.mobs[index].extra.trade.as_deref(),
+                        Some(original.as_ref())
+                    );
+                    let saved = sunrise_sim::entity_nbt::mob_to_nbt(
+                        &lp.common.lv.entities.mobs[index],
+                        [11, 12, 13, 14],
+                        None,
+                        Some(game.pack.assets.registry),
+                        |_| None,
+                        &Default::default(),
+                    );
+                    assert_eq!(
+                        sunrise_sim::save::text(
+                            saved
+                                .get("VillagerData")
+                                .and_then(|data| data.get("profession"))
+                        )
+                        .as_deref(),
+                        Some("test:engineer")
+                    );
                 }
-                assert_eq!(
-                    game.lv.entities.mobs[index].extra.trade.as_deref(),
-                    Some(original.as_ref())
-                );
-                let saved = sunrise_sim::entity_nbt::mob_to_nbt(
-                    &game.lv.entities.mobs[index],
-                    [11, 12, 13, 14],
-                    None,
-                    Some(game.pack.assets.registry),
-                    |_| None,
-                    &Default::default(),
-                );
-                assert_eq!(
-                    sunrise_sim::save::text(
-                        saved
-                            .get("VillagerData")
-                            .and_then(|data| data.get("profession"))
-                    )
-                    .as_deref(),
-                    Some("test:engineer")
-                );
-            }
+            })
         },
     );
 }
@@ -536,56 +560,66 @@ fn villager_game_load_resolves_saved_names_for_both_species_without_reroll() {
 #[ignore = "daily"]
 fn villager_game_missing_mod_keeps_both_species_unresolved_and_offers_untouched() {
     fixture(vec![].into(), |game| {
-        for kind in ["minecraft:villager", "minecraft:zombie_villager"] {
-            let id = game.load_mob(saved_engineer(kind), None).unwrap();
-            let index = game
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .position(|mob| mob.core.id == id)
-                .unwrap();
-            assert!(matches!(
-                game.lv.entities.mobs[index].extra.profession,
-                sunrise_sim::mobs::villager::ProfessionState::Unresolved(_)
-            ));
-            assert_eq!(game.lv.entities.mobs[index].extra.profession.index(), None);
-            let original = game.lv.entities.mobs[index]
-                .extra
-                .trade
-                .as_ref()
-                .unwrap()
-                .clone();
-            if kind == "minecraft:villager" {
-                game.ensure_offers(index);
-                let mut mob = sunrise_sim::entity_nbt::mob_from_nbt(
-                    &saved_engineer(kind),
-                    game.res.mob_types(),
-                    999,
-                    Some(game.pack.assets.registry),
-                )
-                .unwrap();
-                let mut world = game.mob_world_base(&[]);
-                let mut damage = sunrise_sim::health::TestLevel::new(7);
-                let mut level = damage.level();
-                for time in 0..100 {
-                    world.game_time = time;
-                    world.day_time = 2000;
-                    mobs::villager_brain::tick(&mut mob, &world, &mut level, &mut vec![]);
+        game.with_turn(|game, lp| {
+            for kind in ["minecraft:villager", "minecraft:zombie_villager"] {
+                let id = game.load_mob(lp, saved_engineer(kind), None).unwrap();
+                let index = lp
+                    .common
+                    .lv
+                    .entities
+                    .mobs
+                    .iter()
+                    .position(|mob| mob.core.id == id)
+                    .unwrap();
+                assert!(matches!(
+                    lp.common.lv.entities.mobs[index].extra.profession,
+                    sunrise_sim::mobs::villager::ProfessionState::Unresolved(_)
+                ));
+                assert_eq!(
+                    lp.common.lv.entities.mobs[index].extra.profession.index(),
+                    None
+                );
+                let original = lp.common.lv.entities.mobs[index]
+                    .extra
+                    .trade
+                    .as_ref()
+                    .unwrap()
+                    .clone();
+                if kind == "minecraft:villager" {
+                    game.ensure_offers(lp, index);
+                    let mut mob = sunrise_sim::entity_nbt::mob_from_nbt(
+                        &saved_engineer(kind),
+                        game.res.mob_types(),
+                        999,
+                        Some(game.pack.assets.registry),
+                    )
+                    .unwrap();
+                    let mut world = sunrise_gameplay::game::server_side::ServerAtRef {
+                        g: &*game,
+                        lp: &*lp,
+                    }
+                    .mob_world_base(&[]);
+                    let mut damage = sunrise_sim::health::TestLevel::new(7);
+                    let mut level = damage.level();
+                    for time in 0..100 {
+                        world.game_time = time;
+                        world.day_time = 2000;
+                        mobs::villager_brain::tick(&mut mob, &world, &mut level, &mut vec![]);
+                    }
+                    assert_eq!(mob.extra.profession.id(), "test:engineer");
+                    assert_eq!(mob.extra.profession.index(), None);
+                    assert_eq!(mob.extra.trade.as_deref(), Some(original.as_ref()));
                 }
-                assert_eq!(mob.extra.profession.id(), "test:engineer");
-                assert_eq!(mob.extra.profession.index(), None);
-                assert_eq!(mob.extra.trade.as_deref(), Some(original.as_ref()));
+                assert_eq!(
+                    lp.common.lv.entities.mobs[index].extra.profession.id(),
+                    "test:engineer"
+                );
+                assert_eq!(
+                    lp.common.lv.entities.mobs[index].extra.trade.as_deref(),
+                    Some(original.as_ref())
+                );
             }
-            assert_eq!(
-                game.lv.entities.mobs[index].extra.profession.id(),
-                "test:engineer"
-            );
-            assert_eq!(
-                game.lv.entities.mobs[index].extra.trade.as_deref(),
-                Some(original.as_ref())
-            );
-        }
+        })
     });
 }
 
@@ -602,53 +636,54 @@ fn villager_load_world_save_dir_preserves_custom_workstation() {
         )]
         .into(),
         |game| {
-            game.lv
-                .world
-                .chunks
-                .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-            game.common
-                .lv
-                .world
-                .set(
-                    1,
-                    64,
-                    0,
-                    game.common
-                        .pack
-                        .assets
-                        .registry
-                        .default_state("test:assembler")
-                        .unwrap(),
+            game.with_turn(|game, lp| {
+                lp.common
+                    .lv
+                    .world
+                    .chunks
+                    .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
+                lp.common
+                    .lv
+                    .world
+                    .set(
+                        1,
+                        64,
+                        0,
+                        game.common
+                            .pack
+                            .assets
+                            .registry
+                            .default_state("test:assembler")
+                            .unwrap(),
+                    )
+                    .unwrap();
+                lp.lv.save.0.tables.get_or_init(|| {
+                    Arc::new(sunrise_sim::save::SaveTables::new(&game.pack.assets))
+                });
+                let chunks = vec![lp.common.lv.world.chunks[&(0, 0)].clone()];
+                lp.lv
+                    .save
+                    .0
+                    .save(&chunks, game.pack.assets.registry, world_biomes!(game))
+                    .unwrap();
+                let mut region = sunrise_world::region::RegionFile::open(
+                    lp.lv.save.0.root.join("poi/r.0.0.mca"),
                 )
                 .unwrap();
-            game.server
-                .lv
-                .save
-                .0
-                .tables
-                .get_or_init(|| Arc::new(sunrise_sim::save::SaveTables::new(&game.pack.assets)));
-            let chunks = vec![game.lv.world.chunks[&(0, 0)].clone()];
-            game.server
-                .lv
-                .save
-                .0
-                .save(&chunks, game.pack.assets.registry, world_biomes!(game))
-                .unwrap();
-            let mut region = sunrise_world::region::RegionFile::open(
-                game.server.lv.save.0.root.join("poi/r.0.0.mca"),
-            )
-            .unwrap();
-            let record = region
-                .read(sunrise_core::position::ChunkPos { x: 0, z: 0 })
-                .unwrap()
-                .unwrap();
-            let root = record.nbt(sunrise_core::nbt::Limits::saved()).unwrap();
-            let sections = root.tag.get("Sections").unwrap();
-            let records = sections.get("4").unwrap().get("Records").unwrap();
-            let Tag::List(records) = records else {
-                panic!("POI records list")
-            };
-            assert!(records.iter().any(|record| record.get("type") == Some(&Tag::String("test:assembler".into()))));
+                let record = region
+                    .read(sunrise_core::position::ChunkPos { x: 0, z: 0 })
+                    .unwrap()
+                    .unwrap();
+                let root = record.nbt(sunrise_core::nbt::Limits::saved()).unwrap();
+                let sections = root.tag.get("Sections").unwrap();
+                let records = sections.get("4").unwrap().get("Records").unwrap();
+                let Tag::List(records) = records else {
+                    panic!("POI records list")
+                };
+                assert!(records.iter().any(
+                    |record| record.get("type") == Some(&Tag::String("test:assembler".into()))
+                ));
+            });
         },
     );
 }

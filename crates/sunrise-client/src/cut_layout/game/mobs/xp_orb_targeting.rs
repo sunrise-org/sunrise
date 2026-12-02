@@ -63,25 +63,28 @@ mod tests {
         let mods = vec![ModEntry::new("shepherd", Box::new(Shepherd(heard.clone())))].into();
         mod_platform::testing::with_mods(mods, || {
             with_game(|game| {
-                open_to_lan(game);
-                let guests = &mut game.server.lan.as_mut().unwrap().hub.guests;
-                for (conn, x) in [(1, 0.0), (2, 30.0)] {
-                    let mut g = guest(conn);
-                    g.loaded = true;
-                    g.position = [x, 64.0, 0.0];
-                    guests.push(g);
-                }
-                for id in [900, 901, 902] {
-                    game.lv.entities.orbs.push(orb(id, [1.0, 64.0, 0.0]));
-                }
-                let followed = game.orb_followed();
-                let half = game.server.lan.as_ref().unwrap().hub.guests[0].eye_height() / 2.0;
-                let eye = |x: f64| [x, 64.0 + half, 0.0];
-                let targets: Vec<_> = (0..3).map(|i| game.orb_target(i, &followed)).collect();
-                assert_eq!(targets, [Some(eye(30.0)), None, Some(eye(0.0))]);
-                let default = (8.0, Some(123));
-                let heard = heard.lock().unwrap();
-                assert_eq!(*heard, [900, 901, 902].map(|id| (id, default.0, default.1)));
+                game.with_turn(|game, lp| {
+                    open_to_lan(game, lp);
+                    let guests = &mut game.server.lan.as_mut().unwrap().hub.guests;
+                    for (conn, x) in [(1, 0.0), (2, 30.0)] {
+                        let mut g = guest(conn);
+                        g.loaded = true;
+                        g.position = [x, 64.0, 0.0];
+                        guests.push(g);
+                    }
+                    for id in [900, 901, 902] {
+                        lp.common.lv.entities.orbs.push(orb(id, [1.0, 64.0, 0.0]));
+                    }
+                    let followed = game.orb_followed(lp);
+                    let half = game.server.lan.as_ref().unwrap().hub.guests[0].eye_height() / 2.0;
+                    let eye = |x: f64| [x, 64.0 + half, 0.0];
+                    let targets: Vec<_> =
+                        (0..3).map(|i| game.orb_target(lp, i, &followed)).collect();
+                    assert_eq!(targets, [Some(eye(30.0)), None, Some(eye(0.0))]);
+                    let default = (8.0, Some(123));
+                    let heard = heard.lock().unwrap();
+                    assert_eq!(*heard, [900, 901, 902].map(|id| (id, default.0, default.1)));
+                });
             });
         });
     }

@@ -24,58 +24,64 @@ fn converted_place(
     let mut outcome = None;
     mod_platform::testing::with_mods(Vec::new().into(), || {
         with_game(|game| {
-            game.options.dedicated = Some(Vec::new());
-            game.build_registries();
-            game.set_allow_commands(true);
-            game.lv
-                .world
-                .chunks
-                .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-            game.lv
-                .block_ticks
-                .add_empty_chunk(ChunkPos::new(0, 0))
-                .unwrap();
-            prepare_entity_ticking_neighborhood(game, ChunkPos::new(0, 0));
-            for command in [
-                "tick freeze",
-                "forceload add -32 -32 31 31",
-                "fill -31 99 -31 31 99 31 stone",
-                "fill -8 100 -8 8 102 8 water",
-                summon,
-            ] {
-                assert!(game.run_command(command), "{command}");
-            }
-            game.pl.creative = false;
-            let m = game
-                .lv
-                .entities
-                .mobs
-                .iter_mut()
-                .find(|m| m.species() != into)
-                .expect("the mob was summoned");
-            let id = m.core.id;
-            m.core.velocity = Vec3::new(0.3, 0.0, 0.0);
-            setup(m);
-            let at = m.core.position;
-            assert!(game.run_command("tick step 1"));
-            game.tick_server(false).unwrap();
-            assert!(
-                !game
+            game.with_turn(|game, lp| {
+                game.options.dedicated = Some(Vec::new());
+                game.build_registries();
+                game.set_allow_commands(true);
+                lp.common
+                    .lv
+                    .world
+                    .chunks
+                    .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
+                lp.common
+                    .lv
+                    .block_ticks
+                    .add_empty_chunk(ChunkPos::new(0, 0))
+                    .unwrap();
+                prepare_entity_ticking_neighborhood(game, lp, ChunkPos::new(0, 0));
+                for command in [
+                    "tick freeze",
+                    "forceload add -32 -32 31 31",
+                    "fill -31 99 -31 31 99 31 stone",
+                    "fill -8 100 -8 8 102 8 water",
+                    summon,
+                ] {
+                    assert!(game.run_command(lp, command), "{command}");
+                }
+                lp.common.pl.creative = false;
+                let m = lp
+                    .common
+                    .lv
+                    .entities
+                    .mobs
+                    .iter_mut()
+                    .find(|m| m.species() != into)
+                    .expect("the mob was summoned");
+                let id = m.core.id;
+                m.core.velocity = Vec3::new(0.3, 0.0, 0.0);
+                setup(m);
+                let at = m.core.position;
+                assert!(game.run_command(lp, "tick step 1"));
+                game.tick_server(lp, false).unwrap();
+                assert!(
+                    !lp.common
+                        .lv
+                        .entities
+                        .mobs
+                        .iter()
+                        .any(|m| m.core.id == id && !m.removed),
+                    "the mob converted"
+                );
+                let new = lp
+                    .common
                     .lv
                     .entities
                     .mobs
                     .iter()
-                    .any(|m| m.core.id == id && !m.removed),
-                "the mob converted"
-            );
-            let new = game
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.species() == into)
-                .expect("the new mob joined");
-            outcome = Some((at, new.core.position));
+                    .find(|m| m.species() == into)
+                    .expect("the new mob joined");
+                outcome = Some((at, new.core.position));
+            });
         })
     });
     outcome.unwrap()

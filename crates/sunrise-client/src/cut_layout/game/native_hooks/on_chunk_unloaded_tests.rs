@@ -103,12 +103,16 @@ pub(crate) fn prepared_root() -> std::path::PathBuf {
 
 /// Runs the game's streaming until chunk `CHUNK` is resident (`true`) or gone, and
 /// nothing is left on its way (a ticket removed mid-generation is another matter).
-pub(crate) fn pump_until(game: &mut sunrise_gameplay::game::ServerGame<'_>, resident: bool) {
+pub(crate) fn pump_until(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    resident: bool,
+) {
     let deadline = Instant::now() + Duration::from_secs(120);
-    while game.lv.world.chunks.contains_key(&CHUNK) != resident || game.server.lv.streaming.busy() {
+    while lp.common.lv.world.chunks.contains_key(&CHUNK) != resident || lp.lv.streaming.busy() {
         assert!(Instant::now() < deadline, "chunk {CHUNK:?} did not change");
-        game.server.lv.streaming.wait(Duration::from_millis(5));
-        game.side_update_world();
+        lp.lv.streaming.wait(Duration::from_millis(5));
+        game.side_update_world(lp);
     }
 }
 
@@ -136,50 +140,54 @@ fn a_client_tells_a_forgotten_column_but_not_its_level_going() {
     mod_platform::__private::install(mods.clone());
     sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
     with_game_role_client(prepared_root(), ExecutionRole::Client, |game| {
-        game.options.dedicated = None;
-        let (client, _server) = Pipe::pair();
-        game.connect_local(client, "UnloadProbe").unwrap();
-        game.client.remote.as_mut().unwrap().logged_in = true;
-        let other = [1620, 64, 1600];
-        for (x, z) in [CHUNK, (101, 100)] {
-            let (common, client) =
-                sunrise_gameplay_common::game::SideGame::common_and_state_mut(game);
-            client
-                .streaming
-                .insert_remote(&mut common.lv.world, Chunk::empty(x, z));
-        }
-        for [x, y, z] in POTS.into_iter().chain([other]) {
-            let pot = ModBlockEntity::new(
-                POT.into(),
-                ModBlockEntityFields {
-                    nbt: Compound::from([("unload_witness".into(), Tag::Int(x))]),
-                    items: vec![Some(ItemStack::new("unload_probe:unregistered", 5))],
-                    ..Default::default()
-                },
-            );
-            game.lv
+        game.with_here(|game, lp| {
+            game.options.dedicated = None;
+            let (client, _server) = Pipe::pair();
+            game.connect_local(lp, client, "UnloadProbe").unwrap();
+            game.client.remote.as_mut().unwrap().logged_in = true;
+            let other = [1620, 64, 1600];
+            for (x, z) in [CHUNK, (101, 100)] {
+                let (common, client) =
+                    sunrise_gameplay_common::game::SideGame::common_and_state_mut(game);
+                client
+                    .streaming
+                    .insert_remote(&mut common.lv.world, Chunk::empty(x, z));
+            }
+            for [x, y, z] in POTS.into_iter().chain([other]) {
+                let pot = ModBlockEntity::new(
+                    POT.into(),
+                    ModBlockEntityFields {
+                        nbt: Compound::from([("unload_witness".into(), Tag::Int(x))]),
+                        items: vec![Some(ItemStack::new("unload_probe:unregistered", 5))],
+                        ..Default::default()
+                    },
+                );
+                lp.common
+                    .lv
+                    .world
+                    .block_entities
+                    .insert((x, y, z), BlockEntity::Mod(Box::new(pot)));
+            }
+            let [x, y, z] = CHEST;
+            lp.common
+                .lv
                 .world
                 .block_entities
-                .insert((x, y, z), BlockEntity::Mod(Box::new(pot)));
-        }
-        let [x, y, z] = CHEST;
-        game.lv
-            .world
-            .block_entities
-            .insert((x, y, z), BlockEntity::Chest(vec![]));
+                .insert((x, y, z), BlockEntity::Chest(vec![]));
 
-        game.forget_remote_columns(&mut [CHUNK].into_iter().collect(), true);
-        let mut calls = std::mem::take(&mut *CALLS.lock().unwrap());
-        calls.sort();
-        assert_eq!(
-            calls,
-            POTS.map(|pos| ("client", pos, POT.to_owned(), true))
-                .to_vec()
-        );
+            game.forget_remote_columns(lp, &mut [CHUNK].into_iter().collect(), true);
+            let mut calls = std::mem::take(&mut *CALLS.lock().unwrap());
+            calls.sort();
+            assert_eq!(
+                calls,
+                POTS.map(|pos| ("client", pos, POT.to_owned(), true))
+                    .to_vec()
+            );
 
-        game.forget_all_remote_columns();
-        assert!(game.lv.world.block_entities.is_empty());
-        assert!(CALLS.lock().unwrap().is_empty(), "told when the level went");
+            game.forget_all_remote_columns(lp);
+            assert!(lp.common.lv.world.block_entities.is_empty());
+            assert!(CALLS.lock().unwrap().is_empty(), "told when the level went");
+        });
     });
 }
 

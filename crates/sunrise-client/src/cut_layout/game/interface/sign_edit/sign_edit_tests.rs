@@ -74,79 +74,84 @@ impl<'a> Edits<'a> {
         .unwrap();
         // A placed sign opens its editor for a live server player, whose
         // handle needs the open world's epoch.
-        game.native_lifecycle_open_started();
-        game.build_registries();
-        game.set_allow_commands(true);
-        game.lv
-            .world
-            .chunks
-            .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        game.lv
-            .block_ticks
-            .add_empty_chunk(ChunkPos::new(0, 0))
-            .unwrap();
-        assert!(game.run_command("forceload add 0 0"));
-        for command in setup {
-            assert!(game.run_command(command), "{command}");
-        }
-        game.lan_host(
-            sunrise_gameplay::game::lan::LanSettings {
-                port: 0,
-                guest_commands: false,
-                force_game_mode: false,
-            },
-            NetConfig::loopback(0, "sign-edit-test".into(), 4),
-            HubConfig {
-                default_game_mode: 0,
-                guest_commands: false,
-                force_game_mode: false,
-                hardcore: false,
-                view_distance: 2,
-                simulation_distance: 2,
-                dimension: "minecraft:overworld".into(),
-                allow_flight: false,
-                seed: 0,
-                max_players: 4,
-                integrated: false,
-                levels: Default::default(),
-                level_seeds: Default::default(),
-            },
-        )
-        .unwrap();
-        let mut inbox = Vec::new();
-        for (conn, uuid, name, at) in [
-            (A, A_UUID, "EditA", [6.5, 100.0, 4.5]),
-            (B, B_UUID, "EditB", [2.5, 100.0, 4.5]),
-        ] {
-            let (tx, rx) = mpsc::channel();
-            let mut guest = Guest::new(
-                Joined {
-                    conn,
-                    uuid,
-                    name: name.into(),
-                    properties: Vec::new(),
-                    info: ClientInformation::new(12),
-                    brand: "test".into(),
-                    sender: PlayerSender::new(tx, Arc::default()),
-                    latency: Arc::new(AtomicI32::new(0)),
-                    address: "127.0.0.1:25565".parse().unwrap(),
-                    expected: false,
+        game.with_turn(|game, lp| {
+            game.native_lifecycle_open_started(lp);
+            game.build_registries();
+            game.set_allow_commands(true);
+            lp.common
+                .lv
+                .world
+                .chunks
+                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+            lp.common
+                .lv
+                .block_ticks
+                .add_empty_chunk(ChunkPos::new(0, 0))
+                .unwrap();
+            assert!(game.run_command(lp, "forceload add 0 0"));
+            for command in setup {
+                assert!(game.run_command(lp, command), "{command}");
+            }
+            game.lan_host(
+                lp,
+                sunrise_gameplay::game::lan::LanSettings {
+                    port: 0,
+                    guest_commands: false,
+                    force_game_mode: false,
                 },
-                conn as i32,
-                at,
-                2,
-            );
-            guest.placed = true;
-            guest.loaded = true;
-            guest.dimension = "minecraft:overworld".into();
-            game.server.lan.as_mut().unwrap().hub.guests.push(guest);
-            inbox.push((conn, rx));
-        }
-        Self {
-            game,
-            inbox,
-            sequence: 0,
-        }
+                NetConfig::loopback(0, "sign-edit-test".into(), 4),
+                HubConfig {
+                    default_game_mode: 0,
+                    guest_commands: false,
+                    force_game_mode: false,
+                    hardcore: false,
+                    view_distance: 2,
+                    simulation_distance: 2,
+                    dimension: "minecraft:overworld".into(),
+                    allow_flight: false,
+                    seed: 0,
+                    max_players: 4,
+                    integrated: false,
+                    levels: Default::default(),
+                    level_seeds: Default::default(),
+                },
+            )
+            .unwrap();
+            let mut inbox = Vec::new();
+            for (conn, uuid, name, at) in [
+                (A, A_UUID, "EditA", [6.5, 100.0, 4.5]),
+                (B, B_UUID, "EditB", [2.5, 100.0, 4.5]),
+            ] {
+                let (tx, rx) = mpsc::channel();
+                let mut guest = Guest::new(
+                    Joined {
+                        conn,
+                        uuid,
+                        name: name.into(),
+                        properties: Vec::new(),
+                        info: ClientInformation::new(12),
+                        brand: "test".into(),
+                        sender: PlayerSender::new(tx, Arc::default()),
+                        latency: Arc::new(AtomicI32::new(0)),
+                        address: "127.0.0.1:25565".parse().unwrap(),
+                        expected: false,
+                    },
+                    conn as i32,
+                    at,
+                    2,
+                );
+                guest.placed = true;
+                guest.loaded = true;
+                guest.dimension = "minecraft:overworld".into();
+                game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+                inbox.push((conn, rx));
+            }
+            Self {
+                game,
+                inbox,
+                sequence: 0,
+            }
+        })
     }
     fn host(&mut self) -> &mut LanHost {
         self.game

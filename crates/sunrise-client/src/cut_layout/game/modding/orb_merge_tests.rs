@@ -48,49 +48,102 @@ fn every_accepted_orb_value_and_count_survives_save_and_reload() {
 #[ignore = "daily"]
 fn experience_orb_ref_writes_live_ints_and_refuses_invalid_count() {
     with_game(|game| {
-        fixture_resident_column(&mut game.lv.world, (0, 0));
-        game.options.dedicated = Some(Vec::new());
-        game.lv.entities.orbs.push(orb(7, 3, 2));
-        let entity = game.entity(7).expect("live orb entity");
-        let orb_ref = game
-            .experience_orb(entity)
-            .expect("server orb lookup")
-            .expect("experience orb handle");
+        game.with_turn(|game, lp| {
+            fixture_resident_column(&mut lp.common.lv.world, (0, 0));
+            game.options.dedicated = Some(Vec::new());
+            lp.common.lv.entities.orbs.push(orb(7, 3, 2));
+            let entity = game.entity(lp, 7).expect("live orb entity");
+            let orb_ref = game
+                .experience_orb(lp, entity)
+                .expect("server orb lookup")
+                .expect("experience orb handle");
 
-        assert_eq!(orb_ref.set_value(game, 40_000), Ok(()));
-        assert_eq!(orb_ref.set_age(game, 100_000), Ok(()));
-        assert_eq!(orb_ref.value(&*game), Ok(40_000));
-        assert_eq!(orb_ref.age(&*game), Ok(100_000));
-        assert_eq!(
-            (game.lv.entities.orbs[0].value, game.lv.entities.orbs[0].age),
-            (40_000, 100_000)
-        );
+            assert_eq!(
+                orb_ref.set_value(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    40_000
+                ),
+                Ok(())
+            );
+            assert_eq!(
+                orb_ref.set_age(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    100_000
+                ),
+                Ok(())
+            );
+            assert_eq!(
+                orb_ref.value(&sunrise_gameplay::game::server_side::ServerAtRef {
+                    g: &*game,
+                    lp: &*lp
+                }),
+                Ok(40_000)
+            );
+            assert_eq!(
+                orb_ref.age(&sunrise_gameplay::game::server_side::ServerAtRef {
+                    g: &*game,
+                    lp: &*lp
+                }),
+                Ok(100_000)
+            );
+            assert_eq!(
+                (
+                    lp.common.lv.entities.orbs[0].value,
+                    lp.common.lv.entities.orbs[0].age
+                ),
+                (40_000, 100_000)
+            );
 
-        // Serialization (`ExperienceOrb.addAdditionalSaveData`) truncates Value and Age to (short).
-        let saved = orb_to_nbt(&game.lv.entities.orbs[0], [0; 4]);
-        assert_eq!(saved.get("Value"), Some(&Tag::Short(40_000_i32 as i16)));
-        assert_eq!(saved.get("Age"), Some(&Tag::Short(100_000_i32 as i16)));
+            // Serialization (`ExperienceOrb.addAdditionalSaveData`) truncates Value and Age to (short).
+            let saved = orb_to_nbt(&lp.common.lv.entities.orbs[0], [0; 4]);
+            assert_eq!(saved.get("Value"), Some(&Tag::Short(40_000_i32 as i16)));
+            assert_eq!(saved.get("Age"), Some(&Tag::Short(100_000_i32 as i16)));
 
-        // Count validation (`ExtraCodecs.POSITIVE_INT`: 1..=i32::MAX) leaves the orb untouched.
-        assert_eq!(
-            orb_ref.set_count(game, 0),
-            Err(ExperienceOrbWriteError::InvalidCount)
-        );
-        assert_eq!(
-            orb_ref.set_count(game, i32::MAX as u32 + 1),
-            Err(ExperienceOrbWriteError::InvalidCount)
-        );
-        assert_eq!(orb_ref.count(&*game), Ok(2));
-        assert_eq!(game.lv.entities.orbs[0].count, 2);
+            // Count validation (`ExtraCodecs.POSITIVE_INT`: 1..=i32::MAX) leaves the orb untouched.
+            assert_eq!(
+                orb_ref.set_count(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    0
+                ),
+                Err(ExperienceOrbWriteError::InvalidCount)
+            );
+            assert_eq!(
+                orb_ref.set_count(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    i32::MAX as u32 + 1
+                ),
+                Err(ExperienceOrbWriteError::InvalidCount)
+            );
+            assert_eq!(
+                orb_ref.count(&sunrise_gameplay::game::server_side::ServerAtRef {
+                    g: &*game,
+                    lp: &*lp
+                }),
+                Ok(2)
+            );
+            assert_eq!(lp.common.lv.entities.orbs[0].count, 2);
 
-        assert_eq!(orb_ref.set_value(game, 11), Ok(()));
-        assert_eq!(orb_ref.set_count(game, 1), Ok(()));
-        assert_eq!(
-            (
-                game.lv.entities.orbs[0].value,
-                game.lv.entities.orbs[0].count
-            ),
-            (11, 1)
-        );
+            assert_eq!(
+                orb_ref.set_value(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    11
+                ),
+                Ok(())
+            );
+            assert_eq!(
+                orb_ref.set_count(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    1
+                ),
+                Ok(())
+            );
+            assert_eq!(
+                (
+                    lp.common.lv.entities.orbs[0].value,
+                    lp.common.lv.entities.orbs[0].count
+                ),
+                (11, 1)
+            );
+        });
     });
 }

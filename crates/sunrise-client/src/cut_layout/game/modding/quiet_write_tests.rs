@@ -112,32 +112,40 @@ pub(super) fn with_crate(test: impl FnOnce(&mut ServerGame<'_>, BlockEntityRef))
             crate::game::profile_resolver,
         )
         .unwrap();
-        game.lv.world = World::new(game.res.facts().air, 1);
-        game.lv
-            .world
-            .chunks
-            .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        let state = game.pack.assets.registry.default_state(BLOCK).unwrap();
-        game.lv.world.set(POS[0], POS[1], POS[2], state).unwrap();
-        let saved =
-            sunrise_core::nbt::parse_snbt(r#"{id:"fixture:crate_entity",x:2,y:64,z:2,fuel:4}"#)
-                .unwrap()
-                .0;
-        let (_, entity) = decode_block_entity(&saved).unwrap();
-        game.lv.world.block_entities.insert(KEY, entity);
-        if let Some(BlockEntity::Mod(entity)) = game.lv.world.block_entities.get_mut(&KEY) {
-            entity.items.resize(SLOTS, None);
-        }
-        game.lv.world.block_log = Some(Vec::new());
-        game.server.world_root = home.join("world");
-        game.build_registries();
-        game.ensure_datapacks();
-        game.set_allow_commands(true);
-        game.native_lifecycle
-            .begin_open(Some(mod_api::Authority::IntegratedServer));
-        game.options.dedicated = Some(Vec::new());
-        let level = game.level("minecraft:overworld").unwrap();
-        let handle = game.block_entity(level, POS).unwrap();
+        game.with_turn(|game, lp| {
+            lp.common.lv.world = World::new(game.res.facts().air, 1);
+            lp.common
+                .lv
+                .world
+                .chunks
+                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+            let state = game.pack.assets.registry.default_state(BLOCK).unwrap();
+            lp.common
+                .lv
+                .world
+                .set(POS[0], POS[1], POS[2], state)
+                .unwrap();
+            let saved =
+                sunrise_core::nbt::parse_snbt(r#"{id:"fixture:crate_entity",x:2,y:64,z:2,fuel:4}"#)
+                    .unwrap()
+                    .0;
+            let (_, entity) = decode_block_entity(&saved).unwrap();
+            lp.common.lv.world.block_entities.insert(KEY, entity);
+            if let Some(BlockEntity::Mod(entity)) = lp.common.lv.world.block_entities.get_mut(&KEY)
+            {
+                entity.items.resize(SLOTS, None);
+            }
+            lp.common.lv.world.block_log = Some(Vec::new());
+            game.server.world_root = home.join("world");
+            game.build_registries();
+            game.ensure_datapacks(lp);
+            game.set_allow_commands(true);
+            game.native_lifecycle
+                .begin_open(Some(mod_api::Authority::IntegratedServer));
+            game.options.dedicated = Some(Vec::new());
+            let level = game.level(lp, "minecraft:overworld").unwrap();
+            let handle = game.block_entity(lp, level, POS).unwrap();
+        });
         test(&mut game, handle);
     });
 }
@@ -159,35 +167,82 @@ fn a_quiet_write_marks_the_chunk_and_waits_for_sync() {
 /// queued for clients until `block_entity_sync`; `merge_data` queues one at once.
 fn quiet_case() {
     with_crate(|game, handle| {
-        let fuel = |game: &ServerGame<'_>| handle.data(game).unwrap().get(&"fuel".into()).cloned();
-        game.lv.world.modified.clear();
-        assert_eq!(
-            handle.merge_data_quiet(game, [("fuel".into(), Tag::Int(9))].into()),
-            Ok(true)
-        );
-        assert_eq!(fuel(game), Some(mod_api::Tag::Int(9)));
-        assert!(
-            game.lv.world.modified.contains(&(0, 0)),
-            "the chunk is unsaved"
-        );
-        assert!(
-            !game.lv.world.block_log.as_ref().unwrap().contains(&KEY),
-            "nothing is sent yet"
-        );
-        game.block_entity_sync(handle).unwrap();
-        assert!(game.lv.world.block_log.as_ref().unwrap().contains(&KEY));
+        game.with_turn(|game, lp| {
+            let fuel = |game: &ServerGame<'_>| {
+                handle
+                    .data(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp })
+                    .unwrap()
+                    .get(&"fuel".into())
+                    .cloned()
+            };
+            lp.common.lv.world.modified.clear();
+            assert_eq!(
+                handle.merge_data_quiet(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    [("fuel".into(), Tag::Int(9))].into()
+                ),
+                Ok(true)
+            );
+            assert_eq!(fuel(game), Some(mod_api::Tag::Int(9)));
+            assert!(
+                lp.common.lv.world.modified.contains(&(0, 0)),
+                "the chunk is unsaved"
+            );
+            assert!(
+                !lp.common
+                    .lv
+                    .world
+                    .block_log
+                    .as_ref()
+                    .unwrap()
+                    .contains(&KEY),
+                "nothing is sent yet"
+            );
+            game.block_entity_sync(lp, handle).unwrap();
+            assert!(
+                lp.common
+                    .lv
+                    .world
+                    .block_log
+                    .as_ref()
+                    .unwrap()
+                    .contains(&KEY)
+            );
 
-        game.lv.world.block_log.as_mut().unwrap().clear();
-        assert_eq!(
-            handle.replace_data_quiet(game, [("fuel".into(), Tag::Int(1))].into()),
-            Ok(true)
-        );
-        assert_eq!(fuel(game), Some(mod_api::Tag::Int(1)));
-        assert!(!game.lv.world.block_log.as_ref().unwrap().contains(&KEY));
-        assert_eq!(
-            handle.merge_data(game, [("fuel".into(), Tag::Int(2))].into()),
-            Ok(true)
-        );
-        assert!(game.lv.world.block_log.as_ref().unwrap().contains(&KEY));
+            lp.common.lv.world.block_log.as_mut().unwrap().clear();
+            assert_eq!(
+                handle.replace_data_quiet(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    [("fuel".into(), Tag::Int(1))].into()
+                ),
+                Ok(true)
+            );
+            assert_eq!(fuel(game), Some(mod_api::Tag::Int(1)));
+            assert!(
+                !lp.common
+                    .lv
+                    .world
+                    .block_log
+                    .as_ref()
+                    .unwrap()
+                    .contains(&KEY)
+            );
+            assert_eq!(
+                handle.merge_data(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    [("fuel".into(), Tag::Int(2))].into()
+                ),
+                Ok(true)
+            );
+            assert!(
+                lp.common
+                    .lv
+                    .world
+                    .block_log
+                    .as_ref()
+                    .unwrap()
+                    .contains(&KEY)
+            );
+        });
     });
 }

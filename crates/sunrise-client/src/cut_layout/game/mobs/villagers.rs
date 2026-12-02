@@ -12,40 +12,46 @@ pub(crate) mod off_level_tests {
     #[ignore = "daily"]
     fn retained_ancestor_does_not_consume_a_due_villager_sensor() {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-            game.options.dedicated = Some(Vec::new());
-            game.lv.world.chunks.insert(
-                (0, 0),
-                std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
-            );
-            let kind = game
-                .res
-                .mob_types()
-                .get("minecraft:villager")
-                .unwrap()
-                .clone();
-            let mut m = Mob::new(73, kind.clone(), Vec3::new(1.0, 80.0, 0.5), 0.0);
-            villager_brain::init(&mut m, 0, 0, 0);
-            let mut health = sunrise_sim::health::TestLevel::new(0);
-            for _ in 0..40 {
-                villager_brain::tick(
-                    &mut m,
-                    &game.mob_world_base(&[]),
-                    &mut health.level(),
-                    &mut Vec::new(),
+            game.with_turn(|game, lp| {
+                game.options.dedicated = Some(Vec::new());
+                lp.common.lv.world.chunks.insert(
+                    (0, 0),
+                    std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
                 );
-            }
-            m.extra.mount = Some(72);
-            game.lv.entities.mobs.push(m);
-            let ghost = Mob::new(72, kind, Vec3::ZERO, 0.0);
-            game.lv.persist.off_level.insert(
-                72,
-                sunrise_gameplay_common::game::entity_memory::OffLevel::Mob(ghost),
-            );
-            game.tick_creature_entities().unwrap();
-            assert!(
-                villager_brain::take_item_scan(game.mob_object_mut(73).unwrap()),
-                "a frozen resident's due sensor was consumed by independent item sensing"
-            );
+                let kind = game
+                    .res
+                    .mob_types()
+                    .get("minecraft:villager")
+                    .unwrap()
+                    .clone();
+                let mut m = Mob::new(73, kind.clone(), Vec3::new(1.0, 80.0, 0.5), 0.0);
+                villager_brain::init(&mut m, 0, 0, 0);
+                let mut health = sunrise_sim::health::TestLevel::new(0);
+                for _ in 0..40 {
+                    villager_brain::tick(
+                        &mut m,
+                        &sunrise_gameplay::game::server_side::ServerAtRef {
+                            g: &*game,
+                            lp: &*lp,
+                        }
+                        .mob_world_base(&[]),
+                        &mut health.level(),
+                        &mut Vec::new(),
+                    );
+                }
+                m.extra.mount = Some(72);
+                lp.common.lv.entities.mobs.push(m);
+                let ghost = Mob::new(72, kind, Vec3::ZERO, 0.0);
+                lp.common.lv.persist.off_level.insert(
+                    72,
+                    sunrise_gameplay_common::game::entity_memory::OffLevel::Mob(ghost),
+                );
+                game.tick_creature_entities(lp).unwrap();
+                assert!(
+                    villager_brain::take_item_scan(game.mob_object_mut(lp, 73).unwrap()),
+                    "a frozen resident's due sensor was consumed by independent item sensing"
+                );
+            });
         });
     }
 }
@@ -69,9 +75,13 @@ pub(crate) mod birth_tests {
 
     const BED: [i32; 3] = [3, 64, 1];
 
-    fn parents(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> (u32, u32) {
-        game.lv.entities.mobs.clear();
-        game.lv
+    fn parents(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    ) -> (u32, u32) {
+        lp.common.lv.entities.mobs.clear();
+        lp.common
+            .lv
             .world
             .chunks
             .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
@@ -90,7 +100,7 @@ pub(crate) mod birth_tests {
                 .collect(),
             })
             .unwrap();
-        game.lv.world.set(BED[0], BED[1], BED[2], bed).unwrap();
+        lp.common.lv.world.set(BED[0], BED[1], BED[2], bed).unwrap();
         let kind = game
             .res
             .mob_types()
@@ -101,7 +111,7 @@ pub(crate) mod birth_tests {
         let partner = parent + 1;
         game.server.next_entity = partner;
         for id in [parent, partner] {
-            game.lv.entities.mobs.push(Mob::with_random(
+            lp.common.lv.entities.mobs.push(Mob::with_random(
                 id,
                 kind.clone(),
                 Vec3::new(1.5, 64.0, 1.5),
@@ -111,23 +121,32 @@ pub(crate) mod birth_tests {
         }
         // The brain has already eaten, selected BED and aged the initiating
         // parent before emitting VillagerBirth; the Game owns the other half.
-        game.lv.entities.mobs[0].extra.age = 6000;
-        game.native_joins_skip();
+        lp.common.lv.entities.mobs[0].extra.age = 6000;
+        game.native_joins_skip(lp);
         game.start_audio_capture();
-        game.server.lv.lan_queues.entity_events.clear();
+        lp.lv.lan_queues.entity_events.clear();
         (parent, partner)
     }
 
-    fn birth(game: &mut sunrise_gameplay::game::ServerGame<'_>, parent: u32, partner: u32) {
-        game.handle_mob_events(vec![MobEvent::VillagerBirth {
-            parent,
-            partner,
-            child: Some((BED, Some(2))),
-        }])
+    fn birth(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+        parent: u32,
+        partner: u32,
+    ) {
+        game.handle_mob_events(
+            lp,
+            vec![MobEvent::VillagerBirth {
+                parent,
+                partner,
+                child: Some((BED, Some(2))),
+            }],
+        )
         .unwrap();
         for id in [parent, partner] {
             assert_eq!(
-                game.lv
+                lp.common
+                    .lv
                     .entities
                     .mobs
                     .iter()
@@ -140,10 +159,14 @@ pub(crate) mod birth_tests {
         }
     }
 
-    fn bed_owners(game: &sunrise_gameplay::game::ServerGame<'_>) -> Vec<u32> {
+    fn bed_owners(
+        game: &sunrise_gameplay::game::ServerGame<'_>,
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    ) -> Vec<u32> {
         // The same Seen.bed projection supplies the POI ticket searches and
         // take_bed_for_child; no independent reservation exists in the Game.
-        game.lv
+        lp.common
+            .lv
             .entities
             .mobs
             .iter()
@@ -177,20 +200,28 @@ pub(crate) mod birth_tests {
         .into();
         mod_platform::testing::with_mods(mods, || {
             sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-                let (parent, partner) = parents(game);
-                assert!(bed_owners(game).is_empty());
-                birth(game, parent, partner);
-                assert_eq!(joins.load(Ordering::SeqCst), 1);
-                assert_eq!(game.lv.entities.mobs.len(), 2);
-                assert!(bed_owners(game).is_empty());
-                assert!(game.server.lv.lan_queues.entity_events.is_empty());
+                game.with_turn(|game, lp| {
+                    let (parent, partner) = parents(game, lp);
+                    assert!(bed_owners(game, lp).is_empty());
+                    birth(game, lp, parent, partner);
+                    assert_eq!(joins.load(Ordering::SeqCst), 1);
+                    assert_eq!(lp.common.lv.entities.mobs.len(), 2);
+                    assert!(bed_owners(game, lp).is_empty());
+                    assert!(lp.lv.lan_queues.entity_events.is_empty());
+                });
             });
         });
     }
 
-    fn assert_baby(game: &sunrise_gameplay::game::ServerGame<'_>, parent: u32, partner: u32) {
-        assert_eq!(game.lv.entities.mobs.len(), 3);
-        let baby = game
+    fn assert_baby(
+        game: &sunrise_gameplay::game::ServerGame<'_>,
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        parent: u32,
+        partner: u32,
+    ) {
+        assert_eq!(lp.common.lv.entities.mobs.len(), 3);
+        let baby = lp
+            .common
             .lv
             .entities
             .mobs
@@ -200,9 +231,9 @@ pub(crate) mod birth_tests {
         assert_eq!(baby.extra.age, -24000);
         assert_eq!(baby.extra.variant, 2);
         assert_eq!(baby.extra.bed, Some(BED));
-        assert_eq!(bed_owners(game), vec![baby.core.id]);
+        assert_eq!(bed_owners(game, lp), vec![baby.core.id]);
         assert_eq!(
-            game.server.lv.lan_queues.entity_events,
+            lp.lv.lan_queues.entity_events,
             vec![(baby.core.id as i32, 12)]
         );
     }
@@ -212,10 +243,12 @@ pub(crate) mod birth_tests {
     fn untouched_birth_claims_one_bed_and_announces_one_baby() {
         mod_platform::testing::with_mods(Vec::<mod_api::ModEntry>::new().into(), || {
             sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-                let (parent, partner) = parents(game);
-                assert!(bed_owners(game).is_empty());
-                birth(game, parent, partner);
-                assert_baby(game, parent, partner);
+                game.with_turn(|game, lp| {
+                    let (parent, partner) = parents(game, lp);
+                    assert!(bed_owners(game, lp).is_empty());
+                    birth(game, lp, parent, partner);
+                    assert_baby(game, lp, parent, partner);
+                });
             });
         });
     }
@@ -250,10 +283,12 @@ pub(crate) mod birth_tests {
         .into();
         mod_platform::testing::with_mods(mods, || {
             sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-                let (parent, partner) = parents(game);
-                birth(game, parent, partner);
-                assert_baby(game, parent, partner);
-                assert_eq!(calls.load(Ordering::SeqCst), 0);
+                game.with_turn(|game, lp| {
+                    let (parent, partner) = parents(game, lp);
+                    birth(game, lp, parent, partner);
+                    assert_baby(game, lp, parent, partner);
+                    assert_eq!(calls.load(Ordering::SeqCst), 0);
+                });
             });
         });
     }

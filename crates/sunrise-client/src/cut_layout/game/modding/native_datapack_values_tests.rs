@@ -184,8 +184,9 @@ fn datapack_vanilla_values_agree_with_worldgen_and_invalidate_on_reload() {
         || {
             let mut captured = None;
             with_game(|game| {
-                game.load_world(request(root)).unwrap();
-                let level = game.level(game.common.lv.dim.id()).unwrap();
+                game.with_turn(|game, lp| {
+                game.load_world(lp, request(root)).unwrap();
+                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
                 let stone = game
                     .common
                     .pack
@@ -200,16 +201,15 @@ fn datapack_vanilla_values_agree_with_worldgen_and_invalidate_on_reload() {
                     .registry
                     .default_state("minecraft:air")
                     .unwrap();
-                if !game.common.lv.world.chunks.contains_key(&(0, 0)) {
-                    game.common
-                        .lv
+                if !lp.common.lv.world.chunks.contains_key(&(0, 0)) {
+                    lp.common.lv
                         .world
                         .chunks
                         .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
                 }
-                game.common.lv.world.set(0, 64, 0, stone).unwrap();
-                game.common.lv.world.set(0, 65, 0, air).unwrap();
-                game.common.lv.world.set(0, 66, 0, stone).unwrap();
+                lp.common.lv.world.set(0, 64, 0, stone).unwrap();
+                lp.common.lv.world.set(0, 65, 0, air).unwrap();
+                lp.common.lv.world.set(0, 66, 0, stone).unwrap();
 
                 let mut blocks_to_grow = None;
                 let mut increase = None;
@@ -222,7 +222,7 @@ fn datapack_vanilla_values_agree_with_worldgen_and_invalidate_on_reload() {
                 let mut growth_attempts = None;
                 level
                     .datapack_read(
-                        game,
+                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
                         "ubm_test:bone_meal_rule",
                         "ubm_test:cactus",
                         &mut |entry| {
@@ -278,14 +278,14 @@ fn datapack_vanilla_values_agree_with_worldgen_and_invalidate_on_reload() {
                     let mut engine_rng = LegacyRandom::new(0x5368_1234);
                     for _ in 0..32 {
                         assert_eq!(
-                            handle.sample(game, &mut mod_rng).unwrap(),
+                            handle.sample(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, &mut mod_rng).unwrap(),
                             direct.sample(&mut engine_rng).unwrap()
                         );
                     }
                 }
                 // Hostile RNG returning an out-of-range draw fails cleanly without panicking.
                 assert_eq!(
-                    blocks_to_grow.sample(game, &mut HostileRng),
+                    blocks_to_grow.sample(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, &mut HostileRng),
                     Err(DatapackValueError::EvaluationFailed)
                 );
 
@@ -308,8 +308,8 @@ fn datapack_vanilla_values_agree_with_worldgen_and_invalidate_on_reload() {
                     let mut mod_rng = LegacyRandomSource::new(0x5368_5678);
                     let mut engine_rng = LegacyRandom::new(0x5368_5678);
                     for _ in 0..16 {
-                        let got = handle.state(game, level, &mut mod_rng, [0, 65, 0]).unwrap();
-                        let mut view = game.datapack_read_world(level, table).unwrap();
+                        let got = handle.state(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, level, &mut mod_rng, [0, 65, 0]).unwrap();
+                        let mut view = game.datapack_read_world(lp, level, table).unwrap();
                         let expected = direct
                             .get_state(&mut view, &mut engine_rng, [0, 65, 0])
                             .unwrap()
@@ -323,47 +323,47 @@ fn datapack_vanilla_values_agree_with_worldgen_and_invalidate_on_reload() {
                 let direct_pred =
                     BlockPredicate::from_json_with_blocks(air_above_json, &bindings).unwrap();
                 for (pos, expect_true) in [([0, 64, 0], true), ([0, 65, 0], false)] {
-                    let got = predicate.test(game, level, pos).unwrap();
-                    let mut view = game.datapack_read_world(level, table).unwrap();
+                    let got = predicate.test(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, level, pos).unwrap();
+                    let mut view = game.datapack_read_world(lp, level, table).unwrap();
                     let expected = direct_pred.test(&mut view, pos).unwrap();
                     assert_eq!(got, expected);
                     assert_eq!(got, expect_true);
                 }
 
                 // 4. HolderSet membership for list, custom tag, and single block.
-                let key = |game: &sunrise_gameplay::game::ServerGame<'_>, id: &str| {
-                    <dyn mod_api::Host>::block_key(game, id).unwrap()
+                let key = |game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn, id: &str| {
+                    <dyn mod_api::Host>::block_key(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, id).unwrap()
                 };
                 assert_eq!(
-                    spread_sources.contains(game, key(game, "minecraft:grass_block")),
+                    spread_sources.contains(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, key(game, lp, "minecraft:grass_block")),
                     Ok(true)
                 );
                 assert_eq!(
-                    spread_sources.contains(game, key(game, "minecraft:mycelium")),
+                    spread_sources.contains(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, key(game, lp, "minecraft:mycelium")),
                     Ok(true)
                 );
                 assert_eq!(
-                    spread_sources.contains(game, key(game, "minecraft:stone")),
+                    spread_sources.contains(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, key(game, lp, "minecraft:stone")),
                     Ok(false)
                 );
                 assert_eq!(
-                    tag_targets.contains(game, key(game, "minecraft:dirt")),
+                    tag_targets.contains(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, key(game, lp, "minecraft:dirt")),
                     Ok(true)
                 );
                 assert_eq!(
-                    tag_targets.contains(game, key(game, "minecraft:sand")),
+                    tag_targets.contains(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, key(game, lp, "minecraft:sand")),
                     Ok(true)
                 );
                 assert_eq!(
-                    tag_targets.contains(game, key(game, "minecraft:gravel")),
+                    tag_targets.contains(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, key(game, lp, "minecraft:gravel")),
                     Ok(false)
                 );
                 assert_eq!(
-                    single_target.contains(game, key(game, "minecraft:fern")),
+                    single_target.contains(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, key(game, lp, "minecraft:fern")),
                     Ok(true)
                 );
                 assert_eq!(
-                    single_target.contains(game, key(game, "minecraft:stone")),
+                    single_target.contains(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, key(game, lp, "minecraft:stone")),
                     Ok(false)
                 );
 
@@ -384,13 +384,13 @@ fn datapack_vanilla_values_agree_with_worldgen_and_invalidate_on_reload() {
                 );
                 let features = game.common.level.enabled_features.clone();
                 let err = game
-                    .reload_datapacks(true, &features)
+                    .reload_datapacks(lp, true, &features)
                     .err()
                     .expect("out-of-bounds int provider must refuse reload")
                     .to_string();
                 assert!(err.contains("blocks_to_grow"), "{err}");
                 assert_eq!(
-                    tag_targets.contains(game, key(game, "minecraft:dirt")),
+                    tag_targets.contains(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, key(game, lp, "minecraft:dirt")),
                     Ok(true)
                 );
 
@@ -410,22 +410,22 @@ fn datapack_vanilla_values_agree_with_worldgen_and_invalidate_on_reload() {
                         "variant": {"type":"ubm_test:random_tick","growth_attempts":4}
                     }"##,
                 );
-                assert!(game.run_command("reload"));
+                assert!(game.run_command(lp, "reload"));
                 let mut rng = LegacyRandomSource::new(1);
                 assert_eq!(
-                    blocks_to_grow.sample(game, &mut rng),
+                    blocks_to_grow.sample(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, &mut rng),
                     Err(DatapackValueError::Stale)
                 );
                 assert_eq!(
-                    vegetation.state(game, level, &mut rng, [0, 64, 0]),
+                    vegetation.state(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, level, &mut rng, [0, 64, 0]),
                     Err(DatapackValueError::Stale)
                 );
                 assert_eq!(
-                    predicate.test(game, level, [0, 64, 0]),
+                    predicate.test(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, level, [0, 64, 0]),
                     Err(DatapackValueError::Stale)
                 );
                 assert_eq!(
-                    tag_targets.contains(game, key(game, "minecraft:gravel")),
+                    tag_targets.contains(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, key(game, lp, "minecraft:gravel")),
                     Err(DatapackValueError::Stale)
                 );
 
@@ -435,7 +435,7 @@ fn datapack_vanilla_values_agree_with_worldgen_and_invalidate_on_reload() {
                 let mut new_tag = None;
                 level
                     .datapack_read(
-                        game,
+                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
                         "ubm_test:bone_meal_rule",
                         "ubm_test:cactus",
                         &mut |entry| {
@@ -454,25 +454,25 @@ fn datapack_vanilla_values_agree_with_worldgen_and_invalidate_on_reload() {
                         },
                     )
                     .unwrap();
-                assert_eq!(new_int.unwrap().sample(game, &mut rng), Ok(5));
+                assert_eq!(new_int.unwrap().sample(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, &mut rng), Ok(5));
                 let sugar_cane = new_state
                     .unwrap()
-                    .state(game, level, &mut rng, [0, 64, 0])
+                    .state(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, level, &mut rng, [0, 64, 0])
                     .unwrap();
                 assert_eq!(
-                    <dyn mod_api::Host>::block_state_string(game, sugar_cane).as_deref(),
+                    <dyn mod_api::Host>::block_state_string(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, sugar_cane).as_deref(),
                     Some("minecraft:sugar_cane[age=0]")
                 );
-                assert_eq!(new_pred.unwrap().test(game, level, [0, 64, 0]), Ok(true));
-                assert_eq!(new_pred.unwrap().test(game, level, [0, 65, 0]), Ok(false));
+                assert_eq!(new_pred.unwrap().test(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, level, [0, 64, 0]), Ok(true));
+                assert_eq!(new_pred.unwrap().test(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, level, [0, 65, 0]), Ok(false));
                 assert_eq!(
                     new_tag
                         .unwrap()
-                        .contains(game, key(game, "minecraft:gravel")),
+                        .contains(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, key(game, lp, "minecraft:gravel")),
                     Ok(true)
                 );
                 assert_eq!(
-                    new_tag.unwrap().contains(game, key(game, "minecraft:dirt")),
+                    new_tag.unwrap().contains(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, key(game, lp, "minecraft:dirt")),
                     Ok(false)
                 );
 
@@ -481,7 +481,7 @@ fn datapack_vanilla_values_agree_with_worldgen_and_invalidate_on_reload() {
                 //    added block tag referenced by a synced HolderSet cleanly.
                 let offer = datapack_net::offer().unwrap().unwrap();
                 let rx = sunrise_gameplay::game::server_side::lan::world_spawn_sync_tests::host_for(
-                    game,
+                    game, lp,
                 );
                 {
                     let host = game.server.lan.as_mut().unwrap();
@@ -536,8 +536,8 @@ fn datapack_vanilla_values_agree_with_worldgen_and_invalidate_on_reload() {
                     &[],
                     &[],
                 );
-                let prepared = game.prepare_world_reload(&stack, &resources).unwrap();
-                game.install_world_tables(prepared);
+                let prepared = game.prepare_world_reload(lp, &stack, &resources).unwrap();
+                game.install_world_tables(lp, prepared);
                 assert!(
                     game.server.lan.as_ref().unwrap().hub.native_reload_pending,
                     "native mods must defer finish_reload_resources"
@@ -559,7 +559,7 @@ fn datapack_vanilla_values_agree_with_worldgen_and_invalidate_on_reload() {
                     "datapack snapshot must not precede UpdateTags during deferred reload"
                 );
 
-                game.run_native_advancement_grants();
+                game.run_native_advancement_grants(lp);
                 let reload_packets = drain_guest_packets();
                 let tags_idx = reload_packets
                     .iter()
@@ -602,11 +602,11 @@ fn datapack_vanilla_values_agree_with_worldgen_and_invalidate_on_reload() {
                         "variant": {"type":"ubm_test:random_tick"}
                     }"##,
                 );
-                assert!(game.run_command("reload"));
+                assert!(game.run_command(lp, "reload"));
                 let mut unobstructed = None;
                 level
                     .datapack_read(
-                        game,
+                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
                         "ubm_test:bone_meal_rule",
                         "ubm_test:unobstructed",
                         &mut |entry| {
@@ -617,10 +617,9 @@ fn datapack_vanilla_values_agree_with_worldgen_and_invalidate_on_reload() {
                     )
                     .unwrap();
                 let unobstructed = unobstructed.unwrap();
-                assert_eq!(unobstructed.test(game, level, [10, 65, 10]), Ok(true));
+                assert_eq!(unobstructed.test(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, level, [10, 65, 10]), Ok(true));
                 // Non-marker armor stand blocks building; marker armor stand does not.
-                game.common
-                    .lv
+                lp.common.lv
                     .entities
                     .armor_stands
                     .push(sunrise_sim::entities::ArmorStand::new(
@@ -628,14 +627,14 @@ fn datapack_vanilla_values_agree_with_worldgen_and_invalidate_on_reload() {
                         Vec3::new(10.5, 65.0, 10.5),
                         0.0,
                     ));
-                assert_eq!(unobstructed.test(game, level, [10, 65, 10]), Ok(false));
+                assert_eq!(unobstructed.test(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, level, [10, 65, 10]), Ok(false));
                 let mut marker =
                     sunrise_sim::entities::ArmorStand::new(9002, Vec3::new(12.5, 65.0, 12.5), 0.0);
                 marker.marker = true;
-                game.common.lv.entities.armor_stands.push(marker);
-                assert_eq!(unobstructed.test(game, level, [12, 65, 12]), Ok(true));
+                lp.common.lv.entities.armor_stands.push(marker);
+                assert_eq!(unobstructed.test(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, level, [12, 65, 12]), Ok(true));
                 // LAN guest blocks building even when self.player is None (dedicated server).
-                let saved_player = game.common.pl.player.take();
+                let saved_player = lp.common.pl.player.take();
                 game.server
                     .lan
                     .as_mut()
@@ -643,13 +642,13 @@ fn datapack_vanilla_values_agree_with_worldgen_and_invalidate_on_reload() {
                     .hub
                     .guests
                     .update(0, |guest| {
-                        guest.dimension = game.common.lv.dim.id().to_owned();
+                        guest.dimension = lp.common.lv.dim.id().to_owned();
                         guest.loaded = true;
                         guest.dead = false;
                         guest.position = [14.5, 65.0, 14.5];
                         guest.game_mode = 0;
                     });
-                assert_eq!(unobstructed.test(game, level, [14, 65, 14]), Ok(false));
+                assert_eq!(unobstructed.test(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, level, [14, 65, 14]), Ok(false));
                 game.server
                     .lan
                     .as_mut()
@@ -659,13 +658,12 @@ fn datapack_vanilla_values_agree_with_worldgen_and_invalidate_on_reload() {
                     .update(0, |guest| {
                         guest.game_mode = 3;
                     });
-                assert_eq!(unobstructed.test(game, level, [14, 65, 14]), Ok(true));
-                game.common.pl.player = saved_player;
+                assert_eq!(unobstructed.test(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, level, [14, 65, 14]), Ok(true));
+                lp.common.pl.player = saved_player;
                 // Parked server dimension entities are checked lazily too.
-                let back = game.common.lv.dim;
-                game.enter_level(Dim::Nether).unwrap();
-                game.common
-                    .lv
+                let back = lp.common.lv.dim;
+                game.enter_level(lp, Dim::Nether).unwrap();
+                lp.common.lv
                     .entities
                     .armor_stands
                     .push(sunrise_sim::entities::ArmorStand::new(
@@ -673,18 +671,19 @@ fn datapack_vanilla_values_agree_with_worldgen_and_invalidate_on_reload() {
                         Vec3::new(16.5, 65.0, 16.5),
                         0.0,
                     ));
-                game.enter_level(back).unwrap();
+                game.enter_level(lp, back).unwrap();
                 let parked_nether = LevelRef::new(level.epoch(), Dim::Nether.key());
                 assert_eq!(
-                    unobstructed.test(game, parked_nether, [16, 65, 16]),
+                    unobstructed.test(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, parked_nether, [16, 65, 16]),
                     Ok(false)
                 );
                 assert_eq!(
-                    unobstructed.test(game, parked_nether, [18, 65, 18]),
+                    unobstructed.test(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, parked_nether, [18, 65, 18]),
                     Ok(true)
                 );
 
                 captured = Some((offer, reload_packets, stone, air));
+            });
             });
 
             let (offer, reload_packets, stone, air) = captured.unwrap();
@@ -692,147 +691,220 @@ fn datapack_vanilla_values_agree_with_worldgen_and_invalidate_on_reload() {
             // 8. Client sync round-trip: replaying the reload's wire packets in order
             //    installs the newly added block tag before binding the snapshot.
             with_client_game(|game| {
-                let mut rng = LegacyRandomSource::new(1);
-                let key = |game: &sunrise_client_gameplay::game::ClientGame<'_>, id: &str| {
-                    <dyn mod_api::Host>::block_key(game, id).unwrap()
-                };
-                let _server =
-                    crate::game::client_side::remote_client::tests::connect_menu_test(game);
-                game.drain_test_remote_join();
-                {
-                    let remote = game.client.remote.as_mut().unwrap();
-                    remote.logged_in = true;
-                    remote.entity_id = 7;
-                    remote.profile = 42;
-                }
-                game.enter_remote_dimension(
-                    &sunrise_protocol::packets::play::SpawnInfo {
-                        dimension_type: 0,
-                        dimension: "minecraft:overworld".into(),
-                        seed: 0,
-                        game_type: 1,
-                        previous_game_type: None,
-                        debug: false,
-                        flat: true,
-                        last_death: None,
-                        portal_cooldown: 0,
-                        sea_level: 63,
-                    },
-                    RemoteDimensionEntry::Login,
-                    sunrise_client::level_loading::Reason::Other,
-                );
-                game.common
-                    .lv
-                    .world
-                    .chunks
-                    .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-                game.common.lv.world.set(0, 64, 0, stone).unwrap();
-                game.common.lv.world.set(0, 65, 0, air).unwrap();
-                for packet in reload_packets {
-                    if matches!(
-                        packet,
-                        sunrise_protocol::packets::play::Clientbound::UpdateTags(_)
-                            | sunrise_protocol::packets::play::Clientbound::CustomPayload(_)
-                    ) {
-                        game.apply_packet(packet).unwrap();
+                game.with_here(|game, lp| {
+                    let mut rng = LegacyRandomSource::new(1);
+                    let key = |game: &sunrise_client_gameplay::game::ClientGame<'_>,
+                               lp: &sunrise_client_gameplay::game::ClientTurn,
+                               id: &str| {
+                        <dyn mod_api::Host>::block_key(
+                            &sunrise_client_gameplay::game::client_side::ClientAtRef {
+                                g: game,
+                                lp: &*lp,
+                            },
+                            id,
+                        )
+                        .unwrap()
+                    };
+                    let _server =
+                        crate::game::client_side::remote_client::tests::connect_menu_test(game, lp);
+                    game.drain_test_remote_join(lp);
+                    {
+                        let remote = game.client.remote.as_mut().unwrap();
+                        remote.logged_in = true;
+                        remote.entity_id = 7;
+                        remote.profile = 42;
                     }
-                }
-                let client_level = game.level("minecraft:overworld").unwrap();
-                let mut c_int = None;
-                let mut c_state = None;
-                let mut c_pred = None;
-                let mut c_tag = None;
-                client_level
-                    .datapack_read(
-                        game,
-                        "ubm_test:bone_meal_rule",
-                        "ubm_test:cactus",
-                        &mut |entry| {
-                            c_int = entry
-                                .get("blocks_to_grow")
-                                .and_then(DatapackValue::as_int_provider);
-                            c_state = entry
-                                .get("vegetation")
-                                .and_then(DatapackValue::as_block_state_provider);
-                            c_pred = entry
-                                .get("predicate")
-                                .and_then(DatapackValue::as_block_predicate);
-                            c_tag = entry
-                                .get("tag_targets")
-                                .and_then(DatapackValue::as_holder_set);
+                    game.enter_remote_dimension(
+                        lp,
+                        &sunrise_protocol::packets::play::SpawnInfo {
+                            dimension_type: 0,
+                            dimension: "minecraft:overworld".into(),
+                            seed: 0,
+                            game_type: 1,
+                            previous_game_type: None,
+                            debug: false,
+                            flat: true,
+                            last_death: None,
+                            portal_cooldown: 0,
+                            sea_level: 63,
                         },
-                    )
-                    .unwrap();
-                assert_eq!(c_int.unwrap().sample(game, &mut rng), Ok(5));
-                let c_sugar = c_state
-                    .unwrap()
-                    .state(game, client_level, &mut rng, [0, 64, 0])
-                    .unwrap();
-                assert_eq!(
-                    <dyn mod_api::Host>::block_state_string(game, c_sugar).as_deref(),
-                    Some("minecraft:sugar_cane[age=0]")
-                );
-                assert_eq!(
-                    c_pred.unwrap().test(game, client_level, [0, 64, 0]),
-                    Ok(true)
-                );
-                assert_eq!(
-                    c_pred.unwrap().test(game, client_level, [0, 65, 0]),
-                    Ok(false)
-                );
-                assert_eq!(
-                    c_tag.unwrap().contains(game, key(game, "minecraft:clay")),
-                    Ok(true)
-                );
-                assert_eq!(
-                    c_tag.unwrap().contains(game, key(game, "minecraft:gravel")),
-                    Ok(false)
-                );
-                // Re-binding a new client snapshot invalidates the previous client handles.
-                let current_set = game
-                    .client
-                    .remote
-                    .as_ref()
-                    .unwrap()
-                    .datapacks
-                    .received()
-                    .unwrap()
-                    .clone();
-                game.install_client_datapack_set(&current_set).unwrap();
-                assert_eq!(
-                    c_int.unwrap().sample(game, &mut rng),
-                    Err(DatapackValueError::Stale)
-                );
+                        RemoteDimensionEntry::Login,
+                        sunrise_client::level_loading::Reason::Other,
+                    );
+                    lp.common
+                        .lv
+                        .world
+                        .chunks
+                        .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
+                    lp.common.lv.world.set(0, 64, 0, stone).unwrap();
+                    lp.common.lv.world.set(0, 65, 0, air).unwrap();
+                    for packet in reload_packets {
+                        if matches!(
+                            packet,
+                            sunrise_protocol::packets::play::Clientbound::UpdateTags(_)
+                                | sunrise_protocol::packets::play::Clientbound::CustomPayload(_)
+                        ) {
+                            game.apply_packet(lp, packet).unwrap();
+                        }
+                    }
+                    let client_level = game.level(lp, "minecraft:overworld").unwrap();
+                    let mut c_int = None;
+                    let mut c_state = None;
+                    let mut c_pred = None;
+                    let mut c_tag = None;
+                    client_level
+                        .datapack_read(
+                            &sunrise_client_gameplay::game::client_side::ClientAtRef {
+                                g: game,
+                                lp: &*lp,
+                            },
+                            "ubm_test:bone_meal_rule",
+                            "ubm_test:cactus",
+                            &mut |entry| {
+                                c_int = entry
+                                    .get("blocks_to_grow")
+                                    .and_then(DatapackValue::as_int_provider);
+                                c_state = entry
+                                    .get("vegetation")
+                                    .and_then(DatapackValue::as_block_state_provider);
+                                c_pred = entry
+                                    .get("predicate")
+                                    .and_then(DatapackValue::as_block_predicate);
+                                c_tag = entry
+                                    .get("tag_targets")
+                                    .and_then(DatapackValue::as_holder_set);
+                            },
+                        )
+                        .unwrap();
+                    assert_eq!(
+                        c_int.unwrap().sample(
+                            &sunrise_client_gameplay::game::client_side::ClientAtRef {
+                                g: game,
+                                lp: &*lp
+                            },
+                            &mut rng
+                        ),
+                        Ok(5)
+                    );
+                    let c_sugar = c_state
+                        .unwrap()
+                        .state(
+                            &sunrise_client_gameplay::game::client_side::ClientAtRef {
+                                g: game,
+                                lp: &*lp,
+                            },
+                            client_level,
+                            &mut rng,
+                            [0, 64, 0],
+                        )
+                        .unwrap();
+                    assert_eq!(
+                        <dyn mod_api::Host>::block_state_string(
+                            &sunrise_client_gameplay::game::client_side::ClientAtRef {
+                                g: game,
+                                lp: &*lp
+                            },
+                            c_sugar
+                        )
+                        .as_deref(),
+                        Some("minecraft:sugar_cane[age=0]")
+                    );
+                    assert_eq!(
+                        c_pred.unwrap().test(
+                            &sunrise_client_gameplay::game::client_side::ClientAtRef {
+                                g: game,
+                                lp: &*lp
+                            },
+                            client_level,
+                            [0, 64, 0]
+                        ),
+                        Ok(true)
+                    );
+                    assert_eq!(
+                        c_pred.unwrap().test(
+                            &sunrise_client_gameplay::game::client_side::ClientAtRef {
+                                g: game,
+                                lp: &*lp
+                            },
+                            client_level,
+                            [0, 65, 0]
+                        ),
+                        Ok(false)
+                    );
+                    assert_eq!(
+                        c_tag.unwrap().contains(
+                            &sunrise_client_gameplay::game::client_side::ClientAtRef {
+                                g: game,
+                                lp: &*lp
+                            },
+                            key(game, lp, "minecraft:clay")
+                        ),
+                        Ok(true)
+                    );
+                    assert_eq!(
+                        c_tag.unwrap().contains(
+                            &sunrise_client_gameplay::game::client_side::ClientAtRef {
+                                g: game,
+                                lp: &*lp
+                            },
+                            key(game, lp, "minecraft:gravel")
+                        ),
+                        Ok(false)
+                    );
+                    // Re-binding a new client snapshot invalidates the previous client handles.
+                    let current_set = game
+                        .client
+                        .remote
+                        .as_ref()
+                        .unwrap()
+                        .datapacks
+                        .received()
+                        .unwrap()
+                        .clone();
+                    game.install_client_datapack_set(&current_set).unwrap();
+                    assert_eq!(
+                        c_int.unwrap().sample(
+                            &sunrise_client_gameplay::game::client_side::ClientAtRef {
+                                g: game,
+                                lp: &*lp
+                            },
+                            &mut rng
+                        ),
+                        Err(DatapackValueError::Stale)
+                    );
 
-                // 9. Atomic client binding + clean disconnect on invalid vanilla value.
-                //    Read fresh handles from the current live client generation first.
-                let mut live_int = None;
-                let mut live_tag = None;
-                client_level
-                    .datapack_read(
-                        game,
-                        "ubm_test:bone_meal_rule",
-                        "ubm_test:cactus",
-                        &mut |entry| {
-                            live_int = entry
-                                .get("blocks_to_grow")
-                                .and_then(DatapackValue::as_int_provider);
-                            live_tag = entry
-                                .get("tag_targets")
-                                .and_then(DatapackValue::as_holder_set);
-                        },
-                    )
-                    .unwrap();
-                let live_int = live_int.unwrap();
-                let live_tag = live_tag.unwrap();
+                    // 9. Atomic client binding + clean disconnect on invalid vanilla value.
+                    //    Read fresh handles from the current live client generation first.
+                    let mut live_int = None;
+                    let mut live_tag = None;
+                    client_level
+                        .datapack_read(
+                            &sunrise_client_gameplay::game::client_side::ClientAtRef {
+                                g: game,
+                                lp: &*lp,
+                            },
+                            "ubm_test:bone_meal_rule",
+                            "ubm_test:cactus",
+                            &mut |entry| {
+                                live_int = entry
+                                    .get("blocks_to_grow")
+                                    .and_then(DatapackValue::as_int_provider);
+                                live_tag = entry
+                                    .get("tag_targets")
+                                    .and_then(DatapackValue::as_holder_set);
+                            },
+                        )
+                        .unwrap();
+                    let live_int = live_int.unwrap();
+                    let live_tag = live_tag.unwrap();
 
-                // Build a wire-valid snapshot whose HolderSet references a tag the client lacks.
-                let declarations = mod_api::__private::datapack_registry_declarations();
-                let bad_files = vec![(
-                    "data/ubm_test/ubm_test/bone_meal_rule/cactus.json".to_owned(),
-                    vec![(
-                        "bad".to_owned(),
-                        br##"{
+                    // Build a wire-valid snapshot whose HolderSet references a tag the client lacks.
+                    let declarations = mod_api::__private::datapack_registry_declarations();
+                    let bad_files = vec![(
+                        "data/ubm_test/ubm_test/bone_meal_rule/cactus.json".to_owned(),
+                        vec![(
+                            "bad".to_owned(),
+                            br##"{
                             "blocks_to_grow": 5,
                             "increase": 2,
                             "vegetation": {"id":"minecraft:sugar_cane","properties":{"age":"0"}},
@@ -843,166 +915,187 @@ fn datapack_vanilla_values_agree_with_worldgen_and_invalidate_on_reload() {
                             "single_target": "minecraft:cactus",
                             "variant": {"type":"ubm_test:random_tick","growth_attempts":4}
                         }"##
-                        .to_vec(),
-                    )],
-                )];
-                struct AcceptAllVanilla;
-                impl VanillaValueDecoder for AcceptAllVanilla {
-                    fn decode_int_provider(
-                        &mut self,
-                        _: &str,
-                        _: i32,
-                        _: i32,
-                    ) -> Result<IntProviderValue, String> {
-                        Ok(IntProviderValue::from_raw(99, 0))
+                            .to_vec(),
+                        )],
+                    )];
+                    struct AcceptAllVanilla;
+                    impl VanillaValueDecoder for AcceptAllVanilla {
+                        fn decode_int_provider(
+                            &mut self,
+                            _: &str,
+                            _: i32,
+                            _: i32,
+                        ) -> Result<IntProviderValue, String> {
+                            Ok(IntProviderValue::from_raw(99, 0))
+                        }
+                        fn decode_block_state_provider(
+                            &mut self,
+                            _: &str,
+                        ) -> Result<BlockStateProviderValue, String> {
+                            Ok(BlockStateProviderValue::from_raw(99, 0))
+                        }
+                        fn decode_block_predicate(
+                            &mut self,
+                            _: &str,
+                        ) -> Result<BlockPredicateValue, String> {
+                            Ok(BlockPredicateValue::from_raw(99, 0))
+                        }
+                        fn decode_holder_set(
+                            &mut self,
+                            _: &str,
+                            _: &str,
+                        ) -> Result<HolderSetValue, String> {
+                            Ok(HolderSetValue::from_raw(99, 0))
+                        }
                     }
-                    fn decode_block_state_provider(
-                        &mut self,
-                        _: &str,
-                    ) -> Result<BlockStateProviderValue, String> {
-                        Ok(BlockStateProviderValue::from_raw(99, 0))
-                    }
-                    fn decode_block_predicate(
-                        &mut self,
-                        _: &str,
-                    ) -> Result<BlockPredicateValue, String> {
-                        Ok(BlockPredicateValue::from_raw(99, 0))
-                    }
-                    fn decode_holder_set(
-                        &mut self,
-                        _: &str,
-                        _: &str,
-                    ) -> Result<HolderSetValue, String> {
-                        Ok(HolderSetValue::from_raw(99, 0))
-                    }
-                }
-                let bad_candidate = mod_api::DatapackCandidate::build(
-                    declarations,
-                    &bad_files,
-                    &mut AcceptAllVanilla,
-                )
-                .unwrap();
-                let bad_set = mod_api::DatapackRegistrySet::from_candidate(bad_candidate);
-                let offered = mod_api::DatapackSnapshot::decode_offer(&offer).unwrap();
-                let bad_bytes = bad_set
-                    .snapshot_for(declarations, &offered)
-                    .unwrap()
-                    .encode()
+                    let bad_candidate = mod_api::DatapackCandidate::build(
+                        declarations,
+                        &bad_files,
+                        &mut AcceptAllVanilla,
+                    )
                     .unwrap();
-                let bad_chunks: Vec<Vec<u8>> = datapack_net::chunks(&bad_bytes).unwrap().collect();
-                assert_eq!(bad_chunks.len(), 1);
-                let bad_packet = sunrise_protocol::packets::play::Clientbound::CustomPayload(
-                    sunrise_protocol::packets::configuration::CustomPayload {
-                        channel: datapack_net::CHANNEL.into(),
-                        data: bad_chunks[0].clone(),
-                    },
-                );
-                // Direct apply_packet fails with PacketError and keeps the previous generation live.
-                let err = game
-                    .apply_packet(bad_packet.clone())
-                    .expect_err("invalid vanilla value on Play reload must fail with PacketError");
-                assert!(err.is::<PacketError>(), "expected PacketError, got: {err}");
-                assert_eq!(live_int.sample(game, &mut rng), Ok(5));
-                assert_eq!(
-                    live_tag.contains(game, key(game, "minecraft:clay")),
-                    Ok(true)
-                );
-
-                // Dispatching the bad Play packet through poll_remote_events disconnects cleanly.
-                game.dispatch_test_remote_event(sunrise_client::net::Event::Packet(Box::new(
-                    bad_packet,
-                )))
-                .unwrap();
-                assert!(
-                    game.client.remote.is_none(),
-                    "invalid Play datapack vanilla value must disconnect the client"
-                );
-
-                // Event::Joined with an invalid vanilla value also disconnects cleanly.
-                let _server2 = logged_client(game);
-                let mut bad_receiver = datapack_net::Receiver::default();
-                for chunk in &bad_chunks {
-                    bad_receiver.accept_chunk(chunk).unwrap();
-                }
-                let joined_registries = game.client.remote.as_ref().unwrap().registries.clone();
-                game.dispatch_test_remote_event(sunrise_client::net::Event::Joined {
-                    registries: joined_registries,
-                    datapacks: bad_receiver,
-                    custom_registries: Default::default(),
-                    name: "tester".into(),
-                    uuid: 1,
-                })
-                .unwrap();
-                assert!(
-                    game.client.remote.is_none(),
-                    "invalid Joined datapack vanilla value must disconnect the client"
-                );
-                // 10. Client-side named BlockStateProvider holders come from synced
-                //     remote.registries["minecraft:worldgen/block_state_provider"] (both
-                //     inline NBT tags and known-pack None fallback to built-in JSON).
-                let _server3 = logged_client(game);
-                game.enter_remote_dimension(
-                    &sunrise_protocol::packets::play::SpawnInfo {
-                        dimension_type: 0,
-                        dimension: "minecraft:overworld".into(),
-                        seed: 0,
-                        game_type: 1,
-                        previous_game_type: None,
-                        debug: false,
-                        flat: true,
-                        last_death: None,
-                        portal_cooldown: 0,
-                        sea_level: 63,
-                    },
-                    RemoteDimensionEntry::Login,
-                    sunrise_client::level_loading::Reason::Other,
-                );
-                let synced_tag = sunrise_sim::lan::data::json_to_nbt(&serde_json::json!({
-                    "type": "minecraft:weighted",
-                    "entries": [
-                        { "data": "minecraft:emerald_block", "weight": 1 }
-                    ]
-                }));
-                // Pick a real built-in provider name from the prepared resources if present.
-                let builtin_provider_name = std::fs::read(
-                    game.common
-                        .options
-                        .resources
-                        .join("worldgen/state_providers.json"),
-                )
-                .ok()
-                .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
-                .and_then(|value| value.as_object().and_then(|map| map.keys().next().cloned()))
-                .map(|key| {
-                    if key.contains(':') {
-                        key
-                    } else {
-                        format!("minecraft:{key}")
-                    }
-                });
-                {
-                    let remote = game.client.remote.as_mut().unwrap();
-                    let dyn_reg = Arc::make_mut(&mut remote.registries);
-                    let mut provider_entries =
-                        vec![("ubm_test:synced_emerald".to_owned(), Some(synced_tag))];
-                    if let Some(ref builtin_name) = builtin_provider_name {
-                        provider_entries.push((builtin_name.clone(), None));
-                    }
-                    dyn_reg.registries.insert(
-                        "minecraft:worldgen/block_state_provider".into(),
-                        provider_entries,
+                    let bad_set = mod_api::DatapackRegistrySet::from_candidate(bad_candidate);
+                    let offered = mod_api::DatapackSnapshot::decode_offer(&offer).unwrap();
+                    let bad_bytes = bad_set
+                        .snapshot_for(declarations, &offered)
+                        .unwrap()
+                        .encode()
+                        .unwrap();
+                    let bad_chunks: Vec<Vec<u8>> =
+                        datapack_net::chunks(&bad_bytes).unwrap().collect();
+                    assert_eq!(bad_chunks.len(), 1);
+                    let bad_packet = sunrise_protocol::packets::play::Clientbound::CustomPayload(
+                        sunrise_protocol::packets::configuration::CustomPayload {
+                            channel: datapack_net::CHANNEL.into(),
+                            data: bad_chunks[0].clone(),
+                        },
                     );
-                }
-                let ground_json = builtin_provider_name
-                    .as_deref()
-                    .map(|name| format!(r#""{name}""#))
-                    .unwrap_or_else(|| r#"{"id":"minecraft:stone"}"#.to_owned());
-                let named_files = vec![(
-                    "data/ubm_test/ubm_test/bone_meal_rule/named.json".to_owned(),
-                    vec![(
-                        "synced".to_owned(),
-                        format!(
-                            r##"{{
+                    // Direct apply_packet fails with PacketError and keeps the previous generation live.
+                    let err = game.apply_packet(lp, bad_packet.clone()).expect_err(
+                        "invalid vanilla value on Play reload must fail with PacketError",
+                    );
+                    assert!(err.is::<PacketError>(), "expected PacketError, got: {err}");
+                    assert_eq!(
+                        live_int.sample(
+                            &sunrise_client_gameplay::game::client_side::ClientAtRef {
+                                g: game,
+                                lp: &*lp
+                            },
+                            &mut rng
+                        ),
+                        Ok(5)
+                    );
+                    assert_eq!(
+                        live_tag.contains(
+                            &sunrise_client_gameplay::game::client_side::ClientAtRef {
+                                g: game,
+                                lp: &*lp
+                            },
+                            key(game, lp, "minecraft:clay")
+                        ),
+                        Ok(true)
+                    );
+
+                    // Dispatching the bad Play packet through poll_remote_events disconnects cleanly.
+                    game.dispatch_test_remote_event(
+                        lp,
+                        sunrise_client::net::Event::Packet(Box::new(bad_packet)),
+                    )
+                    .unwrap();
+                    assert!(
+                        game.client.remote.is_none(),
+                        "invalid Play datapack vanilla value must disconnect the client"
+                    );
+
+                    // Event::Joined with an invalid vanilla value also disconnects cleanly.
+                    let _server2 = logged_client(game, lp);
+                    let mut bad_receiver = datapack_net::Receiver::default();
+                    for chunk in &bad_chunks {
+                        bad_receiver.accept_chunk(chunk).unwrap();
+                    }
+                    let joined_registries = game.client.remote.as_ref().unwrap().registries.clone();
+                    game.dispatch_test_remote_event(
+                        lp,
+                        sunrise_client::net::Event::Joined {
+                            registries: joined_registries,
+                            datapacks: bad_receiver,
+                            custom_registries: Default::default(),
+                            name: "tester".into(),
+                            uuid: 1,
+                        },
+                    )
+                    .unwrap();
+                    assert!(
+                        game.client.remote.is_none(),
+                        "invalid Joined datapack vanilla value must disconnect the client"
+                    );
+                    // 10. Client-side named BlockStateProvider holders come from synced
+                    //     remote.registries["minecraft:worldgen/block_state_provider"] (both
+                    //     inline NBT tags and known-pack None fallback to built-in JSON).
+                    let _server3 = logged_client(game, lp);
+                    game.enter_remote_dimension(
+                        lp,
+                        &sunrise_protocol::packets::play::SpawnInfo {
+                            dimension_type: 0,
+                            dimension: "minecraft:overworld".into(),
+                            seed: 0,
+                            game_type: 1,
+                            previous_game_type: None,
+                            debug: false,
+                            flat: true,
+                            last_death: None,
+                            portal_cooldown: 0,
+                            sea_level: 63,
+                        },
+                        RemoteDimensionEntry::Login,
+                        sunrise_client::level_loading::Reason::Other,
+                    );
+                    let synced_tag = sunrise_sim::lan::data::json_to_nbt(&serde_json::json!({
+                        "type": "minecraft:weighted",
+                        "entries": [
+                            { "data": "minecraft:emerald_block", "weight": 1 }
+                        ]
+                    }));
+                    // Pick a real built-in provider name from the prepared resources if present.
+                    let builtin_provider_name = std::fs::read(
+                        game.common
+                            .options
+                            .resources
+                            .join("worldgen/state_providers.json"),
+                    )
+                    .ok()
+                    .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+                    .and_then(|value| value.as_object().and_then(|map| map.keys().next().cloned()))
+                    .map(|key| {
+                        if key.contains(':') {
+                            key
+                        } else {
+                            format!("minecraft:{key}")
+                        }
+                    });
+                    {
+                        let remote = game.client.remote.as_mut().unwrap();
+                        let dyn_reg = Arc::make_mut(&mut remote.registries);
+                        let mut provider_entries =
+                            vec![("ubm_test:synced_emerald".to_owned(), Some(synced_tag))];
+                        if let Some(ref builtin_name) = builtin_provider_name {
+                            provider_entries.push((builtin_name.clone(), None));
+                        }
+                        dyn_reg.registries.insert(
+                            "minecraft:worldgen/block_state_provider".into(),
+                            provider_entries,
+                        );
+                    }
+                    let ground_json = builtin_provider_name
+                        .as_deref()
+                        .map(|name| format!(r#""{name}""#))
+                        .unwrap_or_else(|| r#"{"id":"minecraft:stone"}"#.to_owned());
+                    let named_files = vec![(
+                        "data/ubm_test/ubm_test/bone_meal_rule/named.json".to_owned(),
+                        vec![(
+                            "synced".to_owned(),
+                            format!(
+                                r##"{{
                                 "blocks_to_grow": 1,
                                 "increase": 1,
                                 "vegetation": "ubm_test:synced_emerald",
@@ -1013,64 +1106,94 @@ fn datapack_vanilla_values_agree_with_worldgen_and_invalidate_on_reload() {
                                 "single_target": "minecraft:stone",
                                 "variant": {{"type":"ubm_test:random_tick"}}
                             }}"##
-                        )
-                        .into_bytes(),
-                    )],
-                )];
-                let named_candidate = mod_api::DatapackCandidate::build(
-                    declarations,
-                    &named_files,
-                    &mut AcceptAllVanilla,
-                )
-                .unwrap();
-                let named_set = mod_api::DatapackRegistrySet::from_candidate(named_candidate);
-                let named_bytes = named_set
-                    .snapshot_for(declarations, &offered)
-                    .unwrap()
-                    .encode()
-                    .unwrap();
-                for chunk in datapack_net::chunks(&named_bytes).unwrap() {
-                    game.apply_packet(sunrise_protocol::packets::play::Clientbound::CustomPayload(
-                        sunrise_protocol::packets::configuration::CustomPayload {
-                            channel: datapack_net::CHANNEL.into(),
-                            data: chunk,
-                        },
-                    ))
-                    .unwrap();
-                }
-                let named_level = game.level("minecraft:overworld").unwrap();
-                let mut synced_veg = None;
-                let mut synced_ground = None;
-                named_level
-                    .datapack_read(
-                        game,
-                        "ubm_test:bone_meal_rule",
-                        "ubm_test:named",
-                        &mut |entry| {
-                            synced_veg = entry
-                                .get("vegetation")
-                                .and_then(DatapackValue::as_block_state_provider);
-                            synced_ground = entry
-                                .get("ground_state")
-                                .and_then(DatapackValue::as_block_state_provider);
-                        },
+                            )
+                            .into_bytes(),
+                        )],
+                    )];
+                    let named_candidate = mod_api::DatapackCandidate::build(
+                        declarations,
+                        &named_files,
+                        &mut AcceptAllVanilla,
                     )
                     .unwrap();
-                let emerald = synced_veg
-                    .unwrap()
-                    .state(game, named_level, &mut rng, [0, 64, 0])
-                    .unwrap();
-                assert_eq!(
-                    <dyn mod_api::Host>::block_state_string(game, emerald).as_deref(),
-                    Some("minecraft:emerald_block")
-                );
-                assert!(
-                    synced_ground
+                    let named_set = mod_api::DatapackRegistrySet::from_candidate(named_candidate);
+                    let named_bytes = named_set
+                        .snapshot_for(declarations, &offered)
                         .unwrap()
-                        .state(game, named_level, &mut rng, [0, 64, 0])
-                        .is_ok(),
-                    "known-pack None built-in provider holder must resolve on client"
-                );
+                        .encode()
+                        .unwrap();
+                    for chunk in datapack_net::chunks(&named_bytes).unwrap() {
+                        game.apply_packet(
+                            lp,
+                            sunrise_protocol::packets::play::Clientbound::CustomPayload(
+                                sunrise_protocol::packets::configuration::CustomPayload {
+                                    channel: datapack_net::CHANNEL.into(),
+                                    data: chunk,
+                                },
+                            ),
+                        )
+                        .unwrap();
+                    }
+                    let named_level = game.level(lp, "minecraft:overworld").unwrap();
+                    let mut synced_veg = None;
+                    let mut synced_ground = None;
+                    named_level
+                        .datapack_read(
+                            &sunrise_client_gameplay::game::client_side::ClientAtRef {
+                                g: game,
+                                lp: &*lp,
+                            },
+                            "ubm_test:bone_meal_rule",
+                            "ubm_test:named",
+                            &mut |entry| {
+                                synced_veg = entry
+                                    .get("vegetation")
+                                    .and_then(DatapackValue::as_block_state_provider);
+                                synced_ground = entry
+                                    .get("ground_state")
+                                    .and_then(DatapackValue::as_block_state_provider);
+                            },
+                        )
+                        .unwrap();
+                    let emerald = synced_veg
+                        .unwrap()
+                        .state(
+                            &sunrise_client_gameplay::game::client_side::ClientAtRef {
+                                g: game,
+                                lp: &*lp,
+                            },
+                            named_level,
+                            &mut rng,
+                            [0, 64, 0],
+                        )
+                        .unwrap();
+                    assert_eq!(
+                        <dyn mod_api::Host>::block_state_string(
+                            &sunrise_client_gameplay::game::client_side::ClientAtRef {
+                                g: game,
+                                lp: &*lp
+                            },
+                            emerald
+                        )
+                        .as_deref(),
+                        Some("minecraft:emerald_block")
+                    );
+                    assert!(
+                        synced_ground
+                            .unwrap()
+                            .state(
+                                &sunrise_client_gameplay::game::client_side::ClientAtRef {
+                                    g: game,
+                                    lp: &*lp
+                                },
+                                named_level,
+                                &mut rng,
+                                [0, 64, 0]
+                            )
+                            .is_ok(),
+                        "known-pack None built-in provider holder must resolve on client"
+                    );
+                });
             });
         },
     );

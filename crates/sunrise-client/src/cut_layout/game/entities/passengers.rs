@@ -19,29 +19,32 @@ pub(crate) mod off_level_tests {
         for retained in [false, true] {
             for dying_vehicle in [false, true] {
                 sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-                    let kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
-                    let mut vehicle = Mob::new(161, kind.clone(), Vec3::ZERO, 0.0);
-                    let mut rider = Mob::new(162, kind.clone(), Vec3::ZERO, 0.0);
-                    rider.extra.mount = Some(161);
-                    if dying_vehicle {
-                        vehicle.health = 0.0;
-                    } else {
-                        rider.health = 0.0;
-                    }
-                    game.lv.entities.mobs.push(vehicle);
-                    game.lv.entities.mobs.push(rider);
-                    if retained {
-                        game.lv
-                            .persist
-                            .off_level
-                            .insert(169, OffLevel::Mob(Mob::new(169, kind, Vec3::ZERO, 0.0)));
-                    }
-                    game.sync_riders();
-                    assert_eq!(
-                        game.mob_object(162).unwrap().extra.mount,
-                        Some(161),
-                        "retained={retained}, dying_vehicle={dying_vehicle}"
-                    );
+                    game.with_turn(|game, lp| {
+                        let kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
+                        let mut vehicle = Mob::new(161, kind.clone(), Vec3::ZERO, 0.0);
+                        let mut rider = Mob::new(162, kind.clone(), Vec3::ZERO, 0.0);
+                        rider.extra.mount = Some(161);
+                        if dying_vehicle {
+                            vehicle.health = 0.0;
+                        } else {
+                            rider.health = 0.0;
+                        }
+                        lp.common.lv.entities.mobs.push(vehicle);
+                        lp.common.lv.entities.mobs.push(rider);
+                        if retained {
+                            lp.common
+                                .lv
+                                .persist
+                                .off_level
+                                .insert(169, OffLevel::Mob(Mob::new(169, kind, Vec3::ZERO, 0.0)));
+                        }
+                        game.sync_riders(lp);
+                        assert_eq!(
+                            game.mob_object(&lp.common, 162).unwrap().extra.mount,
+                            Some(161),
+                            "retained={retained}, dying_vehicle={dying_vehicle}"
+                        );
+                    });
                 });
             }
         }
@@ -52,28 +55,31 @@ pub(crate) mod off_level_tests {
     fn first_rider_order_does_not_depend_on_unrelated_retained_objects() {
         for retained in [false, true] {
             sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-                let kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
-                let mut vehicle = Mob::new(171, kind.clone(), Vec3::ZERO, 0.0);
-                vehicle.extra.rider = Some(172);
-                game.lv.entities.mobs.push(vehicle);
-                for (id, order) in [(172, 1), (173, 0)] {
-                    let mut rider = Mob::new(id, kind.clone(), Vec3::ZERO, 0.0);
-                    rider.extra.mount = Some(171);
-                    rider.extra.vehicle_order = order;
-                    game.lv.entities.mobs.push(rider);
-                }
-                if retained {
-                    game.lv
-                        .persist
-                        .off_level
-                        .insert(179, OffLevel::Mob(Mob::new(179, kind, Vec3::ZERO, 0.0)));
-                }
-                game.sync_riders();
-                assert_eq!(
-                    game.mob_object(171).unwrap().extra.rider,
-                    Some(173),
-                    "retained={retained}"
-                );
+                game.with_turn(|game, lp| {
+                    let kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
+                    let mut vehicle = Mob::new(171, kind.clone(), Vec3::ZERO, 0.0);
+                    vehicle.extra.rider = Some(172);
+                    lp.common.lv.entities.mobs.push(vehicle);
+                    for (id, order) in [(172, 1), (173, 0)] {
+                        let mut rider = Mob::new(id, kind.clone(), Vec3::ZERO, 0.0);
+                        rider.extra.mount = Some(171);
+                        rider.extra.vehicle_order = order;
+                        lp.common.lv.entities.mobs.push(rider);
+                    }
+                    if retained {
+                        lp.common
+                            .lv
+                            .persist
+                            .off_level
+                            .insert(179, OffLevel::Mob(Mob::new(179, kind, Vec3::ZERO, 0.0)));
+                    }
+                    game.sync_riders(lp);
+                    assert_eq!(
+                        game.mob_object(&lp.common, 171).unwrap().extra.rider,
+                        Some(173),
+                        "retained={retained}"
+                    );
+                });
             });
         }
     }
@@ -82,28 +88,37 @@ pub(crate) mod off_level_tests {
     #[ignore = "daily"]
     fn content_seat_positioning_counts_retained_passengers() {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-            let mut kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
-            std::sync::Arc::make_mut(&mut kind).passenger_attachments =
-                vec![[1.0, 2.0, 3.0], [-1.0, 4.0, 5.0]];
-            game.lv.entities.mobs.push(Mob::new(
-                101,
-                kind.clone(),
-                Vec3::new(10.0, 64.0, 20.0),
-                0.0,
-            ));
-            let mut held = Mob::new(102, kind.clone(), Vec3::ZERO, 0.0);
-            held.extra.mount = Some(101);
-            held.extra.vehicle_order = 0;
-            game.lv.persist.off_level.insert(102, OffLevel::Mob(held));
-            let mut resident = Mob::new(103, kind, Vec3::ZERO, 0.0);
-            resident.extra.mount = Some(101);
-            resident.extra.vehicle_order = 1;
-            game.lv.entities.mobs.push(resident);
-            game.position_riders();
-            let position = game.mob_object(103).unwrap().core.position;
-            assert_eq!(position.x, 9.0);
-            assert_eq!(position.z, 25.0);
-            assert_eq!(game.mob_object(102).unwrap().core.position, Vec3::ZERO);
+            game.with_turn(|game, lp| {
+                let mut kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
+                std::sync::Arc::make_mut(&mut kind).passenger_attachments =
+                    vec![[1.0, 2.0, 3.0], [-1.0, 4.0, 5.0]];
+                lp.common.lv.entities.mobs.push(Mob::new(
+                    101,
+                    kind.clone(),
+                    Vec3::new(10.0, 64.0, 20.0),
+                    0.0,
+                ));
+                let mut held = Mob::new(102, kind.clone(), Vec3::ZERO, 0.0);
+                held.extra.mount = Some(101);
+                held.extra.vehicle_order = 0;
+                lp.common
+                    .lv
+                    .persist
+                    .off_level
+                    .insert(102, OffLevel::Mob(held));
+                let mut resident = Mob::new(103, kind, Vec3::ZERO, 0.0);
+                resident.extra.mount = Some(101);
+                resident.extra.vehicle_order = 1;
+                lp.common.lv.entities.mobs.push(resident);
+                game.position_riders(lp);
+                let position = game.mob_object(&lp.common, 103).unwrap().core.position;
+                assert_eq!(position.x, 9.0);
+                assert_eq!(position.z, 25.0);
+                assert_eq!(
+                    game.mob_object(&lp.common, 102).unwrap().core.position,
+                    Vec3::ZERO
+                );
+            });
         });
     }
 
@@ -112,65 +127,76 @@ pub(crate) mod off_level_tests {
     fn dismounted_retained_multiseat_vehicle_snaps_each_frozen_passenger() {
         for name in ["minecraft:camel", "minecraft:happy_ghast"] {
             sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-                let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                let kind = game.res.mob_types().get(name).unwrap().clone();
-                let mut root = Mob::new(70, pig.clone(), Vec3::new(10.0, 200.0, 20.0), 0.0);
-                root.removed = true;
-                let mut vehicle = Mob::new(71, kind, root.core.position, 0.0);
-                vehicle.extra.mount = Some(70);
-                game.lv.entities.mobs.push(root);
-                game.lv.persist.off_level.insert(71, OffLevel::Mob(vehicle));
-                // Camel.getPassengerAttachmentPoint: two Animals occupy z +0.7/-0.5.
-                // EntityTypes.HAPPY_GHAST: front, left, back, right, all at y +4.
-                let expected: &[(f64, f64)] = if name == "minecraft:camel" {
-                    &[(0.0, 0.7), (0.0, -0.5)]
-                } else {
-                    &[(0.0, 1.7), (-1.7, 0.0), (0.0, -1.7), (1.7, 0.0)]
-                };
-                // Reverse storage order: seats follow vehicle_order, not resident order.
-                for seat in (0..expected.len()).rev() {
-                    let id = 72 + seat as u32;
-                    let mut rider = Mob::new(id, pig.clone(), Vec3::ZERO, 0.0);
-                    rider.age = 19;
-                    rider.extra.mount = Some(71);
-                    rider.extra.vehicle_order = seat as i64;
-                    if name == "minecraft:happy_ghast" && seat == 2 {
-                        game.lv.persist.off_level.insert(id, OffLevel::Mob(rider));
-                        let mut child = Mob::new(80, pig.clone(), Vec3::ZERO, 0.0);
-                        child.extra.mount = Some(id);
-                        child.age = 23;
-                        game.lv.entities.mobs.push(child);
+                game.with_turn(|game, lp| {
+                    let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
+                    let kind = game.res.mob_types().get(name).unwrap().clone();
+                    let mut root = Mob::new(70, pig.clone(), Vec3::new(10.0, 200.0, 20.0), 0.0);
+                    root.removed = true;
+                    let mut vehicle = Mob::new(71, kind, root.core.position, 0.0);
+                    vehicle.extra.mount = Some(70);
+                    lp.common.lv.entities.mobs.push(root);
+                    lp.common
+                        .lv
+                        .persist
+                        .off_level
+                        .insert(71, OffLevel::Mob(vehicle));
+                    // Camel.getPassengerAttachmentPoint: two Animals occupy z +0.7/-0.5.
+                    // EntityTypes.HAPPY_GHAST: front, left, back, right, all at y +4.
+                    let expected: &[(f64, f64)] = if name == "minecraft:camel" {
+                        &[(0.0, 0.7), (0.0, -0.5)]
                     } else {
-                        game.lv.entities.mobs.push(rider);
+                        &[(0.0, 1.7), (-1.7, 0.0), (0.0, -1.7), (1.7, 0.0)]
+                    };
+                    // Reverse storage order: seats follow vehicle_order, not resident order.
+                    for seat in (0..expected.len()).rev() {
+                        let id = 72 + seat as u32;
+                        let mut rider = Mob::new(id, pig.clone(), Vec3::ZERO, 0.0);
+                        rider.age = 19;
+                        rider.extra.mount = Some(71);
+                        rider.extra.vehicle_order = seat as i64;
+                        if name == "minecraft:happy_ghast" && seat == 2 {
+                            lp.common
+                                .lv
+                                .persist
+                                .off_level
+                                .insert(id, OffLevel::Mob(rider));
+                            let mut child = Mob::new(80, pig.clone(), Vec3::ZERO, 0.0);
+                            child.extra.mount = Some(id);
+                            child.age = 23;
+                            lp.common.lv.entities.mobs.push(child);
+                        } else {
+                            lp.common.lv.entities.mobs.push(rider);
+                        }
                     }
-                }
-                game.sync_riders();
-                // The normal pass must not overwrite the one-time snap of frozen descendants.
-                game.position_riders();
-                let vehicle = game.mob_object(71).unwrap();
-                assert_eq!(vehicle.extra.mount, None);
-                for (seat, &(x, z)) in expected.iter().enumerate() {
-                    let rider = game.mob_object(72 + seat as u32).unwrap();
-                    assert!((rider.core.position.x - vehicle.core.position.x - x).abs() < 1e-6);
-                    assert!((rider.core.position.z - vehicle.core.position.z - z).abs() < 1e-6);
-                    assert_eq!(rider.previous, rider.core.position);
-                    assert_eq!(rider.age, 19);
+                    game.sync_riders(lp);
+                    // The normal pass must not overwrite the one-time snap of frozen descendants.
+                    game.position_riders(lp);
+                    let vehicle = game.mob_object(&lp.common, 71).unwrap();
+                    assert_eq!(vehicle.extra.mount, None);
+                    for (seat, &(x, z)) in expected.iter().enumerate() {
+                        let rider = game.mob_object(&lp.common, 72 + seat as u32).unwrap();
+                        assert!((rider.core.position.x - vehicle.core.position.x - x).abs() < 1e-6);
+                        assert!((rider.core.position.z - vehicle.core.position.z - z).abs() < 1e-6);
+                        assert_eq!(rider.previous, rider.core.position);
+                        assert_eq!(rider.age, 19);
+                        if name == "minecraft:happy_ghast" {
+                            assert!(
+                                (rider.core.position.y - vehicle.core.position.y - 4.0).abs()
+                                    < 1e-6
+                            );
+                        }
+                    }
                     if name == "minecraft:happy_ghast" {
+                        let parent = game.mob_object(&lp.common, 74).unwrap();
+                        let child = game.mob_object(&lp.common, 80).unwrap();
+                        assert_eq!(child.core.position.x, parent.core.position.x);
+                        assert_eq!(child.core.position.z, parent.core.position.z);
                         assert!(
-                            (rider.core.position.y - vehicle.core.position.y - 4.0).abs() < 1e-6
+                            (child.core.position.y - parent.core.position.y - 0.86875).abs() < 1e-6
                         );
+                        assert_eq!(child.age, 23);
                     }
-                }
-                if name == "minecraft:happy_ghast" {
-                    let parent = game.mob_object(74).unwrap();
-                    let child = game.mob_object(80).unwrap();
-                    assert_eq!(child.core.position.x, parent.core.position.x);
-                    assert_eq!(child.core.position.z, parent.core.position.z);
-                    assert!(
-                        (child.core.position.y - parent.core.position.y - 0.86875).abs() < 1e-6
-                    );
-                    assert_eq!(child.age, 23);
-                }
+                })
             });
         }
     }
@@ -204,49 +230,56 @@ pub(crate) mod off_level_tests {
             .into();
             mod_platform::testing::with_mods(mods, || {
                 sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-                    game.options.dedicated = Some(Vec::new());
-                    let at = Vec3::new(10.0, 200.0, 20.0);
-                    if cart {
-                        game.lv.entities.carts.push(
-                            sunrise_gameplay_common::game::minecarts::Minecart::new(
-                                71,
-                                sunrise_gameplay_common::game::minecarts::CartKind::Rideable,
-                                at,
-                            ),
-                        );
-                    } else {
-                        game.lv
-                            .entities
-                            .boats
-                            .push(Boat::new(71, "oak".into(), at, 0.0));
-                    }
-                    let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                    let mut rider = Mob::new(72, pig.clone(), Vec3::new(5.0, 190.0, 6.0), 0.0);
-                    rider.extra.mount = Some(71);
-                    game.lv.persist.off_level.insert(72, OffLevel::Mob(rider));
-                    let mut child = Mob::new(73, pig, Vec3::ZERO, 0.0);
-                    child.extra.mount = Some(72);
-                    child.age = 19;
-                    game.lv.entities.mobs.push(child);
-                    if cart {
-                        game.hurt_cart(0, 5.0, true, false, CartHit::default());
-                    } else {
-                        assert!(game.hurt_boat(0, 5.0, true));
-                    }
-                    assert_eq!(cancel.load(Ordering::Relaxed), 1);
-                    game.sync_riders();
-                    let rider = game.mob_object(72).unwrap();
-                    assert_eq!(rider.extra.mount, Some(71));
-                    assert_eq!(rider.core.position, Vec3::new(5.0, 190.0, 6.0));
-                    let child = game.mob_object(73).unwrap();
-                    assert_eq!(child.core.position, Vec3::ZERO);
-                    assert_eq!(child.age, 19);
-                    game.prune_entity_memory();
-                    assert!(game.lv.persist.removed_vehicles.contains_key(&71));
-                    assert!(game.lv.persist.off_level.contains_key(&72));
-                    assert!(game.lv.entities.mobs.iter().any(|m| m.core.id == 73));
-                    assert!(!game.lv.entities.mobs.iter().any(|m| m.core.id == 72));
-                    assert_eq!(cancel.load(Ordering::Relaxed), 1);
+                    game.with_turn(|game, lp| {
+                        game.options.dedicated = Some(Vec::new());
+                        let at = Vec3::new(10.0, 200.0, 20.0);
+                        if cart {
+                            lp.common.lv.entities.carts.push(
+                                sunrise_gameplay_common::game::minecarts::Minecart::new(
+                                    71,
+                                    sunrise_gameplay_common::game::minecarts::CartKind::Rideable,
+                                    at,
+                                ),
+                            );
+                        } else {
+                            lp.common
+                                .lv
+                                .entities
+                                .boats
+                                .push(Boat::new(71, "oak".into(), at, 0.0));
+                        }
+                        let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
+                        let mut rider = Mob::new(72, pig.clone(), Vec3::new(5.0, 190.0, 6.0), 0.0);
+                        rider.extra.mount = Some(71);
+                        lp.common
+                            .lv
+                            .persist
+                            .off_level
+                            .insert(72, OffLevel::Mob(rider));
+                        let mut child = Mob::new(73, pig, Vec3::ZERO, 0.0);
+                        child.extra.mount = Some(72);
+                        child.age = 19;
+                        lp.common.lv.entities.mobs.push(child);
+                        if cart {
+                            game.hurt_cart(lp, 0, 5.0, true, false, CartHit::default());
+                        } else {
+                            assert!(game.hurt_boat(lp, 0, 5.0, true));
+                        }
+                        assert_eq!(cancel.load(Ordering::Relaxed), 1);
+                        game.sync_riders(lp);
+                        let rider = game.mob_object(&lp.common, 72).unwrap();
+                        assert_eq!(rider.extra.mount, Some(71));
+                        assert_eq!(rider.core.position, Vec3::new(5.0, 190.0, 6.0));
+                        let child = game.mob_object(&lp.common, 73).unwrap();
+                        assert_eq!(child.core.position, Vec3::ZERO);
+                        assert_eq!(child.age, 19);
+                        game.prune_entity_memory(lp);
+                        assert!(lp.common.lv.persist.removed_vehicles.contains_key(&71));
+                        assert!(lp.common.lv.persist.off_level.contains_key(&72));
+                        assert!(lp.common.lv.entities.mobs.iter().any(|m| m.core.id == 73));
+                        assert!(!lp.common.lv.entities.mobs.iter().any(|m| m.core.id == 72));
+                        assert_eq!(cancel.load(Ordering::Relaxed), 1);
+                    });
                 });
             });
         }
@@ -280,42 +313,56 @@ pub(crate) mod off_level_tests {
             };
             mod_platform::testing::with_mods(mods, || {
                 sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-                    game.options.dedicated = Some(Vec::new());
-                    let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                    let mut root = Mob::new(71, pig.clone(), Vec3::new(1.0, 200.0, 0.5), 0.0);
-                    root.removed = true;
-                    root.extra.rider = Some(72);
-                    let mut rider = Mob::new(72, pig.clone(), Vec3::new(1.0, 190.0, 0.5), 0.0);
-                    rider.extra.mount = Some(71);
-                    rider.extra.passenger = true;
-                    let mut child = Mob::new(73, pig, rider.core.position, 0.0);
-                    child.extra.mount = Some(72);
-                    child.age = 19;
-                    game.lv.entities.mobs.push(child);
-                    game.lv.entities.mobs.push(root);
-                    game.lv.persist.off_level.insert(72, OffLevel::Mob(rider));
-                    game.sync_riders();
-                    let rider = game.mob_object(72).unwrap();
-                    if cancel {
-                        assert_eq!(rider.extra.mount, Some(71));
-                        assert!(rider.extra.passenger);
-                        assert_eq!(rider.core.position.y, 190.0);
-                        assert_eq!(game.mob_object(71).unwrap().extra.rider, Some(72));
-                        assert_eq!(game.mob_object(73).unwrap().core.position.y, 190.0);
-                    } else {
-                        assert_eq!(rider.extra.mount, None);
-                        assert!(!rider.extra.passenger);
-                        assert_eq!(
+                    game.with_turn(|game, lp| {
+                        game.options.dedicated = Some(Vec::new());
+                        let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
+                        let mut root = Mob::new(71, pig.clone(), Vec3::new(1.0, 200.0, 0.5), 0.0);
+                        root.removed = true;
+                        root.extra.rider = Some(72);
+                        let mut rider = Mob::new(72, pig.clone(), Vec3::new(1.0, 190.0, 0.5), 0.0);
+                        rider.extra.mount = Some(71);
+                        rider.extra.passenger = true;
+                        let mut child = Mob::new(73, pig, rider.core.position, 0.0);
+                        child.extra.mount = Some(72);
+                        child.age = 19;
+                        lp.common.lv.entities.mobs.push(child);
+                        lp.common.lv.entities.mobs.push(root);
+                        lp.common
+                            .lv
+                            .persist
+                            .off_level
+                            .insert(72, OffLevel::Mob(rider));
+                        game.sync_riders(lp);
+                        let rider = game.mob_object(&lp.common, 72).unwrap();
+                        if cancel {
+                            assert_eq!(rider.extra.mount, Some(71));
+                            assert!(rider.extra.passenger);
+                            assert_eq!(rider.core.position.y, 190.0);
+                            assert_eq!(
+                                game.mob_object(&lp.common, 71).unwrap().extra.rider,
+                                Some(72)
+                            );
+                            assert_eq!(
+                                game.mob_object(&lp.common, 73).unwrap().core.position.y,
+                                190.0
+                            );
+                        } else {
+                            assert_eq!(rider.extra.mount, None);
+                            assert!(!rider.extra.passenger);
+                            assert_eq!(
                             rider.extra.boarding_cooldown,
                             sunrise_gameplay::game::server_side::boat_passengers::BOARDING_COOLDOWN
                         );
-                        assert_eq!(rider.core.position.y, 200.0);
-                        assert_eq!(game.mob_object(71).unwrap().extra.rider, None);
-                        assert!(game.mob_object(73).unwrap().core.position.y > 200.0);
-                    }
-                    let child = game.mob_object(73).unwrap();
-                    assert_eq!(child.age, 19);
-                    assert_eq!(child.extra.mount, Some(72));
+                            assert_eq!(rider.core.position.y, 200.0);
+                            assert_eq!(game.mob_object(&lp.common, 71).unwrap().extra.rider, None);
+                            assert!(
+                                game.mob_object(&lp.common, 73).unwrap().core.position.y > 200.0
+                            );
+                        }
+                        let child = game.mob_object(&lp.common, 73).unwrap();
+                        assert_eq!(child.age, 19);
+                        assert_eq!(child.extra.mount, Some(72));
+                    });
                 });
             });
         }
@@ -325,27 +372,48 @@ pub(crate) mod off_level_tests {
     #[ignore = "daily"]
     fn dying_objects_keep_passenger_links_until_removal() {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-            let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-            let mut root = Mob::new(71, pig.clone(), Vec3::new(1.0, 200.0, 0.5), 0.0);
-            root.health = 0.0;
-            let mut parent = Mob::new(72, pig.clone(), root.core.position, 0.0);
-            parent.extra.mount = Some(71);
-            let mut child = Mob::new(73, pig, root.core.position, 0.0);
-            child.extra.mount = Some(72);
-            game.lv.entities.mobs.push(root);
-            game.lv.entities.mobs.push(child);
-            game.lv.persist.off_level.insert(72, OffLevel::Mob(parent));
-            for dying_passenger in [false, true] {
-                if dying_passenger {
-                    game.mob_object_mut(72).unwrap().health = 0.0;
+            game.with_turn(|game, lp| {
+                let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
+                let mut root = Mob::new(71, pig.clone(), Vec3::new(1.0, 200.0, 0.5), 0.0);
+                root.health = 0.0;
+                let mut parent = Mob::new(72, pig.clone(), root.core.position, 0.0);
+                parent.extra.mount = Some(71);
+                let mut child = Mob::new(73, pig, root.core.position, 0.0);
+                child.extra.mount = Some(72);
+                lp.common.lv.entities.mobs.push(root);
+                lp.common.lv.entities.mobs.push(child);
+                lp.common
+                    .lv
+                    .persist
+                    .off_level
+                    .insert(72, OffLevel::Mob(parent));
+                for dying_passenger in [false, true] {
+                    if dying_passenger {
+                        game.mob_object_mut(lp, 72).unwrap().health = 0.0;
+                    }
+                    game.sync_riders(lp);
+                    assert_eq!(
+                        game.mob_object(&lp.common, 72).unwrap().extra.mount,
+                        Some(71)
+                    );
+                    assert_eq!(
+                        game.mob_object(&lp.common, 71).unwrap().extra.rider,
+                        Some(72)
+                    );
+                    assert_eq!(
+                        game.mob_object(&lp.common, 73).unwrap().extra.mount,
+                        Some(72)
+                    );
+                    assert_eq!(
+                        game.mob_object(&lp.common, 72).unwrap().extra.rider,
+                        Some(73)
+                    );
+                    assert_eq!(
+                        game.mob_object(&lp.common, 73).unwrap().core.position.y,
+                        200.0
+                    );
                 }
-                game.sync_riders();
-                assert_eq!(game.mob_object(72).unwrap().extra.mount, Some(71));
-                assert_eq!(game.mob_object(71).unwrap().extra.rider, Some(72));
-                assert_eq!(game.mob_object(73).unwrap().extra.mount, Some(72));
-                assert_eq!(game.mob_object(72).unwrap().extra.rider, Some(73));
-                assert_eq!(game.mob_object(73).unwrap().core.position.y, 200.0);
-            }
+            })
         });
     }
 
@@ -353,28 +421,40 @@ pub(crate) mod off_level_tests {
     #[ignore = "daily"]
     fn synchronization_preserves_retained_controller_and_frozen_descendant() {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-            let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-            let mut root = Mob::new(71, pig.clone(), Vec3::new(1.0, 80.0, 0.5), 0.0);
-            root.extra.rider = Some(72);
-            let mut parent = Mob::new(72, pig.clone(), root.core.position, 0.0);
-            parent.extra.mount = Some(71);
-            parent.extra.rider = Some(73);
-            let mut child = Mob::new(73, pig, Vec3::new(7.0, 90.0, 4.0), 0.0);
-            child.extra.mount = Some(72);
-            child.extra.passenger = true;
-            child.extra.boarding_cooldown = 12;
-            let before = child.core.position;
-            game.lv.entities.mobs.push(root);
-            game.lv.entities.mobs.push(child);
-            game.lv.persist.off_level.insert(72, OffLevel::Mob(parent));
-            game.sync_riders();
-            assert_eq!(game.mob_object(71).unwrap().extra.rider, Some(72));
-            assert_eq!(game.mob_object(72).unwrap().extra.rider, Some(73));
-            let child = game.mob_object(73).unwrap();
-            assert_eq!(child.extra.mount, Some(72));
-            assert!(child.extra.passenger);
-            assert_eq!(child.extra.boarding_cooldown, 12);
-            assert_eq!(child.core.position, before);
+            game.with_turn(|game, lp| {
+                let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
+                let mut root = Mob::new(71, pig.clone(), Vec3::new(1.0, 80.0, 0.5), 0.0);
+                root.extra.rider = Some(72);
+                let mut parent = Mob::new(72, pig.clone(), root.core.position, 0.0);
+                parent.extra.mount = Some(71);
+                parent.extra.rider = Some(73);
+                let mut child = Mob::new(73, pig, Vec3::new(7.0, 90.0, 4.0), 0.0);
+                child.extra.mount = Some(72);
+                child.extra.passenger = true;
+                child.extra.boarding_cooldown = 12;
+                let before = child.core.position;
+                lp.common.lv.entities.mobs.push(root);
+                lp.common.lv.entities.mobs.push(child);
+                lp.common
+                    .lv
+                    .persist
+                    .off_level
+                    .insert(72, OffLevel::Mob(parent));
+                game.sync_riders(lp);
+                assert_eq!(
+                    game.mob_object(&lp.common, 71).unwrap().extra.rider,
+                    Some(72)
+                );
+                assert_eq!(
+                    game.mob_object(&lp.common, 72).unwrap().extra.rider,
+                    Some(73)
+                );
+                let child = game.mob_object(&lp.common, 73).unwrap();
+                assert_eq!(child.extra.mount, Some(72));
+                assert!(child.extra.passenger);
+                assert_eq!(child.extra.boarding_cooldown, 12);
+                assert_eq!(child.core.position, before);
+            });
         });
     }
 }
@@ -411,11 +491,17 @@ pub(crate) mod nested_vehicle_discard_tests {
 
     fn set_vehicle_test_attachment(
         game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
         key: &mod_api::AttachmentKey<i32>,
     ) {
         // The real store path binds the resident owner's registration. Rebinding
         // it manually would replace that lifetime before removal is exercised.
-        key.set(game, mod_api::Holder::Entity(71), 37).unwrap();
+        key.set(
+            &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+            mod_api::Holder::Entity(71),
+            37,
+        )
+        .unwrap();
     }
 
     #[cfg(test)]
@@ -843,59 +929,72 @@ pub(crate) mod nested_vehicle_discard_tests {
         .into();
         mod_platform::testing::with_mods(mods, || {
             sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-                game.options.dedicated = Some(Vec::new());
-                for column in [(0, 0), (0, 1)] {
-                    fixture_resident_column(&mut game.lv.world, column);
-                }
-                let at = Vec3::new(10.0, 200.0, 20.0);
-                if cart {
-                    game.lv.entities.carts.push(
-                        sunrise_gameplay_common::game::minecarts::Minecart::new(
-                            71,
-                            sunrise_gameplay_common::game::minecarts::CartKind::Rideable,
-                            at,
-                        ),
+                game.with_turn(|game, lp| {
+                    game.options.dedicated = Some(Vec::new());
+                    for column in [(0, 0), (0, 1)] {
+                        fixture_resident_column(&mut lp.common.lv.world, column);
+                    }
+                    let at = Vec3::new(10.0, 200.0, 20.0);
+                    if cart {
+                        lp.common.lv.entities.carts.push(
+                            sunrise_gameplay_common::game::minecarts::Minecart::new(
+                                71,
+                                sunrise_gameplay_common::game::minecarts::CartKind::Rideable,
+                                at,
+                            ),
+                        );
+                    } else {
+                        lp.common
+                            .lv
+                            .entities
+                            .boats
+                            .push(Boat::new(71, "oak".into(), at, 0.0));
+                    }
+                    let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
+                    let mut rider = Mob::new(72, kind.clone(), Vec3::new(2.0, 190.0, 3.0), 0.0);
+                    rider.extra.mount = Some(71);
+                    lp.common.lv.entities.mobs.push(rider);
+                    let mut child = Mob::new(73, kind, Vec3::ZERO, 0.0);
+                    child.extra.mount = Some(72);
+                    child.age = 19;
+                    lp.common
+                        .lv
+                        .persist
+                        .off_level
+                        .insert(73, OffLevel::Mob(child));
+                    let rider = game.entity(lp, 72).unwrap();
+                    game.entity_stop_riding(lp, rider);
+                    assert_eq!(
+                        count.load(Ordering::Relaxed),
+                        1,
+                        "nested removal must not dispatch the same in-flight dismount twice"
                     );
-                } else {
-                    game.lv
-                        .entities
-                        .boats
-                        .push(Boat::new(71, "oak".into(), at, 0.0));
-                }
-                let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                let mut rider = Mob::new(72, kind.clone(), Vec3::new(2.0, 190.0, 3.0), 0.0);
-                rider.extra.mount = Some(71);
-                game.lv.entities.mobs.push(rider);
-                let mut child = Mob::new(73, kind, Vec3::ZERO, 0.0);
-                child.extra.mount = Some(72);
-                child.age = 19;
-                game.lv.persist.off_level.insert(73, OffLevel::Mob(child));
-                let rider = game.entity(72).unwrap();
-                game.entity_stop_riding(rider);
-                assert_eq!(
-                    count.load(Ordering::Relaxed),
-                    1,
-                    "nested removal must not dispatch the same in-flight dismount twice"
-                );
-                assert_eq!(game.mob_object(72).unwrap().extra.mount, Some(71));
-                assert_eq!(
-                    game.mob_object(72).unwrap().core.position,
-                    Vec3::new(2.0, 190.0, 3.0)
-                );
-                let child = game.mob_object(73).unwrap();
-                assert_eq!(child.extra.mount, Some(72));
-                assert_eq!(child.core.position, Vec3::ZERO);
-                assert_eq!(child.age, 19);
-                assert!(game.entity(73).is_none());
-                game.native_removals_flush();
-                assert_eq!(
-                    count.load(Ordering::Relaxed),
-                    1,
-                    "deferred sweep must not notify again"
-                );
-                assert!(game.entity(71).is_none());
-                assert_eq!(game.mob_object(72).unwrap().extra.mount, Some(71));
-                assert!(game.lv.persist.removed_vehicles.contains_key(&71));
+                    assert_eq!(
+                        game.mob_object(&lp.common, 72).unwrap().extra.mount,
+                        Some(71)
+                    );
+                    assert_eq!(
+                        game.mob_object(&lp.common, 72).unwrap().core.position,
+                        Vec3::new(2.0, 190.0, 3.0)
+                    );
+                    let child = game.mob_object(&lp.common, 73).unwrap();
+                    assert_eq!(child.extra.mount, Some(72));
+                    assert_eq!(child.core.position, Vec3::ZERO);
+                    assert_eq!(child.age, 19);
+                    assert!(game.entity(lp, 73).is_none());
+                    game.native_removals_flush(lp);
+                    assert_eq!(
+                        count.load(Ordering::Relaxed),
+                        1,
+                        "deferred sweep must not notify again"
+                    );
+                    assert!(game.entity(lp, 71).is_none());
+                    assert_eq!(
+                        game.mob_object(&lp.common, 72).unwrap().extra.mount,
+                        Some(71)
+                    );
+                    assert!(lp.common.lv.persist.removed_vehicles.contains_key(&71));
+                });
             });
         });
     }
@@ -915,46 +1014,53 @@ pub(crate) mod nested_vehicle_discard_tests {
         test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>),
     ) {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-            game.options.dedicated = Some(Vec::new());
-            game.options.game_dir = Some(
-                std::path::PathBuf::from(std::env::var_os("SUNRISE_HOME").unwrap())
-                    .join(format!("guard-{:?}", std::thread::current().id())),
-            );
-            game.server.world_root = game.options.game_dir.as_ref().unwrap().join("world");
-            for column in [(0, 0), (0, 1)] {
-                fixture_resident_column(&mut game.lv.world, column);
-            }
-            let at = Vec3::new(10.0, 200.0, 20.0);
-            if cart {
-                game.lv.entities.carts.push(
-                    sunrise_gameplay_common::game::minecarts::Minecart::new(
-                        71,
-                        sunrise_gameplay_common::game::minecarts::CartKind::Rideable,
-                        at,
-                    ),
+            game.with_turn(|game, lp| {
+                game.options.dedicated = Some(Vec::new());
+                game.options.game_dir = Some(
+                    std::path::PathBuf::from(std::env::var_os("SUNRISE_HOME").unwrap())
+                        .join(format!("guard-{:?}", std::thread::current().id())),
                 );
-            } else {
-                game.lv
-                    .entities
-                    .boats
-                    .push(Boat::new(71, "oak".into(), at, 0.0));
-            }
-            let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-            let mut rider = Mob::new(72, kind.clone(), Vec3::new(2.0, 190.0, 3.0), 0.0);
-            rider.extra.mount = Some(71);
-            if rejected {
-                game.lv.persist.off_level.insert(72, OffLevel::Mob(rider));
-            } else {
-                game.lv.entities.mobs.push(rider);
-            }
-            let mut child = Mob::new(73, kind, Vec3::ZERO, 0.0);
-            child.extra.mount = Some(72);
-            child.age = 19;
-            game.lv.entities.mobs.push(child);
-            // These manually installed owners bypass the normal allocator.
-            // Destruction drops must not reuse the removed vehicle's ID.
-            game.server.next_entity = game.server.next_entity.max(73);
-            test(game);
+                game.server.world_root = game.options.game_dir.as_ref().unwrap().join("world");
+                for column in [(0, 0), (0, 1)] {
+                    fixture_resident_column(&mut lp.common.lv.world, column);
+                }
+                let at = Vec3::new(10.0, 200.0, 20.0);
+                if cart {
+                    lp.common.lv.entities.carts.push(
+                        sunrise_gameplay_common::game::minecarts::Minecart::new(
+                            71,
+                            sunrise_gameplay_common::game::minecarts::CartKind::Rideable,
+                            at,
+                        ),
+                    );
+                } else {
+                    lp.common
+                        .lv
+                        .entities
+                        .boats
+                        .push(Boat::new(71, "oak".into(), at, 0.0));
+                }
+                let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
+                let mut rider = Mob::new(72, kind.clone(), Vec3::new(2.0, 190.0, 3.0), 0.0);
+                rider.extra.mount = Some(71);
+                if rejected {
+                    lp.common
+                        .lv
+                        .persist
+                        .off_level
+                        .insert(72, OffLevel::Mob(rider));
+                } else {
+                    lp.common.lv.entities.mobs.push(rider);
+                }
+                let mut child = Mob::new(73, kind, Vec3::ZERO, 0.0);
+                child.extra.mount = Some(72);
+                child.age = 19;
+                lp.common.lv.entities.mobs.push(child);
+                // These manually installed owners bypass the normal allocator.
+                // Destruction drops must not reuse the removed vehicle's ID.
+                game.server.next_entity = game.server.next_entity.max(73);
+                test(game);
+            });
         });
     }
     #[test]
@@ -980,58 +1086,60 @@ pub(crate) mod nested_vehicle_discard_tests {
             .into();
             mod_platform::testing::with_mods(mods, || {
                 with_vehicle_tree(cart, false, |game| {
+                    game.with_turn(|game, lp| {
                     game.server.settings.simulation_distance = 4;
                     game.server.settings.render_distance = 12;
-                    game.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+                    lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
                         game.motion,
                         Vec3::new(8.5, 200.0, 8.5),
                     )));
                     super::super::native_entity_refs::tests::prepare_entity_ticking_neighborhood(
                         game,
-                        sunrise_core::position::ChunkPos::new(0, 0),
+                        lp, sunrise_core::position::ChunkPos::new(0, 0),
                     );
-                    game.lv
+                    lp.common.lv
                         .world
                         .chunks
                         .insert((8, 0), Arc::new(sunrise_level::chunk::Chunk::empty(8, 0)));
-                    game.update_chunk_tickets();
-                    assert!(game.entity_ticking_area()(2, 3));
-                    assert!(!game.entity_ticking_area()(136, 3));
+                    game.update_chunk_tickets(lp);
+                    assert!(game.entity_ticking_area(lp)(2, 3));
+                    assert!(!game.entity_ticking_area(lp)(136, 3));
                     if cart {
-                        game.hurt_cart(0, 5.0, false, false, CartHit::default());
+                        game.hurt_cart(lp, 0, 5.0, false, false, CartHit::default());
                     } else {
-                        assert!(game.hurt_boat(0, 5.0, false));
+                        assert!(game.hurt_boat(lp, 0, 5.0, false));
                     }
                     assert_eq!(calls.load(Ordering::Relaxed), 1);
                     cancel_mount.store(false, Ordering::Relaxed);
-                    game.mob_object_mut(72).unwrap().core.position = Vec3::new(136.0, 190.0, 3.0);
-                    game.tick_creature_entities().unwrap();
+                    game.mob_object_mut(lp, 72).unwrap().core.position = Vec3::new(136.0, 190.0, 3.0);
+                    game.tick_creature_entities(lp).unwrap();
                     assert_eq!(
                         calls.load(Ordering::Relaxed),
                         1,
                         "non-ticking resident must not retry"
                     );
-                    assert_eq!(game.mob_object(72).unwrap().extra.mount, Some(71));
-                    game.mob_object_mut(72).unwrap().core.position = Vec3::new(2.0, 190.0, 3.0);
-                    game.tick_creature_entities().unwrap();
+                    assert_eq!(game.mob_object(&lp.common, 72).unwrap().extra.mount, Some(71));
+                    game.mob_object_mut(lp, 72).unwrap().core.position = Vec3::new(2.0, 190.0, 3.0);
+                    game.tick_creature_entities(lp).unwrap();
                     assert_eq!(
                         calls.load(Ordering::Relaxed),
                         1,
                         "canceled Pre must suppress retry"
                     );
-                    assert_eq!(game.mob_object(72).unwrap().extra.mount, Some(71));
-                    assert!(game.lv.persist.removed_vehicles.contains_key(&71));
+                    assert_eq!(game.mob_object(&lp.common, 72).unwrap().extra.mount, Some(71));
+                    assert!(lp.common.lv.persist.removed_vehicles.contains_key(&71));
                     cancel_tick.store(false, Ordering::Relaxed);
-                    game.tick_creature_entities().unwrap();
+                    game.tick_creature_entities(lp).unwrap();
                     assert_eq!(calls.load(Ordering::Relaxed), 2);
-                    assert_eq!(game.mob_object(72).unwrap().extra.mount, None);
-                    assert!(!game.lv.persist.removed_vehicles.contains_key(&71));
-                    game.tick_creature_entities().unwrap();
+                    assert_eq!(game.mob_object(&lp.common, 72).unwrap().extra.mount, None);
+                    assert!(!lp.common.lv.persist.removed_vehicles.contains_key(&71));
+                    game.tick_creature_entities(lp).unwrap();
                     assert_eq!(
                         calls.load(Ordering::Relaxed),
                         2,
                         "completed dismount must not replay"
                     );
+                });
                 });
             });
         }
@@ -1052,39 +1160,44 @@ pub(crate) mod nested_vehicle_discard_tests {
             .into();
             mod_platform::testing::with_mods(mods, || {
                 with_vehicle_tree(cart, false, |game| {
-                    fixture_resident_column(&mut game.lv.world, (0, 1));
-                    game.lv.entities.mobs.clear();
-                    game.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                        game.motion,
-                        Vec3::new(2.0, 190.0, 3.0),
-                    )));
-                    super::super::native_entity_refs::tests::bind_local_player(game, 70, 70);
-                    game.pl.riding = Some(71);
-                    let vehicle = game.entity(71).unwrap();
-                    if cart {
-                        game.hurt_cart(0, 5.0, false, false, CartHit::default());
-                    } else {
-                        assert!(game.hurt_boat(0, 5.0, false));
-                    }
-                    assert_eq!(calls.load(Ordering::Relaxed), 1);
-                    assert_eq!(game.pl.riding, Some(71));
-                    assert!(game.lv.persist.removed_vehicles.contains_key(&71));
-                    assert!(game.native_entity_target(vehicle).is_none());
-                    assert_eq!(
-                        game.entity_visit_passengers(vehicle, &mut |_| panic!(
-                            "stale vehicle was visited"
-                        )),
-                        Err(mod_api::EntityReadError::Stale)
-                    );
-                    game.stop_riding();
-                    assert_eq!(calls.load(Ordering::Relaxed), 2);
-                    assert_eq!(game.pl.riding, Some(71));
-                    assert!(game.lv.persist.removed_vehicles.contains_key(&71));
-                    cancel.store(false, Ordering::Relaxed);
-                    game.stop_riding();
-                    assert_eq!(calls.load(Ordering::Relaxed), 3);
-                    assert_eq!(game.pl.riding, None);
-                    assert!(!game.lv.persist.removed_vehicles.contains_key(&71));
+                    game.with_turn(|game, lp| {
+                        fixture_resident_column(&mut lp.common.lv.world, (0, 1));
+                        lp.common.lv.entities.mobs.clear();
+                        lp.common.pl.player =
+                            Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+                                game.motion,
+                                Vec3::new(2.0, 190.0, 3.0),
+                            )));
+                        super::super::native_entity_refs::tests::bind_local_player(
+                            game, lp, 70, 70,
+                        );
+                        lp.common.pl.riding = Some(71);
+                        let vehicle = game.entity(lp, 71).unwrap();
+                        if cart {
+                            game.hurt_cart(lp, 0, 5.0, false, false, CartHit::default());
+                        } else {
+                            assert!(game.hurt_boat(lp, 0, 5.0, false));
+                        }
+                        assert_eq!(calls.load(Ordering::Relaxed), 1);
+                        assert_eq!(lp.common.pl.riding, Some(71));
+                        assert!(lp.common.lv.persist.removed_vehicles.contains_key(&71));
+                        assert!(game.native_entity_target(lp, vehicle).is_none());
+                        assert_eq!(
+                            game.entity_visit_passengers(lp, vehicle, &mut |_| panic!(
+                                "stale vehicle was visited"
+                            )),
+                            Err(mod_api::EntityReadError::Stale)
+                        );
+                        game.stop_riding(lp);
+                        assert_eq!(calls.load(Ordering::Relaxed), 2);
+                        assert_eq!(lp.common.pl.riding, Some(71));
+                        assert!(lp.common.lv.persist.removed_vehicles.contains_key(&71));
+                        cancel.store(false, Ordering::Relaxed);
+                        game.stop_riding(lp);
+                        assert_eq!(calls.load(Ordering::Relaxed), 3);
+                        assert_eq!(lp.common.pl.riding, None);
+                        assert!(!lp.common.lv.persist.removed_vehicles.contains_key(&71));
+                    });
                 });
             });
         }
@@ -1105,36 +1218,38 @@ pub(crate) mod nested_vehicle_discard_tests {
             .into();
             mod_platform::testing::with_mods(mods, || {
                 with_vehicle_tree(cart, false, |game| {
-                    game.lv.entities.mobs.clear();
-                    sunrise_gameplay::game::native_player_death::tests::add_guest(game);
-                    game.server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .hub
-                        .guests
-                        .update(0, |guest| guest.vehicle = Some(71));
-                    if cart {
-                        game.hurt_cart(0, 5.0, false, false, CartHit::default());
-                    } else {
-                        assert!(game.hurt_boat(0, 5.0, false));
-                    }
-                    assert_eq!(calls.load(Ordering::Relaxed), 1);
-                    game.guest_vehicle_tick(1);
-                    assert_eq!(calls.load(Ordering::Relaxed), 2);
-                    assert_eq!(
-                        game.server.lan.as_ref().unwrap().hub.guests[0].vehicle,
-                        Some(71)
-                    );
-                    assert!(game.lv.persist.removed_vehicles.contains_key(&71));
-                    cancel.store(false, Ordering::Relaxed);
-                    game.guest_vehicle_tick(1);
-                    assert_eq!(calls.load(Ordering::Relaxed), 3);
-                    assert_eq!(
-                        game.server.lan.as_ref().unwrap().hub.guests[0].vehicle,
-                        None
-                    );
-                    assert!(!game.lv.persist.removed_vehicles.contains_key(&71));
+                    game.with_turn(|game, lp| {
+                        lp.common.lv.entities.mobs.clear();
+                        sunrise_gameplay::game::native_player_death::tests::add_guest(game, lp);
+                        game.server
+                            .lan
+                            .as_mut()
+                            .unwrap()
+                            .hub
+                            .guests
+                            .update(0, |guest| guest.vehicle = Some(71));
+                        if cart {
+                            game.hurt_cart(lp, 0, 5.0, false, false, CartHit::default());
+                        } else {
+                            assert!(game.hurt_boat(lp, 0, 5.0, false));
+                        }
+                        assert_eq!(calls.load(Ordering::Relaxed), 1);
+                        game.guest_vehicle_tick(lp, 1);
+                        assert_eq!(calls.load(Ordering::Relaxed), 2);
+                        assert_eq!(
+                            game.server.lan.as_ref().unwrap().hub.guests[0].vehicle,
+                            Some(71)
+                        );
+                        assert!(lp.common.lv.persist.removed_vehicles.contains_key(&71));
+                        cancel.store(false, Ordering::Relaxed);
+                        game.guest_vehicle_tick(lp, 1);
+                        assert_eq!(calls.load(Ordering::Relaxed), 3);
+                        assert_eq!(
+                            game.server.lan.as_ref().unwrap().hub.guests[0].vehicle,
+                            None
+                        );
+                        assert!(!lp.common.lv.persist.removed_vehicles.contains_key(&71));
+                    });
                 });
             });
         }
@@ -1151,29 +1266,34 @@ pub(crate) mod nested_vehicle_discard_tests {
             .into();
             mod_platform::testing::with_mods(mods, || {
                 with_vehicle_tree(cart, false, |game| {
-                    sunrise_gameplay::game::native_player_death::tests::add_guest(game);
-                    game.build_registries();
-                    game.set_allow_commands(true);
-                    game.lv.persist.uuids.insert(72, [160, 0, 0, 72]);
-                    if cart {
-                        game.hurt_cart(0, 5.0, false, false, CartHit::default());
-                    } else {
-                        assert!(game.hurt_boat(0, 5.0, false));
-                    }
-                    assert_eq!(calls.load(Ordering::Relaxed), 1);
-                    assert_eq!(game.mob_object(72).unwrap().extra.mount, Some(71));
-                    assert_eq!(
-                        game.mob_object(72).unwrap().core.position,
-                        Vec3::new(30.5, 180.0, 40.5)
-                    );
-                    game.dismount_mob(72);
-                    assert_eq!(calls.load(Ordering::Relaxed), 2);
-                    assert_eq!(game.mob_object(72).unwrap().extra.mount, None);
-                    assert_eq!(
-                        game.mob_object(72).unwrap().core.position,
-                        Vec3::new(30.5, 200.0, 40.5)
-                    );
-                    assert!(!game.lv.persist.removed_vehicles.contains_key(&71));
+                    game.with_turn(|game, lp| {
+                        sunrise_gameplay::game::native_player_death::tests::add_guest(game, lp);
+                        game.build_registries();
+                        game.set_allow_commands(true);
+                        lp.common.lv.persist.uuids.insert(72, [160, 0, 0, 72]);
+                        if cart {
+                            game.hurt_cart(lp, 0, 5.0, false, false, CartHit::default());
+                        } else {
+                            assert!(game.hurt_boat(lp, 0, 5.0, false));
+                        }
+                        assert_eq!(calls.load(Ordering::Relaxed), 1);
+                        assert_eq!(
+                            game.mob_object(&lp.common, 72).unwrap().extra.mount,
+                            Some(71)
+                        );
+                        assert_eq!(
+                            game.mob_object(&lp.common, 72).unwrap().core.position,
+                            Vec3::new(30.5, 180.0, 40.5)
+                        );
+                        game.dismount_mob(lp, 72);
+                        assert_eq!(calls.load(Ordering::Relaxed), 2);
+                        assert_eq!(game.mob_object(&lp.common, 72).unwrap().extra.mount, None);
+                        assert_eq!(
+                            game.mob_object(&lp.common, 72).unwrap().core.position,
+                            Vec3::new(30.5, 200.0, 40.5)
+                        );
+                        assert!(!lp.common.lv.persist.removed_vehicles.contains_key(&71));
+                    });
                 });
             });
         }
@@ -1211,73 +1331,118 @@ pub(crate) mod nested_vehicle_discard_tests {
             .into();
             mod_platform::testing::with_mods(mods, || {
                 with_vehicle_tree(cart, true, |game| {
-                    fixture_resident_column(&mut game.lv.world, (0, 0));
-                    fixture_resident_column(&mut game.lv.world, (0, 1));
-                    let key = key_slot
-                        .lock()
-                        .unwrap()
-                        .clone()
-                        .expect("RemovalBoundaryObserver registered");
-                    sunrise_gameplay::game::native_player_death::tests::add_guest(game);
-                    game.native_level_opened(sunrise_gameplay_common::game::Dim::Overworld);
-                    game.build_registries();
-                    game.set_allow_commands(true);
-                    if mode == 2 {
-                        game.lv.entities.carts.update(0, |cart| {
-                            cart.kind = sunrise_gameplay_common::game::minecarts::CartKind::Tnt
-                        });
-                    }
-                    set_vehicle_test_attachment(game, &key);
-                    let vehicle = game.entity(71).unwrap();
-                    let uuid = [160, 0, 0, 71];
-                    let holder = sunrise_sim::save::uuid_text(uuid);
-                    game.lv.persist.uuids.insert(71, uuid);
-                    game.score.board.set(&holder, "boundary", 7);
-                    assert!(game.native_joins_flush(false, 0));
-                    match mode {
-                        0 => {
-                            assert!(game.hurt_boat(0, 5.0, false));
+                    game.with_turn(|game, lp| {
+                        fixture_resident_column(&mut lp.common.lv.world, (0, 0));
+                        fixture_resident_column(&mut lp.common.lv.world, (0, 1));
+                        let key = key_slot
+                            .lock()
+                            .unwrap()
+                            .clone()
+                            .expect("RemovalBoundaryObserver registered");
+                        sunrise_gameplay::game::native_player_death::tests::add_guest(game, lp);
+                        game.native_level_opened(lp, sunrise_gameplay_common::game::Dim::Overworld);
+                        game.build_registries();
+                        game.set_allow_commands(true);
+                        if mode == 2 {
+                            lp.common.lv.entities.carts.update(0, |cart| {
+                                cart.kind = sunrise_gameplay_common::game::minecarts::CartKind::Tnt
+                            });
                         }
-                        1 => game.hurt_cart(0, 5.0, false, false, CartHit::default()),
-                        2 => {
-                            game.arrow_hits_cart(0, 1.0, Vec3::ZERO, true, false, None, None);
+                        set_vehicle_test_attachment(game, lp, &key);
+                        let vehicle = game.entity(lp, 71).unwrap();
+                        let uuid = [160, 0, 0, 71];
+                        let holder = sunrise_sim::save::uuid_text(uuid);
+                        lp.common.lv.persist.uuids.insert(71, uuid);
+                        game.score.board.set(&holder, "boundary", 7);
+                        assert!(game.native_joins_flush(lp, false, 0));
+                        match mode {
+                            0 => {
+                                assert!(game.hurt_boat(lp, 0, 5.0, false));
+                            }
+                            1 => game.hurt_cart(lp, 0, 5.0, false, false, CartHit::default()),
+                            2 => {
+                                game.arrow_hits_cart(
+                                    lp,
+                                    0,
+                                    1.0,
+                                    Vec3::ZERO,
+                                    true,
+                                    false,
+                                    None,
+                                    None,
+                                );
+                            }
+                            3 | 4 => {
+                                assert!(
+                                    game.run_command(
+                                        lp,
+                                        &format!("kill @e[type=minecraft:{kind}]")
+                                    )
+                                );
+                            }
+                            5 | 6 => {
+                                assert!(vehicle.discard(
+                                    &mut sunrise_gameplay::game::server_side::ServerAt {
+                                        g: game,
+                                        lp
+                                    }
+                                ));
+                            }
+                            _ => {
+                                assert!(game.entity_remove(
+                                    lp,
+                                    vehicle,
+                                    mod_api::RemovalReason::Killed
+                                ));
+                            }
                         }
-                        3 | 4 => {
-                            assert!(game.run_command(&format!("kill @e[type=minecraft:{kind}]")));
+                        assert_vehicle_queries_hidden(
+                            &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                            kind,
+                            &key,
+                        );
+                        assert!(game.entity_position(lp, vehicle).is_none());
+                        assert_eq!(
+                            game.entity_visit_passengers(lp, vehicle, &mut |_| panic!(
+                                "stale vehicle was visited"
+                            )),
+                            Err(mod_api::EntityReadError::Stale)
+                        );
+                        assert!(game.vehicle_by_uuid(lp, uuid).is_none());
+                        if !cart {
+                            assert!(game.boat_by_uuid(lp, uuid).is_none());
                         }
-                        5 | 6 => {
-                            assert!(vehicle.discard(game));
+                        assert!(!vehicle.discard(
+                            &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }
+                        ));
+                        assert!(game.score.board.score(&holder, "boundary").is_none());
+                        game.score.board.set(&holder, "boundary", 11);
+                        for _ in 0..3 {
+                            game.native_removals_flush(lp);
+                            game.native_leaves_flush(lp);
+                            assert_vehicle_queries_hidden(
+                                &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                                kind,
+                                &key,
+                            );
+                            assert_eq!(mounts.load(Ordering::Relaxed), 1);
+                            assert_eq!(leaves.load(Ordering::Relaxed), 1);
+                            assert_eq!(destroys.load(Ordering::Relaxed), usize::from(mode < 2));
+                            assert!(lp.common.lv.persist.removed_vehicles.contains_key(&71));
+                            assert_eq!(
+                                game.mob_object(&lp.common, 72).unwrap().extra.mount,
+                                Some(71)
+                            );
+                            assert!(lp.common.lv.persist.mount_notifications.is_empty());
+                            game.prune_entity_memory(lp);
+                            assert_eq!(
+                                game.score
+                                    .board
+                                    .score(&holder, "boundary")
+                                    .map(|score| score.value),
+                                Some(11)
+                            );
                         }
-                        _ => {
-                            assert!(game.entity_remove(vehicle, mod_api::RemovalReason::Killed));
-                        }
-                    }
-                    assert_vehicle_queries_hidden(game, kind, &key);
-                    assert!(game.entity_position(vehicle).is_none());
-                    assert_eq!(
-                        game.entity_visit_passengers(vehicle, &mut |_| panic!(
-                            "stale vehicle was visited"
-                        )),
-                        Err(mod_api::EntityReadError::Stale)
-                    );
-                    assert!(game.vehicle_by_uuid(uuid).is_none());
-                    if !cart {
-                        assert!(game.boat_by_uuid(uuid).is_none());
-                    }
-                    assert!(!vehicle.discard(game));
-                    assert!(game.score.board.score(&holder, "boundary").is_none());
-                    game.score.board.set(&holder, "boundary", 11);
-                    for _ in 0..3 {
-                        game.native_removals_flush();
-                        game.native_leaves_flush();
-                        assert_vehicle_queries_hidden(game, kind, &key);
-                        assert_eq!(mounts.load(Ordering::Relaxed), 1);
-                        assert_eq!(leaves.load(Ordering::Relaxed), 1);
-                        assert_eq!(destroys.load(Ordering::Relaxed), usize::from(mode < 2));
-                        assert!(game.lv.persist.removed_vehicles.contains_key(&71));
-                        assert_eq!(game.mob_object(72).unwrap().extra.mount, Some(71));
-                        assert!(game.lv.persist.mount_notifications.is_empty());
-                        game.prune_entity_memory();
                         assert_eq!(
                             game.score
                                 .board
@@ -1285,42 +1450,39 @@ pub(crate) mod nested_vehicle_discard_tests {
                                 .map(|score| score.value),
                             Some(11)
                         );
-                    }
-                    assert_eq!(
-                        game.score
-                            .board
-                            .score(&holder, "boundary")
-                            .map(|score| score.value),
-                        Some(11)
-                    );
-                    game.score_destroyed_entities();
-                    assert_eq!(
-                        game.score
-                            .board
-                            .score(&holder, "boundary")
-                            .map(|score| score.value),
-                        Some(11)
-                    );
-                    cancel.store(false, Ordering::Relaxed);
-                    game.dismount_mob(72);
-                    assert_eq!(mounts.load(Ordering::Relaxed), 2);
-                    assert_eq!(game.mob_object(72).unwrap().extra.mount, None);
-                    assert!(!game.lv.persist.removed_vehicles.contains_key(&71));
-                    assert!(!game.lv.persist.uuids.contains_key(&71));
-                    assert!(!game.entity_attachments.contains_key(&71));
-                    game.native_removals_flush();
-                    game.dismount_mob(72);
-                    assert_vehicle_queries_hidden(game, kind, &key);
-                    assert_eq!(mounts.load(Ordering::Relaxed), 2);
-                    assert_eq!(leaves.load(Ordering::Relaxed), 1);
-                    assert_eq!(destroys.load(Ordering::Relaxed), usize::from(mode < 2));
-                    assert_eq!(
-                        game.score
-                            .board
-                            .score(&holder, "boundary")
-                            .map(|score| score.value),
-                        Some(11)
-                    );
+                        game.score_destroyed_entities(lp);
+                        assert_eq!(
+                            game.score
+                                .board
+                                .score(&holder, "boundary")
+                                .map(|score| score.value),
+                            Some(11)
+                        );
+                        cancel.store(false, Ordering::Relaxed);
+                        game.dismount_mob(lp, 72);
+                        assert_eq!(mounts.load(Ordering::Relaxed), 2);
+                        assert_eq!(game.mob_object(&lp.common, 72).unwrap().extra.mount, None);
+                        assert!(!lp.common.lv.persist.removed_vehicles.contains_key(&71));
+                        assert!(!lp.common.lv.persist.uuids.contains_key(&71));
+                        assert!(!game.entity_attachments.contains_key(&71));
+                        game.native_removals_flush(lp);
+                        game.dismount_mob(lp, 72);
+                        assert_vehicle_queries_hidden(
+                            &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                            kind,
+                            &key,
+                        );
+                        assert_eq!(mounts.load(Ordering::Relaxed), 2);
+                        assert_eq!(leaves.load(Ordering::Relaxed), 1);
+                        assert_eq!(destroys.load(Ordering::Relaxed), usize::from(mode < 2));
+                        assert_eq!(
+                            game.score
+                                .board
+                                .score(&holder, "boundary")
+                                .map(|score| score.value),
+                            Some(11)
+                        );
+                    });
                 });
             });
         }
@@ -1349,67 +1511,82 @@ pub(crate) mod nested_vehicle_discard_tests {
                 .into();
                 mod_platform::testing::with_mods(mods, || {
                     with_vehicle_tree(cart, true, |game| {
-                        fixture_resident_column(&mut game.lv.world, (0, 1));
-                        game.server.next_entity = game.server.next_entity.max(100);
-                        let items = vec![Some(sunrise_items::items::ItemStack::new(
-                            "minecraft:diamond",
-                            5,
-                        ))];
-                        if cart {
-                            game.lv.entities.carts.update(0, |vehicle| {
-                                vehicle.kind =
-                                    sunrise_gameplay_common::game::minecarts::CartKind::Chest;
-                                vehicle.items = items;
-                            });
-                        } else {
-                            game.lv.entities.boats.update(0, |vehicle| {
-                                vehicle.chest = true;
-                                vehicle.items = items;
-                            });
-                        }
-                        game.native_joins_flush(false, 0);
-                        assert_eq!(joins.vehicle.load(Ordering::Relaxed), 1);
-                        match mode {
-                            0 if cart => game.hurt_cart(0, 5.0, false, false, CartHit::default()),
-                            0 => {
-                                assert!(game.hurt_boat(0, 5.0, false));
+                        game.with_turn(|game, lp| {
+                            fixture_resident_column(&mut lp.common.lv.world, (0, 1));
+                            game.server.next_entity = game.server.next_entity.max(100);
+                            let items = vec![Some(sunrise_items::items::ItemStack::new(
+                                "minecraft:diamond",
+                                5,
+                            ))];
+                            if cart {
+                                lp.common.lv.entities.carts.update(0, |vehicle| {
+                                    vehicle.kind =
+                                        sunrise_gameplay_common::game::minecarts::CartKind::Chest;
+                                    vehicle.items = items;
+                                });
+                            } else {
+                                lp.common.lv.entities.boats.update(0, |vehicle| {
+                                    vehicle.chest = true;
+                                    vehicle.items = items;
+                                });
                             }
-                            1 => {
-                                assert!(game.kill_target_in_level(if cart {
+                            game.native_joins_flush(lp, false, 0);
+                            assert_eq!(joins.vehicle.load(Ordering::Relaxed), 1);
+                            match mode {
+                                0 if cart => {
+                                    game.hurt_cart(lp, 0, 5.0, false, false, CartHit::default())
+                                }
+                                0 => {
+                                    assert!(game.hurt_boat(lp, 0, 5.0, false));
+                                }
+                                1 => {
+                                    assert!(game.kill_target_in_level(lp, if cart {
                                     sunrise_gameplay_common::game::commands_common::Target::Cart(71)
                                 } else {
                                     sunrise_gameplay_common::game::commands_common::Target::Boat(71)
                                 }));
+                                }
+                                _ => {
+                                    assert!(game.entity(lp, 71).unwrap().discard(
+                                        &mut sunrise_gameplay::game::server_side::ServerAt {
+                                            g: game,
+                                            lp
+                                        }
+                                    ));
+                                }
                             }
-                            _ => {
-                                assert!(game.entity(71).unwrap().discard(game));
+                            game.native_removals_flush(lp);
+                            let diamonds =
+                                |game: &sunrise_gameplay::game::ServerGame<'_>,
+                                 lp: &sunrise_gameplay::game::server_side::ServerTurn|
+                                 -> u32 {
+                                    lp.common
+                                        .lv
+                                        .entities
+                                        .dropped
+                                        .iter()
+                                        .filter(|item| {
+                                            item.stack.item.as_ref() == "minecraft:diamond"
+                                        })
+                                        .map(|item| item.stack.count)
+                                        .sum()
+                                };
+                            assert_eq!(diamonds(game, lp), 5);
+                            assert!(joins.items.load(Ordering::Relaxed) > 0);
+                            assert_eq!(calls.load(Ordering::Relaxed), 1);
+                            assert!(lp.common.lv.persist.removed_vehicles.contains_key(&71));
+                            for _ in 0..2 {
+                                game.native_removals_flush(lp);
+                                game.prune_entity_memory(lp);
+                                assert_eq!(diamonds(game, lp), 5);
                             }
-                        }
-                        game.native_removals_flush();
-                        let diamonds = |game: &sunrise_gameplay::game::ServerGame<'_>| -> u32 {
-                            game.lv
-                                .entities
-                                .dropped
-                                .iter()
-                                .filter(|item| item.stack.item.as_ref() == "minecraft:diamond")
-                                .map(|item| item.stack.count)
-                                .sum()
-                        };
-                        assert_eq!(diamonds(game), 5);
-                        assert!(joins.items.load(Ordering::Relaxed) > 0);
-                        assert_eq!(calls.load(Ordering::Relaxed), 1);
-                        assert!(game.lv.persist.removed_vehicles.contains_key(&71));
-                        for _ in 0..2 {
-                            game.native_removals_flush();
-                            game.prune_entity_memory();
-                            assert_eq!(diamonds(game), 5);
-                        }
-                        cancel.store(false, Ordering::Relaxed);
-                        game.dismount_mob(72);
-                        assert!(!game.lv.persist.removed_vehicles.contains_key(&71));
-                        game.native_removals_flush();
-                        assert_eq!(diamonds(game), 5);
-                        assert_eq!(calls.load(Ordering::Relaxed), 2);
+                            cancel.store(false, Ordering::Relaxed);
+                            game.dismount_mob(lp, 72);
+                            assert!(!lp.common.lv.persist.removed_vehicles.contains_key(&71));
+                            game.native_removals_flush(lp);
+                            assert_eq!(diamonds(game, lp), 5);
+                            assert_eq!(calls.load(Ordering::Relaxed), 2);
+                        });
                     });
                 });
             }
@@ -1433,28 +1610,37 @@ pub(crate) mod nested_vehicle_discard_tests {
             .into();
             mod_platform::testing::with_mods(mods, || {
                 with_vehicle_tree(cart, false, |game| {
-                    let key = key_slot
-                        .lock()
-                        .unwrap()
-                        .clone()
-                        .expect("ObserveDestroyedVehicle registered");
-                    sunrise_gameplay::game::native_player_death::tests::add_guest(game);
-                    game.native_level_opened(sunrise_gameplay_common::game::Dim::Overworld);
-                    game.build_registries();
-                    game.set_allow_commands(true);
-                    set_vehicle_test_attachment(game, &key);
-                    let batch = mod_api::AttachmentQueries::capture(game, &key).unwrap();
-                    let query = batch.query(&key).unwrap();
-                    let mut rows = query.iter();
-                    assert!(rows.try_next().unwrap().is_some());
-                    assert!(rows.try_next().unwrap().is_none());
-                    if cart {
-                        game.hurt_cart(0, 5.0, false, false, CartHit::default());
-                    } else {
-                        assert!(game.hurt_boat(0, 5.0, false));
-                    }
-                    assert_eq!(calls.load(Ordering::Relaxed), 1);
-                    assert_eq!(game.mob_object(72).unwrap().extra.mount, Some(71));
+                    game.with_turn(|game, lp| {
+                        let key = key_slot
+                            .lock()
+                            .unwrap()
+                            .clone()
+                            .expect("ObserveDestroyedVehicle registered");
+                        sunrise_gameplay::game::native_player_death::tests::add_guest(game, lp);
+                        game.native_level_opened(lp, sunrise_gameplay_common::game::Dim::Overworld);
+                        game.build_registries();
+                        game.set_allow_commands(true);
+                        set_vehicle_test_attachment(game, lp, &key);
+                        let batch = mod_api::AttachmentQueries::capture(
+                            &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                            &key,
+                        )
+                        .unwrap();
+                        let query = batch.query(&key).unwrap();
+                        let mut rows = query.iter();
+                        assert!(rows.try_next().unwrap().is_some());
+                        assert!(rows.try_next().unwrap().is_none());
+                        if cart {
+                            game.hurt_cart(lp, 0, 5.0, false, false, CartHit::default());
+                        } else {
+                            assert!(game.hurt_boat(lp, 0, 5.0, false));
+                        }
+                        assert_eq!(calls.load(Ordering::Relaxed), 1);
+                        assert_eq!(
+                            game.mob_object(&lp.common, 72).unwrap().extra.mount,
+                            Some(71)
+                        );
+                    });
                 });
             });
         }
@@ -1479,23 +1665,24 @@ pub(crate) mod nested_vehicle_discard_tests {
             .into();
             mod_platform::testing::with_mods(mods, || {
                 with_vehicle_tree(cart, false, |game| {
+                    game.with_turn(|game, lp| {
                     let key = key_slot
                         .lock()
                         .unwrap()
                         .clone()
                         .expect("VehicleValueMod registered");
-                    game.native_level_opened(sunrise_gameplay_common::game::Dim::Overworld);
+                    game.native_level_opened(lp, sunrise_gameplay_common::game::Dim::Overworld);
                     game.build_registries();
                     game.set_allow_commands(true);
                     super::super::native_entity_refs::tests::prepare_entity_ticking_neighborhood(
                         game,
-                        sunrise_core::position::ChunkPos::new(0, 0),
+                        lp, sunrise_core::position::ChunkPos::new(0, 0),
                     );
                     let kind = if cart { "minecart" } else { "oak_boat" };
                     let command = format!("execute if entity @e[type=minecraft:{kind}]");
-                    assert!(game.run_command(&command));
-                    set_vehicle_test_attachment(game, &key);
-                    let batch = mod_api::AttachmentQueries::capture(game, &key).unwrap();
+                    assert!(game.run_command(lp, &command));
+                    set_vehicle_test_attachment(game, lp, &key);
+                    let batch = mod_api::AttachmentQueries::capture(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, &key).unwrap();
                     assert!(
                         batch
                             .query(&key)
@@ -1505,23 +1692,23 @@ pub(crate) mod nested_vehicle_discard_tests {
                             .unwrap()
                             .is_some()
                     );
-                    let vehicle = game.entity(71).unwrap();
+                    let vehicle = game.entity(lp, 71).unwrap();
                     if cart {
-                        game.hurt_cart(0, 5.0, false, false, CartHit::default());
+                        game.hurt_cart(lp, 0, 5.0, false, false, CartHit::default());
                     } else {
-                        assert!(game.hurt_boat(0, 5.0, false));
+                        assert!(game.hurt_boat(lp, 0, 5.0, false));
                     }
-                    assert!(game.lv.persist.removed_vehicles.contains_key(&71));
-                    assert!(game.entity(71).is_none());
-                    assert!(game.native_entity_target(vehicle).is_none());
+                    assert!(lp.common.lv.persist.removed_vehicles.contains_key(&71));
+                    assert!(game.entity(lp, 71).is_none());
+                    assert!(game.native_entity_target(lp, vehicle).is_none());
                     assert_eq!(
-                        game.entity_visit_passengers(vehicle, &mut |_| panic!(
+                        game.entity_visit_passengers(lp, vehicle, &mut |_| panic!(
                             "stale vehicle was visited"
                         )),
                         Err(mod_api::EntityReadError::Stale)
                     );
-                    assert!(!game.run_command(&command));
-                    let batch = mod_api::AttachmentQueries::capture(game, &key).unwrap();
+                    assert!(!game.run_command(lp, &command));
+                    let batch = mod_api::AttachmentQueries::capture(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, &key).unwrap();
                     assert!(
                         batch
                             .query(&key)
@@ -1531,6 +1718,7 @@ pub(crate) mod nested_vehicle_discard_tests {
                             .unwrap()
                             .is_none()
                     );
+                });
                 });
             });
         }
@@ -1551,55 +1739,63 @@ pub(crate) mod nested_vehicle_discard_tests {
             .into();
             mod_platform::testing::with_mods(mods, || {
                 with_vehicle_tree(mode != 0, true, |game| {
-                    let uuid = [160, 0, 0, 71];
-                    let holder = sunrise_sim::save::uuid_text(uuid);
-                    game.lv.persist.uuids.insert(71, uuid);
-                    game.score.board.set(&holder, "retained", 7);
-                    if mode == 0 {
-                        assert!(game.hurt_boat(0, 5.0, false));
-                    } else if mode == 1 {
-                        game.hurt_cart(0, 5.0, false, false, CartHit::default());
-                    } else {
-                        game.lv.entities.carts.update(0, |cart| {
-                            cart.kind = sunrise_gameplay_common::game::minecarts::CartKind::Tnt
-                        });
-                        game.arrow_hits_cart(0, 1.0, Vec3::ZERO, true, false, None, None);
-                    }
-                    assert_eq!(calls.load(Ordering::Relaxed), 1);
-                    assert!(game.entity(71).is_none());
-                    assert!(game.entity(72).is_none());
-                    assert!(game.entity(73).is_some());
-                    assert!(game.lv.persist.removed_vehicles.contains_key(&71));
-                    assert!(game.score.board.score(&holder, "retained").is_none());
-                    game.score.board.set(&holder, "retained", 11);
-                    game.score_destroyed_entities();
-                    assert_eq!(
-                        game.score.board.score(&holder, "retained").map(|s| s.value),
-                        Some(11)
-                    );
-                    assert_eq!(game.mob_object(72).unwrap().extra.mount, Some(71));
-                    assert_eq!(game.mob_object(73).unwrap().core.position, Vec3::ZERO);
-                    game.sync_riders();
-                    assert_eq!(
-                        calls.load(Ordering::Relaxed),
-                        1,
-                        "rejected riders do not tick"
-                    );
-                    assert_eq!(game.mob_object(73).unwrap().age, 19);
-                    cancel.store(false, Ordering::Relaxed);
-                    game.dismount_mob(72);
-                    assert_eq!(calls.load(Ordering::Relaxed), 2);
-                    assert_eq!(game.mob_object(72).unwrap().extra.mount, None);
-                    assert_eq!(
-                        game.mob_object(72).unwrap().core.position,
-                        Vec3::new(2.0, 200.0, 3.0)
-                    );
-                    let child = game.mob_object(73).unwrap();
-                    assert_eq!(child.extra.mount, Some(72));
-                    assert_eq!(child.core.position.x, 2.0);
-                    assert_eq!(child.core.position.z, 3.0);
-                    assert!((child.core.position.y - 200.86875).abs() < 1e-6);
-                    assert!(!game.lv.persist.removed_vehicles.contains_key(&71));
+                    game.with_turn(|game, lp| {
+                        let uuid = [160, 0, 0, 71];
+                        let holder = sunrise_sim::save::uuid_text(uuid);
+                        lp.common.lv.persist.uuids.insert(71, uuid);
+                        game.score.board.set(&holder, "retained", 7);
+                        if mode == 0 {
+                            assert!(game.hurt_boat(lp, 0, 5.0, false));
+                        } else if mode == 1 {
+                            game.hurt_cart(lp, 0, 5.0, false, false, CartHit::default());
+                        } else {
+                            lp.common.lv.entities.carts.update(0, |cart| {
+                                cart.kind = sunrise_gameplay_common::game::minecarts::CartKind::Tnt
+                            });
+                            game.arrow_hits_cart(lp, 0, 1.0, Vec3::ZERO, true, false, None, None);
+                        }
+                        assert_eq!(calls.load(Ordering::Relaxed), 1);
+                        assert!(game.entity(lp, 71).is_none());
+                        assert!(game.entity(lp, 72).is_none());
+                        assert!(game.entity(lp, 73).is_some());
+                        assert!(lp.common.lv.persist.removed_vehicles.contains_key(&71));
+                        assert!(game.score.board.score(&holder, "retained").is_none());
+                        game.score.board.set(&holder, "retained", 11);
+                        game.score_destroyed_entities(lp);
+                        assert_eq!(
+                            game.score.board.score(&holder, "retained").map(|s| s.value),
+                            Some(11)
+                        );
+                        assert_eq!(
+                            game.mob_object(&lp.common, 72).unwrap().extra.mount,
+                            Some(71)
+                        );
+                        assert_eq!(
+                            game.mob_object(&lp.common, 73).unwrap().core.position,
+                            Vec3::ZERO
+                        );
+                        game.sync_riders(lp);
+                        assert_eq!(
+                            calls.load(Ordering::Relaxed),
+                            1,
+                            "rejected riders do not tick"
+                        );
+                        assert_eq!(game.mob_object(&lp.common, 73).unwrap().age, 19);
+                        cancel.store(false, Ordering::Relaxed);
+                        game.dismount_mob(lp, 72);
+                        assert_eq!(calls.load(Ordering::Relaxed), 2);
+                        assert_eq!(game.mob_object(&lp.common, 72).unwrap().extra.mount, None);
+                        assert_eq!(
+                            game.mob_object(&lp.common, 72).unwrap().core.position,
+                            Vec3::new(2.0, 200.0, 3.0)
+                        );
+                        let child = game.mob_object(&lp.common, 73).unwrap();
+                        assert_eq!(child.extra.mount, Some(72));
+                        assert_eq!(child.core.position.x, 2.0);
+                        assert_eq!(child.core.position.z, 3.0);
+                        assert!((child.core.position.y - 200.86875).abs() < 1e-6);
+                        assert!(!lp.common.lv.persist.removed_vehicles.contains_key(&71));
+                    });
                 });
             });
         }
@@ -1620,38 +1816,47 @@ pub(crate) mod nested_vehicle_discard_tests {
             .into();
             mod_platform::testing::with_mods(mods, || {
                 with_vehicle_tree(cart, true, |game| {
-                    let camel = game.res.mob_types().get("minecraft:camel").unwrap().clone();
-                    let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                    let mut parent = Mob::new(72, camel, Vec3::new(2.0, 190.0, 3.0), 0.0);
-                    parent.extra.mount = Some(71);
-                    game.lv.persist.off_level.insert(72, OffLevel::Mob(parent));
-                    game.mob_object_mut(73).unwrap().extra.vehicle_order = 1;
-                    let mut front = Mob::new(74, pig.clone(), Vec3::ZERO, 0.0);
-                    front.extra.mount = Some(72);
-                    front.extra.vehicle_order = 0;
-                    game.lv.entities.mobs.push(front);
-                    let mut grandchild = Mob::new(75, pig, Vec3::ZERO, 0.0);
-                    grandchild.extra.mount = Some(73);
-                    game.lv.entities.mobs.push(grandchild);
-                    if cart {
-                        game.hurt_cart(0, 5.0, false, false, CartHit::default());
-                    } else {
-                        assert!(game.hurt_boat(0, 5.0, false));
-                    }
-                    cancel.store(false, Ordering::Relaxed);
-                    game.dismount_mob(72);
-                    let parent = game.mob_object(72).unwrap();
-                    let front = game.mob_object(74).unwrap();
-                    let back = game.mob_object(73).unwrap();
-                    let grandchild = game.mob_object(75).unwrap();
-                    assert!((front.core.position.z - parent.core.position.z - 0.7).abs() < 1e-6);
-                    assert!((back.core.position.z - parent.core.position.z + 0.5).abs() < 1e-6);
-                    assert_eq!(grandchild.core.position.x, back.core.position.x);
-                    assert_eq!(grandchild.core.position.z, back.core.position.z);
-                    assert!(
-                        (grandchild.core.position.y - back.core.position.y - 0.86875).abs() < 1e-6
-                    );
-                    assert!(!game.lv.persist.removed_vehicles.contains_key(&71));
+                    game.with_turn(|game, lp| {
+                        let camel = game.res.mob_types().get("minecraft:camel").unwrap().clone();
+                        let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
+                        let mut parent = Mob::new(72, camel, Vec3::new(2.0, 190.0, 3.0), 0.0);
+                        parent.extra.mount = Some(71);
+                        lp.common
+                            .lv
+                            .persist
+                            .off_level
+                            .insert(72, OffLevel::Mob(parent));
+                        game.mob_object_mut(lp, 73).unwrap().extra.vehicle_order = 1;
+                        let mut front = Mob::new(74, pig.clone(), Vec3::ZERO, 0.0);
+                        front.extra.mount = Some(72);
+                        front.extra.vehicle_order = 0;
+                        lp.common.lv.entities.mobs.push(front);
+                        let mut grandchild = Mob::new(75, pig, Vec3::ZERO, 0.0);
+                        grandchild.extra.mount = Some(73);
+                        lp.common.lv.entities.mobs.push(grandchild);
+                        if cart {
+                            game.hurt_cart(lp, 0, 5.0, false, false, CartHit::default());
+                        } else {
+                            assert!(game.hurt_boat(lp, 0, 5.0, false));
+                        }
+                        cancel.store(false, Ordering::Relaxed);
+                        game.dismount_mob(lp, 72);
+                        let parent = game.mob_object(&lp.common, 72).unwrap();
+                        let front = game.mob_object(&lp.common, 74).unwrap();
+                        let back = game.mob_object(&lp.common, 73).unwrap();
+                        let grandchild = game.mob_object(&lp.common, 75).unwrap();
+                        assert!(
+                            (front.core.position.z - parent.core.position.z - 0.7).abs() < 1e-6
+                        );
+                        assert!((back.core.position.z - parent.core.position.z + 0.5).abs() < 1e-6);
+                        assert_eq!(grandchild.core.position.x, back.core.position.x);
+                        assert_eq!(grandchild.core.position.z, back.core.position.z);
+                        assert!(
+                            (grandchild.core.position.y - back.core.position.y - 0.86875).abs()
+                                < 1e-6
+                        );
+                        assert!(!lp.common.lv.persist.removed_vehicles.contains_key(&71));
+                    });
                 });
             });
         }
@@ -1672,24 +1877,26 @@ pub(crate) mod nested_vehicle_discard_tests {
             .into();
             mod_platform::testing::with_mods(mods, || {
                 with_vehicle_tree(cart, false, |game| {
-                    let vehicle = game.entity(71).unwrap();
-                    let rider = game.entity(72).unwrap();
-                    if cart {
-                        game.hurt_cart(0, 5.0, false, false, CartHit::default());
-                    } else {
-                        assert!(game.hurt_boat(0, 5.0, false));
-                    }
-                    assert!(game.native_entity_target(vehicle).is_none());
-                    assert_eq!(game.entity_is_passenger(rider), Some(true));
-                    assert_eq!(game.entity_vehicle(rider), None);
-                    cancel.store(false, Ordering::Relaxed);
-                    assert!(game.entity_stop_riding(rider));
-                    assert_eq!(calls.load(Ordering::Relaxed), 2);
-                    assert_eq!(
-                        game.mob_object(72).unwrap().core.position,
-                        Vec3::new(2.0, 200.0, 3.0)
-                    );
-                    assert!(!game.lv.persist.removed_vehicles.contains_key(&71));
+                    game.with_turn(|game, lp| {
+                        let vehicle = game.entity(lp, 71).unwrap();
+                        let rider = game.entity(lp, 72).unwrap();
+                        if cart {
+                            game.hurt_cart(lp, 0, 5.0, false, false, CartHit::default());
+                        } else {
+                            assert!(game.hurt_boat(lp, 0, 5.0, false));
+                        }
+                        assert!(game.native_entity_target(lp, vehicle).is_none());
+                        assert_eq!(game.entity_is_passenger(lp, rider), Some(true));
+                        assert_eq!(game.entity_vehicle(lp, rider), None);
+                        cancel.store(false, Ordering::Relaxed);
+                        assert!(game.entity_stop_riding(lp, rider));
+                        assert_eq!(calls.load(Ordering::Relaxed), 2);
+                        assert_eq!(
+                            game.mob_object(&lp.common, 72).unwrap().core.position,
+                            Vec3::new(2.0, 200.0, 3.0)
+                        );
+                        assert!(!lp.common.lv.persist.removed_vehicles.contains_key(&71));
+                    });
                 });
             });
         }
@@ -1710,34 +1917,44 @@ pub(crate) mod nested_vehicle_discard_tests {
                 .into();
                 mod_platform::testing::with_mods(mods, || {
                     with_vehicle_tree(cart, true, |game| {
-                        if discard {
-                            assert!(game.entity(71).unwrap().discard(game));
-                        } else {
-                            game.kill_target_in_level(if cart {
+                        game.with_turn(|game, lp| {
+                            if discard {
+                                assert!(game.entity(lp, 71).unwrap().discard(
+                                    &mut sunrise_gameplay::game::server_side::ServerAt {
+                                        g: game,
+                                        lp
+                                    }
+                                ));
+                            } else {
+                                game.kill_target_in_level(lp, if cart {
                                 sunrise_gameplay_common::game::commands_common::Target::Cart(71)
                             } else {
                                 sunrise_gameplay_common::game::commands_common::Target::Boat(71)
                             });
-                        }
-                        game.native_removals_flush();
-                        assert_eq!(count.load(Ordering::Relaxed), 1);
-                        assert!(game.entity(71).is_none());
-                        assert_eq!(game.mob_object(72).unwrap().extra.mount, Some(71));
-                        assert_eq!(
-                            game.mob_object(72).unwrap().core.position,
-                            Vec3::new(2.0, 190.0, 3.0)
-                        );
-                        assert!(game.lv.persist.removed_vehicles.contains_key(&71));
-                        assert!(game.entity(72).is_none());
-                        assert!(game.lv.persist.off_level.contains_key(&72));
-                        let child = game.mob_object(73).unwrap();
-                        assert_eq!(child.extra.mount, Some(72));
-                        assert_eq!(child.core.position, Vec3::ZERO);
-                        assert_eq!(child.age, 19);
-                        assert!(game.entity(73).is_some());
-                        assert!(game.lv.persist.mount_notifications.is_empty());
-                        game.native_removals_flush();
-                        assert_eq!(count.load(Ordering::Relaxed), 1);
+                            }
+                            game.native_removals_flush(lp);
+                            assert_eq!(count.load(Ordering::Relaxed), 1);
+                            assert!(game.entity(lp, 71).is_none());
+                            assert_eq!(
+                                game.mob_object(&lp.common, 72).unwrap().extra.mount,
+                                Some(71)
+                            );
+                            assert_eq!(
+                                game.mob_object(&lp.common, 72).unwrap().core.position,
+                                Vec3::new(2.0, 190.0, 3.0)
+                            );
+                            assert!(lp.common.lv.persist.removed_vehicles.contains_key(&71));
+                            assert!(game.entity(lp, 72).is_none());
+                            assert!(lp.common.lv.persist.off_level.contains_key(&72));
+                            let child = game.mob_object(&lp.common, 73).unwrap();
+                            assert_eq!(child.extra.mount, Some(72));
+                            assert_eq!(child.core.position, Vec3::ZERO);
+                            assert_eq!(child.age, 19);
+                            assert!(game.entity(lp, 73).is_some());
+                            assert!(lp.common.lv.persist.mount_notifications.is_empty());
+                            game.native_removals_flush(lp);
+                            assert_eq!(count.load(Ordering::Relaxed), 1);
+                        });
                     });
                 });
             }
@@ -1756,50 +1973,78 @@ pub(crate) mod nested_vehicle_discard_tests {
             .into();
             mod_platform::testing::with_mods(mods, || {
                 with_vehicle_tree(cart, false, |game| {
-                    fixture_resident_column(&mut game.lv.world, (0, 0));
-                    fixture_resident_column(&mut game.lv.world, (0, 1));
-                    game.mob_object_mut(72).unwrap().extra.vehicle_order = 1;
-                    let later = game.mob_object_mut(73).unwrap();
-                    later.extra.mount = Some(71);
-                    later.extra.vehicle_order = 2;
-                    let kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
-                    game.lv
-                        .entities
-                        .mobs
-                        .push(Mob::new(74, kind, Vec3::ZERO, 0.0));
-                    match mode {
-                        0 => {
-                            assert!(game.kill_target_in_level(
-                                sunrise_gameplay_common::game::commands_common::Target::Boat(71),
-                            ));
+                    game.with_turn(|game, lp| {
+                        fixture_resident_column(&mut lp.common.lv.world, (0, 0));
+                        fixture_resident_column(&mut lp.common.lv.world, (0, 1));
+                        game.mob_object_mut(lp, 72).unwrap().extra.vehicle_order = 1;
+                        let later = game.mob_object_mut(lp, 73).unwrap();
+                        later.extra.mount = Some(71);
+                        later.extra.vehicle_order = 2;
+                        let kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
+                        lp.common
+                            .lv
+                            .entities
+                            .mobs
+                            .push(Mob::new(74, kind, Vec3::ZERO, 0.0));
+                        match mode {
+                            0 => {
+                                assert!(game.kill_target_in_level(
+                                    lp,
+                                    sunrise_gameplay_common::game::commands_common::Target::Boat(
+                                        71
+                                    ),
+                                ));
+                            }
+                            1 => {
+                                assert!(game.hurt_boat(lp, 0, 5.0, false));
+                            }
+                            2 => {
+                                assert!(game.kill_target_in_level(
+                                    lp,
+                                    sunrise_gameplay_common::game::commands_common::Target::Cart(
+                                        71
+                                    ),
+                                ));
+                            }
+                            3 => game.hurt_cart(lp, 0, 5.0, false, false, CartHit::default()),
+                            _ => {
+                                lp.common.lv.entities.carts.update(0, |cart| {
+                                    cart.kind =
+                                        sunrise_gameplay_common::game::minecarts::CartKind::Tnt
+                                });
+                                game.arrow_hits_cart(
+                                    lp,
+                                    0,
+                                    1.0,
+                                    Vec3::ZERO,
+                                    true,
+                                    false,
+                                    None,
+                                    None,
+                                );
+                            }
                         }
-                        1 => {
-                            assert!(game.hurt_boat(0, 5.0, false));
-                        }
-                        2 => {
-                            assert!(game.kill_target_in_level(
-                                sunrise_gameplay_common::game::commands_common::Target::Cart(71),
-                            ));
-                        }
-                        3 => game.hurt_cart(0, 5.0, false, false, CartHit::default()),
-                        _ => {
-                            game.lv.entities.carts.update(0, |cart| {
-                                cart.kind = sunrise_gameplay_common::game::minecarts::CartKind::Tnt
-                            });
-                            game.arrow_hits_cart(0, 1.0, Vec3::ZERO, true, false, None, None);
-                        }
-                    }
-                    assert_eq!(game.mob_object(72).unwrap().extra.mount, Some(71));
-                    assert_eq!(game.mob_object(73).unwrap().extra.mount, Some(74));
-                    assert_eq!(
-                        count.load(Ordering::Relaxed),
-                        1,
-                        "only deliberate reparenting dismounts the later rider"
-                    );
-                    game.native_removals_flush();
-                    assert_eq!(game.mob_object(73).unwrap().extra.mount, Some(74));
-                    assert_eq!(count.load(Ordering::Relaxed), 1);
-                    assert!(game.lv.persist.mount_notifications.is_empty());
+                        assert_eq!(
+                            game.mob_object(&lp.common, 72).unwrap().extra.mount,
+                            Some(71)
+                        );
+                        assert_eq!(
+                            game.mob_object(&lp.common, 73).unwrap().extra.mount,
+                            Some(74)
+                        );
+                        assert_eq!(
+                            count.load(Ordering::Relaxed),
+                            1,
+                            "only deliberate reparenting dismounts the later rider"
+                        );
+                        game.native_removals_flush(lp);
+                        assert_eq!(
+                            game.mob_object(&lp.common, 73).unwrap().extra.mount,
+                            Some(74)
+                        );
+                        assert_eq!(count.load(Ordering::Relaxed), 1);
+                        assert!(lp.common.lv.persist.mount_notifications.is_empty());
+                    });
                 });
             });
         }
@@ -1816,43 +2061,51 @@ pub(crate) mod nested_vehicle_discard_tests {
         .into();
         mod_platform::testing::with_mods(mods, || {
             with_vehicle_tree(false, false, |game| {
-                if cross_level {
-                    // The console service requires an active server hub.
-                    sunrise_gameplay::game::native_player_death::tests::add_guest(game);
-                    game.build_registries();
-                    game.set_allow_commands(true);
-                    assert!(game.run_command("worldborder set 1000"));
-                }
-                let rider = game.entity(72).unwrap();
-                for n in 1..=2 {
-                    assert!(!game.entity_stop_riding(rider));
-                    assert_eq!(count.load(Ordering::Relaxed), n);
-                    assert_eq!(game.mob_object(72).unwrap().extra.mount, Some(71));
-                    assert_eq!(
-                        game.mob_object(72).unwrap().core.position,
-                        Vec3::new(2.0, 190.0, 3.0)
-                    );
-                    assert!(game.lv.persist.mount_notifications.is_empty());
-                    assert_eq!(game.lv.dim, sunrise_gameplay_common::game::Dim::Overworld);
-                }
-                if cross_level {
-                    assert_eq!(game.lv.border.size(), 1000.0);
-                    assert_eq!(
-                        game.server
-                            .levels
-                            .0
-                            .parked_border(sunrise_gameplay_common::game::Dim::Nether)
-                            .unwrap()
-                            .size(),
-                        38.0
-                    );
-                    game.enter_level(sunrise_gameplay_common::game::Dim::Nether)
-                        .unwrap();
-                    assert!(game.lv.persist.mount_notifications.is_empty());
-                    game.enter_level(sunrise_gameplay_common::game::Dim::Overworld)
-                        .unwrap();
-                    assert!(game.lv.persist.mount_notifications.is_empty());
-                }
+                game.with_turn(|game, lp| {
+                    if cross_level {
+                        // The console service requires an active server hub.
+                        sunrise_gameplay::game::native_player_death::tests::add_guest(game, lp);
+                        game.build_registries();
+                        game.set_allow_commands(true);
+                        assert!(game.run_command(lp, "worldborder set 1000"));
+                    }
+                    let rider = game.entity(lp, 72).unwrap();
+                    for n in 1..=2 {
+                        assert!(!game.entity_stop_riding(lp, rider));
+                        assert_eq!(count.load(Ordering::Relaxed), n);
+                        assert_eq!(
+                            game.mob_object(&lp.common, 72).unwrap().extra.mount,
+                            Some(71)
+                        );
+                        assert_eq!(
+                            game.mob_object(&lp.common, 72).unwrap().core.position,
+                            Vec3::new(2.0, 190.0, 3.0)
+                        );
+                        assert!(lp.common.lv.persist.mount_notifications.is_empty());
+                        assert_eq!(
+                            lp.common.lv.dim,
+                            sunrise_gameplay_common::game::Dim::Overworld
+                        );
+                    }
+                    if cross_level {
+                        assert_eq!(lp.common.lv.border.size(), 1000.0);
+                        assert_eq!(
+                            game.server
+                                .levels
+                                .0
+                                .parked_border(sunrise_gameplay_common::game::Dim::Nether)
+                                .unwrap()
+                                .size(),
+                            38.0
+                        );
+                        game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+                            .unwrap();
+                        assert!(lp.common.lv.persist.mount_notifications.is_empty());
+                        game.enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
+                            .unwrap();
+                        assert!(lp.common.lv.persist.mount_notifications.is_empty());
+                    }
+                })
             });
         });
     }
@@ -1870,20 +2123,24 @@ pub(crate) mod nested_vehicle_discard_tests {
     #[ignore = "daily"]
     fn review_cycle_through_retained_object_is_refused() {
         with_vehicle_tree(false, true, |game| {
-            let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-            game.lv
-                .entities
-                .mobs
-                .push(Mob::new(74, kind, Vec3::ZERO, 0.0));
-            game.mob_object_mut(72).unwrap().extra.mount = Some(74);
-            assert!(
-                !game.start_riding_target(
-                    sunrise_gameplay_common::game::commands_common::Target::Mob(74),
-                    sunrise_gameplay_common::game::commands_common::Target::Mob(73),
-                    true
-                ),
-                "cycle through retained object must be rejected"
-            );
+            game.with_turn(|game, lp| {
+                let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
+                lp.common
+                    .lv
+                    .entities
+                    .mobs
+                    .push(Mob::new(74, kind, Vec3::ZERO, 0.0));
+                game.mob_object_mut(lp, 72).unwrap().extra.mount = Some(74);
+                assert!(
+                    !game.start_riding_target(
+                        lp,
+                        sunrise_gameplay_common::game::commands_common::Target::Mob(74),
+                        sunrise_gameplay_common::game::commands_common::Target::Mob(73),
+                        true
+                    ),
+                    "cycle through retained object must be rejected"
+                );
+            });
         });
     }
     #[test]
@@ -1897,22 +2154,28 @@ pub(crate) mod nested_vehicle_discard_tests {
         .into();
         mod_platform::testing::with_mods(mods, || {
             with_vehicle_tree(false, false, |game| {
-                let kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
-                game.lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(74, kind, Vec3::ZERO, 0.0));
-                game.dismount_mob(72);
-                assert_eq!(game.mob_object(72).unwrap().extra.mount, Some(74));
-                assert_eq!(game.mob_passenger_ids(74), vec![72]);
-                assert!(
-                    !game
-                        .seated_passengers(71)
-                        .iter()
-                        .any(|(_, id, _)| *id == 72)
-                );
-                assert_eq!(count.load(Ordering::Relaxed), 1);
-                assert!(game.lv.persist.mount_notifications.is_empty());
+                game.with_turn(|game, lp| {
+                    let kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
+                    lp.common
+                        .lv
+                        .entities
+                        .mobs
+                        .push(Mob::new(74, kind, Vec3::ZERO, 0.0));
+                    game.dismount_mob(lp, 72);
+                    assert_eq!(
+                        game.mob_object(&lp.common, 72).unwrap().extra.mount,
+                        Some(74)
+                    );
+                    assert_eq!(game.mob_passenger_ids(lp, 74), vec![72]);
+                    assert!(
+                        !game
+                            .seated_passengers(lp, 71)
+                            .iter()
+                            .any(|(_, id, _)| *id == 72)
+                    );
+                    assert_eq!(count.load(Ordering::Relaxed), 1);
+                    assert!(lp.common.lv.persist.mount_notifications.is_empty());
+                });
             })
         });
     }
@@ -1926,14 +2189,17 @@ pub(crate) mod nested_vehicle_discard_tests {
         .into();
         mod_platform::testing::with_mods(mods, || {
             with_vehicle_tree(false, false, |game| {
-                game.mob_object_mut(72).unwrap().extra.mount = None;
-                let ok = game.start_riding_target(
-                    sunrise_gameplay_common::game::commands_common::Target::Mob(72),
-                    sunrise_gameplay_common::game::commands_common::Target::Boat(71),
-                    true,
-                );
-                assert!(!ok, "mount must refuse when callback removes vehicle");
-                assert_eq!(game.mob_object(72).unwrap().extra.mount, None);
+                game.with_turn(|game, lp| {
+                    game.mob_object_mut(lp, 72).unwrap().extra.mount = None;
+                    let ok = game.start_riding_target(
+                        lp,
+                        sunrise_gameplay_common::game::commands_common::Target::Mob(72),
+                        sunrise_gameplay_common::game::commands_common::Target::Boat(71),
+                        true,
+                    );
+                    assert!(!ok, "mount must refuse when callback removes vehicle");
+                    assert_eq!(game.mob_object(&lp.common, 72).unwrap().extra.mount, None);
+                });
             })
         });
     }
@@ -1982,56 +2248,62 @@ pub(crate) mod trap_scatter_tests {
 
         let mut resources = None;
         let mut fixture = super::super::game_tests::tests::server_game(&mut resources);
-        let game = fixture.game_mut();
+        let mut game = fixture.game_mut();
         // Mounting resolves epoch-scoped resident handles, just as in an open world.
-        game.native_lifecycle
-            .begin_open(Some(mod_api::Authority::IntegratedServer));
-        game.lv
-            .world
-            .chunks
-            .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        let at = [8.5, 64.0, 8.5];
-        let trap_id = game
-            .spawn_mob_raw("minecraft:skeleton_horse", at, false)
-            .unwrap();
-        let mut expected_horse_rng = LegacyRandom::new(777);
-        if let Some(horse) = game
-            .lv
-            .entities
-            .mobs
-            .iter_mut()
-            .find(|m| m.core.id == trap_id)
-        {
-            horse.extra.trap = true;
-            horse.random = expected_horse_rng.clone();
-        }
-        game.spring_skeleton_trap(trap_id);
+        game.with_turn(|game, lp| {
+            game.native_lifecycle
+                .begin_open(Some(mod_api::Authority::IntegratedServer));
+            lp.common
+                .lv
+                .world
+                .chunks
+                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+            let at = [8.5, 64.0, 8.5];
+            let trap_id = game
+                .spawn_mob_raw(lp, "minecraft:skeleton_horse", at, false)
+                .unwrap();
+            let mut expected_horse_rng = LegacyRandom::new(777);
+            if let Some(horse) = lp
+                .common
+                .lv
+                .entities
+                .mobs
+                .iter_mut()
+                .find(|m| m.core.id == trap_id)
+            {
+                horse.extra.trap = true;
+                horse.random = expected_horse_rng.clone();
+            }
+            game.spring_skeleton_trap(lp, trap_id);
 
-        let expected_pushes: Vec<(f64, f64)> = (0..3)
-            .map(|_| trap_horse_scatter(&mut expected_horse_rng))
-            .collect();
-        let horse = game
-            .lv
-            .entities
-            .mobs
-            .iter_mut()
-            .find(|m| m.core.id == trap_id)
-            .unwrap();
-        assert!(!horse.extra.trap);
-        assert_eq!(horse.random.next_long(), expected_horse_rng.next_long());
+            let expected_pushes: Vec<(f64, f64)> = (0..3)
+                .map(|_| trap_horse_scatter(&mut expected_horse_rng))
+                .collect();
+            let horse = lp
+                .common
+                .lv
+                .entities
+                .mobs
+                .iter_mut()
+                .find(|m| m.core.id == trap_id)
+                .unwrap();
+            assert!(!horse.extra.trap);
+            assert_eq!(horse.random.next_long(), expected_horse_rng.next_long());
 
-        let extra_horses: Vec<&sunrise_sim::mobs::Mob> = game
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .filter(|m| m.species() == Species::SkeletonHorse && m.core.id != trap_id)
-            .collect();
-        assert_eq!(extra_horses.len(), 3);
-        for (h, (dx, dz)) in extra_horses.iter().zip(expected_pushes) {
-            assert_eq!((h.core.velocity.x, h.core.velocity.z), (dx, dz));
-            assert!(h.extra.rider.is_some());
-        }
+            let extra_horses: Vec<&sunrise_sim::mobs::Mob> = lp
+                .common
+                .lv
+                .entities
+                .mobs
+                .iter()
+                .filter(|m| m.species() == Species::SkeletonHorse && m.core.id != trap_id)
+                .collect();
+            assert_eq!(extra_horses.len(), 3);
+            for (h, (dx, dz)) in extra_horses.iter().zip(expected_pushes) {
+                assert_eq!((h.core.velocity.x, h.core.velocity.z), (dx, dz));
+                assert!(h.extra.rider.is_some());
+            }
+        })
     }
     /// `SkeletonTrapGoal.enchant` draws from `skeleton.getRandom()`, and an
     /// empty slot draws nothing.
@@ -2040,27 +2312,31 @@ pub(crate) mod trap_scatter_tests {
     fn enchant_item_on_an_empty_slot_draws_nothing() {
         let mut resources = None;
         let mut fixture = super::super::game_tests::tests::server_game(&mut resources);
-        let game = fixture.game_mut();
-        let id = game
-            .spawn_mob_raw("minecraft:skeleton_horse", [8.5, 64.0, 8.5], false)
-            .unwrap();
-        let seeded = || LegacyRandom::new(5);
-        game.lv
-            .entities
-            .mobs
-            .iter_mut()
-            .find(|m| m.core.id == id)
-            .unwrap()
-            .random = seeded();
-        game.enchant_item(id, sunrise_sim::mobs::finalize::MAINHAND, 0.5);
-        let m = game
-            .lv
-            .entities
-            .mobs
-            .iter_mut()
-            .find(|m| m.core.id == id)
-            .unwrap();
-        assert_eq!(m.random.next_long(), seeded().next_long());
+        let mut game = fixture.game_mut();
+        game.with_turn(|game, lp| {
+            let id = game
+                .spawn_mob_raw(lp, "minecraft:skeleton_horse", [8.5, 64.0, 8.5], false)
+                .unwrap();
+            let seeded = || LegacyRandom::new(5);
+            lp.common
+                .lv
+                .entities
+                .mobs
+                .iter_mut()
+                .find(|m| m.core.id == id)
+                .unwrap()
+                .random = seeded();
+            game.enchant_item(lp, id, sunrise_sim::mobs::finalize::MAINHAND, 0.5);
+            let m = lp
+                .common
+                .lv
+                .entities
+                .mobs
+                .iter_mut()
+                .find(|m| m.core.id == id)
+                .unwrap();
+            assert_eq!(m.random.next_long(), seeded().next_long());
+        });
     }
 }
 

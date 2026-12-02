@@ -39,6 +39,7 @@ fn sidebar_routes_by_live_identity_and_publishes_only_valid_committed_changes() 
         return;
     }
     with_guests(|game| {
+        game.with_turn(|game, lp| {
         let [alpha_rx, beta_rx] = [12, 13].map(|conn| {
             let (tx, rx) = mpsc::channel();
             game.server
@@ -52,8 +53,8 @@ fn sidebar_routes_by_live_identity_and_publishes_only_valid_committed_changes() 
                 .unwrap();
             rx
         });
-        let player = game.player(12).unwrap();
-        let peer = game.player(13).unwrap();
+        let player = game.player(lp, 12).unwrap();
+        let peer = game.player(lp, 13).unwrap();
         let sidebar = |title| {
             Some(Sidebar {
                 title: Text::literal(title),
@@ -78,15 +79,15 @@ fn sidebar_routes_by_live_identity_and_publishes_only_valid_committed_changes() 
             mod_api::__private::game::player_ref(peer.entity(), player.uuid()),
             mod_api::__private::game::player_ref(player.entity(), 99),
         ] {
-            assert_eq!(missing.set_sidebar(game, invalid()), Ok(false));
+            assert_eq!(missing.set_sidebar(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, invalid()), Ok(false));
         }
         assert!(received_sidebar_packets(&alpha_rx).is_empty());
         assert!(received_sidebar_packets(&beta_rx).is_empty());
 
         // The acting body can be displaced by another guest's turn; the connection is still live.
-        game.as_guest(12, |game| {
-            game.as_guest(13, |game| {
-                assert_eq!(player.set_sidebar(game, sidebar("Original")), Ok(true));
+        game.as_guest(lp, 12, |game, lp| {
+            game.as_guest(lp, 13, |game, lp| {
+                assert_eq!(player.set_sidebar(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, sidebar("Original")), Ok(true));
             })
             .unwrap();
         })
@@ -108,11 +109,11 @@ fn sidebar_routes_by_live_identity_and_publishes_only_valid_committed_changes() 
         assert!(game.score.board.objective(&original.name).is_none());
 
         assert_eq!(
-            player.set_sidebar(game, invalid()),
+            player.set_sidebar(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, invalid()),
             Err(TextFormError::Malformed)
         );
         assert!(received_sidebar_packets(&alpha_rx).is_empty());
-        let aborted: Result<(), mod_api::TransactionError<()>> = game.transaction(|host, _| {
+        let aborted: Result<(), mod_api::TransactionError<()>> = sunrise_gameplay::game::server_side::ServerAt { g: game, lp }.transaction(|host, _| {
             assert_eq!(player.set_sidebar(host, None), Ok(true));
             assert!(received_sidebar_packets(&alpha_rx).is_empty());
             Err(())
@@ -120,7 +121,7 @@ fn sidebar_routes_by_live_identity_and_publishes_only_valid_committed_changes() 
         assert!(aborted.is_err());
         assert!(received_sidebar_packets(&alpha_rx).is_empty());
 
-        game.transaction(|host, _| {
+        sunrise_gameplay::game::server_side::ServerAt { g: game, lp }.transaction(|host, _| {
             assert_eq!(player.set_sidebar(host, sidebar("Committed")), Ok(true));
             assert!(received_sidebar_packets(&alpha_rx).is_empty());
             Ok::<(), ()>(())
@@ -145,6 +146,7 @@ fn sidebar_routes_by_live_identity_and_publishes_only_valid_committed_changes() 
             Some((Tag::String("Committed".into()), 0, None))
         );
         assert!(received_sidebar_packets(&beta_rx).is_empty());
+    });
     });
 }
 

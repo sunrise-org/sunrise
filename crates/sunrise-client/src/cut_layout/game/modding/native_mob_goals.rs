@@ -16,20 +16,29 @@ mod tests {
     /// `Mob::new`, as a handle.
     fn mob_in_game(
         game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
         kind: &str,
         id: u32,
     ) -> MobRef {
         let t = game.res.mob_types().get(kind).unwrap().clone();
         let mut m = Mob::new(id, t, Vec3::new(3.5, 65.0, 3.5), 0.0);
         m.ground.on_ground = true;
-        game.lv.entities.mobs.push(m);
-        let entity = game.entity(id).unwrap();
-        game.mob(entity).unwrap()
+        lp.common.lv.entities.mobs.push(m);
+        let entity = game.entity(lp, id).unwrap();
+        game.mob(lp, entity).unwrap()
     }
 
     /// Whether the mob's goal selector holds a goal of kind `id`.
-    fn has(game: &sunrise_gameplay::game::ServerGame<'_>, mob: MobRef, id: &str) -> bool {
-        mob.goals(game).unwrap().iter().any(|e| e.id == id)
+    fn has(
+        game: &sunrise_gameplay::game::ServerGame<'_>,
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        mob: MobRef,
+        id: &str,
+    ) -> bool {
+        mob.goals(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp })
+            .unwrap()
+            .iter()
+            .any(|e| e.id == id)
     }
 
     #[test]
@@ -130,31 +139,33 @@ mod tests {
     #[ignore = "daily"]
     fn follow_mob_uses_the_mobs_actual_navigation() {
         with_resident_game(|game| {
-            let mob = mob_in_game(game, "minecraft:cow", 501);
-            let goal = GoalSpec::FollowMob {
-                speed: 1.0,
-                stop: 2.0,
-                area: 8.0,
-            };
-            for nav in [
-                sunrise_sim::mobs::nav::NavKind::Water { breach: false },
-                sunrise_sim::mobs::nav::NavKind::Amphibious {
-                    prefers_shallow: false,
-                },
-            ] {
-                game.lv.entities.mobs[0].ai.nav.kind = nav;
-                assert!(!game.mob_add_goal(mob, 0, &goal));
-                assert!(!game.mob_add_target_goal(mob, 0, &goal));
-            }
-            for nav in [
-                sunrise_sim::mobs::nav::NavKind::Ground,
-                sunrise_sim::mobs::nav::NavKind::WallClimber,
-                sunrise_sim::mobs::nav::NavKind::Flying,
-            ] {
-                game.lv.entities.mobs[0].ai.nav.kind = nav;
-                assert!(game.mob_add_goal(mob, 0, &goal));
-                assert!(game.mob_add_target_goal(mob, 0, &goal));
-            }
+            game.with_turn(|game, lp| {
+                let mob = mob_in_game(game, lp, "minecraft:cow", 501);
+                let goal = GoalSpec::FollowMob {
+                    speed: 1.0,
+                    stop: 2.0,
+                    area: 8.0,
+                };
+                for nav in [
+                    sunrise_sim::mobs::nav::NavKind::Water { breach: false },
+                    sunrise_sim::mobs::nav::NavKind::Amphibious {
+                        prefers_shallow: false,
+                    },
+                ] {
+                    lp.common.lv.entities.mobs[0].ai.nav.kind = nav;
+                    assert!(!game.mob_add_goal(lp, mob, 0, &goal));
+                    assert!(!game.mob_add_target_goal(lp, mob, 0, &goal));
+                }
+                for nav in [
+                    sunrise_sim::mobs::nav::NavKind::Ground,
+                    sunrise_sim::mobs::nav::NavKind::WallClimber,
+                    sunrise_sim::mobs::nav::NavKind::Flying,
+                ] {
+                    lp.common.lv.entities.mobs[0].ai.nav.kind = nav;
+                    assert!(game.mob_add_goal(lp, mob, 0, &goal));
+                    assert!(game.mob_add_target_goal(lp, mob, 0, &goal));
+                }
+            })
         });
     }
 
@@ -181,46 +192,62 @@ mod tests {
             }
         }
         with_resident_game(|game| {
-            let handle = mob_in_game(game, "minecraft:zombie", 99);
-            mob_in_game(game, "minecraft:zombie", 100);
-            let mut mobs = game.lv.entities.mobs.lift();
-            let snapshot: Vec<_> = mobs
-                .iter()
-                .map(|m| {
-                    sunrise_gameplay_common::game::creatures::seen(
-                        m,
-                        game.level.player_uuid,
-                        game.items(),
-                    )
-                })
-                .collect();
-            let mut test_level = sunrise_sim::health::TestLevel::new(0);
-            let mut level = test_level.level();
-            let mut events = Vec::new();
-            let mut selector = std::mem::take(&mut mobs[0].ai.goals);
-            selector.clear();
-            selector.add(0, StopProbe);
-            {
-                let world = game.mob_world_base(&snapshot);
-                let mut cx = Cx {
-                    w: &world,
-                    level: &mut level,
-                    events: &mut events,
-                };
-                selector.tick(&mut mobs[0], &mut cx);
-            }
-            mobs[0].ai.goals = selector;
-            game.lv
-                .entities
-                .mobs
-                .restore(mobs, sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst);
-            let mut expected = game.lv.world.random.clone();
-            let draw = expected.next_int_bound(1000).unwrap();
-            let next = expected.next_int_bound(1000).unwrap();
-            assert_eq!(handle.remove_goal(game, "StopProbe"), Some(1));
-            assert_eq!(game.lv.entities.mobs[0].extra.followers, 2);
-            assert_eq!(game.lv.entities.mobs[0].health, draw as f32);
-            assert_eq!(game.lv.world.random.next_int_bound(1000).unwrap(), next);
+            game.with_turn(|game, lp| {
+                let handle = mob_in_game(game, lp, "minecraft:zombie", 99);
+                mob_in_game(game, lp, "minecraft:zombie", 100);
+                let mut mobs = lp.common.lv.entities.mobs.lift();
+                let snapshot: Vec<_> = mobs
+                    .iter()
+                    .map(|m| {
+                        sunrise_gameplay_common::game::creatures::seen(
+                            m,
+                            game.level.player_uuid,
+                            game.items(),
+                        )
+                    })
+                    .collect();
+                let mut test_level = sunrise_sim::health::TestLevel::new(0);
+                let mut level = test_level.level();
+                let mut events = Vec::new();
+                let mut selector = std::mem::take(&mut mobs[0].ai.goals);
+                selector.clear();
+                selector.add(0, StopProbe);
+                {
+                    let world = sunrise_gameplay::game::server_side::ServerAtRef {
+                        g: &*game,
+                        lp: &*lp,
+                    }
+                    .mob_world_base(&snapshot);
+                    let mut cx = Cx {
+                        w: &world,
+                        level: &mut level,
+                        events: &mut events,
+                    };
+                    selector.tick(&mut mobs[0], &mut cx);
+                }
+                mobs[0].ai.goals = selector;
+                lp.common
+                    .lv
+                    .entities
+                    .mobs
+                    .restore(mobs, sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst);
+                let mut expected = lp.common.lv.world.random.clone();
+                let draw = expected.next_int_bound(1000).unwrap();
+                let next = expected.next_int_bound(1000).unwrap();
+                assert_eq!(
+                    handle.remove_goal(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        "StopProbe"
+                    ),
+                    Some(1)
+                );
+                assert_eq!(lp.common.lv.entities.mobs[0].extra.followers, 2);
+                assert_eq!(lp.common.lv.entities.mobs[0].health, draw as f32);
+                assert_eq!(
+                    lp.common.lv.world.random.next_int_bound(1000).unwrap(),
+                    next
+                );
+            });
         });
     }
 
@@ -233,45 +260,58 @@ mod tests {
             raider::{self, HoldGroundAttack},
         };
         with_resident_game(|game| {
-            let handle = mob_in_game(game, "minecraft:pillager", 99);
-            mob_in_game(game, "minecraft:pillager", 100);
-            let mut mobs = game.lv.entities.mobs.lift();
-            raider::state_mut(&mut mobs[0]).patrolling = true;
-            mobs[0].ai.target = Some(Who::Player);
-            let snapshot: Vec<_> = mobs
-                .iter()
-                .map(|m| {
-                    sunrise_gameplay_common::game::creatures::seen(
-                        m,
-                        game.level.player_uuid,
-                        game.items(),
-                    )
-                })
-                .collect();
-            let mut test_level = sunrise_sim::health::TestLevel::new(0);
-            let mut level = test_level.level();
-            let mut events = Vec::new();
-            let mut selector = std::mem::take(&mut mobs[0].ai.goals);
-            selector.clear();
-            selector.add(0, HoldGroundAttack::new(8.0));
-            {
-                let world = game.mob_world_base(&snapshot);
-                let mut cx = Cx {
-                    w: &world,
-                    level: &mut level,
-                    events: &mut events,
-                };
-                selector.tick(&mut mobs[0], &mut cx);
-            }
-            assert!(selector.is_running("HoldGroundAttack"));
-            mobs[0].ai.goals = selector;
-            game.lv
-                .entities
-                .mobs
-                .restore(mobs, sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst);
-            assert_eq!(handle.remove_goal(game, "HoldGroundAttack"), Some(1));
-            assert!(game.lv.entities.mobs[1].ai.aggressive);
-            assert_eq!(game.lv.entities.mobs[1].ai.target, Some(Who::Player));
+            game.with_turn(|game, lp| {
+                let handle = mob_in_game(game, lp, "minecraft:pillager", 99);
+                mob_in_game(game, lp, "minecraft:pillager", 100);
+                let mut mobs = lp.common.lv.entities.mobs.lift();
+                raider::state_mut(&mut mobs[0]).patrolling = true;
+                mobs[0].ai.target = Some(Who::Player);
+                let snapshot: Vec<_> = mobs
+                    .iter()
+                    .map(|m| {
+                        sunrise_gameplay_common::game::creatures::seen(
+                            m,
+                            game.level.player_uuid,
+                            game.items(),
+                        )
+                    })
+                    .collect();
+                let mut test_level = sunrise_sim::health::TestLevel::new(0);
+                let mut level = test_level.level();
+                let mut events = Vec::new();
+                let mut selector = std::mem::take(&mut mobs[0].ai.goals);
+                selector.clear();
+                selector.add(0, HoldGroundAttack::new(8.0));
+                {
+                    let world = sunrise_gameplay::game::server_side::ServerAtRef {
+                        g: &*game,
+                        lp: &*lp,
+                    }
+                    .mob_world_base(&snapshot);
+                    let mut cx = Cx {
+                        w: &world,
+                        level: &mut level,
+                        events: &mut events,
+                    };
+                    selector.tick(&mut mobs[0], &mut cx);
+                }
+                assert!(selector.is_running("HoldGroundAttack"));
+                mobs[0].ai.goals = selector;
+                lp.common
+                    .lv
+                    .entities
+                    .mobs
+                    .restore(mobs, sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst);
+                assert_eq!(
+                    handle.remove_goal(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        "HoldGroundAttack"
+                    ),
+                    Some(1)
+                );
+                assert!(lp.common.lv.entities.mobs[1].ai.aggressive);
+                assert_eq!(lp.common.lv.entities.mobs[1].ai.target, Some(Who::Player));
+            });
         });
     }
 
@@ -280,49 +320,62 @@ mod tests {
     fn removing_school_goal_updates_the_leader() {
         use sunrise_sim::mobs::{aquatic::FollowFlockLeader, goals::Cx};
         with_resident_game(|game| {
-            let follower = mob_in_game(game, "minecraft:cod", 99);
-            let _leader = mob_in_game(game, "minecraft:cod", 100);
-            let mut mobs = game.lv.entities.mobs.lift();
-            mobs[0].extra.leader = Some(100);
-            mobs[1].extra.followers = 1;
-            let snapshot: Vec<_> = mobs
-                .iter()
-                .map(|m| m.seen(game.level.player_uuid, game.items()))
-                .collect();
-            let mut test_level = sunrise_sim::health::TestLevel::new(0);
-            let mut level = test_level.level();
-            let mut events = Vec::new();
-            let mut selector = std::mem::take(&mut mobs[0].ai.goals);
-            selector.clear();
-            selector.add(0, FollowFlockLeader::new(0));
-            {
-                let world = game.mob_world_base(&snapshot);
-                let mut context = Cx {
-                    w: &world,
-                    level: &mut level,
-                    events: &mut events,
-                };
-                selector.tick(&mut mobs[0], &mut context);
-            }
-            assert!(selector.is_running("FollowFlockLeaderGoal"));
-            assert!(
-                events.is_empty(),
-                "starting an established follower must not change the school"
-            );
-            mobs[0].ai.goals = selector;
-            game.lv
-                .entities
-                .mobs
-                .restore(mobs, sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst);
-            assert_eq!(follower.remove_goal(game, "FollowFlockLeaderGoal"), Some(1));
-            assert_eq!(
-                game.lv.entities.mobs[0].extra.leader, None,
-                "the actual stop method must run"
-            );
-            assert_eq!(
-                game.lv.entities.mobs[1].extra.followers, 0,
-                "stopping a follower must decrement its leader"
-            );
+            game.with_turn(|game, lp| {
+                let follower = mob_in_game(game, lp, "minecraft:cod", 99);
+                let _leader = mob_in_game(game, lp, "minecraft:cod", 100);
+                let mut mobs = lp.common.lv.entities.mobs.lift();
+                mobs[0].extra.leader = Some(100);
+                mobs[1].extra.followers = 1;
+                let snapshot: Vec<_> = mobs
+                    .iter()
+                    .map(|m| m.seen(game.level.player_uuid, game.items()))
+                    .collect();
+                let mut test_level = sunrise_sim::health::TestLevel::new(0);
+                let mut level = test_level.level();
+                let mut events = Vec::new();
+                let mut selector = std::mem::take(&mut mobs[0].ai.goals);
+                selector.clear();
+                selector.add(0, FollowFlockLeader::new(0));
+                {
+                    let world = sunrise_gameplay::game::server_side::ServerAtRef {
+                        g: &*game,
+                        lp: &*lp,
+                    }
+                    .mob_world_base(&snapshot);
+                    let mut context = Cx {
+                        w: &world,
+                        level: &mut level,
+                        events: &mut events,
+                    };
+                    selector.tick(&mut mobs[0], &mut context);
+                }
+                assert!(selector.is_running("FollowFlockLeaderGoal"));
+                assert!(
+                    events.is_empty(),
+                    "starting an established follower must not change the school"
+                );
+                mobs[0].ai.goals = selector;
+                lp.common
+                    .lv
+                    .entities
+                    .mobs
+                    .restore(mobs, sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst);
+                assert_eq!(
+                    follower.remove_goal(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        "FollowFlockLeaderGoal"
+                    ),
+                    Some(1)
+                );
+                assert_eq!(
+                    lp.common.lv.entities.mobs[0].extra.leader, None,
+                    "the actual stop method must run"
+                );
+                assert_eq!(
+                    lp.common.lv.entities.mobs[1].extra.followers, 0,
+                    "stopping a follower must decrement its leader"
+                );
+            });
         });
     }
 
@@ -331,6 +384,7 @@ mod tests {
     fn goals_read_add_remove_and_refuse_what_the_mob_does_not_hold() {
         crate::game::server_side::entity_server::taken_pass_tests::in_both_dimensions(
             |game, balance| {
+                game.with_turn(|game, lp| {
                 game.lv
                     .world
                     .chunks
@@ -346,12 +400,12 @@ mod tests {
                         game.lv.world.set(x, 64, z, stone).unwrap();
                     }
                 }
-                let zombie = mob_in_game(game, "minecraft:zombie", 99);
-                let slime = mob_in_game(game, "minecraft:slime", 100);
-                let cow = mob_in_game(game, "minecraft:cow", 101);
+                let zombie = mob_in_game(game, lp, "minecraft:zombie", 99);
+                let slime = mob_in_game(game, lp, "minecraft:slime", 100);
+                let cow = mob_in_game(game, lp, "minecraft:cow", 101);
                 // The species set reads in the canonical ids.
-                assert!(has(game, zombie, "melee_attack"));
-                assert!(has(game, zombie, "look_at_player"));
+                assert!(has(game, lp, zombie, "melee_attack"));
+                assert!(has(game, lp, zombie, "look_at_player"));
                 let targets = zombie.target_goals(game).unwrap();
                 assert!(targets.iter().any(|e| e.id == "nearest_target"));
                 assert!(targets.iter().any(|e| e.id == "hurt_by_target"));
@@ -424,12 +478,12 @@ mod tests {
                 // Remove: the species' melee attack goes, and only that one.
                 crate::game::server_side::entity_server::taken_pass_tests::assert_mob_spawn_survives(
                 game,
-                balance,
+                lp, balance,
                 |game| {
                     assert_eq!(zombie.remove_goal(game, "melee_attack"), Some(1));
                 },
             );
-                assert!(!has(game, zombie, "melee_attack"));
+                assert!(!has(game, lp, zombie, "melee_attack"));
                 assert_eq!(zombie.remove_goal(game, "melee_attack"), Some(0));
                 assert_eq!(zombie.remove_target_goal(game, "hurt_by_target"), Some(1));
                 // A stale handle and a mob whose copy is held out.
@@ -443,6 +497,7 @@ mod tests {
                     .entities
                     .mobs
                     .restore(taken, sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst);
+            });
             },
         );
     }

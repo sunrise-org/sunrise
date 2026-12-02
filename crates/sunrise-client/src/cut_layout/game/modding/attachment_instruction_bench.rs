@@ -38,48 +38,63 @@ fn attachment_instruction_count() {
     .into();
     mod_platform::testing::with_mods(mods, || {
         with_game(|game| {
-            let key = key_slot
-                .lock()
-                .unwrap()
-                .clone()
-                .expect("BenchMod registered");
-            game.options.dedicated = Some(Vec::new());
-            prepare_entity_ticking_neighborhood(game, ChunkPos::new(0, 0));
-            game.bind_dimension_attachments(game.lv.dim);
-            let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-            let mut holders = Vec::new();
-            for id in 100..400 {
-                game.lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(id, kind.clone(), Vec3::ZERO, 0.0));
-                holders.push(mod_api::Holder::Entity(id));
-            }
-            for z in (0..40).step_by(2) {
-                for x in 0..20 {
-                    game.lv.world.block_entities.insert(
-                        (x, 201, z),
-                        sunrise_gameplay_common::game::BlockEntity::Chest(vec![None; 5]),
-                    );
-                    holders.push(mod_api::Holder::BlockEntity([x, 201, z]));
-                }
-            }
-            for &holder in &holders {
-                key.set(game, holder, 0)
-                    .unwrap_or_else(|e| panic!("warm holder {holder:?}: {e:?}"));
-            }
-            assert_eq!(
-                game.attachment_indexes[&game.lv.dim]
+            game.with_turn(|game, lp| {
+                let key = key_slot
                     .lock()
                     .unwrap()
-                    .snapshot_named("bench", "tick_state")
-                    .len(),
-                700
-            );
-            attachment_measured_passes(game, &key, &holders, passes);
-            for &holder in &holders {
-                assert_eq!(key.get(game, holder, Clone::clone).unwrap(), passes as u32);
-            }
+                    .clone()
+                    .expect("BenchMod registered");
+                game.options.dedicated = Some(Vec::new());
+                prepare_entity_ticking_neighborhood(game, lp, ChunkPos::new(0, 0));
+                game.bind_dimension_attachments(lp, lp.common.lv.dim);
+                let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
+                let mut holders = Vec::new();
+                for id in 100..400 {
+                    lp.common
+                        .lv
+                        .entities
+                        .mobs
+                        .push(Mob::new(id, kind.clone(), Vec3::ZERO, 0.0));
+                    holders.push(mod_api::Holder::Entity(id));
+                }
+                for z in (0..40).step_by(2) {
+                    for x in 0..20 {
+                        lp.common.lv.world.block_entities.insert(
+                            (x, 201, z),
+                            sunrise_gameplay_common::game::BlockEntity::Chest(vec![None; 5]),
+                        );
+                        holders.push(mod_api::Holder::BlockEntity([x, 201, z]));
+                    }
+                }
+                for &holder in &holders {
+                    key.set(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        holder,
+                        0,
+                    )
+                    .unwrap_or_else(|e| panic!("warm holder {holder:?}: {e:?}"));
+                }
+                assert_eq!(
+                    game.attachment_indexes[&lp.common.lv.dim]
+                        .lock()
+                        .unwrap()
+                        .snapshot_named("bench", "tick_state")
+                        .len(),
+                    700
+                );
+                attachment_measured_passes(game, lp, &key, &holders, passes);
+                for &holder in &holders {
+                    assert_eq!(
+                        key.get(
+                            &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                            holder,
+                            Clone::clone
+                        )
+                        .unwrap(),
+                        passes as u32
+                    );
+                }
+            })
         });
     });
 }
@@ -87,15 +102,26 @@ fn attachment_instruction_count() {
 #[inline(never)]
 fn attachment_measured_passes(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     key: &mod_api::AttachmentKey<u32>,
     holders: &[mod_api::Holder],
     passes: usize,
 ) {
     for _ in 0..passes {
         for &holder in holders {
-            let value = key.get(game, holder, Clone::clone).unwrap();
-            key.set(game, holder, std::hint::black_box(value.wrapping_add(1)))
+            let value = key
+                .get(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    holder,
+                    Clone::clone,
+                )
                 .unwrap();
+            key.set(
+                &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                holder,
+                std::hint::black_box(value.wrapping_add(1)),
+            )
+            .unwrap();
         }
     }
 }

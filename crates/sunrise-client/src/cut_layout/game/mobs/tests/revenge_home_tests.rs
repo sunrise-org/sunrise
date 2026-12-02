@@ -19,21 +19,21 @@ fn game<'a>(
     resources: &'a mut Option<std::sync::Arc<sunrise_gameplay_common::game::Resources>>,
 ) -> sunrise_gameplay::game::game_tests::tests::TestServerGame<'a> {
     let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(resources);
-    let game = fixture.game_mut();
-    game.build_registries();
+    let mut game = fixture.game_mut();
+    game.with_turn(|game, lp| {game.build_registries();
     game.set_allow_commands(true);
     for x in 0..9 {
-        game.lv
+        lp.common.lv
             .world
             .chunks
             .insert((x, 0), Arc::new(Chunk::empty(x, 0)));
-        game.lv
+        lp.common.lv
             .block_ticks
             .add_empty_chunk(ChunkPos::new(x, 0))
             .unwrap();
     }
     for x in 0..9 {
-        game.load_ticking_neighbourhood(x, 0);
+        lp.common.load_ticking_neighbourhood(x, 0);
     }
     for command in [
         "forceload add 0 0 143 15",
@@ -43,7 +43,7 @@ fn game<'a>(
         "gamerule advance_time false",
         "gamerule spawn_mobs false",
     ] {
-        assert!(game.run_command(command), "{command}");
+        assert!(game.run_command(lp, command), "{command}");
     }
     for (i, (_, home)) in CASES.iter().enumerate() {
         let x = 4 + i * 60;
@@ -61,23 +61,31 @@ fn game<'a>(
                 2 * i + 2
             ),
         ] {
-            assert!(game.run_command(&command), "{command}");
+            assert!(game.run_command(lp, &command), "{command}");
         }
     }
-    fixture
+    fixture})
 }
 
-fn id(game: &sunrise_gameplay::game::ServerGame<'_>, n: usize) -> u32 {
-    match game.target_with_uuid([24732, 0, 0, n as i32]) {
+fn id(
+    game: &sunrise_gameplay::game::ServerGame<'_>,
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    n: usize,
+) -> u32 {
+    match game.target_with_uuid(lp, [24732, 0, 0, n as i32]) {
         Some(sunrise_gameplay_common::game::commands_common::Target::Mob(id)) => id,
         other => panic!("{other:?}"),
     }
 }
 
-fn step(game: &mut sunrise_gameplay::game::ServerGame<'_>, ticks: u32) {
-    assert!(game.run_command(&format!("tick step {ticks}")));
+fn step(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    ticks: u32,
+) {
+    assert!(game.run_command(lp, &format!("tick step {ticks}")));
     for _ in 0..ticks {
-        game.tick_server(false).unwrap();
+        game.tick_server(lp, false).unwrap();
     }
 }
 
@@ -86,12 +94,11 @@ fn step(game: &mut sunrise_gameplay::game::ServerGame<'_>, ticks: u32) {
 fn a_zombie_takes_revenge_only_on_a_cow_inside_its_home() {
     let mut resources = None;
     let mut fixture = game(&mut resources);
-    let game = fixture.game_mut();
-    step(game, 2);
+    let mut game = fixture.game_mut();
+    game.with_turn(|game, lp| {step(game, lp, 2);
     for (i, (name, _)) in CASES.iter().enumerate() {
-        let (zombie, cow) = (id(&*game, 2 * i + 1), id(&*game, 2 * i + 2));
-        let z = game
-            .lv
+        let (zombie, cow) = (id(&*game, lp, 2 * i + 1), id(&*game, lp, 2 * i + 2));
+        let z = lp.common.lv
             .entities
             .mobs
             .iter()
@@ -107,13 +114,12 @@ fn a_zombie_takes_revenge_only_on_a_cow_inside_its_home() {
             _ => Some(([x, 200, 4], 12)),
         };
         assert_eq!(z.ai.home, home, "{name}: its home");
-        assert!(game.run_command(&format!(
+        assert!(game.run_command(lp, &format!(
             "damage @e[nbt={{UUID:[I;24732,0,0,{}]}},limit=1] 1 generic by @e[nbt={{UUID:[I;24732,0,0,{}]}},limit=1]",
             2 * i + 1,
             2 * i + 2
         )));
-        let z = game
-            .lv
+        let z = lp.common.lv
             .entities
             .mobs
             .iter()
@@ -126,12 +132,11 @@ fn a_zombie_takes_revenge_only_on_a_cow_inside_its_home() {
         );
         assert_eq!(z.health, 19.0, "{name}: the hit landed");
     }
-    step(game, 20);
+    step(game, lp, 20);
     let mut outcome = Vec::new();
     for (i, (name, _)) in CASES.iter().enumerate() {
-        let (zombie, cow) = (id(&*game, 2 * i + 1), id(&*game, 2 * i + 2));
-        let z = game
-            .lv
+        let (zombie, cow) = (id(&*game, lp, 2 * i + 1), id(&*game, lp, 2 * i + 2));
+        let z = lp.common.lv
             .entities
             .mobs
             .iter()
@@ -144,7 +149,7 @@ fn a_zombie_takes_revenge_only_on_a_cow_inside_its_home() {
     assert_eq!(
         outcome,
         [("no home", true), ("radius 3", false), ("radius 12", true)]
-    );
+    );});
 }
 
 use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;

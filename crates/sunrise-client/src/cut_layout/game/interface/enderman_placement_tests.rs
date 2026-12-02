@@ -13,6 +13,7 @@ use {
 /// they read its blocks. Keep that ownership boundary in the registered-goal test.
 fn tick_registered_goals(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     mob: &mut Mob,
 ) -> Vec<MobEvent> {
     let mut goals = std::mem::take(&mut mob.ai.goals);
@@ -22,11 +23,15 @@ fn tick_registered_goals(
         game.items(),
     )];
     let mut events = Vec::new();
-    let mut lent = sunrise_sim::health::LentLevel::take(&mut game.lv.world);
+    let mut lent = sunrise_sim::health::LentLevel::take(&mut lp.common.lv.world);
     {
-        let world = game.mob_world_base(&snapshot);
+        let world = sunrise_gameplay::game::server_side::ServerAtRef {
+            g: &*game,
+            lp: &*lp,
+        }
+        .mob_world_base(&snapshot);
         let mut level = sunrise_sim::health::DamageLevel::lent(
-            &game.lv.world,
+            &lp.common.lv.world,
             game.pack.assets.registry,
             &mut lent,
             Some(game.items()),
@@ -42,7 +47,7 @@ fn tick_registered_goals(
             },
         );
     }
-    lent.give_back(&mut game.lv.world);
+    lent.give_back(&mut lp.common.lv.world);
     mob.ai.goals = goals;
     events
 }
@@ -78,123 +83,132 @@ fn leave_block_goal_uses_real_neighbor_shapes_and_keeps_air_placement() {
         crate::game::profile_resolver,
     )
     .unwrap();
-    game.lv
-        .world
-        .chunks
-        .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-    game.lv
-        .block_ticks
-        .add_empty_chunk(ChunkPos::new(0, 0))
-        .unwrap();
-    let registry = game.pack.assets.registry;
-    let air = registry.default_state("minecraft:air").unwrap();
-    let stone = registry.default_state("minecraft:stone").unwrap();
-    let kind = game
-        .res
-        .mob_types()
-        .get("minecraft:enderman")
-        .unwrap()
-        .clone();
-    for (name, expected_name) in [("poppy", "air"), ("note_block", "note_block")] {
-        for x in 0..8 {
-            for z in 0..8 {
-                for y in 3..7 {
-                    game.lv
-                        .world
-                        .set(x, y, z, if y == 3 { stone } else { air })
-                        .unwrap();
-                }
-            }
-        }
-        game.lv.entities.mobs.clear();
-        let carried = registry
-            .default_state(&format!("minecraft:{name}"))
+    game.with_turn(|game, lp| {
+        lp.common
+            .lv
+            .world
+            .chunks
+            .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+        lp.common
+            .lv
+            .block_ticks
+            .add_empty_chunk(ChunkPos::new(0, 0))
             .unwrap();
-        let mut mob = Mob::new(325, kind.clone(), Vec3::new(3.5, 4.0, 3.5), 0.0);
-        mob.random.set_seed(325);
-        mob.extra.carried = Some(carried);
-        game.lv.entities.mobs.push(mob);
-        for _ in 0..48_000 {
-            let mut mob = game.lv.entities.mobs.pop().unwrap();
-            let events = tick_registered_goals(&mut game, &mut mob);
-            game.lv.entities.mobs.push(mob);
-            game.handle_mob_events(events).unwrap();
-            if game.lv.entities.mobs[0].extra.carried.is_none() {
-                break;
-            }
-        }
-        assert_eq!(
-            game.lv.entities.mobs[0].extra.carried, None,
-            "eligible {name} must empty its hand"
-        );
-        let mut states = Vec::new();
-        for x in 0..8 {
-            for z in 0..8 {
-                for y in 4..7 {
-                    let state = game.lv.world.block(x, y, z);
-                    if state != air {
-                        states.push(registry.state(state).unwrap());
+        let registry = game.pack.assets.registry;
+        let air = registry.default_state("minecraft:air").unwrap();
+        let stone = registry.default_state("minecraft:stone").unwrap();
+        let kind = game
+            .res
+            .mob_types()
+            .get("minecraft:enderman")
+            .unwrap()
+            .clone();
+        for (name, expected_name) in [("poppy", "air"), ("note_block", "note_block")] {
+            for x in 0..8 {
+                for z in 0..8 {
+                    for y in 3..7 {
+                        lp.common
+                            .lv
+                            .world
+                            .set(x, y, z, if y == 3 { stone } else { air })
+                            .unwrap();
                     }
                 }
             }
-        }
-        if expected_name == "air" {
-            assert!(
-                states.is_empty(),
-                "poppy normalizes to AIR before placement, not a dropped unsupported flower"
-            );
-        } else {
-            assert_eq!(states.len(), 1);
-            assert_eq!(states[0].name, "minecraft:note_block");
+            lp.common.lv.entities.mobs.clear();
+            let carried = registry
+                .default_state(&format!("minecraft:{name}"))
+                .unwrap();
+            let mut mob = Mob::new(325, kind.clone(), Vec3::new(3.5, 4.0, 3.5), 0.0);
+            mob.random.set_seed(325);
+            mob.extra.carried = Some(carried);
+            lp.common.lv.entities.mobs.push(mob);
+            for _ in 0..48_000 {
+                let mut mob = lp.common.lv.entities.mobs.pop().unwrap();
+                let events = tick_registered_goals(game, lp, &mut mob);
+                lp.common.lv.entities.mobs.push(mob);
+                game.handle_mob_events(lp, events).unwrap();
+                if lp.common.lv.entities.mobs[0].extra.carried.is_none() {
+                    break;
+                }
+            }
             assert_eq!(
-                states[0].properties.get("instrument").map(String::as_str),
-                Some("basedrum")
+                lp.common.lv.entities.mobs[0].extra.carried, None,
+                "eligible {name} must empty its hand"
             );
+            let mut states = Vec::new();
+            for x in 0..8 {
+                for z in 0..8 {
+                    for y in 4..7 {
+                        let state = lp.common.lv.world.block(x, y, z);
+                        if state != air {
+                            states.push(registry.state(state).unwrap());
+                        }
+                    }
+                }
+            }
+            if expected_name == "air" {
+                assert!(
+                    states.is_empty(),
+                    "poppy normalizes to AIR before placement, not a dropped unsupported flower"
+                );
+            } else {
+                assert_eq!(states.len(), 1);
+                assert_eq!(states[0].name, "minecraft:note_block");
+                assert_eq!(
+                    states[0].properties.get("instrument").map(String::as_str),
+                    Some("basedrum")
+                );
+            }
         }
-    }
-    // A waterlogged candidate schedules the real level's fluid tick even
-    // when a preceding world write makes the placement ineligible.
-    let fence = registry.default_state("minecraft:oak_fence").unwrap();
-    let mut descriptor = registry.state(fence).unwrap().clone();
-    descriptor
-        .properties
-        .insert("waterlogged".into(), "true".into());
-    let fence = registry.resolve(&descriptor).unwrap();
-    let mut mob = Mob::new(326, kind, Vec3::new(3.5, 4.0, 3.5), 0.0);
-    mob.random.set_seed(325);
-    mob.extra.carried = Some(fence);
-    game.lv.entities.mobs.clear();
-    game.lv.entities.mobs.push(mob);
-    let mut attempt = None;
-    for _ in 0..48_000 {
-        let mut mob = game.lv.entities.mobs.pop().unwrap();
-        let events = tick_registered_goals(&mut game, &mut mob);
-        game.lv.entities.mobs.push(mob);
-        if let Some(event) = events
-            .into_iter()
-            .find(|e| matches!(e, MobEvent::EndermanPlaceBlock { .. }))
-        {
-            attempt = Some(event);
-            break;
+        // A waterlogged candidate schedules the real level's fluid tick even
+        // when a preceding world write makes the placement ineligible.
+        let fence = registry.default_state("minecraft:oak_fence").unwrap();
+        let mut descriptor = registry.state(fence).unwrap().clone();
+        descriptor
+            .properties
+            .insert("waterlogged".into(), "true".into());
+        let fence = registry.resolve(&descriptor).unwrap();
+        let mut mob = Mob::new(326, kind, Vec3::new(3.5, 4.0, 3.5), 0.0);
+        mob.random.set_seed(325);
+        mob.extra.carried = Some(fence);
+        lp.common.lv.entities.mobs.clear();
+        lp.common.lv.entities.mobs.push(mob);
+        let mut attempt = None;
+        for _ in 0..48_000 {
+            let mut mob = lp.common.lv.entities.mobs.pop().unwrap();
+            let events = tick_registered_goals(game, lp, &mut mob);
+            lp.common.lv.entities.mobs.push(mob);
+            if let Some(event) = events
+                .into_iter()
+                .find(|e| matches!(e, MobEvent::EndermanPlaceBlock { .. }))
+            {
+                attempt = Some(event);
+                break;
+            }
         }
-    }
-    let attempt = attempt.expect("the registered leave goal emits an attempt");
-    let MobEvent::EndermanPlaceBlock { pos, mob, .. } = &attempt else {
-        unreachable!()
-    };
-    assert_eq!(*mob, 326);
-    game.lv.world.set(pos[0], pos[1], pos[2], stone).unwrap();
-    let before = game.lv.block_ticks.fluids.count();
-    // A stale carried-state identity cannot mutate the world or clear a new hand.
-    game.lv.entities.mobs[0].extra.carried = Some(stone);
-    game.handle_mob_events(vec![attempt.clone()]).unwrap();
-    assert_eq!(game.lv.block_ticks.fluids.count(), before);
-    assert_eq!(game.lv.entities.mobs[0].extra.carried, Some(stone));
-    game.lv.entities.mobs[0].extra.carried = Some(fence);
-    game.handle_mob_events(vec![attempt.clone()]).unwrap();
-    assert!(game.lv.block_ticks.fluids.count() > before);
-    assert_eq!(game.lv.world.block(pos[0], pos[1], pos[2]), stone);
-    assert_eq!(game.lv.entities.mobs[0].extra.carried, Some(fence));
+        let attempt = attempt.expect("the registered leave goal emits an attempt");
+        let MobEvent::EndermanPlaceBlock { pos, mob, .. } = &attempt else {
+            unreachable!()
+        };
+        assert_eq!(*mob, 326);
+        lp.common
+            .lv
+            .world
+            .set(pos[0], pos[1], pos[2], stone)
+            .unwrap();
+        let before = lp.common.lv.block_ticks.fluids.count();
+        // A stale carried-state identity cannot mutate the world or clear a new hand.
+        lp.common.lv.entities.mobs[0].extra.carried = Some(stone);
+        game.handle_mob_events(lp, vec![attempt.clone()]).unwrap();
+        assert_eq!(lp.common.lv.block_ticks.fluids.count(), before);
+        assert_eq!(lp.common.lv.entities.mobs[0].extra.carried, Some(stone));
+        lp.common.lv.entities.mobs[0].extra.carried = Some(fence);
+        game.handle_mob_events(lp, vec![attempt.clone()]).unwrap();
+        assert!(lp.common.lv.block_ticks.fluids.count() > before);
+        assert_eq!(lp.common.lv.world.block(pos[0], pos[1], pos[2]), stone);
+        assert_eq!(lp.common.lv.entities.mobs[0].extra.carried, Some(fence));
+    });
 }
 
 /// Normalization must not bypass the existing entity_place cancel contract:
@@ -238,56 +252,63 @@ fn canceled_normalized_placements_keep_the_original_carried_block() {
     )];
     with_mods(mods.into(), || {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-            game.lv
-                .world
-                .chunks
-                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            game.lv
-                .block_ticks
-                .add_empty_chunk(ChunkPos::new(0, 0))
-                .unwrap();
-            let registry = game.pack.assets.registry;
-            let air = registry.default_state("minecraft:air").unwrap();
-            let stone = registry.default_state("minecraft:stone").unwrap();
-            game.lv.world.set(3, 3, 3, stone).unwrap();
-            let kind = game
-                .res
-                .mob_types()
-                .get("minecraft:enderman")
-                .unwrap()
-                .clone();
-            for (i, name) in ["minecraft:poppy", "minecraft:note_block"]
-                .into_iter()
-                .enumerate()
-            {
-                let carried = registry.default_state(name).unwrap();
-                let mut mob = Mob::new(325, kind.clone(), Vec3::new(3.5, 4.0, 3.5), 0.0);
-                mob.extra.carried = Some(carried);
-                game.lv.entities.mobs.clear();
-                game.lv.entities.mobs.push(mob);
-                game.handle_mob_events(vec![MobEvent::EndermanPlaceBlock {
-                    mob: 325,
-                    pos: [3, 4, 3],
-                    carried,
-                    occupants: Vec::new(),
-                }])
-                .unwrap();
-                assert_eq!(game.lv.world.block(3, 4, 3), air);
-                assert_eq!(game.lv.entities.mobs[0].extra.carried, Some(carried));
-                assert_eq!(heard.lock().unwrap().len(), i + 1, "one veto per attempt");
-                let state = normalized.lock().unwrap()[i];
-                if name == "minecraft:poppy" {
-                    assert_eq!(state, air, "the veto sees the AIR-normalized flower");
-                } else {
-                    let state = registry.state(state).unwrap();
-                    assert_eq!(state.name, "minecraft:note_block");
-                    assert_eq!(
-                        state.properties.get("instrument").map(String::as_str),
-                        Some("basedrum"),
-                        "the veto sees the normalized note block"
-                    );
+            game.with_turn(|game, lp| {
+                lp.common
+                    .lv
+                    .world
+                    .chunks
+                    .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+                lp.common
+                    .lv
+                    .block_ticks
+                    .add_empty_chunk(ChunkPos::new(0, 0))
+                    .unwrap();
+                let registry = game.pack.assets.registry;
+                let air = registry.default_state("minecraft:air").unwrap();
+                let stone = registry.default_state("minecraft:stone").unwrap();
+                lp.common.lv.world.set(3, 3, 3, stone).unwrap();
+                let kind = game
+                    .res
+                    .mob_types()
+                    .get("minecraft:enderman")
+                    .unwrap()
+                    .clone();
+                for (i, name) in ["minecraft:poppy", "minecraft:note_block"]
+                    .into_iter()
+                    .enumerate()
+                {
+                    let carried = registry.default_state(name).unwrap();
+                    let mut mob = Mob::new(325, kind.clone(), Vec3::new(3.5, 4.0, 3.5), 0.0);
+                    mob.extra.carried = Some(carried);
+                    lp.common.lv.entities.mobs.clear();
+                    lp.common.lv.entities.mobs.push(mob);
+                    game.handle_mob_events(
+                        lp,
+                        vec![MobEvent::EndermanPlaceBlock {
+                            mob: 325,
+                            pos: [3, 4, 3],
+                            carried,
+                            occupants: Vec::new(),
+                        }],
+                    )
+                    .unwrap();
+                    assert_eq!(lp.common.lv.world.block(3, 4, 3), air);
+                    assert_eq!(lp.common.lv.entities.mobs[0].extra.carried, Some(carried));
+                    assert_eq!(heard.lock().unwrap().len(), i + 1, "one veto per attempt");
+                    let state = normalized.lock().unwrap()[i];
+                    if name == "minecraft:poppy" {
+                        assert_eq!(state, air, "the veto sees the AIR-normalized flower");
+                    } else {
+                        let state = registry.state(state).unwrap();
+                        assert_eq!(state.name, "minecraft:note_block");
+                        assert_eq!(
+                            state.properties.get("instrument").map(String::as_str),
+                            Some("basedrum"),
+                            "the veto sees the normalized note block"
+                        );
+                    }
                 }
-            }
+            })
         });
     });
     assert_eq!(*heard.lock().unwrap(), [BlockPos::new(3, 4, 3); 2]);
@@ -322,51 +343,56 @@ fn a_placement_listener_discarding_the_enderman_refuses_the_attempt() {
     )];
     with_mods(mods.into(), || {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-            game.lv
-                .world
-                .chunks
-                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            game.lv
-                .block_ticks
-                .add_empty_chunk(ChunkPos::new(0, 0))
-                .unwrap();
-            let registry = game.pack.assets.registry;
-            let air = registry.default_state("minecraft:air").unwrap();
-            let stone = registry.default_state("minecraft:stone").unwrap();
-            game.lv.world.set(3, 3, 3, stone).unwrap();
-            let kind = game
-                .res
-                .mob_types()
-                .get("minecraft:enderman")
-                .unwrap()
-                .clone();
-            let mut mob = Mob::new(325, kind, Vec3::new(3.5, 4.0, 3.5), 0.0);
-            mob.extra.carried = Some(stone);
-            game.lv.entities.mobs.push(mob);
-            let attempt = MobEvent::EndermanPlaceBlock {
-                mob: 325,
-                pos: [3, 4, 3],
-                carried: stone,
-                occupants: Vec::new(),
-            };
-            game.handle_mob_events(vec![attempt.clone()]).unwrap();
-            assert_eq!(heard.load(Ordering::SeqCst), 1);
-            let mob = game
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == 325)
-                .unwrap();
-            // Discard does not set health to zero: alive() alone is not enough.
-            assert!(mob.alive());
-            assert!(mob.removed);
-            assert_eq!(mob.extra.carried, Some(stone));
-            assert_eq!(game.lv.world.block(3, 4, 3), air);
-            // An already removed enderman cannot start another placement either.
-            game.handle_mob_events(vec![attempt]).unwrap();
-            assert_eq!(heard.load(Ordering::SeqCst), 1);
-            assert_eq!(game.lv.world.block(3, 4, 3), air);
+            game.with_turn(|game, lp| {
+                lp.common
+                    .lv
+                    .world
+                    .chunks
+                    .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+                lp.common
+                    .lv
+                    .block_ticks
+                    .add_empty_chunk(ChunkPos::new(0, 0))
+                    .unwrap();
+                let registry = game.pack.assets.registry;
+                let air = registry.default_state("minecraft:air").unwrap();
+                let stone = registry.default_state("minecraft:stone").unwrap();
+                lp.common.lv.world.set(3, 3, 3, stone).unwrap();
+                let kind = game
+                    .res
+                    .mob_types()
+                    .get("minecraft:enderman")
+                    .unwrap()
+                    .clone();
+                let mut mob = Mob::new(325, kind, Vec3::new(3.5, 4.0, 3.5), 0.0);
+                mob.extra.carried = Some(stone);
+                lp.common.lv.entities.mobs.push(mob);
+                let attempt = MobEvent::EndermanPlaceBlock {
+                    mob: 325,
+                    pos: [3, 4, 3],
+                    carried: stone,
+                    occupants: Vec::new(),
+                };
+                game.handle_mob_events(lp, vec![attempt.clone()]).unwrap();
+                assert_eq!(heard.load(Ordering::SeqCst), 1);
+                let mob = lp
+                    .common
+                    .lv
+                    .entities
+                    .mobs
+                    .iter()
+                    .find(|m| m.core.id == 325)
+                    .unwrap();
+                // Discard does not set health to zero: alive() alone is not enough.
+                assert!(mob.alive());
+                assert!(mob.removed);
+                assert_eq!(mob.extra.carried, Some(stone));
+                assert_eq!(lp.common.lv.world.block(3, 4, 3), air);
+                // An already removed enderman cannot start another placement either.
+                game.handle_mob_events(lp, vec![attempt]).unwrap();
+                assert_eq!(heard.load(Ordering::SeqCst), 1);
+                assert_eq!(lp.common.lv.world.block(3, 4, 3), air);
+            });
         });
     });
 }
@@ -399,47 +425,54 @@ fn an_air_normalized_placement_empties_the_hand_without_a_block_change_notice() 
     )];
     with_mods(mods.into(), || {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-            game.lv
-                .world
-                .chunks
-                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            game.lv
-                .block_ticks
-                .add_empty_chunk(ChunkPos::new(0, 0))
-                .unwrap();
-            let registry = game.pack.assets.registry;
-            let air = registry.default_state("minecraft:air").unwrap();
-            let stone = registry.default_state("minecraft:stone").unwrap();
-            game.lv.world.set(3, 3, 3, stone).unwrap();
-            let kind = game
-                .res
-                .mob_types()
-                .get("minecraft:enderman")
-                .unwrap()
-                .clone();
-            for name in ["minecraft:poppy", "minecraft:note_block"] {
-                let carried = registry.default_state(name).unwrap();
-                let mut mob = Mob::new(325, kind.clone(), Vec3::new(3.5, 4.0, 3.5), 0.0);
-                mob.extra.carried = Some(carried);
-                game.lv.entities.mobs.clear();
-                game.lv.entities.mobs.push(mob);
-                game.handle_mob_events(vec![MobEvent::EndermanPlaceBlock {
-                    mob: 325,
-                    pos: [3, 4, 3],
-                    carried,
-                    occupants: Vec::new(),
-                }])
-                .unwrap();
-                assert_eq!(game.lv.entities.mobs[0].extra.carried, None);
-                let state = game.lv.world.block(3, 4, 3);
-                if name == "minecraft:poppy" {
-                    assert_eq!(state, air);
-                    assert_eq!(heard.load(Ordering::SeqCst), 0);
-                } else {
-                    assert_eq!(registry.state(state).unwrap().name, "minecraft:note_block");
-                    assert_eq!(heard.load(Ordering::SeqCst), 1);
+            game.with_turn(|game, lp| {
+                lp.common
+                    .lv
+                    .world
+                    .chunks
+                    .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+                lp.common
+                    .lv
+                    .block_ticks
+                    .add_empty_chunk(ChunkPos::new(0, 0))
+                    .unwrap();
+                let registry = game.pack.assets.registry;
+                let air = registry.default_state("minecraft:air").unwrap();
+                let stone = registry.default_state("minecraft:stone").unwrap();
+                lp.common.lv.world.set(3, 3, 3, stone).unwrap();
+                let kind = game
+                    .res
+                    .mob_types()
+                    .get("minecraft:enderman")
+                    .unwrap()
+                    .clone();
+                for name in ["minecraft:poppy", "minecraft:note_block"] {
+                    let carried = registry.default_state(name).unwrap();
+                    let mut mob = Mob::new(325, kind.clone(), Vec3::new(3.5, 4.0, 3.5), 0.0);
+                    mob.extra.carried = Some(carried);
+                    lp.common.lv.entities.mobs.clear();
+                    lp.common.lv.entities.mobs.push(mob);
+                    game.handle_mob_events(
+                        lp,
+                        vec![MobEvent::EndermanPlaceBlock {
+                            mob: 325,
+                            pos: [3, 4, 3],
+                            carried,
+                            occupants: Vec::new(),
+                        }],
+                    )
+                    .unwrap();
+                    assert_eq!(lp.common.lv.entities.mobs[0].extra.carried, None);
+                    let state = lp.common.lv.world.block(3, 4, 3);
+                    if name == "minecraft:poppy" {
+                        assert_eq!(state, air);
+                        assert_eq!(heard.load(Ordering::SeqCst), 0);
+                    } else {
+                        assert_eq!(registry.state(state).unwrap().name, "minecraft:note_block");
+                        assert_eq!(heard.load(Ordering::SeqCst), 1);
+                    }
                 }
-            }
+            })
         });
     });
 }

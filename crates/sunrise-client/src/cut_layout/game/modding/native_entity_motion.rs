@@ -22,37 +22,41 @@ pub(crate) mod tests {
                 .fall_distance
         }
         super::super::native_entity_refs::tests::with_resident_game(|game| {
-            sunrise_gameplay::game::server_side::bossbars::audience_tests::add_real_and_fake(game);
-            game.options.dedicated = Some(Vec::new());
-            let kind = game
-                .res
-                .mob_types()
-                .get("minecraft:zombie")
-                .unwrap()
-                .clone();
-            let mut zombie = Mob::new(40, kind, Vec3::ZERO, 0.0);
-            zombie.fall_distance = 12.0;
-            game.lv.entities.mobs.push(zombie);
-            let mut cart = Minecart::new(41, CartKind::Rideable, Vec3::ZERO);
-            cart.fall_distance = 7.0;
-            game.lv.entities.carts.push(cart);
-            let (zombie, cart) = (game.entity(40).unwrap(), game.entity(41).unwrap());
-            assert_eq!(game.entity_reset_fall_distance(zombie), Ok(()));
-            assert_eq!(game.entity_reset_fall_distance(cart), Ok(()));
-            assert_eq!(game.lv.entities.mobs[0].fall_distance, 0.0);
-            assert_eq!(game.lv.entities.carts[0].fall_distance, 0.0);
-            // A player: the fake guest's own motion.
-            let level = game.level(game.lv.dim.id()).unwrap();
-            let fake = game.fake_player(level, 2, "fake").unwrap().entity();
-            *fake_fall(game) = 9.0;
-            assert_eq!(game.entity_reset_fall_distance(fake), Ok(()));
-            assert_eq!(*fake_fall(game), 0.0);
-            // An entity that is gone: stale.
-            game.lv.entities.mobs.clear();
-            assert_eq!(
-                game.entity_reset_fall_distance(zombie),
-                Err(mod_api::MoveWriteError::Stale)
-            );
+            game.with_turn(|game, lp| {
+                sunrise_gameplay::game::server_side::bossbars::audience_tests::add_real_and_fake(
+                    game, lp,
+                );
+                game.options.dedicated = Some(Vec::new());
+                let kind = game
+                    .res
+                    .mob_types()
+                    .get("minecraft:zombie")
+                    .unwrap()
+                    .clone();
+                let mut zombie = Mob::new(40, kind, Vec3::ZERO, 0.0);
+                zombie.fall_distance = 12.0;
+                lp.common.lv.entities.mobs.push(zombie);
+                let mut cart = Minecart::new(41, CartKind::Rideable, Vec3::ZERO);
+                cart.fall_distance = 7.0;
+                lp.common.lv.entities.carts.push(cart);
+                let (zombie, cart) = (game.entity(lp, 40).unwrap(), game.entity(lp, 41).unwrap());
+                assert_eq!(game.entity_reset_fall_distance(lp, zombie), Ok(()));
+                assert_eq!(game.entity_reset_fall_distance(lp, cart), Ok(()));
+                assert_eq!(lp.common.lv.entities.mobs[0].fall_distance, 0.0);
+                assert_eq!(lp.common.lv.entities.carts[0].fall_distance, 0.0);
+                // A player: the fake guest's own motion.
+                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let fake = game.fake_player(lp, level, 2, "fake").unwrap().entity();
+                *fake_fall(game) = 9.0;
+                assert_eq!(game.entity_reset_fall_distance(lp, fake), Ok(()));
+                assert_eq!(*fake_fall(game), 0.0);
+                // An entity that is gone: stale.
+                lp.common.lv.entities.mobs.clear();
+                assert_eq!(
+                    game.entity_reset_fall_distance(lp, zombie),
+                    Err(mod_api::MoveWriteError::Stale)
+                );
+            });
         });
     }
     #[test]
@@ -61,21 +65,23 @@ pub(crate) mod tests {
         use sunrise_gameplay_common::game::commands_common::Target;
         use sunrise_sim::mobs::{Mob, equine::Rider};
         super::super::native_entity_refs::tests::with_game(|game| {
-            for (id, name) in [(30, "minecraft:horse"), (31, "minecraft:pig")] {
-                let kind = game.res.mob_types().get(name).unwrap().clone();
-                let mut m = Mob::new(id, kind, Vec3::ZERO, 0.0);
-                m.rider = Some(Rider::default());
-                game.lv.entities.mobs.push(m);
-            }
-            // A horse being broken in, unsaddled: its own speed (AbstractHorse.java:962).
-            assert!(!game.native_steered(Target::Mob(30)));
-            game.lv.entities.mobs[0].extra.set_saddled(true);
-            assert!(game.native_steered(Target::Mob(30)));
-            // A saddled pig whose rider holds no stick (Pig.java:97-100).
-            game.lv.entities.mobs[1].extra.set_saddled(true);
-            assert!(!game.native_steered(Target::Mob(31)));
-            game.lv.entities.mobs[1].rider.as_mut().unwrap().steer = true;
-            assert!(game.native_steered(Target::Mob(31)));
+            game.with_turn(|game, lp| {
+                for (id, name) in [(30, "minecraft:horse"), (31, "minecraft:pig")] {
+                    let kind = game.res.mob_types().get(name).unwrap().clone();
+                    let mut m = Mob::new(id, kind, Vec3::ZERO, 0.0);
+                    m.rider = Some(Rider::default());
+                    lp.common.lv.entities.mobs.push(m);
+                }
+                // A horse being broken in, unsaddled: its own speed (AbstractHorse.java:962).
+                assert!(!game.native_steered(lp, Target::Mob(30)));
+                lp.common.lv.entities.mobs[0].extra.set_saddled(true);
+                assert!(game.native_steered(lp, Target::Mob(30)));
+                // A saddled pig whose rider holds no stick (Pig.java:97-100).
+                lp.common.lv.entities.mobs[1].extra.set_saddled(true);
+                assert!(!game.native_steered(lp, Target::Mob(31)));
+                lp.common.lv.entities.mobs[1].rider.as_mut().unwrap().steer = true;
+                assert!(game.native_steered(lp, Target::Mob(31)));
+            });
         });
     }
 }

@@ -43,6 +43,7 @@ enum Passenger {
 
 fn scene(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     kind: &str,
     passenger: Passenger,
     saddled: bool,
@@ -58,10 +59,10 @@ fn scene(
         rider.extra.mount = Some(VEHICLE);
         rider
     });
-    game.lv.entities.mobs.clear();
-    game.lv.entities.mobs.push(vehicle);
+    lp.common.lv.entities.mobs.clear();
+    lp.common.lv.entities.mobs.push(vehicle);
     if let Some(rider) = mob_rider {
-        game.lv.entities.mobs.push(rider);
+        lp.common.lv.entities.mobs.push(rider);
     }
 
     let (sender, _packets) = mpsc::channel();
@@ -83,7 +84,7 @@ fn scene(
             position,
             2,
         );
-        guest.dimension = game.lv.dim.id().to_owned();
+        guest.dimension = lp.common.lv.dim.id().to_owned();
         guest.placed = true;
         guest.loaded = true;
         guest.load_timeout = 0;
@@ -123,18 +124,18 @@ fn scene(
     if let Some(rider) = guest_rider {
         guests.push(rider);
     }
-    game.reset_entity_residency();
+    game.reset_entity_residency(lp);
     assert_eq!(
-        game.has_seated_passengers(VEHICLE),
+        game.has_seated_passengers(lp, VEHICLE),
         passenger != Passenger::Empty,
         "fixture seat"
     );
     game.server.level_pass = Default::default();
-    game.tick_lan_packets();
+    game.tick_lan_packets(lp);
 
     let guest = game.server.lan.as_ref().unwrap().hub.guest(CONN).unwrap();
     let mut seats = game
-        .seated_passengers(VEHICLE)
+        .seated_passengers(lp, VEHICLE)
         .into_iter()
         .map(|(_, id, player)| match (id, player) {
             (MOB_RIDER, false) => "mob",
@@ -146,7 +147,7 @@ fn scene(
     seats.sort_unstable();
     json!({"seats": seats, "riding": guest.vehicle == Some(VEHICLE),
            "held": guest.inventory[guest.selected].as_ref().map_or(0, |stack| stack.count),
-           "saddled": game.mob_object(VEHICLE).unwrap().saddle_item().is_some()})
+           "saddled": game.mob_object(&lp.common, VEHICLE).unwrap().saddle_item().is_some()})
 }
 
 #[test]
@@ -163,101 +164,103 @@ pub(crate) fn run_interact_with_a_pig_or_strider() {
         tests::fixture_root(),
         ExecutionRole::DedicatedServer,
         |game| {
-            game.options.dedicated = Some(Vec::new());
-            game.build_registries();
-            game.lan_host(
-                LanSettings {
-                    port: 0,
-                    guest_commands: false,
-                    force_game_mode: false,
-                },
-                NetConfig {
-                    listen: false,
-                    announce: false,
-                    ..NetConfig::lan(0, String::new(), 16)
-                },
-                HubConfig {
-                    default_game_mode: 0,
-                    guest_commands: false,
-                    force_game_mode: false,
-                    hardcore: false,
-                    view_distance: 2,
-                    simulation_distance: 2,
-                    dimension: Dim::Overworld.id().to_owned(),
-                    allow_flight: true,
-                    seed: 0,
-                    max_players: 16,
-                    integrated: false,
-                    levels: game.server.level_shapes.clone(),
-                    level_seeds: game.server.levels.0.runtime.seeds(),
-                },
-            )
-            .unwrap();
-            game.server
-                .lv
-                .streaming
-                .insert_remote(&mut game.common.lv.world, Chunk::empty(0, 0));
-            game.server.next_entity = OTHER_PLAYER + 1;
-            let report = std::env::var_os("SUNRISE_STEERABLE_BOARDING_REPORT");
-            let mut rows = serde_json::Map::new();
-            for (kind, food) in [
-                ("pig", "minecraft:carrot"),
-                ("strider", "minecraft:warped_fungus"),
-            ] {
-                use Passenger::{Empty, Guest, Mob};
-                for (name, passenger, saddled, held, secondary, seats) in [
-                    ("empty", Empty, true, None, false, vec!["player"]),
-                    ("occupied", Mob, true, None, false, vec!["mob"]),
-                    ("secondary", Empty, true, None, true, vec![]),
-                    ("occupied_feed", Mob, true, Some(food), false, vec!["mob"]),
-                    (
-                        "occupied_saddle",
-                        Mob,
-                        false,
-                        Some("minecraft:saddle"),
-                        false,
-                        vec!["mob"],
-                    ),
-                    (
-                        "player_occupied",
-                        Guest,
-                        true,
-                        None,
-                        false,
-                        vec!["other_player"],
-                    ),
-                    (
-                        "player_occupied_saddle",
-                        Guest,
-                        false,
-                        Some("minecraft:saddle"),
-                        false,
-                        vec!["other_player"],
-                    ),
+            game.with_turn(|game, lp| {
+                game.options.dedicated = Some(Vec::new());
+                game.build_registries();
+                game.lan_host(
+                    lp,
+                    LanSettings {
+                        port: 0,
+                        guest_commands: false,
+                        force_game_mode: false,
+                    },
+                    NetConfig {
+                        listen: false,
+                        announce: false,
+                        ..NetConfig::lan(0, String::new(), 16)
+                    },
+                    HubConfig {
+                        default_game_mode: 0,
+                        guest_commands: false,
+                        force_game_mode: false,
+                        hardcore: false,
+                        view_distance: 2,
+                        simulation_distance: 2,
+                        dimension: Dim::Overworld.id().to_owned(),
+                        allow_flight: true,
+                        seed: 0,
+                        max_players: 16,
+                        integrated: false,
+                        levels: game.server.level_shapes.clone(),
+                        level_seeds: game.server.levels.0.runtime.seeds(),
+                    },
+                )
+                .unwrap();
+                lp.lv
+                    .streaming
+                    .insert_remote(&mut lp.common.lv.world, Chunk::empty(0, 0));
+                game.server.next_entity = OTHER_PLAYER + 1;
+                let report = std::env::var_os("SUNRISE_STEERABLE_BOARDING_REPORT");
+                let mut rows = serde_json::Map::new();
+                for (kind, food) in [
+                    ("pig", "minecraft:carrot"),
+                    ("strider", "minecraft:warped_fungus"),
                 ] {
-                    let label = format!("{kind}/{name}");
-                    let observed = scene(
-                        game,
-                        &format!("minecraft:{kind}"),
-                        passenger,
-                        saddled,
-                        held,
-                        secondary,
-                    );
-                    if report.is_none() {
-                        assert_eq!(
-                            observed,
-                            json!({"seats": seats, "riding": name == "empty",
-                                                "held": 0, "saddled": true}),
-                            "{label}"
+                    use Passenger::{Empty, Guest, Mob};
+                    for (name, passenger, saddled, held, secondary, seats) in [
+                        ("empty", Empty, true, None, false, vec!["player"]),
+                        ("occupied", Mob, true, None, false, vec!["mob"]),
+                        ("secondary", Empty, true, None, true, vec![]),
+                        ("occupied_feed", Mob, true, Some(food), false, vec!["mob"]),
+                        (
+                            "occupied_saddle",
+                            Mob,
+                            false,
+                            Some("minecraft:saddle"),
+                            false,
+                            vec!["mob"],
+                        ),
+                        (
+                            "player_occupied",
+                            Guest,
+                            true,
+                            None,
+                            false,
+                            vec!["other_player"],
+                        ),
+                        (
+                            "player_occupied_saddle",
+                            Guest,
+                            false,
+                            Some("minecraft:saddle"),
+                            false,
+                            vec!["other_player"],
+                        ),
+                    ] {
+                        let label = format!("{kind}/{name}");
+                        let observed = scene(
+                            game,
+                            &format!("minecraft:{kind}"),
+                            passenger,
+                            saddled,
+                            held,
+                            secondary,
                         );
+                        if report.is_none() {
+                            assert_eq!(
+                                observed,
+                                json!({"seats": seats, "riding": name == "empty",
+                                                "held": 0, "saddled": true}),
+                                "{label}"
+                            );
+                        }
+                        rows.insert(label, observed);
                     }
-                    rows.insert(label, observed);
                 }
-            }
-            if let Some(path) = report {
-                std::fs::write(path, serde_json::to_vec_pretty(&rows).unwrap()).unwrap();
-            }
+                if let Some(path) = report {
+                    std::fs::write(path, serde_json::to_vec_pretty(&rows).unwrap()).unwrap();
+                }
+            })
         },
     );
 }

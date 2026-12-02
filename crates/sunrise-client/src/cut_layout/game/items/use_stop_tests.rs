@@ -4,9 +4,11 @@ use super::item_use::interact_vibration_tests::with_game;
 #[ignore = "daily"]
 fn spectator_stops_use_at_player_feet() {
     let lines = with_game("minecraft:golden_apple", |game| {
-        assert!(game.start_using_item());
-        game.set_mode(sunrise_command::args::GameMode::Spectator);
-        assert!(game.pl.using.is_none());
+        game.with_turn(|game, lp| {
+            assert!(game.start_using_item(lp));
+            game.set_mode(lp, sunrise_command::args::GameMode::Spectator);
+            assert!(lp.common.pl.using.is_none());
+        });
     })
     .expect("prepared resources");
     assert_eq!(
@@ -22,9 +24,11 @@ fn spectator_stops_use_at_player_feet() {
 #[ignore = "daily"]
 fn stopping_spear_use_is_silent() {
     let lines = with_game("minecraft:iron_spear", |game| {
-        assert!(game.start_using_item());
-        game.stop_active_item_use();
-        assert!(game.pl.using.is_none());
+        game.with_turn(|game, lp| {
+            assert!(game.start_using_item(lp));
+            game.stop_active_item_use(lp);
+            assert!(lp.common.pl.using.is_none());
+        });
     })
     .expect("prepared resources");
     assert!(lines.is_empty(), "{lines:?}");
@@ -38,58 +42,62 @@ fn guest_action(item: &str, action: u8) -> Vec<String> {
         sunrise_gameplay_common::game::server_side::native_item_places::tests::guest,
     };
     with_game(item, |game| {
-        game.reset_entity_residency();
-        game.native_lifecycle
-            .begin_open(Some(mod_api::Authority::IntegratedServer));
-        open_to_lan(game);
-        let mut player = guest(1);
-        // `with_game` binds the local player to UUID 123; the guest is another profile.
-        let guest_uuid = 124;
-        player.uuid = guest_uuid;
-        player.permission = 4;
-        player.position = [21.5, 70.0, -8.25];
-        player.inventory[0] = Some(ItemStack::new(item, 1));
-        game.server.lan.as_mut().unwrap().hub.guests.push(player);
-        game.as_guest(1, |g| assert!(g.start_using_item()));
-        match action {
-            0 => game.lan_guest_packet(
-                1,
-                Serverbound::PlayerAction(play::PlayerAction {
-                    action: 7,
-                    pos: [0; 3],
-                    direction: 0,
-                    sequence: 0,
-                }),
-            ),
-            1 => game.lan_guest_packet(
-                1,
-                Serverbound::SetCarriedItem(play::SetCarriedItem { slot: 1 }),
-            ),
-            2 => {
-                let player = game.player(guest_uuid).unwrap();
-                assert!(game.player_set_selected_slot(player, 1));
+        game.with_turn(|game, lp| {
+            game.reset_entity_residency(lp);
+            game.native_lifecycle
+                .begin_open(Some(mod_api::Authority::IntegratedServer));
+            open_to_lan(game, lp);
+            let mut player = guest(1);
+            // `with_game` binds the local player to UUID 123; the guest is another profile.
+            let guest_uuid = 124;
+            player.uuid = guest_uuid;
+            player.permission = 4;
+            player.position = [21.5, 70.0, -8.25];
+            player.inventory[0] = Some(ItemStack::new(item, 1));
+            game.server.lan.as_mut().unwrap().hub.guests.push(player);
+            game.as_guest(lp, 1, |g, lp| assert!(g.start_using_item()));
+            match action {
+                0 => game.lan_guest_packet(
+                    lp,
+                    1,
+                    Serverbound::PlayerAction(play::PlayerAction {
+                        action: 7,
+                        pos: [0; 3],
+                        direction: 0,
+                        sequence: 0,
+                    }),
+                ),
+                1 => game.lan_guest_packet(
+                    lp,
+                    1,
+                    Serverbound::SetCarriedItem(play::SetCarriedItem { slot: 1 }),
+                ),
+                2 => {
+                    let player = game.player(lp, guest_uuid).unwrap();
+                    assert!(game.player_set_selected_slot(lp, player, 1));
+                }
+                3 => {
+                    game.server
+                        .lan
+                        .as_mut()
+                        .unwrap()
+                        .hub
+                        .guests
+                        .update(0, |guest| guest.health = 0.0);
+                    game.guest_die(lp, 0, 1);
+                }
+                4 => {
+                    game.as_guest(lp, 1, |g, lp| assert!(g.run_command("tp @s 12 65 -2")));
+                }
+                _ => unreachable!(),
             }
-            3 => {
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .guests
-                    .update(0, |guest| guest.health = 0.0);
-                game.guest_die(0, 1);
-            }
-            4 => {
-                game.as_guest(1, |g| assert!(g.run_command("tp @s 12 65 -2")));
-            }
-            _ => unreachable!(),
-        }
-        game.as_guest(1, |g| {
-            assert_eq!(g.pl.using.is_some(), action == 4);
-            if action == 0 {
-                assert_eq!(g.pl.offhand.as_ref().unwrap().item.as_ref(), item);
-                assert!(g.held().is_none());
-            }
+            game.as_guest(lp, 1, |g, lp| {
+                assert_eq!(lp.common.pl.using.is_some(), action == 4);
+                if action == 0 {
+                    assert_eq!(lp.common.pl.offhand.as_ref().unwrap().item.as_ref(), item);
+                    assert!(g.held(&lp.common).is_none());
+                }
+            });
         });
     })
     .expect("prepared resources")
@@ -155,32 +163,35 @@ fn axe_disabled_shield_posts_finish() {
     use sunrise_sim::health::HurtSource;
     use sunrise_sim::health::{BlockOutcome, NO_ATTACK};
     let lines = with_game("minecraft:shield", |game| {
-        assert!(game.start_using_item());
-        game.server.pl.combat.0.player_attacker = Some(([11.5, 64.0, -3.25], 5.0));
-        game.after_block(
-            BlockOutcome {
-                blocking_item_used: true,
-                hurt: false,
-                blocked: 4.0,
-                shield_damage: 1,
-                fully_blocked: true,
-                sound: false,
-                knockback: false,
-                canceled: false,
-                dealt: 0.0,
-            },
-            (None, false),
-            HurtSource {
-                damage_type: "minecraft:player_attack",
-                causing: 1,
-                direct: 1,
-                position: None,
-                direct_type: None,
-            },
-            &NO_ATTACK,
-        );
-        assert!(game.pl.using.is_none());
-        assert!(game.server.pl.shield_cooldown > 0);
+        game.with_turn(|game, lp| {
+            assert!(game.start_using_item(lp));
+            lp.pl.combat.0.player_attacker = Some(([11.5, 64.0, -3.25], 5.0));
+            game.after_block(
+                lp,
+                BlockOutcome {
+                    blocking_item_used: true,
+                    hurt: false,
+                    blocked: 4.0,
+                    shield_damage: 1,
+                    fully_blocked: true,
+                    sound: false,
+                    knockback: false,
+                    canceled: false,
+                    dealt: 0.0,
+                },
+                (None, false),
+                HurtSource {
+                    damage_type: "minecraft:player_attack",
+                    causing: 1,
+                    direct: 1,
+                    position: None,
+                    direct_type: None,
+                },
+                &NO_ATTACK,
+            );
+            assert!(lp.common.pl.using.is_none());
+            assert!(lp.pl.shield_cooldown > 0);
+        });
     })
     .expect("prepared resources");
     assert_eq!(
@@ -212,27 +223,31 @@ fn swap_with_emptied_used_slot_clears_silently() {
         sunrise_gameplay_common::game::server_side::native_item_places::tests::guest,
     };
     let lines = with_game("minecraft:golden_apple", |game| {
-        open_to_lan(game);
-        let mut player = guest(1);
-        player.inventory[0] = Some(ItemStack::new("minecraft:golden_apple", 1));
-        game.server.lan.as_mut().unwrap().hub.guests.push(player);
-        game.as_guest(1, |g| {
-            assert!(g.start_using_item());
-            *g.held_mut() = None;
+        game.with_turn(|game, lp| {
+            open_to_lan(game, lp);
+            let mut player = guest(1);
+            player.inventory[0] = Some(ItemStack::new("minecraft:golden_apple", 1));
+            game.server.lan.as_mut().unwrap().hub.guests.push(player);
+            game.as_guest(lp, 1, |g, lp| {
+                assert!(g.start_using_item(lp));
+                *g.held_mut(&lp.common) = None;
+            });
+            // Only observe the action, after the use-start event.
+            sunrise_gameplay::game::server_side::dispense_fixture::stop_recording();
+            sunrise_gameplay::game::server_side::dispense_fixture::start_recording();
+            game.lan_guest_packet(
+                lp,
+                1,
+                Serverbound::PlayerAction(PlayerAction {
+                    action: 7,
+                    pos: [0; 3],
+                    direction: 0,
+                    sequence: 0,
+                }),
+            );
+            game.as_guest(lp, 1, |g, lp| assert!(g.pl.using.is_none()))
+                .unwrap();
         });
-        // Only observe the action, after the use-start event.
-        sunrise_gameplay::game::server_side::dispense_fixture::stop_recording();
-        sunrise_gameplay::game::server_side::dispense_fixture::start_recording();
-        game.lan_guest_packet(
-            1,
-            Serverbound::PlayerAction(PlayerAction {
-                action: 7,
-                pos: [0; 3],
-                direction: 0,
-                sequence: 0,
-            }),
-        );
-        game.as_guest(1, |g| assert!(g.pl.using.is_none())).unwrap();
     })
     .unwrap();
     assert!(lines.is_empty(), "{lines:?}");
@@ -276,44 +291,49 @@ fn nether_portal_stops_use_in_target_level() {
         .into(),
         || {
             with_game("minecraft:golden_apple", |game| {
-                let scratch = tempfile::tempdir().unwrap();
-                game.server.world_root = scratch.path().to_path_buf();
-                game.reset_entity_residency();
-                game.native_lifecycle
-                    .begin_open(Some(mod_api::Authority::IntegratedServer));
-                open_to_lan(game);
-                // Reuse enter_level's normal second-level preparation before the trip.
-                game.enter_level(Dim::Nether).unwrap();
-                game.enter_level(Dim::Overworld).unwrap();
-                let mut chunk = Chunk::empty(0, 0);
-                chunk.lit = true;
-                game.lv.world.chunks.insert((0, 0), Arc::new(chunk));
-                let portal = game
-                    .pack
-                    .assets
-                    .registry
-                    .default_state("minecraft:nether_portal")
-                    .unwrap();
-                game.lv.world.set(8, 70, 8, portal).unwrap();
-                let mut player = guest(1);
-                player.position = [8.5, 70.0, 8.5];
-                player.inventory[0] = Some(ItemStack::new("minecraft:golden_apple", 1));
-                game.server.lan.as_mut().unwrap().hub.guests.push(player);
-                game.as_guest(1, |g| assert!(g.start_using_item())).unwrap();
-                let plan = game.portal_plan(
-                    BlockPos::new(8, 70, 8),
-                    Vec3::new(8.5, 70.0, 8.5),
-                    0.6,
-                    1.8,
-                    false,
-                );
-                game.start_server_trip(1, Dim::Nether, Some(plan));
-                let player = &game.server.lan.as_ref().unwrap().hub.guests[0];
-                assert_eq!(player.dimension, "minecraft:the_nether");
-                assert_eq!(player.position, [1.5, 70.0, 1.5]);
-                game.enter_level(Dim::Nether).unwrap();
-                game.as_guest(1, |g| assert!(g.pl.using.is_none())).unwrap();
-                game.enter_level(Dim::Overworld).unwrap();
+                game.with_turn(|game, lp| {
+                    let scratch = tempfile::tempdir().unwrap();
+                    game.server.world_root = scratch.path().to_path_buf();
+                    game.reset_entity_residency(lp);
+                    game.native_lifecycle
+                        .begin_open(Some(mod_api::Authority::IntegratedServer));
+                    open_to_lan(game, lp);
+                    // Reuse enter_level's normal second-level preparation before the trip.
+                    game.enter_level(lp, Dim::Nether).unwrap();
+                    game.enter_level(lp, Dim::Overworld).unwrap();
+                    let mut chunk = Chunk::empty(0, 0);
+                    chunk.lit = true;
+                    lp.common.lv.world.chunks.insert((0, 0), Arc::new(chunk));
+                    let portal = game
+                        .pack
+                        .assets
+                        .registry
+                        .default_state("minecraft:nether_portal")
+                        .unwrap();
+                    lp.common.lv.world.set(8, 70, 8, portal).unwrap();
+                    let mut player = guest(1);
+                    player.position = [8.5, 70.0, 8.5];
+                    player.inventory[0] = Some(ItemStack::new("minecraft:golden_apple", 1));
+                    game.server.lan.as_mut().unwrap().hub.guests.push(player);
+                    game.as_guest(lp, 1, |g, lp| assert!(g.start_using_item()))
+                        .unwrap();
+                    let plan = game.portal_plan(
+                        lp,
+                        BlockPos::new(8, 70, 8),
+                        Vec3::new(8.5, 70.0, 8.5),
+                        0.6,
+                        1.8,
+                        false,
+                    );
+                    game.start_server_trip(lp, 1, Dim::Nether, Some(plan));
+                    let player = &game.server.lan.as_ref().unwrap().hub.guests[0];
+                    assert_eq!(player.dimension, "minecraft:the_nether");
+                    assert_eq!(player.position, [1.5, 70.0, 1.5]);
+                    game.enter_level(lp, Dim::Nether).unwrap();
+                    game.as_guest(lp, 1, |g, lp| assert!(g.pl.using.is_none()))
+                        .unwrap();
+                    game.enter_level(lp, Dim::Overworld).unwrap();
+                });
             })
             .unwrap();
         },

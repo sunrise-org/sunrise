@@ -19,14 +19,17 @@ fn with_stab_world(test: impl FnOnce(&mut ServerGame<'_>)) {
     ));
     let _ = std::fs::remove_dir_all(&root);
     with_game(|game| {
-        game.server.world_root = root.clone();
-        game.enter_level(Dim::Overworld).unwrap();
-        game.options.dedicated = Some(Vec::new());
-        game.lv
-            .world
-            .chunks
-            .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        test(game);
+        game.with_turn(|game, lp| {
+            game.server.world_root = root.clone();
+            game.enter_level(lp, Dim::Overworld).unwrap();
+            game.options.dedicated = Some(Vec::new());
+            lp.common
+                .lv
+                .world
+                .chunks
+                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+            test(game);
+        });
     });
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -70,29 +73,34 @@ fn a_mob_stab_slows_the_attacker_before_it_moves() {
         || {
             crate::game::api_values::install_test_platform();
             with_stab_world(|game| {
-                let attacker = charging_zombie(game, 0.1);
-                let mut target =
-                    floating(game, 72, "minecraft:villager", Vec3::new(0.5, 80.0, 2.1));
-                target.no_ai = true;
-                game.lv.entities.mobs.push(attacker);
-                game.lv.entities.mobs.push(target);
-                game.tick_mobs().unwrap();
-                let mob = |game: &ServerGame<'_>, id| {
-                    game.lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .find(|m| m.core.id == id)
-                        .unwrap()
-                        .clone()
-                };
-                let (attacker, target) = (mob(game, 71), mob(game, 72));
-                assert!(target.health < 20.0, "the stab hurt the villager");
-                assert!(
-                    (attacker.core.position.z - (0.5 + 0.1 * 0.6)).abs() < 1e-9,
-                    "moved {} after the slowdown",
-                    attacker.core.position.z - 0.5
-                );
+                game.with_turn(|game, lp| {
+                    let attacker = charging_zombie(game, 0.1);
+                    let mut target =
+                        floating(game, 72, "minecraft:villager", Vec3::new(0.5, 80.0, 2.1));
+                    target.no_ai = true;
+                    lp.common.lv.entities.mobs.push(attacker);
+                    lp.common.lv.entities.mobs.push(target);
+                    game.tick_mobs(lp).unwrap();
+                    let mob = |game: &ServerGame<'_>,
+                               lp: &sunrise_gameplay::game::server_side::ServerTurn,
+                               id| {
+                        lp.common
+                            .lv
+                            .entities
+                            .mobs
+                            .iter()
+                            .find(|m| m.core.id == id)
+                            .unwrap()
+                            .clone()
+                    };
+                    let (attacker, target) = (mob(game, lp, 71), mob(game, lp, 72));
+                    assert!(target.health < 20.0, "the stab hurt the villager");
+                    assert!(
+                        (attacker.core.position.z - (0.5 + 0.1 * 0.6)).abs() < 1e-9,
+                        "moved {} after the slowdown",
+                        attacker.core.position.z - 0.5
+                    );
+                });
             });
         },
     );
@@ -175,24 +183,28 @@ fn a_mob_discarded_while_its_stab_is_settled_does_not_travel() {
 
 /// Villager 72 rides pig 73 1.6 blocks ahead of zombie 71, charging at 0.15 a tick: fast enough
 /// for the iron spear's dismount. One mob pass stabs and unseats it.
-fn discard_on_dismount_case(game: &mut ServerGame<'_>, discard: bool) {
+fn discard_on_dismount_case(
+    game: &mut ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    discard: bool,
+) {
     let attacker = charging_zombie(game, 0.15);
     let mut target = floating(game, 72, "minecraft:villager", Vec3::new(0.5, 80.0, 2.1));
     let mut pig = floating(game, 73, "minecraft:pig", Vec3::new(0.5, 80.0, 2.1));
     target.no_ai = true;
     pig.no_ai = true;
-    game.lv.entities.mobs.push(attacker);
-    game.lv.entities.mobs.push(target);
-    game.lv.entities.mobs.push(pig);
-    assert!(game.try_mount_mob(72, 73));
-    let seated = game.mob_object_mut(72).unwrap();
+    lp.common.lv.entities.mobs.push(attacker);
+    lp.common.lv.entities.mobs.push(target);
+    lp.common.lv.entities.mobs.push(pig);
+    assert!(game.try_mount_mob(lp, 72, 73));
+    let seated = game.mob_object_mut(lp, 72).unwrap();
     seated.previous = seated.core.position;
-    game.tick_mobs().unwrap();
-    let target = game.mob_object(72).unwrap();
+    game.tick_mobs(lp).unwrap();
+    let target = game.mob_object(&lp.common, 72).unwrap();
     assert!(target.health < 20.0, "the stab hurt the villager");
     assert_eq!(target.extra.mount, None, "the stab unseated the villager");
     assert_eq!(
-        game.lv.entities.mobs.iter().any(|m| m.core.id == 71),
+        lp.common.lv.entities.mobs.iter().any(|m| m.core.id == 71),
         !discard,
         "a discarded attacker leaves the level"
     );

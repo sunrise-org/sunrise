@@ -80,200 +80,208 @@ fn mob_despawn_listener_panic_preserves_owned_rows_and_lent_random() {
     let root = tempfile::tempdir().unwrap();
     mod_platform::testing::with_mods(mods, || {
         with_game(|game| {
-            game.server.world_root = root.path().to_owned();
-            game.enter_level(dimension).unwrap();
-            game.options.dedicated = Some(Vec::new());
-            game.lv
-                .world
-                .chunks
-                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            assert!(
-                game.entity_ticking_area()(1, 0),
-                "fixture chunk is not entity-ticking"
-            );
-            if case == Case::UnloadedRow {
+            game.with_turn(|game, lp| {
+                game.server.world_root = root.path().to_owned();
+                game.enter_level(lp, dimension).unwrap();
+                game.options.dedicated = Some(Vec::new());
+                lp.common
+                    .lv
+                    .world
+                    .chunks
+                    .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
                 assert!(
-                    !game.lv.world.loaded(33, 0),
-                    "fixture zombie is not unloaded"
+                    game.entity_ticking_area(lp)(1, 0),
+                    "fixture chunk is not entity-ticking"
                 );
-            }
-            let journal = Journal::default();
-            let owner = Owner {
-                dimension: game.lv.dim.key(),
-                kind: Kind::Mob,
-            };
-            game.lv
-                .entities
-                .mobs
-                .bind_residency(&journal, owner, |mob| (mob.core.id, mob.core.join));
-            let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-            for id in [71, 72, 73, 74] {
-                let unloaded = id == 71 && case == Case::UnloadedRow;
-                let kind = if unloaded {
-                    game.res
-                        .mob_types()
-                        .get("minecraft:zombie")
-                        .unwrap()
-                        .clone()
-                } else {
-                    pig.clone()
+                if case == Case::UnloadedRow {
+                    assert!(
+                        !lp.common.lv.world.loaded(33, 0),
+                        "fixture zombie is not unloaded"
+                    );
+                }
+                let journal = Journal::default();
+                let owner = Owner {
+                    dimension: lp.common.lv.dim.key(),
+                    kind: Kind::Mob,
                 };
-                let x = if unloaded { 33.0 } else { f64::from(id - 70) };
-                let mut mob = Mob::new(id, kind, Vec3::new(x, 80.0, 0.5), 0.0);
-                mob.no_ai = true;
-                if id == 71 && case == Case::PendingDeath {
-                    // Alive at the initial death sweep; the actual base
-                    // tick's burning damage kills it before listener 2.
-                    mob.health = 0.5;
-                    mob.fire_ticks = 20;
-                }
-                if id == 74 {
-                    // A previously notified corpse is a valid retained
-                    // death marker, unlike an orphan ID in this set.
-                    mob.health = 0.0;
-                    game.server.died.insert(id);
-                }
-                game.lv.entities.mobs.push(mob);
-            }
-            let joined: Vec<_> = game
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .map(|mob| (mob.core.id, mob.core.join))
-                .collect();
-            let (removed, expected) = joined.split_at(match case {
-                Case::UnloadedRow => 1,
-                Case::NormalRemoval => joined.len(),
-                _ => 0,
-            });
-            LEVEL_VALUE
-                .set(&mut game.lv.world.attachments, Holder::Level, 42)
-                .unwrap();
-            game.lv.world.attachment_syncs.insert(Holder::Level);
-            let expected_syncs = game.lv.world.attachment_syncs.clone();
-            game.lv.world.path_writes = Some(Vec::new());
-            let stone = game
-                .pack
-                .assets
-                .registry
-                .default_state("minecraft:stone")
-                .unwrap();
-            game.lv.world.set(4, 80, 4, stone).unwrap();
-            assert_eq!(game.lv.world.path_writes.as_ref().unwrap().len(), 1);
-            game.lv.world.random =
-                sunrise_core::random::LevelRandom::for_level(LegacyRandom::new(0x5eed));
-            let expected_draw = game.lv.world.random.clone().next_long();
-            game.tick_creature_entities().unwrap();
-            let first_pass_calls = calls.load(Ordering::SeqCst);
-            assert_eq!(first_pass_calls, at.unwrap_or(joined.len()));
-            let reports = take_hook_panics();
-            if at.is_some() {
-                assert_eq!(
-                    reports,
-                    [HookPanicReport {
-                        mod_id: "panic-on-mob-despawn",
-                        hook: "mob_despawn",
-                    }]
-                );
-            } else {
-                assert!(reports.is_empty());
-            }
-            assert_eq!(
-                game.lv.world.path_writes,
-                Some(Vec::new()),
-                "the first pass did not consume collision writes"
-            );
-            assert_eq!(game.server.died.contains(&71), case == Case::PendingDeath);
-            assert_eq!(
-                game.server.died.contains(&74),
-                case != Case::NormalRemoval,
-                "prior death notification was forgotten or a removed corpse retained"
-            );
-            assert_eq!(
-                LEVEL_VALUE
-                    .get_existing(&mut game.lv.world.attachments, Holder::Level)
-                    .unwrap(),
-                Some(42)
-            );
-            assert_eq!(
-                game.lv.world.attachment_syncs, expected_syncs,
-                "pending attachment syncs were lost"
-            );
-            if case != Case::PendingDeath {
-                assert_eq!(
-                    game.lv.world.random.clone().next_long(),
-                    expected_draw,
-                    "lent world random was lost"
-                );
-            }
-            if case == Case::PendingDeath {
-                assert!(
-                    !game.lv.entities.mobs[0].alive(),
-                    "real burning death was not reached"
-                );
-                assert!(
-                    game.creatures.ticked.contains(&71),
-                    "prior real tick was lost"
-                );
-            }
-            let mut events = Vec::new();
-            journal.drain_into(&mut events);
-            let (mut depth, mut lifts) = (0usize, 0usize);
-            for event in events {
-                assert_eq!(event.owner, owner);
-                match event.change {
-                    Change::Lifted => {
-                        depth += 1;
-                        lifts += 1;
+                lp.common
+                    .lv
+                    .entities
+                    .mobs
+                    .bind_residency(&journal, owner, |mob| (mob.core.id, mob.core.join));
+                let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
+                for id in [71, 72, 73, 74] {
+                    let unloaded = id == 71 && case == Case::UnloadedRow;
+                    let kind = if unloaded {
+                        game.res
+                            .mob_types()
+                            .get("minecraft:zombie")
+                            .unwrap()
+                            .clone()
+                    } else {
+                        pig.clone()
+                    };
+                    let x = if unloaded { 33.0 } else { f64::from(id - 70) };
+                    let mut mob = Mob::new(id, kind, Vec3::new(x, 80.0, 0.5), 0.0);
+                    mob.no_ai = true;
+                    if id == 71 && case == Case::PendingDeath {
+                        // Alive at the initial death sweep; the actual base
+                        // tick's burning damage kills it before listener 2.
+                        mob.health = 0.5;
+                        mob.fire_ticks = 20;
                     }
-                    Change::Restored => {
-                        depth = depth.checked_sub(1).expect("unmatched mob restore")
+                    if id == 74 {
+                        // A previously notified corpse is a valid retained
+                        // death marker, unlike an orphan ID in this set.
+                        mob.health = 0.0;
+                        game.server.died.insert(id);
                     }
-                    _ => {}
+                    lp.common.lv.entities.mobs.push(mob);
                 }
-                journal.push(event);
-            }
-            assert!(lifts > 0, "actual lifting boundary was not observed");
-            assert_eq!(depth, 0, "mob listener abandoned the real lifted pass");
-            assert_eq!(
-                game.lv
+                let joined: Vec<_> = lp
+                    .common
+                    .lv
                     .entities
                     .mobs
                     .iter()
                     .map(|mob| (mob.core.id, mob.core.join))
-                    .collect::<Vec<_>>(),
-                expected,
-                "mob listener lost or reordered original rows"
-            );
-            let mut table = EntityTable::new(journal);
-            assert_resident_mobs(game, &mut table, &owner, expected);
-            for &(id, _) in removed {
-                let found = table.entity_lookup(&owner.dimension, id, |at| {
-                    let mob = &game.lv.entities.mobs[game.lv.entities.mobs.locate(at.join)?];
-                    Some(SourceEntity {
-                        id: mob.core.id,
-                        value: (mob.core.id, mob.core.join),
-                    })
+                    .collect();
+                let (removed, expected) = joined.split_at(match case {
+                    Case::UnloadedRow => 1,
+                    Case::NormalRemoval => joined.len(),
+                    _ => 0,
                 });
-                assert!(matches!(found, EntityLookup::Missing));
-            }
-            game.tick_creature_entities().unwrap();
-            if at.is_some() {
-                assert_eq!(calls.load(Ordering::SeqCst), first_pass_calls);
-            }
-            assert!(take_hook_panics().is_empty());
-            assert_eq!(
-                game.lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .map(|mob| (mob.core.id, mob.core.join))
-                    .collect::<Vec<_>>(),
-                expected,
-                "failed listener answer leaked into the next despawn check"
-            );
-            assert_resident_mobs(game, &mut table, &owner, expected);
+                LEVEL_VALUE
+                    .set(&mut lp.common.lv.world.attachments, Holder::Level, 42)
+                    .unwrap();
+                lp.common.lv.world.attachment_syncs.insert(Holder::Level);
+                let expected_syncs = lp.common.lv.world.attachment_syncs.clone();
+                lp.common.lv.world.path_writes = Some(Vec::new());
+                let stone = game
+                    .pack
+                    .assets
+                    .registry
+                    .default_state("minecraft:stone")
+                    .unwrap();
+                lp.common.lv.world.set(4, 80, 4, stone).unwrap();
+                assert_eq!(lp.common.lv.world.path_writes.as_ref().unwrap().len(), 1);
+                lp.common.lv.world.random =
+                    sunrise_core::random::LevelRandom::for_level(LegacyRandom::new(0x5eed));
+                let expected_draw = lp.common.lv.world.random.clone().next_long();
+                game.tick_creature_entities(lp).unwrap();
+                let first_pass_calls = calls.load(Ordering::SeqCst);
+                assert_eq!(first_pass_calls, at.unwrap_or(joined.len()));
+                let reports = take_hook_panics();
+                if at.is_some() {
+                    assert_eq!(
+                        reports,
+                        [HookPanicReport {
+                            mod_id: "panic-on-mob-despawn",
+                            hook: "mob_despawn",
+                        }]
+                    );
+                } else {
+                    assert!(reports.is_empty());
+                }
+                assert_eq!(
+                    lp.common.lv.world.path_writes,
+                    Some(Vec::new()),
+                    "the first pass did not consume collision writes"
+                );
+                assert_eq!(game.server.died.contains(&71), case == Case::PendingDeath);
+                assert_eq!(
+                    game.server.died.contains(&74),
+                    case != Case::NormalRemoval,
+                    "prior death notification was forgotten or a removed corpse retained"
+                );
+                assert_eq!(
+                    LEVEL_VALUE
+                        .get_existing(&mut lp.common.lv.world.attachments, Holder::Level)
+                        .unwrap(),
+                    Some(42)
+                );
+                assert_eq!(
+                    lp.common.lv.world.attachment_syncs, expected_syncs,
+                    "pending attachment syncs were lost"
+                );
+                if case != Case::PendingDeath {
+                    assert_eq!(
+                        lp.common.lv.world.random.clone().next_long(),
+                        expected_draw,
+                        "lent world random was lost"
+                    );
+                }
+                if case == Case::PendingDeath {
+                    assert!(
+                        !lp.common.lv.entities.mobs[0].alive(),
+                        "real burning death was not reached"
+                    );
+                    assert!(
+                        game.creatures.ticked.contains(&71),
+                        "prior real tick was lost"
+                    );
+                }
+                let mut events = Vec::new();
+                journal.drain_into(&mut events);
+                let (mut depth, mut lifts) = (0usize, 0usize);
+                for event in events {
+                    assert_eq!(event.owner, owner);
+                    match event.change {
+                        Change::Lifted => {
+                            depth += 1;
+                            lifts += 1;
+                        }
+                        Change::Restored => {
+                            depth = depth.checked_sub(1).expect("unmatched mob restore")
+                        }
+                        _ => {}
+                    }
+                    journal.push(event);
+                }
+                assert!(lifts > 0, "actual lifting boundary was not observed");
+                assert_eq!(depth, 0, "mob listener abandoned the real lifted pass");
+                assert_eq!(
+                    lp.common
+                        .lv
+                        .entities
+                        .mobs
+                        .iter()
+                        .map(|mob| (mob.core.id, mob.core.join))
+                        .collect::<Vec<_>>(),
+                    expected,
+                    "mob listener lost or reordered original rows"
+                );
+                let mut table = EntityTable::new(journal);
+                assert_resident_mobs(game, &mut table, &owner, expected);
+                for &(id, _) in removed {
+                    let found = table.entity_lookup(&owner.dimension, id, |at| {
+                        let mob = &lp.common.lv.entities.mobs
+                            [lp.common.lv.entities.mobs.locate(at.join)?];
+                        Some(SourceEntity {
+                            id: mob.core.id,
+                            value: (mob.core.id, mob.core.join),
+                        })
+                    });
+                    assert!(matches!(found, EntityLookup::Missing));
+                }
+                game.tick_creature_entities(lp).unwrap();
+                if at.is_some() {
+                    assert_eq!(calls.load(Ordering::SeqCst), first_pass_calls);
+                }
+                assert!(take_hook_panics().is_empty());
+                assert_eq!(
+                    lp.common
+                        .lv
+                        .entities
+                        .mobs
+                        .iter()
+                        .map(|mob| (mob.core.id, mob.core.join))
+                        .collect::<Vec<_>>(),
+                    expected,
+                    "failed listener answer leaked into the next despawn check"
+                );
+                assert_resident_mobs(game, &mut table, &owner, expected);
+            });
         });
     });
 }

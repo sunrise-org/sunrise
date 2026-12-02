@@ -54,29 +54,33 @@ fn game<'a>(
         crate::game::profile_resolver,
     )
     .unwrap();
-    game.build_registries();
-    game.set_allow_commands(true);
-    game.lv
-        .world
-        .chunks
-        .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-    game.lv
-        .block_ticks
-        .add_empty_chunk(ChunkPos::new(0, 0))
-        .unwrap();
-    assert!(game.run_command("forceload add 0 0"));
-    assert!(game.run_command("fill 0 199 0 15 199 15 stone"));
-    // `Cushion.dropItem` only drops under `ENTITY_DROPS`, and the blast below
-    // only reaches the cushion under `MOB_GRIEFING` (both default on).
-    assert!(
-        game.ui
-            .rules
-            .bool_at(sunrise_game_data::gamerules::vanilla::ENTITY_DROPS)
-            && game
-                .ui
+    game.with_turn(|game, lp| {
+        game.build_registries();
+        game.set_allow_commands(true);
+        lp.common
+            .lv
+            .world
+            .chunks
+            .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+        lp.common
+            .lv
+            .block_ticks
+            .add_empty_chunk(ChunkPos::new(0, 0))
+            .unwrap();
+        assert!(game.run_command(lp, "forceload add 0 0"));
+        assert!(game.run_command(lp, "fill 0 199 0 15 199 15 stone"));
+        // `Cushion.dropItem` only drops under `ENTITY_DROPS`, and the blast below
+        // only reaches the cushion under `MOB_GRIEFING` (both default on).
+        assert!(
+            game.ui
                 .rules
-                .bool_at(sunrise_game_data::gamerules::vanilla::MOB_GRIEFING)
-    );
+                .bool_at(sunrise_game_data::gamerules::vanilla::ENTITY_DROPS)
+                && game
+                    .ui
+                    .rules
+                    .bool_at(sunrise_game_data::gamerules::vanilla::MOB_GRIEFING)
+        );
+    });
     game
 }
 
@@ -114,31 +118,33 @@ fn events() -> Vec<(&'static str, [f64; 3], Option<Who>)> {
 fn a_placed_cushion_keeps_its_stacks_custom_name() {
     let mut resources = None;
     let mut game = game(&mut resources);
-    game.pl.creative = true;
-    assert!(game.place_cushion(&top_hit(), &named_stack()));
-    assert_eq!(game.lv.entities.cushions.len(), 1);
-    assert_eq!(
-        game.lv.entities.cushions[0].position,
-        Vec3::new(AT[0], AT[1], AT[2])
-    );
-    assert_eq!(
-        game.lv.entities.cushions[0].custom_name,
-        Some(Tag::String("Seat".into())),
-        "the placed cushion is named after its stack"
-    );
-    assert_eq!(
-        game.lv.entities.cushions[0]
-            .item_stack_with_data()
-            .custom_name()
-            .as_deref(),
-        Some("Seat"),
-        "and `getCushionItemStackWithData` hands the name back"
-    );
-    // An unnamed stack names nothing.
-    let plain = ItemStack::new("minecraft:white_cushion", 1);
-    game.lv.entities.cushions.clear();
-    assert!(game.place_cushion(&top_hit(), &plain));
-    assert_eq!(game.lv.entities.cushions[0].custom_name, None);
+    game.with_turn(|game, lp| {
+        lp.common.pl.creative = true;
+        assert!(game.place_cushion(lp, &top_hit(), &named_stack()));
+        assert_eq!(lp.common.lv.entities.cushions.len(), 1);
+        assert_eq!(
+            lp.common.lv.entities.cushions[0].position,
+            Vec3::new(AT[0], AT[1], AT[2])
+        );
+        assert_eq!(
+            lp.common.lv.entities.cushions[0].custom_name,
+            Some(Tag::String("Seat".into())),
+            "the placed cushion is named after its stack"
+        );
+        assert_eq!(
+            lp.common.lv.entities.cushions[0]
+                .item_stack_with_data()
+                .custom_name()
+                .as_deref(),
+            Some("Seat"),
+            "and `getCushionItemStackWithData` hands the name back"
+        );
+        // An unnamed stack names nothing.
+        let plain = ItemStack::new("minecraft:white_cushion", 1);
+        lp.common.lv.entities.cushions.clear();
+        assert!(game.place_cushion(lp, &top_hit(), &plain));
+        assert_eq!(lp.common.lv.entities.cushions[0].custom_name, None);
+    });
 }
 
 /// `Cushion.dropItem` drops nothing when the cause is a player with infinite
@@ -151,58 +157,64 @@ fn a_creative_blast_leaves_no_cushion_item() {
     let mut resources = None;
     let mut game = game(&mut resources);
     // (creative, the TNT's owner is a player, the guest behind it, drops)
-    for (creative, owner_player, guest, dropped) in [
-        // A creative player's TNT: no item.
-        (true, true, None, 0),
-        // A survival player's: one.
-        (false, true, None, 1),
-        // A mob's TNT (`PrimedTnt.getOwner`): not a player, so one, whatever
-        // the player in place holds.
-        (true, false, None, 1),
-        // A creative guest's, on the guest's own turn (the hub is out of
-        // `self.lan` while it acts): no item.
-        (true, true, Some(7), 0),
-    ] {
-        game.pl.creative = creative;
-        game.lv.entities.cushions.clear();
-        game.lv.entities.dropped.clear();
-        assert!(game.place_cushion(&top_hit(), &named_stack()));
-        // `Explosion.getIndirectSourceEntity` of a player's TNT is the player.
-        game.server.pl.combat.0 = Default::default();
-        game.server.pl.combat.0.blast_owner = Some(if owner_player {
-            (1, Text::literal("Steve"))
-        } else {
-            (700, Text::literal("Zombie"))
-        });
-        game.server.pl.combat.0.blast_owner_player = owner_player;
-        game.server.pl.combat.0.blast_guest = guest;
-        game.server.pl.lan_acting = guest;
-        game.server_explode(
-            [4.5, 200.5, 4.5],
-            2.0,
-            sunrise_gameplay::game::server_side::explosion::BlockInteraction::Keep,
-            false,
-        )
-        .unwrap();
-        game.server.pl.lan_acting = None;
-        assert!(
-            game.lv.entities.cushions.is_empty(),
-            "the blast breaks the cushion"
-        );
-        assert_eq!(
-            game.lv.entities.dropped.len(),
-            dropped,
-            "creative={creative} owner_player={owner_player} guest={guest:?}: \
-             the blast's cause decides the drop"
-        );
-        if dropped == 1 {
-            assert_eq!(
-                game.lv.entities.dropped[0].stack.custom_name().as_deref(),
-                Some("Seat"),
-                "a blast that drops the cushion drops it named"
+    game.with_turn(|game, lp| {
+        for (creative, owner_player, guest, dropped) in [
+            // A creative player's TNT: no item.
+            (true, true, None, 0),
+            // A survival player's: one.
+            (false, true, None, 1),
+            // A mob's TNT (`PrimedTnt.getOwner`): not a player, so one, whatever
+            // the player in place holds.
+            (true, false, None, 1),
+            // A creative guest's, on the guest's own turn (the hub is out of
+            // `self.lan` while it acts): no item.
+            (true, true, Some(7), 0),
+        ] {
+            lp.common.pl.creative = creative;
+            lp.common.lv.entities.cushions.clear();
+            lp.common.lv.entities.dropped.clear();
+            assert!(game.place_cushion(lp, &top_hit(), &named_stack()));
+            // `Explosion.getIndirectSourceEntity` of a player's TNT is the player.
+            lp.pl.combat.0 = Default::default();
+            lp.pl.combat.0.blast_owner = Some(if owner_player {
+                (1, Text::literal("Steve"))
+            } else {
+                (700, Text::literal("Zombie"))
+            });
+            lp.pl.combat.0.blast_owner_player = owner_player;
+            lp.pl.combat.0.blast_guest = guest;
+            lp.pl.lan_acting = guest;
+            game.server_explode(
+                lp,
+                [4.5, 200.5, 4.5],
+                2.0,
+                sunrise_gameplay::game::server_side::explosion::BlockInteraction::Keep,
+                false,
+            )
+            .unwrap();
+            lp.pl.lan_acting = None;
+            assert!(
+                lp.common.lv.entities.cushions.is_empty(),
+                "the blast breaks the cushion"
             );
+            assert_eq!(
+                lp.common.lv.entities.dropped.len(),
+                dropped,
+                "creative={creative} owner_player={owner_player} guest={guest:?}: \
+             the blast's cause decides the drop"
+            );
+            if dropped == 1 {
+                assert_eq!(
+                    lp.common.lv.entities.dropped[0]
+                        .stack
+                        .custom_name()
+                        .as_deref(),
+                    Some("Seat"),
+                    "a blast that drops the cushion drops it named"
+                );
+            }
         }
-    }
+    })
 }
 
 /// `BlockAttachedEntity.tick`: a cushion whose support is gone is `discard()`ed
@@ -213,33 +225,45 @@ fn a_creative_blast_leaves_no_cushion_item() {
 fn a_cushion_that_loses_its_support_is_discarded_silently() {
     let mut resources = None;
     let mut game = game(&mut resources);
-    game.pl.creative = true;
-    assert!(game.place_cushion(&top_hit(), &named_stack()));
-    capture();
-    game.break_cushion(0, true);
-    assert_eq!(
-        events(),
-        vec![("minecraft:entity_die", AT, Some(Who::Player))],
-        "a player's break kills the cushion"
-    );
-    assert!(
-        game.lv.entities.dropped.is_empty(),
-        "a creative breaker gets no item"
-    );
+    game.with_turn(|game, lp| {
+        lp.common.pl.creative = true;
+        assert!(game.place_cushion(lp, &top_hit(), &named_stack()));
+        capture();
+        game.break_cushion(lp, 0, true);
+        assert_eq!(
+            events(),
+            vec![("minecraft:entity_die", AT, Some(Who::Player))],
+            "a player's break kills the cushion"
+        );
+        assert!(
+            lp.common.lv.entities.dropped.is_empty(),
+            "a creative breaker gets no item"
+        );
 
-    assert!(game.place_cushion(&top_hit(), &named_stack()));
-    assert!(game.run_command("setblock 4 199 4 air strict"));
-    // The next check (100 ticks) finds the anchor gone.
-    game.lv.entities.cushions[0].check_interval = 100;
-    capture();
-    game.tick_cushions();
-    assert!(game.lv.entities.cushions.is_empty(), "the cushion is gone");
-    assert_eq!(events(), [], "a discarded cushion posts no game event");
-    assert_eq!(game.lv.entities.dropped.len(), 1, "it still drops its item");
-    assert_eq!(
-        game.lv.entities.dropped[0].stack.custom_name().as_deref(),
-        Some("Seat")
-    );
+        assert!(game.place_cushion(lp, &top_hit(), &named_stack()));
+        assert!(game.run_command(lp, "setblock 4 199 4 air strict"));
+        // The next check (100 ticks) finds the anchor gone.
+        lp.common.lv.entities.cushions[0].check_interval = 100;
+        capture();
+        game.tick_cushions(lp);
+        assert!(
+            lp.common.lv.entities.cushions.is_empty(),
+            "the cushion is gone"
+        );
+        assert_eq!(events(), [], "a discarded cushion posts no game event");
+        assert_eq!(
+            lp.common.lv.entities.dropped.len(),
+            1,
+            "it still drops its item"
+        );
+        assert_eq!(
+            lp.common.lv.entities.dropped[0]
+                .stack
+                .custom_name()
+                .as_deref(),
+            Some("Seat")
+        );
+    });
 }
 
 fn doubles(v: [f64; 3]) -> Tag {
@@ -251,8 +275,11 @@ fn floats(v: [f32; 2]) -> Tag {
 }
 
 /// The cushion's entity root as the save path writes it.
-fn saved_cushion(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> Tag {
-    let mut chunks = game.entity_chunks(&std::collections::HashSet::from([(0, 0)]), false);
+fn saved_cushion(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+) -> Tag {
+    let mut chunks = game.entity_chunks(lp, &std::collections::HashSet::from([(0, 0)]), false);
     assert_eq!(chunks.len(), 1);
     let (_, mut roots) = chunks.pop().unwrap();
     assert_eq!(roots.len(), 1);
@@ -274,37 +301,39 @@ fn a_loaded_cushion_keeps_its_motion_and_pitch_through_tick_and_reload() {
         ("Motion", doubles([0.5, 20.0, -0.25])),
         ("Rotation", floats([90.0, 10.0])),
     ]);
-    game.load_cushion(loaded, Some([1, 2, 3, 4]));
-    assert_eq!(game.lv.entities.cushions.len(), 1);
-    // The check at 100 ticks finds the stone under it.
-    for _ in 0..102 {
-        game.tick_cushions();
-    }
-    assert_eq!(
-        game.lv.entities.cushions.len(),
-        1,
-        "a supported cushion stays"
-    );
-    let saved = saved_cushion(&mut game);
-    assert_eq!(saved.get("Motion"), Some(&doubles([0.5, 0.0, -0.25])));
-    assert_eq!(saved.get("Rotation"), Some(&floats([90.0, 10.0])));
+    game.with_turn(|game, lp| {
+        game.load_cushion(lp, loaded, Some([1, 2, 3, 4]));
+        assert_eq!(lp.common.lv.entities.cushions.len(), 1);
+        // The check at 100 ticks finds the stone under it.
+        for _ in 0..102 {
+            game.tick_cushions(lp);
+        }
+        assert_eq!(
+            lp.common.lv.entities.cushions.len(),
+            1,
+            "a supported cushion stays"
+        );
+        let saved = saved_cushion(game, lp);
+        assert_eq!(saved.get("Motion"), Some(&doubles([0.5, 0.0, -0.25])));
+        assert_eq!(saved.get("Rotation"), Some(&floats([90.0, 10.0])));
 
-    game.lv.entities.cushions.clear();
-    game.load_cushion(saved, Some([1, 2, 3, 4]));
-    assert_eq!(game.lv.entities.cushions.len(), 1);
-    let again = saved_cushion(&mut game);
-    assert_eq!(again.get("Motion"), Some(&doubles([0.5, 0.0, -0.25])));
-    assert_eq!(again.get("Rotation"), Some(&floats([90.0, 10.0])));
+        lp.common.lv.entities.cushions.clear();
+        game.load_cushion(lp, saved, Some([1, 2, 3, 4]));
+        assert_eq!(lp.common.lv.entities.cushions.len(), 1);
+        let again = saved_cushion(game, lp);
+        assert_eq!(again.get("Motion"), Some(&doubles([0.5, 0.0, -0.25])));
+        assert_eq!(again.get("Rotation"), Some(&floats([90.0, 10.0])));
 
-    game.lv.entities.cushions.clear();
-    game.pl.creative = true;
-    assert!(game.place_cushion(&top_hit(), &named_stack()));
-    let placed = saved_cushion(&mut game);
-    assert_eq!(placed.get("Motion"), Some(&doubles([0.0, 0.0, 0.0])));
-    assert_eq!(
-        placed.get("Rotation"),
-        Some(&floats([game.lv.entities.cushions[0].yaw, 0.0]))
-    );
+        lp.common.lv.entities.cushions.clear();
+        lp.common.pl.creative = true;
+        assert!(game.place_cushion(lp, &top_hit(), &named_stack()));
+        let placed = saved_cushion(game, lp);
+        assert_eq!(placed.get("Motion"), Some(&doubles([0.0, 0.0, 0.0])));
+        assert_eq!(
+            placed.get("Rotation"),
+            Some(&floats([lp.common.lv.entities.cushions[0].yaw, 0.0]))
+        );
+    });
 }
 
 use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;

@@ -16,51 +16,55 @@ use sunrise_sim::motion::PlayerMotion;
 fn items_fall_to_each_dimensions_own_void_floor() {
     let mut resources = None;
     let mut fixture = server_game(&mut resources);
-    let game = fixture.game_mut();
-    game.pl.player = Some(Box::new(PlayerMotion::new(
-        game.motion,
-        Vec3::new(8.5, 70.0, 8.5),
-    )));
-    for x in -2..=2 {
-        for z in -2..=2 {
-            game.lv
-                .world
-                .chunks
-                .insert((x, z), Arc::new(Chunk::empty(x, z)));
+    let mut game = fixture.game_mut();
+    game.with_turn(|game, lp| {
+        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+            game.motion,
+            Vec3::new(8.5, 70.0, 8.5),
+        )));
+        for x in -2..=2 {
+            for z in -2..=2 {
+                lp.common
+                    .lv
+                    .world
+                    .chunks
+                    .insert((x, z), Arc::new(Chunk::empty(x, z)));
+            }
         }
-    }
-    game.update_chunk_tickets();
-    assert!(game.entity_ticking_area()(8, 8));
-    let keys: HashSet<(i32, i32)> = [(0, 0)].into();
-    for (dim, floor) in [
-        (Dim::Overworld, -128.0),
-        (Dim::Nether, -64.0),
-        (Dim::End, -64.0),
-    ] {
-        game.lv.dim = dim;
-        game.lv.world.shape = dim.shape();
-        for (y, survives) in [(floor + 0.5, true), (floor - 0.5, false)] {
-            game.lv.entities.dropped.clear();
-            game.spawn_item(
-                ItemStack::new("minecraft:stone", 1),
-                [8.5, y, 8.5],
-                [0.0, 0.0, 0.0],
-                0,
-            );
-            game.server.ticked_entities_through = u32::MAX;
-            game.tick_items();
-            assert_eq!(
-                !game.lv.entities.dropped.is_empty(),
-                survives,
-                "{dim:?}: an item at y {y}, against the floor {floor}"
-            );
-            let mut saved = HashMap::new();
-            game.save_every_entity(&keys, &mut saved, false);
-            assert_eq!(
-                saved.values().map(Vec::len).sum::<usize>() > 0,
-                survives,
-                "{dim:?}: an item at y {y} in the save"
-            );
+        game.update_chunk_tickets(lp);
+        assert!(game.entity_ticking_area(lp)(8, 8));
+        let keys: HashSet<(i32, i32)> = [(0, 0)].into();
+        for (dim, floor) in [
+            (Dim::Overworld, -128.0),
+            (Dim::Nether, -64.0),
+            (Dim::End, -64.0),
+        ] {
+            lp.common.lv.dim = dim;
+            lp.common.lv.world.shape = dim.shape();
+            for (y, survives) in [(floor + 0.5, true), (floor - 0.5, false)] {
+                lp.common.lv.entities.dropped.clear();
+                game.spawn_item(
+                    lp,
+                    ItemStack::new("minecraft:stone", 1),
+                    [8.5, y, 8.5],
+                    [0.0, 0.0, 0.0],
+                    0,
+                );
+                game.server.ticked_entities_through = u32::MAX;
+                game.tick_items(lp);
+                assert_eq!(
+                    !lp.common.lv.entities.dropped.is_empty(),
+                    survives,
+                    "{dim:?}: an item at y {y}, against the floor {floor}"
+                );
+                let mut saved = HashMap::new();
+                game.save_every_entity(lp, &keys, &mut saved, false);
+                assert_eq!(
+                    saved.values().map(Vec::len).sum::<usize>() > 0,
+                    survives,
+                    "{dim:?}: an item at y {y} in the save"
+                );
+            }
         }
-    }
+    })
 }

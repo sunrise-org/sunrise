@@ -45,8 +45,8 @@ fn warning_dispatch_uses_neutral_at_tick_four() {
             .as_nanos()
     ));
     std::fs::create_dir_all(&scratch).unwrap();
-    game.server.world_root = scratch.clone();
-    game.pl.player = Some(Box::new(PlayerMotion::new(
+    game.with_turn(|game, lp| {game.server.world_root = scratch.clone();
+    lp.common.pl.player = Some(Box::new(PlayerMotion::new(
         game.motion,
         Vec3::new(4.5, 100.0, 4.5),
     )));
@@ -66,9 +66,9 @@ fn warning_dispatch_uses_neutral_at_tick_four() {
     );
     game.server.pending_sounds.clear();
     let (tag, _) = sunrise_core::nbt::parse_snbt(r#"{id:"minecraft:ominous_item_spawner",UUID:[I;128,0,0,1],Pos:[6.25d,102.75d,4.875d],item:{id:"minecraft:diamond",count:1},spawn_item_after_ticks:40L}"#).unwrap();
-    game.load_ominous_item_spawner(tag);
-    assert_eq!(game.lv.entities.ominous_spawners.len(), 1);
-    let s = &game.lv.entities.ominous_spawners[0];
+    game.load_ominous_item_spawner(lp, tag);
+    assert_eq!(lp.common.lv.entities.ominous_spawners.len(), 1);
+    let s = &lp.common.lv.entities.ominous_spawners[0];
     assert_eq!(s.uuid, [128, 0, 0, 1]);
     assert_eq!(s.position, [6.25, 102.75, 4.875]);
     assert_eq!(&*s.item.item, "minecraft:diamond");
@@ -76,8 +76,8 @@ fn warning_dispatch_uses_neutral_at_tick_four() {
     assert_eq!(s.spawn_item_after, 40);
     assert_eq!(s.tick_count, 0);
     for tick in 1..=5 {
-        game.tick_ominous_item_spawners();
-        assert_eq!(game.lv.entities.ominous_spawners[0].tick_count, tick);
+        game.tick_ominous_item_spawners(lp);
+        assert_eq!(lp.common.lv.entities.ominous_spawners[0].tick_count, tick);
         let warning: Vec<_> = game
             .server
             .pending_sounds
@@ -104,28 +104,29 @@ fn warning_dispatch_uses_neutral_at_tick_four() {
     );
     game.stop_audio_capture();
     drop(game);
-    std::fs::remove_dir_all(scratch).unwrap();
+    std::fs::remove_dir_all(scratch).unwrap();});
 }
 
 #[test]
 #[ignore = "daily"]
 fn residency_spawner_load_expiry_and_spawn_order() {
     sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-        game.lv.entities.ominous_spawners.clear();
-        game.lv.entities.dropped.clear();
+        game.with_turn(|game, lp| {
+        lp.common.lv.entities.ominous_spawners.clear();
+        lp.common.lv.entities.dropped.clear();
         for (item, delay) in [("diamond", 1), ("emerald", 3), ("gold_ingot", 1)] {
             let (tag, _) = sunrise_core::nbt::parse_snbt(&format!(
                 "{{Pos:[0d,80d,0d],item:{{id:\"minecraft:{item}\",count:1}},spawn_item_after_ticks:{delay}L}}"
             )).unwrap();
-            game.load_ominous_item_spawner(tag);
+            game.load_ominous_item_spawner(lp, tag);
         }
-        let survivor = game.lv.entities.ominous_spawners[1].id;
-        game.tick_ominous_item_spawners();
-        assert_eq!(game.lv.entities.ominous_spawners.len(), 1);
-        assert_eq!(game.lv.entities.ominous_spawners[0].id, survivor);
-        assert_eq!(game.lv.entities.ominous_spawners[0].tick_count, 1);
+        let survivor = lp.common.lv.entities.ominous_spawners[1].id;
+        game.tick_ominous_item_spawners(lp);
+        assert_eq!(lp.common.lv.entities.ominous_spawners.len(), 1);
+        assert_eq!(lp.common.lv.entities.ominous_spawners[0].id, survivor);
+        assert_eq!(lp.common.lv.entities.ominous_spawners[0].tick_count, 1);
         assert_eq!(
-            game.lv
+            lp.common.lv
                 .entities
                 .dropped
                 .iter()
@@ -133,13 +134,14 @@ fn residency_spawner_load_expiry_and_spawn_order() {
                 .collect::<Vec<_>>(),
             ["minecraft:diamond", "minecraft:gold_ingot"]
         );
-        game.tick_ominous_item_spawners();
-        game.tick_ominous_item_spawners();
-        assert!(game.lv.entities.ominous_spawners.is_empty());
+        game.tick_ominous_item_spawners(lp);
+        game.tick_ominous_item_spawners(lp);
+        assert!(lp.common.lv.entities.ominous_spawners.is_empty());
         assert_eq!(
-            game.lv.entities.dropped.last().unwrap().stack.item.as_ref(),
+            lp.common.lv.entities.dropped.last().unwrap().stack.item.as_ref(),
             "minecraft:emerald"
         );
+    });
     });
 }
 
@@ -148,39 +150,43 @@ fn residency_spawner_load_expiry_and_spawn_order() {
 fn taken_spawner_tick_keeps_survivors_before_both_spawns() {
     use sunrise_items::items::ItemStack;
     sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-        game.lv.entities.ominous_spawners.clear();
-        for _ in 0..2 {
-            game.add_ominous_item_spawner(
-                ItemStack::new("minecraft:air", 1),
-                [0.0, 80.0, 0.0],
-                100,
+        game.with_turn(|game, lp| {
+            lp.common.lv.entities.ominous_spawners.clear();
+            for _ in 0..2 {
+                game.add_ominous_item_spawner(
+                    lp,
+                    ItemStack::new("minecraft:air", 1),
+                    [0.0, 80.0, 0.0],
+                    100,
+                );
+            }
+            let first = lp.common.lv.entities.ominous_spawners[0].id;
+            let second = lp.common.lv.entities.ominous_spawners[1].id;
+            let next = game.server.next_entity;
+            crate::game::server_side::entity_server::taken_pass_tests::with_spawn(
+                |game| {
+                    assert!(game.lv.entities.ominous_spawners.is_empty());
+                    for delay in [200, 300] {
+                        game.add_ominous_item_spawner(
+                            ItemStack::new("minecraft:air", 1),
+                            [0.0, 80.0, 0.0],
+                            delay,
+                        );
+                    }
+                },
+                || game.tick_ominous_item_spawners(lp),
             );
-        }
-        let first = game.lv.entities.ominous_spawners[0].id;
-        let second = game.lv.entities.ominous_spawners[1].id;
-        let next = game.server.next_entity;
-        crate::game::server_side::entity_server::taken_pass_tests::with_spawn(
-            |game| {
-                assert!(game.lv.entities.ominous_spawners.is_empty());
-                for delay in [200, 300] {
-                    game.add_ominous_item_spawner(
-                        ItemStack::new("minecraft:air", 1),
-                        [0.0, 80.0, 0.0],
-                        delay,
-                    );
-                }
-            },
-            || game.tick_ominous_item_spawners(),
-        );
-        assert_eq!(
-            game.lv
-                .entities
-                .ominous_spawners
-                .iter()
-                .map(|s| (s.id, s.tick_count))
-                .collect::<Vec<_>>(),
-            [(first, 1), (second, 1), (next + 1, 0), (next + 2, 0)]
-        );
+            assert_eq!(
+                lp.common
+                    .lv
+                    .entities
+                    .ominous_spawners
+                    .iter()
+                    .map(|s| (s.id, s.tick_count))
+                    .collect::<Vec<_>>(),
+                [(first, 1), (second, 1), (next + 1, 0), (next + 2, 0)]
+            );
+        });
     });
 }
 
@@ -219,18 +225,23 @@ fn lifecycle_spawner_commands_unload_park_and_remote_metadata() {
     .run();
     run_remote_lifecycle(
         |game, entries| {
-            game.lv.entities.ominous_spawners.clear();
-            for &(id, at) in entries {
-                game.add_remote_ominous_item_spawner(id, at);
-            }
+            game.with_here(|game, lp| {
+                lp.common.lv.entities.ominous_spawners.clear();
+                for &(id, at) in entries {
+                    game.add_remote_ominous_item_spawner(&mut lp.common, id, at);
+                }
+            })
         },
         |game| {
-            game.lv
-                .entities
-                .ominous_spawners
-                .iter()
-                .map(|s| s.id)
-                .collect()
+            game.with_here(|game, lp| {
+                lp.common
+                    .lv
+                    .entities
+                    .ominous_spawners
+                    .iter()
+                    .map(|s| s.id)
+                    .collect()
+            })
         },
         RemoteLifecycle {
             prepare: |game| {
@@ -275,20 +286,33 @@ fn lifecycle_spawner_commands_unload_park_and_remote_metadata() {
 #[ignore = "daily"]
 fn residency_command_positions_and_client_spawner_clock() {
     sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-        game.set_allow_commands(true);
-        game.add_remote_ominous_item_spawner(701, [1.0, 80.0, 1.0]);
-        game.spawn_creeper_cloud([2.0, 80.0, 2.0], Vec::new());
-        assert!(game.run_command("tp @e[type=minecraft:ominous_item_spawner] 64.0 80.0 64.0"));
-        assert_eq!(
-            game.lv.entities.ominous_spawners[0].position,
-            [64.0, 80.0, 64.0]
-        );
-        assert!(game.run_command("tp @e[type=minecraft:area_effect_cloud] -32.0 90.0 -48.0"));
-        assert_eq!(game.lv.entities.breath_clouds[0].at, [-32.0, 90.0, -48.0]);
-        #[cfg(feature = "client")]
-        with_spawner_client(game, |client| {
-            client.tick_remote_ominous_item_spawners();
-            assert_eq!(client.lv.entities.ominous_spawners[0].tick_count, 1);
+        game.with_turn(|game, lp| {
+            game.set_allow_commands(true);
+            game.add_remote_ominous_item_spawner(&mut lp.common, 701, [1.0, 80.0, 1.0]);
+            game.spawn_creeper_cloud(lp, [2.0, 80.0, 2.0], Vec::new());
+            assert!(game.run_command(
+                lp,
+                "tp @e[type=minecraft:ominous_item_spawner] 64.0 80.0 64.0"
+            ));
+            assert_eq!(
+                lp.common.lv.entities.ominous_spawners[0].position,
+                [64.0, 80.0, 64.0]
+            );
+            assert!(game.run_command(
+                lp,
+                "tp @e[type=minecraft:area_effect_cloud] -32.0 90.0 -48.0"
+            ));
+            assert_eq!(
+                lp.common.lv.entities.breath_clouds[0].at,
+                [-32.0, 90.0, -48.0]
+            );
+            #[cfg(feature = "client")]
+            with_spawner_client(game, |client| {
+                client.with_here(|client, lp2| {
+                    client.tick_remote_ominous_item_spawners(lp2);
+                    assert_eq!(lp2.common.lv.entities.ominous_spawners[0].tick_count, 1);
+                });
+            });
         });
     });
 }
@@ -296,15 +320,18 @@ fn residency_command_positions_and_client_spawner_clock() {
 #[cfg(feature = "client")]
 fn with_spawner_client(
     server: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     test: impl FnOnce(&mut sunrise_client_gameplay::game::ClientGame<'_>),
 ) {
     crate::game::server_side::native_entity_refs::tests::with_client_game(|client| {
-        client.lv.world.game_time = server.lv.world.game_time;
-        client
-            .lv
-            .entities
-            .ominous_spawners
-            .append(&mut server.lv.entities.ominous_spawners);
-        test(client);
+        client.with_here(|client, lp2| {
+            lp2.common.lv.world.game_time = lp.common.lv.world.game_time;
+            lp2.common
+                .lv
+                .entities
+                .ominous_spawners
+                .append(&mut lp.common.lv.entities.ominous_spawners);
+            test(client);
+        });
     });
 }

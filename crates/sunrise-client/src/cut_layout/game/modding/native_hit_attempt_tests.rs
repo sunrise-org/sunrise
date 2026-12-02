@@ -41,43 +41,56 @@ fn base_allow_does_not_override_worn_immunity() {
     .into();
     mod_platform::testing::with_mods(mods, || {
         with_game(|game| {
-            game.build_registries();
-            game.set_allow_commands(true);
-            prepare_entity_ticking_neighborhood(game, sunrise_core::position::ChunkPos::new(0, 0));
-            assert!(game.run_command(concat!(
-                "summon pig 4.5 100 4.5 {Invulnerable:1b,NoAI:1b,NoGravity:1b,",
-                "equipment:{feet:{id:\"minecraft:leather_boots\",count:1,components:",
-                "{\"minecraft:attribute_modifiers\":[],",
-                "\"minecraft:enchantments\":{\"minecraft:frost_walker\":1}}}}}"
-            )));
-            let pig = game.lv.entities.mobs.last().unwrap().core.id;
-            assert!(
-                !game
-                    .run_command("damage @e[type=pig,limit=1] 2 minecraft:campfire at 5.5 100 4.5")
-            );
-            assert_eq!(
-                &*heard.lock().unwrap(),
-                &[true],
-                "listener explicitly allows a base refusal"
-            );
-            assert_eq!(game.mob_object(pig).unwrap().health, 10.0);
+            game.with_turn(|game, lp| {
+                game.build_registries();
+                game.set_allow_commands(true);
+                prepare_entity_ticking_neighborhood(
+                    game,
+                    lp,
+                    sunrise_core::position::ChunkPos::new(0, 0),
+                );
+                assert!(game.run_command(
+                    lp,
+                    concat!(
+                        "summon pig 4.5 100 4.5 {Invulnerable:1b,NoAI:1b,NoGravity:1b,",
+                        "equipment:{feet:{id:\"minecraft:leather_boots\",count:1,components:",
+                        "{\"minecraft:attribute_modifiers\":[],",
+                        "\"minecraft:enchantments\":{\"minecraft:frost_walker\":1}}}}}"
+                    )
+                ));
+                let pig = lp.common.lv.entities.mobs.last().unwrap().core.id;
+                assert!(!game.run_command(
+                    lp,
+                    "damage @e[type=pig,limit=1] 2 minecraft:campfire at 5.5 100 4.5"
+                ));
+                assert_eq!(
+                    &*heard.lock().unwrap(),
+                    &[true],
+                    "listener explicitly allows a base refusal"
+                );
+                assert_eq!(game.mob_object(&lp.common, pig).unwrap().health, 10.0);
 
-            assert!(game.run_command("data merge entity @e[type=pig,limit=1] {Invulnerable:0b}"));
-            heard.lock().unwrap().clear();
-            assert!(
-                !game
-                    .run_command("damage @e[type=pig,limit=1] 2 minecraft:campfire at 5.5 100 4.5")
-            );
-            assert_eq!(
-                &*heard.lock().unwrap(),
-                &[false],
-                "the hook's input excludes equipment"
-            );
-            assert_eq!(game.mob_object(pig).unwrap().health, 10.0);
-            assert!(
-                game.run_command("damage @e[type=pig,limit=1] 2 minecraft:in_fire at 5.5 100 4.5")
-            );
-            assert_eq!(game.mob_object(pig).unwrap().health, 8.0);
+                assert!(game.run_command(
+                    lp,
+                    "data merge entity @e[type=pig,limit=1] {Invulnerable:0b}"
+                ));
+                heard.lock().unwrap().clear();
+                assert!(!game.run_command(
+                    lp,
+                    "damage @e[type=pig,limit=1] 2 minecraft:campfire at 5.5 100 4.5"
+                ));
+                assert_eq!(
+                    &*heard.lock().unwrap(),
+                    &[false],
+                    "the hook's input excludes equipment"
+                );
+                assert_eq!(game.mob_object(&lp.common, pig).unwrap().health, 10.0);
+                assert!(game.run_command(
+                    lp,
+                    "damage @e[type=pig,limit=1] 2 minecraft:in_fire at 5.5 100 4.5"
+                ));
+                assert_eq!(game.mob_object(&lp.common, pig).unwrap().health, 8.0);
+            });
         });
     });
 }

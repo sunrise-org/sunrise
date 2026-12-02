@@ -17,59 +17,63 @@ pub(crate) mod allay_owner_damage_tests {
             return;
         }
         with_game_at(root, |game| {
-            game.build_registries();
-            let actual = [101, 102, 103, 104];
-            let other = [10, 20, 30, 40];
-            let mut player = sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::ZERO);
-            player.entity_id = 7;
-            game.pl.player = Some(Box::new(player));
-            game.level.player_uuid = Some(actual);
-            assert_eq!(game.attack_of(7).player_uuid, Some(actual));
-            game.server.pl.lan_acting = Some(12);
-            game.server.pl.lan_acting_uuid = Some(sunrise_sim::lan::playerdata::ints_uuid(other));
-            assert_eq!(
-                game.attack_of(7).player_uuid,
-                Some(other),
-                "the acting guest is the causing player"
-            );
-            game.server.pl.lan_acting_uuid = None;
-            game.level.player_uuid = None;
-            assert_eq!(
-                game.attack_of(7).player_uuid,
-                None,
-                "no invented UUID for an unknown source"
-            );
-            game.level.player_uuid = Some(actual);
-            game.server.pl.lan_acting = None;
-            let kind = game.res.mob_types().get("minecraft:allay").unwrap().clone();
-            let before = game.lv.world.game_time;
-            for melee in [true, false] {
-                for liked in [Some(actual), None, Some(other)] {
-                    game.lv.entities.mobs.clear();
-                    let mut mob = Mob::new(1, kind.clone(), Vec3::new(22.5, 101.0, 22.5), 0.0);
-                    mob.no_ai = true;
-                    mob.extra.tame = liked.is_some();
-                    mob.extra.owner = liked;
-                    assert_eq!((mob.health, mob.hurt_time), (20.0, 0));
-                    game.lv.entities.mobs.push(mob);
-                    let source = Damage::player([20.5, 102.0, 20.5]);
-                    let accepted = if melee {
-                        game.hurt_by_player(0, 2.0, source).0
-                    } else {
-                        // The command entry point lends its resolved attacker to the damage path.
-                        let attack = game.attack_of_who(source.attacker);
-                        game.with_attack(attack, |g| g.command_damage_mob(1, 2.0, source))
-                    };
-                    let expected = liked != Some(actual);
-                    assert_eq!(accepted, expected, "melee={melee}, liked={liked:?}");
-                    assert_eq!(
-                        game.lv.entities.mobs[0].health,
-                        if expected { 18.0 } else { 20.0 }
-                    );
-                    assert_eq!(game.lv.entities.mobs[0].extra.owner, liked);
-                    assert_eq!(game.lv.world.game_time, before);
+            game.with_turn(|game, lp| {
+                game.build_registries();
+                let actual = [101, 102, 103, 104];
+                let other = [10, 20, 30, 40];
+                let mut player = sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::ZERO);
+                player.entity_id = 7;
+                lp.common.pl.player = Some(Box::new(player));
+                game.level.player_uuid = Some(actual);
+                assert_eq!(game.attack_of(lp, 7).player_uuid, Some(actual));
+                lp.pl.lan_acting = Some(12);
+                lp.pl.lan_acting_uuid = Some(sunrise_sim::lan::playerdata::ints_uuid(other));
+                assert_eq!(
+                    game.attack_of(lp, 7).player_uuid,
+                    Some(other),
+                    "the acting guest is the causing player"
+                );
+                lp.pl.lan_acting_uuid = None;
+                game.level.player_uuid = None;
+                assert_eq!(
+                    game.attack_of(lp, 7).player_uuid,
+                    None,
+                    "no invented UUID for an unknown source"
+                );
+                game.level.player_uuid = Some(actual);
+                lp.pl.lan_acting = None;
+                let kind = game.res.mob_types().get("minecraft:allay").unwrap().clone();
+                let before = lp.common.lv.world.game_time;
+                for melee in [true, false] {
+                    for liked in [Some(actual), None, Some(other)] {
+                        lp.common.lv.entities.mobs.clear();
+                        let mut mob = Mob::new(1, kind.clone(), Vec3::new(22.5, 101.0, 22.5), 0.0);
+                        mob.no_ai = true;
+                        mob.extra.tame = liked.is_some();
+                        mob.extra.owner = liked;
+                        assert_eq!((mob.health, mob.hurt_time), (20.0, 0));
+                        lp.common.lv.entities.mobs.push(mob);
+                        let source = Damage::player([20.5, 102.0, 20.5]);
+                        let accepted = if melee {
+                            game.hurt_by_player(lp, 0, 2.0, source).0
+                        } else {
+                            // The command entry point lends its resolved attacker to the damage path.
+                            let attack = game.attack_of_who(lp, source.attacker);
+                            game.with_attack(lp, attack, |g, lp| {
+                                g.command_damage_mob(lp, 1, 2.0, source)
+                            })
+                        };
+                        let expected = liked != Some(actual);
+                        assert_eq!(accepted, expected, "melee={melee}, liked={liked:?}");
+                        assert_eq!(
+                            lp.common.lv.entities.mobs[0].health,
+                            if expected { 18.0 } else { 20.0 }
+                        );
+                        assert_eq!(lp.common.lv.entities.mobs[0].extra.owner, liked);
+                        assert_eq!(lp.common.lv.world.game_time, before);
+                    }
                 }
-            }
+            })
         });
     }
 }
@@ -93,51 +97,74 @@ pub(crate) mod datapack_damage_tests {
 
     pub(crate) fn run_a_datapack_explosion_type_removes_a_crystal_quietly_and_hurts_the_dragon() {
         with_game(|game| {
-            with_pack(game);
-            let crystal = |game: &mut sunrise_gameplay::game::ServerGame<'_>, id: u32| {
-                game.server.next_entity = game.server.next_entity.max(id);
-                game.lv.entities.crystals.push(
-                    sunrise_gameplay_common::game::dragon_common::Crystal::new(
-                        id,
-                        Vec3::new(0.5, 64.0, 0.5),
-                        false,
-                        0,
-                    ),
+            game.with_turn(|game, lp| {
+                with_pack(game);
+                let crystal = |game: &mut sunrise_gameplay::game::ServerGame<'_>,
+                               lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+                               id: u32| {
+                    game.server.next_entity = game.server.next_entity.max(id);
+                    lp.common.lv.entities.crystals.push(
+                        sunrise_gameplay_common::game::dragon_common::Crystal::new(
+                            id,
+                            Vec3::new(0.5, 64.0, 0.5),
+                            false,
+                            0,
+                        ),
+                    );
+                };
+                pig(game, lp, 1, Vec3::new(2.5, 64.0, 0.5));
+                crystal(game, lp, 50);
+                assert!(game.hurt_target(
+                    lp,
+                    Target::Crystal(50),
+                    1.0,
+                    "dmgtest:boom",
+                    None,
+                    None,
+                    None
+                ));
+                assert!(lp.common.lv.entities.crystals.is_empty());
+                assert_eq!(lp.common.lv.entities.mobs[0].health, 10.0, "no blast");
+                crystal(game, lp, 51);
+                assert!(game.hurt_target(
+                    lp,
+                    Target::Crystal(51),
+                    1.0,
+                    "dmgtest:zap",
+                    None,
+                    None,
+                    None
+                ));
+                assert!(lp.common.lv.entities.crystals.is_empty());
+                assert!(
+                    lp.common
+                        .lv
+                        .entities
+                        .mobs
+                        .first()
+                        .is_none_or(|pig| pig.health < 10.0),
+                    "the crystal's blast"
                 );
-            };
-            pig(game, 1, Vec3::new(2.5, 64.0, 0.5));
-            crystal(game, 50);
-            assert!(game.hurt_target(Target::Crystal(50), 1.0, "dmgtest:boom", None, None, None));
-            assert!(game.lv.entities.crystals.is_empty());
-            assert_eq!(game.lv.entities.mobs[0].health, 10.0, "no blast");
-            crystal(game, 51);
-            assert!(game.hurt_target(Target::Crystal(51), 1.0, "dmgtest:zap", None, None, None));
-            assert!(game.lv.entities.crystals.is_empty());
-            assert!(
-                game.lv
-                    .entities
-                    .mobs
-                    .first()
-                    .is_none_or(|pig| pig.health < 10.0),
-                "the crystal's blast"
-            );
 
-            let dragon = game
-                .spawn_dragon_spawned(
-                    [0.5, 80.0, 0.5],
-                    sunrise_gameplay_common::game::creatures::SpawnSite::Plain,
-                )
-                .unwrap();
-            let before = game.lv.entities.dragon.as_ref().unwrap().health;
-            assert!(game.hurt_target(
-                Target::Dragon(dragon),
-                4.0,
-                "dmgtest:boom",
-                None,
-                None,
-                None
-            ));
-            assert!(game.lv.entities.dragon.as_ref().unwrap().health < before);
+                let dragon = game
+                    .spawn_dragon_spawned(
+                        lp,
+                        [0.5, 80.0, 0.5],
+                        sunrise_gameplay_common::game::creatures::SpawnSite::Plain,
+                    )
+                    .unwrap();
+                let before = lp.common.lv.entities.dragon.as_ref().unwrap().health;
+                assert!(game.hurt_target(
+                    lp,
+                    Target::Dragon(dragon),
+                    4.0,
+                    "dmgtest:boom",
+                    None,
+                    None,
+                    None
+                ));
+                assert!(lp.common.lv.entities.dragon.as_ref().unwrap().health < before);
+            });
         });
     }
 }
@@ -151,6 +178,7 @@ pub(crate) mod vehicle_damage_command_tests {
 
     pub(crate) fn attribute_guests(
         game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     ) -> Vec<std::sync::mpsc::Receiver<sunrise_sim::lan::Out>> {
         use std::sync::{atomic::AtomicI32, mpsc};
         use sunrise_protocol::packets::configuration::ClientInformation;
@@ -158,6 +186,7 @@ pub(crate) mod vehicle_damage_command_tests {
         game.server.world_root = game.options.game_dir.as_ref().unwrap().join("h082-world");
         std::fs::create_dir_all(&game.server.world_root).unwrap();
         game.lan_host(
+            lp,
             sunrise_gameplay::game::lan::LanSettings {
                 port: 0,
                 guest_commands: true,
@@ -232,26 +261,91 @@ pub(crate) mod vehicle_damage_command_tests {
         use sunrise_gameplay_common::game::commands_common::Target;
         use sunrise_sim::motion::PlayerMotion;
         with_game(|game| {
-            game.pl.player = Some(Box::new(PlayerMotion::new(
-                game.motion,
-                Vec3::new(4.5, 100.0, 4.5),
-            )));
-            sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 1, 99);
-            game.pl.creative = true;
-            assert!(game.run_command("fill 0 99 0 15 99 15 stone"));
-            assert!(game.run_command("attribute @s minecraft:armor base set 2"));
-            let host_uuid = game.acting_uuid();
-            let clock = game.lv.world.game_time;
-            let dimension = game.lv.dim;
-            let receivers = attribute_guests(game);
-            for (conn, name) in [(2, "Bob"), (3, "Carol")] {
-                let g = game.command_guest(conn).unwrap();
-                assert_eq!(g.uuid, sunrise_protocol::crypto::offline_uuid(name));
-                assert_eq!(g.health, 20.0);
-                assert!(g.loaded && g.placed);
-                assert_eq!(g.game_mode, 1);
+            game.with_turn(|game, lp| {
+                lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+                    game.motion,
+                    Vec3::new(4.5, 100.0, 4.5),
+                )));
+                sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(
+                    game, lp, 1, 99,
+                );
+                lp.common.pl.creative = true;
+                assert!(game.run_command(lp, "fill 0 99 0 15 99 15 stone"));
+                assert!(game.run_command(lp, "attribute @s minecraft:armor base set 2"));
+                let host_uuid = game.acting_uuid(lp);
+                let clock = lp.common.lv.world.game_time;
+                let dimension = lp.common.lv.dim;
+                let receivers = attribute_guests(game, lp);
+                for (conn, name) in [(2, "Bob"), (3, "Carol")] {
+                    let mut g = game.command_guest(conn).unwrap();
+                    assert_eq!(g.uuid, sunrise_protocol::crypto::offline_uuid(name));
+                    assert_eq!(g.health, 20.0);
+                    assert!(g.loaded && g.placed);
+                    assert_eq!(g.game_mode, 1);
+                    assert_eq!(
+                        game.for_player(lp, Target::Guest(conn), |g, lp| g
+                            .pl
+                            .player
+                            .as_mut()
+                            .unwrap()
+                            .attribute("minecraft:armor")
+                            .unwrap()),
+                        Some(0.0)
+                    );
+                }
+                // Existing guest-issued Player path is positive before direct Guest dispatch.
                 assert_eq!(
-                    game.for_player(Target::Guest(conn), |g| g
+                    game.for_player(lp, Target::Guest(2), |g, lp| g
+                        .run_command("attribute @s minecraft:armor base set 3")),
+                    Some(true)
+                );
+                assert_eq!(
+                    game.for_player(lp, Target::Guest(2), |g, lp| g
+                        .pl
+                        .player
+                        .as_mut()
+                        .unwrap()
+                        .attribute("minecraft:armor")
+                        .unwrap()),
+                    Some(3.0)
+                );
+                for rx in &receivers {
+                    attribute_chat_count(rx);
+                }
+                game.server.chat_capture = Some(Vec::new());
+                let accepted = game.run_command(lp, "attribute Bob minecraft:armor base set 4");
+                let issuer = game.server.chat_capture.take().unwrap();
+                // This assertion fails old on the actual guest model, not feedback alone.
+                assert_eq!(
+                    game.for_player(lp, Target::Guest(2), |g, lp| g
+                        .pl
+                        .player
+                        .as_mut()
+                        .unwrap()
+                        .attribute("minecraft:armor")
+                        .unwrap()),
+                    Some(4.0)
+                );
+                assert!(accepted);
+                assert_eq!(issuer.len(), 1);
+                assert!(issuer[0].plain().contains("Bob"));
+                assert_eq!(
+                    attribute_chat_count(&receivers[0]),
+                    0,
+                    "success belongs to issuer, not Bob"
+                );
+                assert_eq!(
+                    lp.common
+                        .pl
+                        .player
+                        .as_mut()
+                        .unwrap()
+                        .attribute("minecraft:armor")
+                        .unwrap(),
+                    2.0
+                );
+                assert_eq!(
+                    game.for_player(lp, Target::Guest(3), |g, lp| g
                         .pl
                         .player
                         .as_mut()
@@ -260,107 +354,48 @@ pub(crate) mod vehicle_damage_command_tests {
                         .unwrap()),
                     Some(0.0)
                 );
-            }
-            // Existing guest-issued Player path is positive before direct Guest dispatch.
-            assert_eq!(
-                game.for_player(Target::Guest(2), |g| g
-                    .run_command("attribute @s minecraft:armor base set 3")),
-                Some(true)
-            );
-            assert_eq!(
-                game.for_player(Target::Guest(2), |g| g
-                    .pl
-                    .player
-                    .as_mut()
-                    .unwrap()
-                    .attribute("minecraft:armor")
-                    .unwrap()),
-                Some(3.0)
-            );
-            for rx in &receivers {
-                attribute_chat_count(rx);
-            }
-            game.server.chat_capture = Some(Vec::new());
-            let accepted = game.run_command("attribute Bob minecraft:armor base set 4");
-            let issuer = game.server.chat_capture.take().unwrap();
-            // This assertion fails old on the actual guest model, not feedback alone.
-            assert_eq!(
-                game.for_player(Target::Guest(2), |g| g
-                    .pl
-                    .player
-                    .as_mut()
-                    .unwrap()
-                    .attribute("minecraft:armor")
-                    .unwrap()),
-                Some(4.0)
-            );
-            assert!(accepted);
-            assert_eq!(issuer.len(), 1);
-            assert!(issuer[0].plain().contains("Bob"));
-            assert_eq!(
-                attribute_chat_count(&receivers[0]),
-                0,
-                "success belongs to issuer, not Bob"
-            );
-            assert_eq!(
-                game.pl
-                    .player
-                    .as_mut()
-                    .unwrap()
-                    .attribute("minecraft:armor")
-                    .unwrap(),
-                2.0
-            );
-            assert_eq!(
-                game.for_player(Target::Guest(3), |g| g
-                    .pl
-                    .player
-                    .as_mut()
-                    .unwrap()
-                    .attribute("minecraft:armor")
-                    .unwrap()),
-                Some(0.0)
-            );
-            assert_eq!(
-                game.for_player(Target::Guest(2), |g| g
-                    .pl
-                    .player
-                    .as_mut()
-                    .unwrap()
-                    .attribute("minecraft:max_health")
-                    .unwrap()),
-                Some(20.0)
-            );
-            game.server.chat_capture = Some(Vec::new());
-            assert!(
-                !game.run_command("attribute Bob minecraft:armor modifier remove h082:missing")
-            );
-            let errors = game.server.chat_capture.take().unwrap();
-            assert_eq!(errors.len(), 1);
-            assert!(errors[0].plain().contains("h082:missing"));
-            assert_eq!(
-                attribute_chat_count(&receivers[0]),
-                0,
-                "error returns to issuer"
-            );
-            game.server.chat_capture = Some(Vec::new());
-            assert!(game.run_command("attribute Bob minecraft:armor base reset"));
-            assert_eq!(game.server.chat_capture.take().unwrap().len(), 1);
-            assert_eq!(
-                game.for_player(Target::Guest(2), |g| g
-                    .pl
-                    .player
-                    .as_mut()
-                    .unwrap()
-                    .attribute("minecraft:armor")
-                    .unwrap()),
-                Some(0.0)
-            );
-            assert_eq!(game.acting_uuid(), host_uuid);
-            assert_eq!(game.server.pl.lan_acting, None);
-            assert_eq!(game.lv.dim, dimension);
-            assert_eq!(game.lv.world.game_time, clock);
-            assert_eq!(game.pl.player.as_ref().unwrap().health.health(), 20.0);
+                assert_eq!(
+                    game.for_player(lp, Target::Guest(2), |g, lp| g
+                        .pl
+                        .player
+                        .as_mut()
+                        .unwrap()
+                        .attribute("minecraft:max_health")
+                        .unwrap()),
+                    Some(20.0)
+                );
+                game.server.chat_capture = Some(Vec::new());
+                assert!(!game.run_command(
+                    lp,
+                    "attribute Bob minecraft:armor modifier remove h082:missing"
+                ));
+                let errors = game.server.chat_capture.take().unwrap();
+                assert_eq!(errors.len(), 1);
+                assert!(errors[0].plain().contains("h082:missing"));
+                assert_eq!(
+                    attribute_chat_count(&receivers[0]),
+                    0,
+                    "error returns to issuer"
+                );
+                game.server.chat_capture = Some(Vec::new());
+                assert!(game.run_command(lp, "attribute Bob minecraft:armor base reset"));
+                assert_eq!(game.server.chat_capture.take().unwrap().len(), 1);
+                assert_eq!(
+                    game.for_player(lp, Target::Guest(2), |g, lp| g
+                        .pl
+                        .player
+                        .as_mut()
+                        .unwrap()
+                        .attribute("minecraft:armor")
+                        .unwrap()),
+                    Some(0.0)
+                );
+                assert_eq!(game.acting_uuid(lp), host_uuid);
+                assert_eq!(lp.pl.lan_acting, None);
+                assert_eq!(lp.common.lv.dim, dimension);
+                assert_eq!(lp.common.lv.world.game_time, clock);
+                assert_eq!(lp.common.pl.player.as_ref().unwrap().health.health(), 20.0);
+            });
         });
     }
 
@@ -370,16 +405,17 @@ pub(crate) mod vehicle_damage_command_tests {
         use sunrise_core::geometry::Vec3;
         use sunrise_sim::motion::PlayerMotion;
         with_game(|game| {
-            game.pl.player = Some(Box::new(PlayerMotion::new(
+            game.with_turn(|game, lp| {
+            lp.common.pl.player = Some(Box::new(PlayerMotion::new(
                 game.motion,
                 Vec3::new(4.5, 200.0, 4.5),
             )));
-            sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 1, 99);
+            sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, lp, 1, 99);
             assert!(
-                game.run_command("summon pig 6.5 200 4.5 {UUID:[I;82,0,0,1],NoAI:1b,NoGravity:1b}")
+                game.run_command(lp, "summon pig 6.5 200 4.5 {UUID:[I;82,0,0,1],NoAI:1b,NoGravity:1b}")
             );
             assert!(
-                game.run_command("summon armor_stand 8.5 200 4.5 {UUID:[I;82,0,0,2],NoGravity:1b}")
+                game.run_command(lp, "summon armor_stand 8.5 200 4.5 {UUID:[I;82,0,0,2],NoGravity:1b}")
             );
             for target in [
                 "@s",
@@ -400,7 +436,7 @@ pub(crate) mod vehicle_damage_command_tests {
                     let command = format!("attribute {target} minecraft:armor {operation}");
                     game.server.chat_capture = Some(Vec::new());
                     game.server.cmds.0.results = Some(Vec::new());
-                    assert!(game.run_command(&command), "{command}");
+                    assert!(game.run_command(lp, &command), "{command}");
                     let messages = game.server.chat_capture.take().unwrap();
                     assert_eq!(messages.len(), 1, "{command}");
                     let components: Vec<_> = messages.iter().map(|m| m.component()).collect();
@@ -410,6 +446,7 @@ pub(crate) mod vehicle_damage_command_tests {
                     );
                 }
             }
+        })
         });
     }
 }

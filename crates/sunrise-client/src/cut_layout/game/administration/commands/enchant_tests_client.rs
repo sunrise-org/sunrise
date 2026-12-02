@@ -49,17 +49,18 @@ fn integrated_enchant_updates_the_clients_selected_slot() {
     let selected: usize = 3;
     let command = format!("enchant {target} {RIPTIDE} 3");
     with_client_game(|client| {
-        let mut wire = logged_in(client);
+        client.with_here(|client, lp| {
+        let mut wire = logged_in(client, lp);
         client
-            .set_registries(Arc::new(sync.dynamic.clone()))
+            .set_registries(lp, Arc::new(sync.dynamic.clone()))
             .unwrap();
         client
-            .handle_packet(C::GameEvent(GameEvent {
+            .handle_packet(lp, C::GameEvent(GameEvent {
                 event: 3, // CHANGE_GAME_MODE
                 param: 1.0,
             }))
             .unwrap();
-        client.set_screen(Screen::Creative);
+        client.set_screen(lp, Screen::Creative);
         // Supply the category's displayed stack, not a predicted or server slot.
         let category = client
             .client
@@ -76,25 +77,25 @@ fn integrated_enchant_updates_the_clients_selected_slot() {
         sent(&mut wire);
         match target {
             "@s" => {
-                client.creative_display_click(display, 0, Input::Pickup);
-                assert!(client.menu_ops(&[(Some(selected), 0, Input::Pickup)]));
+                client.creative_display_click(lp, display, 0, Input::Pickup);
+                assert!(client.menu_ops(lp, &[(Some(selected), 0, Input::Pickup)]));
             }
             "@a[name=NearPlayer]" => {
-                client.creative_display_click(display, 0, Input::Pickup);
-                assert!(client.menu_ops(&[
+                client.creative_display_click(lp, display, 0, Input::Pickup);
+                assert!(client.menu_ops(lp, &[
                     (None, 0, Input::QuickCraft),
                     (Some(selected), 1, Input::QuickCraft),
                     (None, 2, Input::QuickCraft),
                 ]));
             }
-            _ => client.creative_display_click(display, selected as i32, Input::Swap),
+            _ => client.creative_display_click(lp, display, selected as i32, Input::Swap),
         }
-        assert_eq!(riptide(client.pl.inventory[selected].as_ref()), 0);
-        client.select_hotbar_slot(selected as u8).unwrap();
-        client.set_screen(Screen::Playing);
-        client.remote_send_carried();
+        assert_eq!(riptide(lp.common.pl.inventory[selected].as_ref()), 0);
+        client.select_hotbar_slot(lp, selected as u8).unwrap();
+        client.set_screen(lp, Screen::Playing);
+        client.remote_send_carried(lp);
         if !console {
-            client.send_command(&command).unwrap();
+            client.send_command(lp, &command).unwrap();
         }
         let outgoing = sent(&mut wire);
         let hotbar_slot = 36 + selected as i16;
@@ -120,12 +121,12 @@ fn integrated_enchant_updates_the_clients_selected_slot() {
             g.game_mode = 1;
         });
         let mut slot = None;
-        with_game(|game| {
-            game.pl.player = None;
+        with_game(|game| { game.with_turn(|game, lp2| {
+            lp2.common.pl.player = None;
             game.build_registries();
             game.server.lan = Some(LanHost::for_test(hub));
             for packet in outgoing {
-                game.lan_guest_packet(1, packet);
+                game.lan_guest_packet(lp2, 1, packet);
             }
             let player = &game.server.lan.as_ref().unwrap().hub.guests[index];
             assert_eq!(player.selected, selected);
@@ -137,7 +138,7 @@ fn integrated_enchant_updates_the_clients_selected_slot() {
                 assert!(ok, "{command}: server source");
                 assert_eq!(result, Some((true, 1)));
             } else {
-                game.run_guest_commands();
+                game.run_guest_commands(lp2);
             }
             let hub = &mut game.server.lan.as_mut().unwrap().hub;
             hub.sync_guest_after_tick(1);
@@ -171,13 +172,14 @@ fn integrated_enchant_updates_the_clients_selected_slot() {
                 );
             }
             assert_eq!(riptide(hub.guests[index].inventory[selected].as_ref()), 3);
-        });
+        });});
         client
-            .handle_packet(C::ContainerSetSlot(
+            .handle_packet(lp, C::ContainerSetSlot(
                 slot.expect("the client must get its hotbar update"),
             ))
             .unwrap();
-        assert_eq!(riptide(client.pl.inventory[selected].as_ref()), 3);
+        assert_eq!(riptide(lp.common.pl.inventory[selected].as_ref()), 3);
+    });
     });
 }
 

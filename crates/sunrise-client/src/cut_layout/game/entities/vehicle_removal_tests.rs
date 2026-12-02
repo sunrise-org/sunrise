@@ -13,20 +13,28 @@ use sunrise_sim::mobs::Mob;
 
 pub(crate) const AT: Vec3 = Vec3::new(4.5, 64.0, 4.5);
 
-pub(crate) fn push_pig(game: &mut sunrise_gameplay::game::ServerGame<'_>, id: u32) {
+pub(crate) fn push_pig(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    id: u32,
+) {
     let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-    game.lv.entities.mobs.push(Mob::new(id, kind, AT, 0.0));
+    lp.common.lv.entities.mobs.push(Mob::new(id, kind, AT, 0.0));
 }
 
-pub(crate) fn tick_area(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
+pub(crate) fn tick_area(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+) {
     super::native_entity_refs::tests::prepare_entity_ticking_neighborhood(
         game,
+        lp,
         ChunkPos::new(0, 0),
     );
     game.build_registries();
     assert!(game.as_console(|g| g.run_command("forceload add 0 0")));
-    game.sync_tick_chunks();
-    assert!(game.entity_ticking_area()(4, 4));
+    game.sync_tick_chunks(lp);
+    assert!(game.entity_ticking_area(lp)(4, 4));
 }
 
 #[test]
@@ -50,40 +58,43 @@ fn nested_blast_skips_the_stand_or_cushion_already_being_removed() {
                     .unwrap();
             },
             |game, gate| {
-                tick_area(game);
-                game.server.next_entity = 100;
-                push_pig(game, 72);
-                game.mob_object_mut(72).unwrap().extra.mount = Some(71);
-                if stand {
-                    game.lv
-                        .entities
-                        .armor_stands
-                        .push(ArmorStand::new(71, AT, 0.0));
-                } else {
-                    game.lv.entities.cushions.push(Cushion {
-                        attachment_lifetime: Default::default(),
-                        join: Default::default(),
-                        id: 71,
-                        position: AT,
-                        pos: [4, 64, 4],
-                        yaw: 0.0,
-                        color: 0,
-                        check_interval: 0,
-                        custom_name: None,
-                    });
-                }
-                gate.arm();
-                if stand {
-                    assert!(game.break_armor_stand_by_anything(0, "minecraft:in_fire", 0));
-                } else {
-                    assert!(game.break_cushion_by(0, None));
-                }
-                assert!(gate.fired());
-                assert!(
-                    game.lv.entities.armor_stands.is_empty()
-                        && game.lv.entities.cushions.is_empty()
-                );
-                assert_eq!(game.mob_object(72).unwrap().extra.mount, None);
+                game.with_turn(|game, lp| {
+                    tick_area(game, lp);
+                    game.server.next_entity = 100;
+                    push_pig(game, lp, 72);
+                    game.mob_object_mut(lp, 72).unwrap().extra.mount = Some(71);
+                    if stand {
+                        lp.common
+                            .lv
+                            .entities
+                            .armor_stands
+                            .push(ArmorStand::new(71, AT, 0.0));
+                    } else {
+                        lp.common.lv.entities.cushions.push(Cushion {
+                            attachment_lifetime: Default::default(),
+                            join: Default::default(),
+                            id: 71,
+                            position: AT,
+                            pos: [4, 64, 4],
+                            yaw: 0.0,
+                            color: 0,
+                            check_interval: 0,
+                            custom_name: None,
+                        });
+                    }
+                    gate.arm();
+                    if stand {
+                        assert!(game.break_armor_stand_by_anything(lp, 0, "minecraft:in_fire", 0));
+                    } else {
+                        assert!(game.break_cushion_by(lp, 0, None));
+                    }
+                    assert!(gate.fired());
+                    assert!(
+                        lp.common.lv.entities.armor_stands.is_empty()
+                            && lp.common.lv.entities.cushions.is_empty()
+                    );
+                    assert_eq!(game.mob_object(&lp.common, 72).unwrap().extra.mount, None);
+                });
             },
         );
     }
@@ -112,55 +123,63 @@ fn stand_equipment_and_below_world_spills_are_visible_at_dismount() {
                 }
             },
             |game, gate| {
-                game.server.next_entity = 100;
-                let below = Vec3::new(AT.x, f64::from(game.lv.world.shape.min_y - 65), AT.z);
-                let stack = ItemStack::new("minecraft:diamond", 1);
-                push_pig(game, 72);
-                game.mob_object_mut(72).unwrap().extra.mount = Some(71);
-                match case {
-                    "stand" => {
-                        let mut stand = ArmorStand::new(71, AT, 0.0);
-                        stand.equipment[0] = Some(stack);
-                        game.lv.entities.armor_stands.push(stand);
+                game.with_turn(|game, lp| {
+                    game.server.next_entity = 100;
+                    let below =
+                        Vec3::new(AT.x, f64::from(lp.common.lv.world.shape.min_y - 65), AT.z);
+                    let stack = ItemStack::new("minecraft:diamond", 1);
+                    push_pig(game, lp, 72);
+                    game.mob_object_mut(lp, 72).unwrap().extra.mount = Some(71);
+                    match case {
+                        "stand" => {
+                            let mut stand = ArmorStand::new(71, AT, 0.0);
+                            stand.equipment[0] = Some(stack);
+                            lp.common.lv.entities.armor_stands.push(stand);
+                        }
+                        "boat" => {
+                            let mut boat = Boat::new(71, "oak".into(), below, 0.0).with_chest();
+                            boat.items[0] = Some(stack);
+                            boat.leash = Some(sunrise_sim::mobs::leash::Holder::Mob(300));
+                            lp.common.lv.entities.boats.push(boat);
+                        }
+                        _ => {
+                            let mut cart = Minecart::new(71, CartKind::Chest, below);
+                            cart.items[0] = Some(stack);
+                            lp.common.lv.entities.carts.push(cart);
+                        }
                     }
-                    "boat" => {
-                        let mut boat = Boat::new(71, "oak".into(), below, 0.0).with_chest();
-                        boat.items[0] = Some(stack);
-                        boat.leash = Some(sunrise_sim::mobs::leash::Holder::Mob(300));
-                        game.lv.entities.boats.push(boat);
+                    gate.arm();
+                    match case {
+                        "stand" => {
+                            assert!(game.break_armor_stand_by_anything(
+                                lp,
+                                0,
+                                "minecraft:in_fire",
+                                0
+                            ))
+                        }
+                        "boat" => assert!(game.boat_below_world(lp, 0)),
+                        _ => {
+                            let round = game.native_tick_round(lp);
+                            assert_eq!(
+                                game.cart_in_world(lp, 71, 0, &round, "minecraft:chest_minecart"),
+                                None
+                            );
+                        }
                     }
-                    _ => {
-                        let mut cart = Minecart::new(71, CartKind::Chest, below);
-                        cart.items[0] = Some(stack);
-                        game.lv.entities.carts.push(cart);
-                    }
-                }
-                gate.arm();
-                match case {
-                    "stand" => {
-                        assert!(game.break_armor_stand_by_anything(0, "minecraft:in_fire", 0))
-                    }
-                    "boat" => assert!(game.boat_below_world(0)),
-                    _ => {
-                        let round = game.native_tick_round();
+                    assert!(gate.fired(), "{case}");
+                    assert_eq!(game.mob_object(&lp.common, 72).unwrap().extra.mount, None);
+                    assert_eq!(
+                        lp.common.lv.entities.dropped[0].stack.item.as_ref(),
+                        "minecraft:diamond"
+                    );
+                    if case == "boat" {
                         assert_eq!(
-                            game.cart_in_world(71, 0, &round, "minecraft:chest_minecart"),
-                            None
+                            lp.common.lv.entities.dropped[1].stack.item.as_ref(),
+                            "minecraft:lead"
                         );
                     }
-                }
-                assert!(gate.fired(), "{case}");
-                assert_eq!(game.mob_object(72).unwrap().extra.mount, None);
-                assert_eq!(
-                    game.lv.entities.dropped[0].stack.item.as_ref(),
-                    "minecraft:diamond"
-                );
-                if case == "boat" {
-                    assert_eq!(
-                        game.lv.entities.dropped[1].stack.item.as_ref(),
-                        "minecraft:lead"
-                    );
-                }
+                })
             },
         );
     }
@@ -236,23 +255,26 @@ pub(crate) fn with_removal_test_hooks(
     let entry = mod_api::ModEntry::new("removal-test", Box::new(hooks));
     mod_api::testing::engine_platform::with_mods(Arc::from([entry]), || {
         with_game(|game| {
-            game.options.dedicated = Some(Vec::new());
-            tick_area(game);
-            game.server.next_entity = 100;
-            test(game);
+            game.with_turn(|game, lp| {
+                game.options.dedicated = Some(Vec::new());
+                tick_area(game, lp);
+                game.server.next_entity = 100;
+                test(game);
+            });
         });
     });
 }
 
 pub(crate) fn finish_death_on_next_tick(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     id: u32,
 ) {
-    let mob = game.mob_object_mut(id).unwrap();
+    let mob = game.mob_object_mut(lp, id).unwrap();
     mob.health = 0.0;
     mob.death_time = 19;
     game.server.died.insert(id);
-    game.tick_creature_entities().unwrap();
+    game.tick_creature_entities(lp).unwrap();
 }
 
 #[test]
@@ -263,39 +285,48 @@ fn mob_removal_keeps_a_veto_until_the_next_eligible_pre_with_or_without_off_leve
         observation.veto_dismount.store(true, Ordering::Relaxed);
         observation.veto_rider_tick.store(true, Ordering::Relaxed);
         with_removal_test_hooks(Observe(observation.clone()), |game| {
-            push_pig(game, 71);
-            push_pig(game, 72);
-            assert!(game.try_mount_mob(72, 71));
-            if off_level {
-                push_pig(game, 73);
-                let mut rejected = Mob::new(75, game.lv.entities.mobs[2].kind.clone(), AT, 0.0);
-                rejected.extra.mount = Some(73);
-                game.lv.persist.off_level.insert(
-                    75,
-                    sunrise_gameplay_common::game::entity_memory::OffLevel::Mob(rejected),
+            game.with_turn(|game, lp| {
+                push_pig(game, lp, 71);
+                push_pig(game, lp, 72);
+                assert!(game.try_mount_mob(lp, 72, 71));
+                if off_level {
+                    push_pig(game, lp, 73);
+                    let mut rejected =
+                        Mob::new(75, lp.common.lv.entities.mobs[2].kind.clone(), AT, 0.0);
+                    rejected.extra.mount = Some(73);
+                    lp.common.lv.persist.off_level.insert(
+                        75,
+                        sunrise_gameplay_common::game::entity_memory::OffLevel::Mob(rejected),
+                    );
+                }
+                finish_death_on_next_tick(game, lp, 71);
+                assert!(game.entity(lp, 71).is_none());
+                assert!(lp.common.lv.persist.removed_vehicles.contains_key(&71));
+                assert!(!lp.common.lv.persist.off_level.contains_key(&71));
+                assert_eq!(lp.common.lv.persist.off_level.contains_key(&75), off_level);
+                assert_eq!(
+                    game.mob_object(&lp.common, 72).unwrap().extra.mount,
+                    Some(71)
                 );
-            }
-            finish_death_on_next_tick(game, 71);
-            assert!(game.entity(71).is_none());
-            assert!(game.lv.persist.removed_vehicles.contains_key(&71));
-            assert!(!game.lv.persist.off_level.contains_key(&71));
-            assert_eq!(game.lv.persist.off_level.contains_key(&75), off_level);
-            assert_eq!(game.mob_object(72).unwrap().extra.mount, Some(71));
-            assert_eq!(*observation.trace.lock().unwrap(), ["72:removed=true"]);
+                assert_eq!(*observation.trace.lock().unwrap(), ["72:removed=true"]);
 
-            observation.veto_dismount.store(false, Ordering::Relaxed);
-            game.tick_creature_entities().unwrap();
-            assert_eq!(game.mob_object(72).unwrap().extra.mount, Some(71));
-            assert_eq!(*observation.trace.lock().unwrap(), ["72:removed=true"]);
+                observation.veto_dismount.store(false, Ordering::Relaxed);
+                game.tick_creature_entities(lp).unwrap();
+                assert_eq!(
+                    game.mob_object(&lp.common, 72).unwrap().extra.mount,
+                    Some(71)
+                );
+                assert_eq!(*observation.trace.lock().unwrap(), ["72:removed=true"]);
 
-            observation.veto_rider_tick.store(false, Ordering::Relaxed);
-            game.tick_creature_entities().unwrap();
-            assert_eq!(game.mob_object(72).unwrap().extra.mount, None);
-            assert!(!game.lv.persist.removed_vehicles.contains_key(&71));
-            assert_eq!(
-                *observation.trace.lock().unwrap(),
-                ["72:removed=true", "72:removed=true"]
-            );
+                observation.veto_rider_tick.store(false, Ordering::Relaxed);
+                game.tick_creature_entities(lp).unwrap();
+                assert_eq!(game.mob_object(&lp.common, 72).unwrap().extra.mount, None);
+                assert!(!lp.common.lv.persist.removed_vehicles.contains_key(&71));
+                assert_eq!(
+                    *observation.trace.lock().unwrap(),
+                    ["72:removed=true", "72:removed=true"]
+                );
+            });
         });
     }
 }
@@ -312,25 +343,21 @@ fn mob_removal_order_witness() {
 pub(crate) fn run_mob_removal_order_witness() {
     let observation = Arc::new(Observation::default());
     with_removal_test_hooks(Observe(observation.clone()), |game| {
-        game.lv
-            .entities
-            .boats
-            .push(sunrise_gameplay_common::game::boats_common::Boat::new(
-                70,
-                "oak".into(),
-                AT,
-                0.0,
-            ));
-        for id in 71..=75 {
-            push_pig(game, id);
-        }
-        for (rider, vehicle) in [(71, 70), (73, 71), (72, 71), (75, 72)] {
-            assert!(game.try_mount_mob(rider, vehicle));
-        }
-        finish_death_on_next_tick(game, 71);
-        assert!(game.entity(71).is_none());
-        assert_eq!(game.native_vehicle_id(Target::Mob(73)), None);
-        assert_eq!(game.native_vehicle_id(Target::Mob(75)), Some(72));
+        game.with_turn(|game, lp| {
+            lp.common.lv.entities.boats.push(
+                sunrise_gameplay_common::game::boats_common::Boat::new(70, "oak".into(), AT, 0.0),
+            );
+            for id in 71..=75 {
+                push_pig(game, lp, id);
+            }
+            for (rider, vehicle) in [(71, 70), (73, 71), (72, 71), (75, 72)] {
+                assert!(game.try_mount_mob(lp, rider, vehicle));
+            }
+            finish_death_on_next_tick(game, lp, 71);
+            assert!(game.entity(lp, 71).is_none());
+            assert_eq!(game.native_vehicle_id(lp, Target::Mob(73)), None);
+            assert_eq!(game.native_vehicle_id(lp, Target::Mob(75)), Some(72));
+        });
     });
     let trace = observation.trace.lock().unwrap();
     assert_eq!(

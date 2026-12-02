@@ -17,41 +17,65 @@ mod tests {
     /// origin chunk, holding `held`: their handle.
     fn with_player(
         game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
         held: ItemStack,
     ) -> PlayerRef {
         // The shared fixture does not open a server or register a ticking chunk.
         game.options.dedicated = Some(Vec::new());
-        let _ = game
+        let _ = lp
+            .common
             .lv
             .block_ticks
             .add_empty_chunk(sunrise_core::position::ChunkPos::new(0, 0));
-        game.pl.player = Some(Box::new(PlayerMotion::new(
+        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
             game.motion,
             Vec3::new(4.5, 64.0, 4.5),
         )));
-        game.server.pl.lan_acting_uuid = Some(123);
+        lp.pl.lan_acting_uuid = Some(123);
         // The host acts, whose entity the hooks name as 0 while no guest acts.
-        game.server.pl.lan_acting_entity = Some(0);
-        game.server.pl.lan_acting_name = Some("Breaker".into());
-        game.server.pl.lan_acting_permission = Some(0);
-        game.set_mode(GameMode::Survival);
-        game.common.pl.inventory[game.common.pl.selected] = Some(held);
-        game.native_acting_player().unwrap()
+        lp.pl.lan_acting_entity = Some(0);
+        lp.pl.lan_acting_name = Some("Breaker".into());
+        lp.pl.lan_acting_permission = Some(0);
+        game.set_mode(lp, GameMode::Survival);
+        lp.common.pl.inventory[lp.common.pl.selected] = Some(held);
+        game.native_acting_player(lp).unwrap()
     }
-    fn place(game: &mut sunrise_gameplay::game::ServerGame<'_>, pos: [i32; 3], block: &str) {
+    fn place(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+        pos: [i32; 3],
+        block: &str,
+    ) {
         let state = game.pack.assets.registry.default_state(block).unwrap();
-        game.lv.world.set(pos[0], pos[1], pos[2], state).unwrap();
+        lp.common
+            .lv
+            .world
+            .set(pos[0], pos[1], pos[2], state)
+            .unwrap();
     }
-    fn block(game: &sunrise_gameplay::game::ServerGame<'_>, pos: [i32; 3]) -> String {
-        let state = game.lv.world.block(pos[0], pos[1], pos[2]);
+    fn block(
+        game: &sunrise_gameplay::game::ServerGame<'_>,
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        pos: [i32; 3],
+    ) -> String {
+        let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
         game.res.facts().get(state).name.to_string()
     }
-    fn carried(game: &sunrise_gameplay::game::ServerGame<'_>, item: &str) -> u32 {
-        let held = game.pl.inventory.iter().flatten();
+    fn carried(
+        game: &sunrise_gameplay::game::ServerGame<'_>,
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        item: &str,
+    ) -> u32 {
+        let held = lp.common.pl.inventory.iter().flatten();
         held.filter(|s| &*s.item == item).map(|s| s.count).sum()
     }
-    fn popped(game: &sunrise_gameplay::game::ServerGame<'_>, item: &str) -> bool {
-        game.lv
+    fn popped(
+        game: &sunrise_gameplay::game::ServerGame<'_>,
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        item: &str,
+    ) -> bool {
+        lp.common
+            .lv
             .entities
             .dropped
             .iter()
@@ -65,25 +89,30 @@ mod tests {
     #[ignore = "daily"]
     fn a_mod_breaks_stone_as_the_player_with_their_pickaxe() {
         with_game(|game| {
-            game.lv.world.chunks.insert(
-                (0, 0),
-                std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
-            );
-            let player = with_player(game, ItemStack::new("minecraft:diamond_pickaxe", 1));
-            let pos = [6, 64, 4];
-            place(game, pos, "minecraft:stone");
-            // A break requested from an offhand interaction still uses the main hand.
-            game.pl.offhand = Some(ItemStack::new("minecraft:debug_stick", 1));
-            game.hand = Hand::Off;
-            assert!(game.player_destroy_block(player, pos, false));
-            assert!(matches!(game.hand, Hand::Off));
-            assert_eq!(block(game, pos), "minecraft:air");
-            assert!(popped(game, "minecraft:cobblestone"));
-            assert_eq!(
-                game.pl.inventory[game.pl.selected].as_ref().unwrap().damage,
-                1
-            );
-            assert_eq!(game.pl.stats.get("mined", "minecraft:stone"), 1);
+            game.with_turn(|game, lp| {
+                lp.common.lv.world.chunks.insert(
+                    (0, 0),
+                    std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
+                );
+                let player = with_player(game, lp, ItemStack::new("minecraft:diamond_pickaxe", 1));
+                let pos = [6, 64, 4];
+                place(game, lp, pos, "minecraft:stone");
+                // A break requested from an offhand interaction still uses the main hand.
+                lp.common.pl.offhand = Some(ItemStack::new("minecraft:debug_stick", 1));
+                game.hand = Hand::Off;
+                assert!(game.player_destroy_block(lp, player, pos, false));
+                assert!(matches!(game.hand, Hand::Off));
+                assert_eq!(block(game, lp, pos), "minecraft:air");
+                assert!(popped(game, lp, "minecraft:cobblestone"));
+                assert_eq!(
+                    lp.common.pl.inventory[lp.common.pl.selected]
+                        .as_ref()
+                        .unwrap()
+                        .damage,
+                    1
+                );
+                assert_eq!(lp.common.pl.stats.get("mined", "minecraft:stone"), 1);
+            });
         });
     }
 
@@ -93,35 +122,38 @@ mod tests {
     #[ignore = "daily"]
     fn harvesting_uses_the_selected_slot_and_iron_doors_need_no_tool() {
         with_game(|game| {
-            game.lv.world.chunks.insert(
-                (0, 0),
-                std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
-            );
-            let pickaxe = ItemStack::new("minecraft:iron_pickaxe", 1);
-            let player = with_player(game, pickaxe.clone());
-            let iron = [8, 64, 4];
-            place(game, iron, "minecraft:iron_block");
-            assert!(game.player_destroy_block(player, iron, false));
-            assert!(
-                popped(game, "minecraft:iron_block"),
-                "selected pickaxe harvests"
-            );
-            game.lv.entities.dropped.clear();
-            game.common.pl.inventory[game.common.pl.selected] = None;
-            game.pl.offhand = Some(pickaxe.clone());
-            game.hand = sunrise_sim::first_person_sim::Hand::Off;
-            place(game, iron, "minecraft:iron_block");
-            assert!(game.player_destroy_block(player, iron, false));
-            assert!(
-                !popped(game, "minecraft:iron_block"),
-                "offhand cannot harvest"
-            );
-            game.common.pl.inventory[game.common.pl.selected] = Some(pickaxe.clone());
-            game.pl.offhand = None;
-            game.hand = sunrise_sim::first_person_sim::Hand::Main;
-            let (lower, upper) = ([6, 64, 4], [6, 65, 4]);
-            let door =
-                |game: &mut sunrise_gameplay::game::ServerGame<'_>, half: &str, pos: [i32; 3]| {
+            game.with_turn(|game, lp| {
+                lp.common.lv.world.chunks.insert(
+                    (0, 0),
+                    std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
+                );
+                let pickaxe = ItemStack::new("minecraft:iron_pickaxe", 1);
+                let player = with_player(game, lp, pickaxe.clone());
+                let iron = [8, 64, 4];
+                place(game, lp, iron, "minecraft:iron_block");
+                assert!(game.player_destroy_block(lp, player, iron, false));
+                assert!(
+                    popped(game, lp, "minecraft:iron_block"),
+                    "selected pickaxe harvests"
+                );
+                lp.common.lv.entities.dropped.clear();
+                lp.common.pl.inventory[lp.common.pl.selected] = None;
+                lp.common.pl.offhand = Some(pickaxe.clone());
+                game.hand = sunrise_sim::first_person_sim::Hand::Off;
+                place(game, lp, iron, "minecraft:iron_block");
+                assert!(game.player_destroy_block(lp, player, iron, false));
+                assert!(
+                    !popped(game, lp, "minecraft:iron_block"),
+                    "offhand cannot harvest"
+                );
+                lp.common.pl.inventory[lp.common.pl.selected] = Some(pickaxe.clone());
+                lp.common.pl.offhand = None;
+                game.hand = sunrise_sim::first_person_sim::Hand::Main;
+                let (lower, upper) = ([6, 64, 4], [6, 65, 4]);
+                let door = |game: &mut sunrise_gameplay::game::ServerGame<'_>,
+                            lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+                            half: &str,
+                            pos: [i32; 3]| {
                     let state = game
                         .pack
                         .assets
@@ -140,36 +172,41 @@ mod tests {
                             .collect(),
                         })
                         .unwrap();
-                    game.lv.world.set(pos[0], pos[1], pos[2], state).unwrap();
+                    lp.common
+                        .lv
+                        .world
+                        .set(pos[0], pos[1], pos[2], state)
+                        .unwrap();
                 };
-            door(game, "lower", lower);
-            door(game, "upper", upper);
-            assert!(game.player_destroy_block(player, upper, false));
-            assert_eq!(block(game, upper), "minecraft:air");
-            // Vanilla takes the lower half out in the same call, by the neighbour update.
-            game.server_process_level_events().unwrap();
-            assert_eq!(
-                block(game, lower),
-                "minecraft:air",
-                "main hand: correct tool"
-            );
-            assert!(popped(game, "minecraft:iron_door"));
+                door(game, lp, "lower", lower);
+                door(game, lp, "upper", upper);
+                assert!(game.player_destroy_block(lp, player, upper, false));
+                assert_eq!(block(game, lp, upper), "minecraft:air");
+                // Vanilla takes the lower half out in the same call, by the neighbour update.
+                game.server_process_level_events(lp).unwrap();
+                assert_eq!(
+                    block(game, lp, lower),
+                    "minecraft:air",
+                    "main hand: correct tool"
+                );
+                assert!(popped(game, lp, "minecraft:iron_door"));
 
-            game.lv.entities.dropped.clear();
-            game.common.pl.inventory[game.common.pl.selected] = None;
-            game.pl.offhand = Some(pickaxe);
-            game.hand = sunrise_sim::first_person_sim::Hand::Off;
-            door(game, "lower", lower);
-            door(game, "upper", upper);
-            assert_eq!(block(game, lower), "minecraft:iron_door");
-            assert!(game.player_destroy_block(player, upper, false));
-            assert_eq!(block(game, upper), "minecraft:air");
-            assert_eq!(
-                block(game, lower),
-                "minecraft:air",
-                "empty main hand: door needs no tool"
-            );
-            assert!(popped(game, "minecraft:iron_door"));
+                lp.common.lv.entities.dropped.clear();
+                lp.common.pl.inventory[lp.common.pl.selected] = None;
+                lp.common.pl.offhand = Some(pickaxe);
+                game.hand = sunrise_sim::first_person_sim::Hand::Off;
+                door(game, lp, "lower", lower);
+                door(game, lp, "upper", upper);
+                assert_eq!(block(game, lp, lower), "minecraft:iron_door");
+                assert!(game.player_destroy_block(lp, player, upper, false));
+                assert_eq!(block(game, lp, upper), "minecraft:air");
+                assert_eq!(
+                    block(game, lp, lower),
+                    "minecraft:air",
+                    "empty main hand: door needs no tool"
+                );
+                assert!(popped(game, lp, "minecraft:iron_door"));
+            });
         });
     }
 
@@ -179,25 +216,30 @@ mod tests {
     #[ignore = "daily"]
     fn drops_go_into_the_inventory_rolled_for_the_tools_enchantments() {
         with_game(|game| {
-            game.lv.world.chunks.insert(
-                (0, 0),
-                std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
-            );
-            let mut silk = ItemStack::new("minecraft:diamond_pickaxe", 1);
-            silk.enchant("minecraft:silk_touch", 1);
-            let player = with_player(game, silk);
-            let (stone, ore) = ([6, 64, 4], [7, 64, 4]);
-            place(game, stone, "minecraft:stone");
-            assert!(game.player_destroy_block(player, stone, true));
-            assert_eq!(carried(game, "minecraft:stone"), 1);
-            assert!(!popped(game, "minecraft:stone"));
+            game.with_turn(|game, lp| {
+                lp.common.lv.world.chunks.insert(
+                    (0, 0),
+                    std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
+                );
+                let mut silk = ItemStack::new("minecraft:diamond_pickaxe", 1);
+                silk.enchant("minecraft:silk_touch", 1);
+                let player = with_player(game, lp, silk);
+                let (stone, ore) = ([6, 64, 4], [7, 64, 4]);
+                place(game, lp, stone, "minecraft:stone");
+                assert!(game.player_destroy_block(lp, player, stone, true));
+                assert_eq!(carried(game, lp, "minecraft:stone"), 1);
+                assert!(!popped(game, lp, "minecraft:stone"));
 
-            game.common.pl.inventory[game.common.pl.selected] =
-                Some(ItemStack::new("minecraft:diamond_pickaxe", 1));
-            place(game, ore, "minecraft:diamond_ore");
-            assert!(game.player_destroy_block(player, ore, true));
-            assert_eq!(carried(game, "minecraft:diamond"), 1);
-            assert!(!game.lv.entities.orbs.is_empty(), "the ore's experience");
+                lp.common.pl.inventory[lp.common.pl.selected] =
+                    Some(ItemStack::new("minecraft:diamond_pickaxe", 1));
+                place(game, lp, ore, "minecraft:diamond_ore");
+                assert!(game.player_destroy_block(lp, player, ore, true));
+                assert_eq!(carried(game, lp, "minecraft:diamond"), 1);
+                assert!(
+                    !lp.common.lv.entities.orbs.is_empty(),
+                    "the ore's experience"
+                );
+            });
         });
     }
 
@@ -207,33 +249,39 @@ mod tests {
     #[ignore = "daily"]
     fn the_players_checks_hold() {
         with_game(|game| {
-            game.lv.world.chunks.insert(
-                (0, 0),
-                std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
-            );
-            let player = with_player(game, ItemStack::new("minecraft:diamond_pickaxe", 1));
-            let (stone, command, air) = ([6, 64, 4], [7, 64, 4], [8, 64, 4]);
-            place(game, stone, "minecraft:stone");
-            place(game, command, "minecraft:command_block");
-            assert!(!game.player_destroy_block(player, air, false));
-            assert!(!game.player_destroy_block(player, [16, 64, 4], false));
-            let epoch = game.native_lifecycle.epoch().unwrap();
-            let stranger =
-                mod_api::__private::game::player_ref(mod_api::EntityRef::new(epoch, 21), 124);
-            assert!(!game.player_destroy_block(stranger, stone, false));
-            game.set_mode(GameMode::Adventure);
-            assert!(!game.player_destroy_block(player, stone, false));
-            game.set_mode(GameMode::Spectator);
-            assert!(!game.player_destroy_block(player, stone, false));
-            assert_eq!(game.held().unwrap().damage, 0, "nothing wore the pickaxe");
-            game.set_mode(GameMode::Creative);
-            assert!(!game.player_destroy_block(player, command, false));
-            assert_eq!(block(game, command), "minecraft:command_block");
-            game.common.pl.inventory[game.common.pl.selected] =
-                Some(ItemStack::new("minecraft:diamond_sword", 1));
-            assert!(!game.player_destroy_block(player, stone, false));
-            assert_eq!(block(game, stone), "minecraft:stone");
-            assert!(game.lv.entities.dropped.is_empty());
+            game.with_turn(|game, lp| {
+                lp.common.lv.world.chunks.insert(
+                    (0, 0),
+                    std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
+                );
+                let player = with_player(game, lp, ItemStack::new("minecraft:diamond_pickaxe", 1));
+                let (stone, command, air) = ([6, 64, 4], [7, 64, 4], [8, 64, 4]);
+                place(game, lp, stone, "minecraft:stone");
+                place(game, lp, command, "minecraft:command_block");
+                assert!(!game.player_destroy_block(lp, player, air, false));
+                assert!(!game.player_destroy_block(lp, player, [16, 64, 4], false));
+                let epoch = game.native_lifecycle.epoch().unwrap();
+                let stranger =
+                    mod_api::__private::game::player_ref(mod_api::EntityRef::new(epoch, 21), 124);
+                assert!(!game.player_destroy_block(lp, stranger, stone, false));
+                game.set_mode(lp, GameMode::Adventure);
+                assert!(!game.player_destroy_block(lp, player, stone, false));
+                game.set_mode(lp, GameMode::Spectator);
+                assert!(!game.player_destroy_block(lp, player, stone, false));
+                assert_eq!(
+                    game.held(&lp.common).unwrap().damage,
+                    0,
+                    "nothing wore the pickaxe"
+                );
+                game.set_mode(lp, GameMode::Creative);
+                assert!(!game.player_destroy_block(lp, player, command, false));
+                assert_eq!(block(game, lp, command), "minecraft:command_block");
+                lp.common.pl.inventory[lp.common.pl.selected] =
+                    Some(ItemStack::new("minecraft:diamond_sword", 1));
+                assert!(!game.player_destroy_block(lp, player, stone, false));
+                assert_eq!(block(game, lp, stone), "minecraft:stone");
+                assert!(lp.common.lv.entities.dropped.is_empty());
+            });
         });
     }
 
@@ -241,18 +289,20 @@ mod tests {
     #[ignore = "daily"]
     fn a_direct_break_ignores_spawn_protection_range_and_mining_progress() {
         with_game(|game| {
-            game.lv.world.chunks.insert(
-                (0, 0),
-                std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
-            );
-            let player = with_player(game, ItemStack::new("minecraft:diamond_pickaxe", 1));
-            let pos = [13, 64, 13];
-            place(game, pos, "minecraft:bedrock");
-            game.level.world_spawn = Some(pos);
-            game.server.pl.lan_acting_spawn_protection = Some(1);
-            assert!(game.spawn_protects(1, game.lv.dim.id(), pos));
-            assert!(game.player_destroy_block(player, pos, false));
-            assert_eq!(block(game, pos), "minecraft:air");
+            game.with_turn(|game, lp| {
+                lp.common.lv.world.chunks.insert(
+                    (0, 0),
+                    std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
+                );
+                let player = with_player(game, lp, ItemStack::new("minecraft:diamond_pickaxe", 1));
+                let pos = [13, 64, 13];
+                place(game, lp, pos, "minecraft:bedrock");
+                game.level.world_spawn = Some(pos);
+                lp.pl.lan_acting_spawn_protection = Some(1);
+                assert!(game.spawn_protects(1, lp.common.lv.dim.id(), pos));
+                assert!(game.player_destroy_block(lp, player, pos, false));
+                assert_eq!(block(game, lp, pos), "minecraft:air");
+            });
         });
     }
 
@@ -353,58 +403,63 @@ mod tests {
         .into();
         mod_platform::testing::with_mods(mods, || {
             with_game(|game| {
-                game.lv.world.chunks.insert(
-                    (0, 0),
-                    std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
-                );
-                with_player(game, ItemStack::new("minecraft:diamond_pickaxe", 1));
-                for (i, &pos) in vein.iter().enumerate() {
-                    let block = if i < ores {
-                        "minecraft:diamond_ore"
-                    } else {
-                        "minecraft:stone"
-                    };
-                    place(game, pos, block);
-                }
-                let origin = vein[0];
-                // The player's own break of the origin: the mod broke it, and the vein.
-                assert!(!game.player_break_block(origin, None).unwrap());
-                assert!(vein.iter().all(|&pos| block(game, pos) == "minecraft:air"));
-                assert_eq!(game.held().unwrap().damage, vein.len() as u32);
-                assert_eq!(game.pl.stats.get("mined", "minecraft:stone"), 66);
+                game.with_turn(|game, lp| {
+                    lp.common.lv.world.chunks.insert(
+                        (0, 0),
+                        std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
+                    );
+                    with_player(game, lp, ItemStack::new("minecraft:diamond_pickaxe", 1));
+                    for (i, &pos) in vein.iter().enumerate() {
+                        let block = if i < ores {
+                            "minecraft:diamond_ore"
+                        } else {
+                            "minecraft:stone"
+                        };
+                        place(game, lp, pos, block);
+                    }
+                    let origin = vein[0];
+                    // The player's own break of the origin: the mod broke it, and the vein.
+                    assert!(!game.player_break_block(lp, origin, None).unwrap());
+                    assert!(
+                        vein.iter()
+                            .all(|&pos| block(game, lp, pos) == "minecraft:air")
+                    );
+                    assert_eq!(game.held(&lp.common).unwrap().damage, vein.len() as u32);
+                    assert_eq!(lp.common.pl.stats.get("mined", "minecraft:stone"), 66);
 
-                let near = |at: [f64; 3], by: f64| {
-                    (0..3).all(|i| (at[i] - (f64::from(origin[i]) + 0.5)).abs() <= by)
-                };
-                let mut stacks: Vec<(String, u32)> = Vec::new();
-                for item in game.lv.entities.dropped.iter() {
-                    let at = [
-                        item.core.position.x,
-                        item.core.position.y,
-                        item.core.position.z,
-                    ];
-                    assert!(near(at, 0.5), "every drop pops at the origin: {at:?}");
-                    stacks.push((item.stack.item.to_string(), item.stack.count));
-                }
-                stacks.sort();
-                assert_eq!(
-                    stacks,
-                    [
-                        ("minecraft:cobblestone".to_owned(), 2),
-                        ("minecraft:cobblestone".to_owned(), 64),
-                        ("minecraft:diamond".to_owned(), ores as u32),
-                    ]
-                );
-                // Each diamond ore gives 3 to 7 points, all of them awarded at the origin.
-                let points: u32 = game.lv.entities.orbs.iter().map(|o| o.points()).sum();
-                assert!(
-                    (3 * ores as u32..=7 * ores as u32).contains(&points),
-                    "{points}"
-                );
-                assert!(game.lv.entities.orbs.iter().all(|o| {
-                    let p = o.core.position;
-                    near([p.x, p.y, p.z], 0.01)
-                }));
+                    let near = |at: [f64; 3], by: f64| {
+                        (0..3).all(|i| (at[i] - (f64::from(origin[i]) + 0.5)).abs() <= by)
+                    };
+                    let mut stacks: Vec<(String, u32)> = Vec::new();
+                    for item in lp.common.lv.entities.dropped.iter() {
+                        let at = [
+                            item.core.position.x,
+                            item.core.position.y,
+                            item.core.position.z,
+                        ];
+                        assert!(near(at, 0.5), "every drop pops at the origin: {at:?}");
+                        stacks.push((item.stack.item.to_string(), item.stack.count));
+                    }
+                    stacks.sort();
+                    assert_eq!(
+                        stacks,
+                        [
+                            ("minecraft:cobblestone".to_owned(), 2),
+                            ("minecraft:cobblestone".to_owned(), 64),
+                            ("minecraft:diamond".to_owned(), ores as u32),
+                        ]
+                    );
+                    // Each diamond ore gives 3 to 7 points, all of them awarded at the origin.
+                    let points: u32 = lp.common.lv.entities.orbs.iter().map(|o| o.points()).sum();
+                    assert!(
+                        (3 * ores as u32..=7 * ores as u32).contains(&points),
+                        "{points}"
+                    );
+                    assert!(lp.common.lv.entities.orbs.iter().all(|o| {
+                        let p = o.core.position;
+                        near([p.x, p.y, p.z], 0.01)
+                    }));
+                });
             });
         });
     }
@@ -447,30 +502,34 @@ mod tests {
         .into();
         mod_platform::testing::with_mods(mods, || {
             with_game(|game| {
-                game.lv.world.chunks.insert(
-                    (0, 0),
-                    std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
-                );
-                let player = with_player(game, ItemStack::new("minecraft:diamond_pickaxe", 1));
-                for x in first..=last {
-                    place(game, [x, 64, 4], "minecraft:stone");
-                }
-                place(game, vetoed, "minecraft:stone");
-                assert!(game.player_destroy_block(player, [first, 64, 4], true));
-                assert!((first..=last).all(|x| block(game, [x, 64, 4]) == "minecraft:air"));
-                assert_eq!(block(game, vetoed), "minecraft:stone");
-                assert_eq!(game.held().unwrap().damage, 10);
-                assert_eq!(carried(game, "minecraft:cobblestone"), 1);
-                assert_eq!(
-                    game.lv
-                        .entities
-                        .dropped
-                        .iter()
-                        .filter(|item| &*item.stack.item == "minecraft:cobblestone")
-                        .map(|item| item.stack.count)
-                        .sum::<u32>(),
-                    9
-                );
+                game.with_turn(|game, lp| {
+                    lp.common.lv.world.chunks.insert(
+                        (0, 0),
+                        std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
+                    );
+                    let player =
+                        with_player(game, lp, ItemStack::new("minecraft:diamond_pickaxe", 1));
+                    for x in first..=last {
+                        place(game, lp, [x, 64, 4], "minecraft:stone");
+                    }
+                    place(game, lp, vetoed, "minecraft:stone");
+                    assert!(game.player_destroy_block(lp, player, [first, 64, 4], true));
+                    assert!((first..=last).all(|x| block(game, lp, [x, 64, 4]) == "minecraft:air"));
+                    assert_eq!(block(game, lp, vetoed), "minecraft:stone");
+                    assert_eq!(game.held(&lp.common).unwrap().damage, 10);
+                    assert_eq!(carried(game, lp, "minecraft:cobblestone"), 1);
+                    assert_eq!(
+                        lp.common
+                            .lv
+                            .entities
+                            .dropped
+                            .iter()
+                            .filter(|item| &*item.stack.item == "minecraft:cobblestone")
+                            .map(|item| item.stack.count)
+                            .sum::<u32>(),
+                        9
+                    );
+                });
             });
         });
     }
@@ -525,16 +584,19 @@ mod tests {
         .into();
         mod_platform::testing::with_mods(mods, || {
             with_game(|game| {
-                game.lv.world.chunks.insert(
-                    (0, 0),
-                    std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
-                );
-                let player = with_player(game, ItemStack::new("minecraft:diamond_pickaxe", 1));
-                let pos = [6, 64, 4];
-                place(game, pos, "minecraft:stone");
-                assert!(!game.player_destroy_block(player, pos, false));
-                assert_eq!(block(game, pos), "minecraft:air");
-                assert_eq!(game.held().unwrap().damage, 1);
+                game.with_turn(|game, lp| {
+                    lp.common.lv.world.chunks.insert(
+                        (0, 0),
+                        std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
+                    );
+                    let player =
+                        with_player(game, lp, ItemStack::new("minecraft:diamond_pickaxe", 1));
+                    let pos = [6, 64, 4];
+                    place(game, lp, pos, "minecraft:stone");
+                    assert!(!game.player_destroy_block(lp, player, pos, false));
+                    assert_eq!(block(game, lp, pos), "minecraft:air");
+                    assert_eq!(game.held(&lp.common).unwrap().damage, 1);
+                });
             });
         });
         assert_eq!(calls.0.load(Ordering::Relaxed), 1);
@@ -568,13 +630,16 @@ mod tests {
         .into();
         mod_platform::testing::with_mods(mods, || {
             with_game(|game| {
-                game.lv.world.chunks.insert(
-                    (0, 0),
-                    std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
-                );
-                let player = with_player(game, ItemStack::new("minecraft:diamond_pickaxe", 1));
-                assert!(!game.player_destroy_block(player, [8, 64, 4], false));
-                assert_eq!(game.held().unwrap().damage, 0);
+                game.with_turn(|game, lp| {
+                    lp.common.lv.world.chunks.insert(
+                        (0, 0),
+                        std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
+                    );
+                    let player =
+                        with_player(game, lp, ItemStack::new("minecraft:diamond_pickaxe", 1));
+                    assert!(!game.player_destroy_block(lp, player, [8, 64, 4], false));
+                    assert_eq!(game.held(&lp.common).unwrap().damage, 0);
+                });
             });
         });
         assert_eq!(calls.load(Ordering::Relaxed), 1);
@@ -602,18 +667,21 @@ mod tests {
             vec![mod_api::ModEntry::new("refuse", Box::new(RefuseHarvest))].into();
         mod_platform::testing::with_mods(mods, || {
             with_game(|game| {
-                game.lv.world.chunks.insert(
-                    (0, 0),
-                    std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
-                );
-                let player = with_player(game, ItemStack::new("minecraft:diamond_pickaxe", 1));
-                let pos = [6, 64, 4];
-                place(game, pos, "minecraft:stone");
-                assert!(game.player_destroy_block(player, pos, false));
-                assert_eq!(block(game, pos), "minecraft:air");
-                assert_eq!(game.held().unwrap().damage, 1);
-                assert!(!popped(game, "minecraft:cobblestone"));
-                assert_eq!(game.pl.stats.get("mined", "minecraft:stone"), 0);
+                game.with_turn(|game, lp| {
+                    lp.common.lv.world.chunks.insert(
+                        (0, 0),
+                        std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
+                    );
+                    let player =
+                        with_player(game, lp, ItemStack::new("minecraft:diamond_pickaxe", 1));
+                    let pos = [6, 64, 4];
+                    place(game, lp, pos, "minecraft:stone");
+                    assert!(game.player_destroy_block(lp, player, pos, false));
+                    assert_eq!(block(game, lp, pos), "minecraft:air");
+                    assert_eq!(game.held(&lp.common).unwrap().damage, 1);
+                    assert!(!popped(game, lp, "minecraft:cobblestone"));
+                    assert_eq!(lp.common.pl.stats.get("mined", "minecraft:stone"), 0);
+                });
             });
         });
     }
@@ -645,17 +713,19 @@ mod tests {
         .into();
         mod_platform::testing::with_mods(mods, || {
             with_game(|game| {
-                game.lv.world.chunks.insert(
-                    (0, 0),
-                    std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
-                );
-                let player = with_player(game, ItemStack::new("minecraft:shears", 1));
-                let pos = [6, 64, 4];
-                place(game, pos, "minecraft:tripwire");
-                // Disarming the original state in the outer break would write the wire back.
-                assert!(!game.player_destroy_block(player, pos, false));
-                assert_eq!(block(game, pos), "minecraft:air");
-                assert_eq!(game.held().unwrap().damage, 1);
+                game.with_turn(|game, lp| {
+                    lp.common.lv.world.chunks.insert(
+                        (0, 0),
+                        std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
+                    );
+                    let player = with_player(game, lp, ItemStack::new("minecraft:shears", 1));
+                    let pos = [6, 64, 4];
+                    place(game, lp, pos, "minecraft:tripwire");
+                    // Disarming the original state in the outer break would write the wire back.
+                    assert!(!game.player_destroy_block(lp, player, pos, false));
+                    assert_eq!(block(game, lp, pos), "minecraft:air");
+                    assert_eq!(game.held(&lp.common).unwrap().damage, 1);
+                });
             });
         });
     }
@@ -686,38 +756,42 @@ mod tests {
         .into();
         mod_platform::testing::with_mods(mods, || {
             with_game(|game| {
-                game.lv.world.chunks.insert(
-                    (0, 0),
-                    std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
-                );
-                let player = with_player(game, ItemStack::new("minecraft:diamond_pickaxe", 1));
-                let registry = game.pack.assets.registry;
-                let egg = |eggs: u32| {
-                    let base = registry.default_state("minecraft:turtle_egg").unwrap();
-                    let mut state = registry.state(base).unwrap().clone();
-                    state.properties.insert("eggs".into(), eggs.to_string());
-                    registry.resolve(&state).unwrap()
-                };
-                let nest = [6, 64, 4];
-                game.lv
-                    .world
-                    .set(nest[0], nest[1], nest[2], egg(3))
-                    .unwrap();
-                assert!(!game.player_destroy_block(player, nest, false));
-                assert_eq!(game.lv.world.block(nest[0], nest[1], nest[2]), egg(2));
-                assert_eq!(game.held().unwrap().damage, 1);
-                assert_eq!(game.pl.stats.get("mined", "minecraft:turtle_egg"), 1);
+                game.with_turn(|game, lp| {
+                    lp.common.lv.world.chunks.insert(
+                        (0, 0),
+                        std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
+                    );
+                    let player =
+                        with_player(game, lp, ItemStack::new("minecraft:diamond_pickaxe", 1));
+                    let registry = game.pack.assets.registry;
+                    let egg = |eggs: u32| {
+                        let base = registry.default_state("minecraft:turtle_egg").unwrap();
+                        let mut state = registry.state(base).unwrap().clone();
+                        state.properties.insert("eggs".into(), eggs.to_string());
+                        registry.resolve(&state).unwrap()
+                    };
+                    let nest = [6, 64, 4];
+                    lp.common
+                        .lv
+                        .world
+                        .set(nest[0], nest[1], nest[2], egg(3))
+                        .unwrap();
+                    assert!(!game.player_destroy_block(lp, player, nest, false));
+                    assert_eq!(lp.common.lv.world.block(nest[0], nest[1], nest[2]), egg(2));
+                    assert_eq!(game.held(&lp.common).unwrap().damage, 1);
+                    assert_eq!(lp.common.pl.stats.get("mined", "minecraft:turtle_egg"), 1);
 
-                // A nested survival break of ice over stone leaves water, not air;
-                // the outer break must still skip removal, wear, and statistics.
-                done.store(false, Ordering::Relaxed);
-                let ice = [7, 64, 4];
-                place(game, [7, 63, 4], "minecraft:stone");
-                place(game, ice, "minecraft:ice");
-                assert!(!game.player_destroy_block(player, ice, false));
-                assert_eq!(block(game, ice), "minecraft:water");
-                assert_eq!(game.held().unwrap().damage, 2);
-                assert_eq!(game.pl.stats.get("mined", "minecraft:ice"), 1);
+                    // A nested survival break of ice over stone leaves water, not air;
+                    // the outer break must still skip removal, wear, and statistics.
+                    done.store(false, Ordering::Relaxed);
+                    let ice = [7, 64, 4];
+                    place(game, lp, [7, 63, 4], "minecraft:stone");
+                    place(game, lp, ice, "minecraft:ice");
+                    assert!(!game.player_destroy_block(lp, player, ice, false));
+                    assert_eq!(block(game, lp, ice), "minecraft:water");
+                    assert_eq!(game.held(&lp.common).unwrap().damage, 2);
+                    assert_eq!(lp.common.pl.stats.get("mined", "minecraft:ice"), 1);
+                });
             });
         });
     }
@@ -775,64 +849,67 @@ mod tests {
         .into();
         mod_platform::testing::with_mods(mods, || {
             with_game(|game| {
-                game.lv.world.chunks.insert(
-                    (0, 0),
-                    std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
-                );
-                let player = with_player(game, ItemStack::new("minecraft:diamond_pickaxe", 1));
-                let (stone, command, air) = ([6, 64, 4], [7, 64, 4], [8, 64, 4]);
-                place(game, stone, "minecraft:stone");
-                place(game, command, "minecraft:command_block");
+                game.with_turn(|game, lp| {
+                    lp.common.lv.world.chunks.insert(
+                        (0, 0),
+                        std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
+                    );
+                    let player =
+                        with_player(game, lp, ItemStack::new("minecraft:diamond_pickaxe", 1));
+                    let (stone, command, air) = ([6, 64, 4], [7, 64, 4], [8, 64, 4]);
+                    place(game, lp, stone, "minecraft:stone");
+                    place(game, lp, command, "minecraft:command_block");
 
-                // Loaded air posts break_block uncanceled (ServerPlayerGameMode.destroyBlock has
-                // no air filter) and returns false; an unloaded column with no generator refuses
-                // without posting.
-                assert!(!game.player_destroy_block(player, air, false));
-                assert!(!game.player_destroy_block(player, [16, 64, 4], false));
-                assert_eq!(normal_seen.swap(0, Ordering::Relaxed), 1);
-                assert_eq!(
-                    std::mem::take(&mut *canceled_seen.lock().unwrap()),
-                    vec![(air, false)]
-                );
+                    // Loaded air posts break_block uncanceled (ServerPlayerGameMode.destroyBlock has
+                    // no air filter) and returns false; an unloaded column with no generator refuses
+                    // without posting.
+                    assert!(!game.player_destroy_block(lp, player, air, false));
+                    assert!(!game.player_destroy_block(lp, player, [16, 64, 4], false));
+                    assert_eq!(normal_seen.swap(0, Ordering::Relaxed), 1);
+                    assert_eq!(
+                        std::mem::take(&mut *canceled_seen.lock().unwrap()),
+                        vec![(air, false)]
+                    );
 
-                // Adventure, spectator, and unauthorized game-master attempts post
-                // pre-canceled; clearing the cancel still leaves the block intact.
-                game.set_mode(GameMode::Adventure);
-                assert!(!game.player_destroy_block(player, stone, false));
-                assert_eq!(block(game, stone), "minecraft:stone");
+                    // Adventure, spectator, and unauthorized game-master attempts post
+                    // pre-canceled; clearing the cancel still leaves the block intact.
+                    game.set_mode(lp, GameMode::Adventure);
+                    assert!(!game.player_destroy_block(lp, player, stone, false));
+                    assert_eq!(block(game, lp, stone), "minecraft:stone");
 
-                game.set_mode(GameMode::Spectator);
-                assert!(!game.player_destroy_block(player, stone, false));
-                assert_eq!(block(game, stone), "minecraft:stone");
+                    game.set_mode(lp, GameMode::Spectator);
+                    assert!(!game.player_destroy_block(lp, player, stone, false));
+                    assert_eq!(block(game, lp, stone), "minecraft:stone");
 
-                game.set_mode(GameMode::Creative);
-                assert!(!game.player_destroy_block(player, command, false));
-                assert_eq!(block(game, command), "minecraft:command_block");
+                    game.set_mode(lp, GameMode::Creative);
+                    assert!(!game.player_destroy_block(lp, player, command, false));
+                    assert_eq!(block(game, lp, command), "minecraft:command_block");
 
-                // Creative sword: pre-canceled by the item check; staying canceled
-                // keeps the block, while un-canceling lets the break proceed as in
-                // NeoForge BreakBlockEvent.
-                game.common.pl.inventory[game.common.pl.selected] =
-                    Some(ItemStack::new("minecraft:diamond_sword", 1));
-                clear_cancel.store(false, Ordering::Relaxed);
-                assert!(!game.player_destroy_block(player, stone, false));
-                assert_eq!(block(game, stone), "minecraft:stone");
+                    // Creative sword: pre-canceled by the item check; staying canceled
+                    // keeps the block, while un-canceling lets the break proceed as in
+                    // NeoForge BreakBlockEvent.
+                    lp.common.pl.inventory[lp.common.pl.selected] =
+                        Some(ItemStack::new("minecraft:diamond_sword", 1));
+                    clear_cancel.store(false, Ordering::Relaxed);
+                    assert!(!game.player_destroy_block(lp, player, stone, false));
+                    assert_eq!(block(game, lp, stone), "minecraft:stone");
 
-                clear_cancel.store(true, Ordering::Relaxed);
-                assert!(game.player_destroy_block(player, stone, false));
-                assert_eq!(block(game, stone), "minecraft:air");
+                    clear_cancel.store(true, Ordering::Relaxed);
+                    assert!(game.player_destroy_block(lp, player, stone, false));
+                    assert_eq!(block(game, lp, stone), "minecraft:air");
 
-                assert_eq!(normal_seen.load(Ordering::Relaxed), 0);
-                assert_eq!(
-                    *canceled_seen.lock().unwrap(),
-                    vec![
-                        (stone, true),
-                        (stone, true),
-                        (command, true),
-                        (stone, true),
-                        (stone, true),
-                    ]
-                );
+                    assert_eq!(normal_seen.load(Ordering::Relaxed), 0);
+                    assert_eq!(
+                        *canceled_seen.lock().unwrap(),
+                        vec![
+                            (stone, true),
+                            (stone, true),
+                            (command, true),
+                            (stone, true),
+                            (stone, true),
+                        ]
+                    );
+                });
             });
         });
     }
@@ -891,46 +968,58 @@ mod tests {
         let mods: mod_api::Mods = vec![mod_api::ModEntry::new("warden", Box::new(Warden))].into();
         mod_platform::testing::with_mods(mods, || {
             with_game(|game| {
-                game.lv.world.chunks.insert(
-                    (0, 0),
-                    std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
-                );
-                let player = with_player(game, ItemStack::new("minecraft:diamond_pickaxe", 1));
-                let stone = [6, 64, 4];
-                place(game, stone, "minecraft:stone");
-                place(game, GUARDED, "minecraft:stone");
-                assert_eq!(game.player_break_canceled(player, stone), Some(false));
-                assert_eq!(game.player_break_canceled(player, GUARDED), Some(true));
-                assert_eq!(block(game, stone), "minecraft:stone");
-                assert_eq!(game.held().unwrap().damage, 0, "nothing wore the pickaxe");
-                assert_eq!(game.player_break_canceled(player, [100, 64, 100]), None);
-                let epoch = game.native_lifecycle.epoch().unwrap();
-                let stranger =
-                    mod_api::__private::game::player_ref(mod_api::EntityRef::new(epoch, 21), 124);
-                assert_eq!(game.player_break_canceled(stranger, stone), None);
+                game.with_turn(|game, lp| {
+                    lp.common.lv.world.chunks.insert(
+                        (0, 0),
+                        std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
+                    );
+                    let player =
+                        with_player(game, lp, ItemStack::new("minecraft:diamond_pickaxe", 1));
+                    let stone = [6, 64, 4];
+                    place(game, lp, stone, "minecraft:stone");
+                    place(game, lp, GUARDED, "minecraft:stone");
+                    assert_eq!(game.player_break_canceled(lp, player, stone), Some(false));
+                    assert_eq!(game.player_break_canceled(lp, player, GUARDED), Some(true));
+                    assert_eq!(block(game, lp, stone), "minecraft:stone");
+                    assert_eq!(
+                        game.held(&lp.common).unwrap().damage,
+                        0,
+                        "nothing wore the pickaxe"
+                    );
+                    assert_eq!(game.player_break_canceled(lp, player, [100, 64, 100]), None);
+                    let epoch = game.native_lifecycle.epoch().unwrap();
+                    let stranger = mod_api::__private::game::player_ref(
+                        mod_api::EntityRef::new(epoch, 21),
+                        124,
+                    );
+                    assert_eq!(game.player_break_canceled(lp, stranger, stone), None);
 
-                let registry = game.pack.assets.registry;
-                let glass = registry.default_state("minecraft:glass").unwrap();
-                let dirt = registry.default_state("minecraft:dirt").unwrap();
-                let above = [6, 65, 4];
-                let up = mod_api::BlockFace::Up;
-                assert_eq!(
-                    game.player_place_canceled(player, above, up, glass),
-                    Some(true)
-                );
-                assert_eq!(
-                    game.player_place_canceled(player, above, up, dirt),
-                    Some(false)
-                );
-                assert_eq!(block(game, above), "minecraft:air");
-                let heard = WARDEN_HEARD.lock().unwrap().clone();
-                let at = mod_api::BlockPos::new(6, 65, 4);
-                assert_eq!(heard, [(at, Some(player.entity()), true); 2]);
-                assert_eq!(game.player_place_canceled(stranger, above, up, dirt), None);
+                    let registry = game.pack.assets.registry;
+                    let glass = registry.default_state("minecraft:glass").unwrap();
+                    let dirt = registry.default_state("minecraft:dirt").unwrap();
+                    let above = [6, 65, 4];
+                    let up = mod_api::BlockFace::Up;
+                    assert_eq!(
+                        game.player_place_canceled(lp, player, above, up, glass),
+                        Some(true)
+                    );
+                    assert_eq!(
+                        game.player_place_canceled(lp, player, above, up, dirt),
+                        Some(false)
+                    );
+                    assert_eq!(block(game, lp, above), "minecraft:air");
+                    let heard = WARDEN_HEARD.lock().unwrap().clone();
+                    let at = mod_api::BlockPos::new(6, 65, 4);
+                    assert_eq!(heard, [(at, Some(player.entity()), true); 2]);
+                    assert_eq!(
+                        game.player_place_canceled(lp, stranger, above, up, dirt),
+                        None
+                    );
 
-                game.set_mode(GameMode::Adventure);
-                assert_eq!(game.player_break_canceled(player, stone), Some(true));
-                assert_eq!(block(game, stone), "minecraft:stone");
+                    game.set_mode(lp, GameMode::Adventure);
+                    assert_eq!(game.player_break_canceled(lp, player, stone), Some(true));
+                    assert_eq!(block(game, lp, stone), "minecraft:stone");
+                });
             });
         });
     }

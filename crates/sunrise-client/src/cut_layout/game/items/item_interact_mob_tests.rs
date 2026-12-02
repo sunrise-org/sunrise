@@ -81,20 +81,27 @@ impl ItemPart for Probe {
         }
     }
 }
-fn setup(game: &mut sunrise_gameplay::game::ServerGame<'_>, probe: &Probe, kind: &str, id: u32) {
-    game.lv.entities.mobs.clear();
+fn setup(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    probe: &Probe,
+    kind: &str,
+    id: u32,
+) {
+    lp.common.lv.entities.mobs.clear();
     let kind = game.res.mob_types().get(kind).unwrap().clone();
-    game.lv
+    lp.common
+        .lv
         .entities
         .mobs
         .push(Mob::new(id, kind, Vec3::new(0.5, 64.0, 2.5), 0.0));
-    game.pl.station = None;
-    game.pl.inventory[0] = Some(ItemStack::new("minecraft:stick", 2));
-    game.pl.offhand = Some(ItemStack::new("minecraft:paper", 3));
-    game.pl.swing = Default::default();
-    game.pl.swings_started = 0;
+    lp.common.pl.station = None;
+    lp.common.pl.inventory[0] = Some(ItemStack::new("minecraft:stick", 2));
+    lp.common.pl.offhand = Some(ItemStack::new("minecraft:paper", 3));
+    lp.common.pl.swing = Default::default();
+    lp.common.pl.swings_started = 0;
     game.side_release_tick_targets();
-    game.pl.riding = None;
+    lp.common.pl.riding = None;
     probe.calls.lock().unwrap().clear();
     probe.answer.store(1, Ordering::Relaxed);
     probe.claim_entity.store(false, Ordering::Relaxed);
@@ -153,163 +160,168 @@ fn actual_item_interact_mob_fallback_priority_and_filters_isolated() {
             crate::game::profile_resolver,
         )
         .unwrap();
-        game.native_lifecycle
-            .begin_open(Some(mod_api::Authority::IntegratedServer));
-        sunrise_gameplay::game::native_entity_refs::tests::resolve_parts(&game).unwrap();
-        game.lv.world = World::new(game.res.facts().air, 1);
-        game.lv
-            .world
-            .chunks
-            .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        game.pl.player = Some(Box::new(PlayerMotion::new(
-            game.motion,
-            Vec3::new(0.5, 64.0, 0.5),
-        )));
-        game.pl.yaw = 0.0;
-        game.pl.pitch = 0.0;
-        game.pl.selected = 0;
-        game.set_mode_id(0);
+        game.with_turn(|game, lp| {
+            game.native_lifecycle
+                .begin_open(Some(mod_api::Authority::IntegratedServer));
+            sunrise_gameplay::game::native_entity_refs::tests::resolve_parts(game, lp).unwrap();
+            lp.common.lv.world = World::new(game.res.facts().air, 1);
+            lp.common
+                .lv
+                .world
+                .chunks
+                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+            lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+                game.motion,
+                Vec3::new(0.5, 64.0, 0.5),
+            )));
+            lp.common.pl.yaw = 0.0;
+            lp.common.pl.pitch = 0.0;
+            lp.common.pl.selected = 0;
+            game.set_mode_id(lp, 0);
 
-        // The actual click sequence must distinguish identical stacks, including
-        // empty hands. A claimed main-hand interaction ends before the off hand.
-        for occupied in [false, true] {
-            for claimed in [false, true] {
-                setup(&mut game, &probe, "minecraft:zombie", 42);
-                game.pl.inventory[0] = occupied.then(|| ItemStack::new("minecraft:stick", 1));
-                game.pl.offhand = game.pl.inventory[0].clone();
-                probe.answer.store(0, Ordering::Relaxed);
-                probe.claim_entity.store(claimed, Ordering::Relaxed);
-                probe.hands.lock().unwrap().clear();
-                game.use_item_as_player().unwrap();
-                let expected = if claimed {
-                    vec![mod_api::Hand::Main]
-                } else {
-                    vec![mod_api::Hand::Main, mod_api::Hand::Off]
-                };
-                assert_eq!(*probe.hands.lock().unwrap(), expected);
+            // The actual click sequence must distinguish identical stacks, including
+            // empty hands. A claimed main-hand interaction ends before the off hand.
+            for occupied in [false, true] {
+                for claimed in [false, true] {
+                    setup(game, lp, &probe, "minecraft:zombie", 42);
+                    lp.common.pl.inventory[0] =
+                        occupied.then(|| ItemStack::new("minecraft:stick", 1));
+                    lp.common.pl.offhand = lp.common.pl.inventory[0].clone();
+                    probe.answer.store(0, Ordering::Relaxed);
+                    probe.claim_entity.store(claimed, Ordering::Relaxed);
+                    probe.hands.lock().unwrap().clear();
+                    game.use_item_as_player(lp).unwrap();
+                    let expected = if claimed {
+                        vec![mod_api::Hand::Main]
+                    } else {
+                        vec![mod_api::Hand::Main, mod_api::Hand::Off]
+                    };
+                    assert_eq!(*probe.hands.lock().unwrap(), expected);
+                }
             }
-        }
 
-        // A custom item willing to own every mob still cannot preempt trading.
-        setup(&mut game, &probe, "minecraft:villager", 42);
-        game.lv.entities.mobs[0].extra.trade = Some(Box::new(Trader {
-            offers: vec![MerchantOffer {
-                base_cost_a: ItemCost {
-                    stack: ItemStack::new("minecraft:emerald", 1),
-                },
-                cost_b: None,
-                result: ItemStack::new("minecraft:bread", 1),
-                uses: 0,
-                max_uses: 12,
-                reward_exp: true,
-                special_price_diff: 0,
-                demand: 0,
-                price_multiplier: 0.0,
-                xp: 1,
-            }],
-            ..Default::default()
-        }));
-        assert!(game.interact_entity(target(42)).unwrap());
-        assert!(probe.calls.lock().unwrap().is_empty());
-        assert!(!game.lv.entities.mobs[0].removed);
-        assert_eq!(
-            game.pl
-                .station
-                .as_ref()
-                .unwrap()
-                .merchant
-                .as_ref()
-                .unwrap()
-                .mob,
-            Some(42)
-        );
-
-        // Existing API 29 owns the earlier phase and retains its usual swing.
-        setup(&mut game, &probe, "minecraft:zombie", 42);
-        probe.claim_entity.store(true, Ordering::Relaxed);
-        assert!(game.interact_entity(target(42)).unwrap());
-        assert!(probe.calls.lock().unwrap().is_empty());
-        assert_eq!(game.pl.swings_started, 1);
-        for (answer, consumed, swings) in [(0, false, 0), (1, true, 0), (2, true, 1)] {
-            setup(&mut game, &probe, "minecraft:zombie", 42);
-            probe.answer.store(answer, Ordering::Relaxed);
-            assert_eq!(game.interact_entity(target(42)).unwrap(), consumed);
-            assert_eq!(game.pl.swings_started, swings);
+            // A custom item willing to own every mob still cannot preempt trading.
+            setup(game, lp, &probe, "minecraft:villager", 42);
+            lp.common.lv.entities.mobs[0].extra.trade = Some(Box::new(Trader {
+                offers: vec![MerchantOffer {
+                    base_cost_a: ItemCost {
+                        stack: ItemStack::new("minecraft:emerald", 1),
+                    },
+                    cost_b: None,
+                    result: ItemStack::new("minecraft:bread", 1),
+                    uses: 0,
+                    max_uses: 12,
+                    reward_exp: true,
+                    special_price_diff: 0,
+                    demand: 0,
+                    price_multiplier: 0.0,
+                    xp: 1,
+                }],
+                ..Default::default()
+            }));
+            assert!(game.interact_entity(lp, target(42)).unwrap());
+            assert!(probe.calls.lock().unwrap().is_empty());
+            assert!(!lp.common.lv.entities.mobs[0].removed);
             assert_eq!(
-                *probe.calls.lock().unwrap(),
-                [(42, "minecraft:zombie".into(), "minecraft:stick".into())]
+                lp.common
+                    .pl
+                    .station
+                    .as_ref()
+                    .unwrap()
+                    .merchant
+                    .as_ref()
+                    .unwrap()
+                    .mob,
+                Some(42)
             );
-        }
 
-        // An ordinary mob with no own item action reaches the fallback exactly
-        // once. The mod may discard it with no loot and end without an arm swing.
-        setup(&mut game, &probe, "minecraft:blaze", 42);
-        probe.discard.store(true, Ordering::Relaxed);
-        assert!(game.interact_entity(None).unwrap());
-        assert!(game.lv.entities.mobs[0].removed);
-        assert!(game.lv.entities.dropped.is_empty());
-        assert_eq!(game.pl.swings_started, 0);
-        assert_eq!(probe.calls.lock().unwrap().len(), 1);
-        assert_eq!(game.pl.inventory[0].as_ref().unwrap().count, 2);
-
-        // Panda's early false is still a normal pass into the outer fallback.
-        setup(&mut game, &probe, "minecraft:panda", 42);
-        assert!(game.interact_entity(target(42)).unwrap());
-        assert_eq!(probe.calls.lock().unwrap().len(), 1);
-        assert_eq!(game.pl.swings_started, 0);
-
-        setup(&mut game, &probe, "minecraft:zombie", 42);
-        assert!(
-            game.with_hand(Hand::Off, |g| g.interact_entity(target(42)))
-                .unwrap()
-        );
-        assert_eq!(probe.calls.lock().unwrap()[0].2, "minecraft:paper");
-        assert_eq!(game.hand, Hand::Main);
-        assert_eq!(game.pl.inventory[0].as_ref().unwrap().count, 2);
-        assert_eq!(game.pl.offhand.as_ref().unwrap().count, 3);
-        assert_eq!(game.pl.swings_started, 0);
-
-        for invalid in ["dead", "removed", "riding", "wrong_id", "empty", "zero"] {
-            setup(&mut game, &probe, "minecraft:zombie", 42);
-            match invalid {
-                "dead" => game.lv.entities.mobs[0].health = 0.0,
-                "removed" => game.lv.entities.mobs[0].removed = true,
-                "riding" => game.pl.riding = Some(42),
-                "empty" => game.pl.inventory[0] = None,
-                "zero" => game.pl.inventory[0].as_mut().unwrap().count = 0,
-                _ => {}
+            // Existing API 29 owns the earlier phase and retains its usual swing.
+            setup(game, lp, &probe, "minecraft:zombie", 42);
+            probe.claim_entity.store(true, Ordering::Relaxed);
+            assert!(game.interact_entity(lp, target(42)).unwrap());
+            assert!(probe.calls.lock().unwrap().is_empty());
+            assert_eq!(lp.common.pl.swings_started, 1);
+            for (answer, consumed, swings) in [(0, false, 0), (1, true, 0), (2, true, 1)] {
+                setup(game, lp, &probe, "minecraft:zombie", 42);
+                probe.answer.store(answer, Ordering::Relaxed);
+                assert_eq!(game.interact_entity(lp, target(42)).unwrap(), consumed);
+                assert_eq!(lp.common.pl.swings_started, swings);
+                assert_eq!(
+                    *probe.calls.lock().unwrap(),
+                    [(42, "minecraft:zombie".into(), "minecraft:stick".into())]
+                );
             }
-            assert!(
-                !game
-                    .interact_entity(target(if invalid == "wrong_id" { 99 } else { 42 }))
-                    .unwrap(),
-                "{invalid}"
-            );
-            assert!(probe.calls.lock().unwrap().is_empty(), "{invalid}");
-        }
-        setup(&mut game, &probe, "minecraft:zombie", 42);
-        game.lv.entities.mobs[0].health = 0.0;
-        assert!(!game.interact_entity(None).unwrap());
-        assert!(probe.calls.lock().unwrap().is_empty());
 
-        // Local selection is occluded; a validated server packet keeps its exact
-        // entity ID, independent of the acting player's camera and local ray.
-        setup(&mut game, &probe, "minecraft:blaze", 42);
-        let stone = game
-            .pack
-            .assets
-            .registry
-            .default_state("minecraft:stone")
-            .unwrap();
-        game.lv.world.set(0, 65, 1, stone).unwrap();
-        assert!(!game.interact_entity(None).unwrap());
-        assert!(probe.calls.lock().unwrap().is_empty());
-        assert!(game.interact_entity(target(42)).unwrap());
-        assert_eq!(probe.calls.lock().unwrap().len(), 1);
-        setup(&mut game, &probe, "minecraft:zombie", 42);
-        game.set_mode_id(3);
-        assert_eq!(game.use_item_as_player().unwrap(), None);
-        assert!(probe.calls.lock().unwrap().is_empty());
+            // An ordinary mob with no own item action reaches the fallback exactly
+            // once. The mod may discard it with no loot and end without an arm swing.
+            setup(game, lp, &probe, "minecraft:blaze", 42);
+            probe.discard.store(true, Ordering::Relaxed);
+            assert!(game.interact_entity(lp, None).unwrap());
+            assert!(lp.common.lv.entities.mobs[0].removed);
+            assert!(lp.common.lv.entities.dropped.is_empty());
+            assert_eq!(lp.common.pl.swings_started, 0);
+            assert_eq!(probe.calls.lock().unwrap().len(), 1);
+            assert_eq!(lp.common.pl.inventory[0].as_ref().unwrap().count, 2);
+
+            // Panda's early false is still a normal pass into the outer fallback.
+            setup(game, lp, &probe, "minecraft:panda", 42);
+            assert!(game.interact_entity(lp, target(42)).unwrap());
+            assert_eq!(probe.calls.lock().unwrap().len(), 1);
+            assert_eq!(lp.common.pl.swings_started, 0);
+
+            setup(game, lp, &probe, "minecraft:zombie", 42);
+            assert!(
+                game.with_hand(lp, Hand::Off, |g, lp| g.interact_entity(target(42)))
+                    .unwrap()
+            );
+            assert_eq!(probe.calls.lock().unwrap()[0].2, "minecraft:paper");
+            assert_eq!(game.hand, Hand::Main);
+            assert_eq!(lp.common.pl.inventory[0].as_ref().unwrap().count, 2);
+            assert_eq!(lp.common.pl.offhand.as_ref().unwrap().count, 3);
+            assert_eq!(lp.common.pl.swings_started, 0);
+
+            for invalid in ["dead", "removed", "riding", "wrong_id", "empty", "zero"] {
+                setup(game, lp, &probe, "minecraft:zombie", 42);
+                match invalid {
+                    "dead" => lp.common.lv.entities.mobs[0].health = 0.0,
+                    "removed" => lp.common.lv.entities.mobs[0].removed = true,
+                    "riding" => lp.common.pl.riding = Some(42),
+                    "empty" => lp.common.pl.inventory[0] = None,
+                    "zero" => lp.common.pl.inventory[0].as_mut().unwrap().count = 0,
+                    _ => {}
+                }
+                assert!(
+                    !game
+                        .interact_entity(lp, target(if invalid == "wrong_id" { 99 } else { 42 }))
+                        .unwrap(),
+                    "{invalid}"
+                );
+                assert!(probe.calls.lock().unwrap().is_empty(), "{invalid}");
+            }
+            setup(game, lp, &probe, "minecraft:zombie", 42);
+            lp.common.lv.entities.mobs[0].health = 0.0;
+            assert!(!game.interact_entity(lp, None).unwrap());
+            assert!(probe.calls.lock().unwrap().is_empty());
+
+            // Local selection is occluded; a validated server packet keeps its exact
+            // entity ID, independent of the acting player's camera and local ray.
+            setup(game, lp, &probe, "minecraft:blaze", 42);
+            let stone = game
+                .pack
+                .assets
+                .registry
+                .default_state("minecraft:stone")
+                .unwrap();
+            lp.common.lv.world.set(0, 65, 1, stone).unwrap();
+            assert!(!game.interact_entity(lp, None).unwrap());
+            assert!(probe.calls.lock().unwrap().is_empty());
+            assert!(game.interact_entity(lp, target(42)).unwrap());
+            assert_eq!(probe.calls.lock().unwrap().len(), 1);
+            setup(game, lp, &probe, "minecraft:zombie", 42);
+            game.set_mode_id(lp, 3);
+            assert_eq!(game.use_item_as_player(lp).unwrap(), None);
+            assert!(probe.calls.lock().unwrap().is_empty());
+        });
     });
 }
 

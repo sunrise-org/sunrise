@@ -156,19 +156,23 @@ pub(crate) fn observed(
         .into(),
         || {
             with_game(|game| {
-                game.build_registries();
-                game.load_server_loot();
-                game.set_allow_commands(true);
-                game.lv
-                    .world
-                    .chunks
-                    .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                game.lv
-                    .block_ticks
-                    .add_empty_chunk(ChunkPos::new(0, 0))
-                    .unwrap();
-                assert!(game.run_command("fill 0 79 0 15 79 15 stone"));
-                check(game, &seen);
+                game.with_turn(|game, lp| {
+                    game.build_registries();
+                    game.load_server_loot();
+                    game.set_allow_commands(true);
+                    lp.common
+                        .lv
+                        .world
+                        .chunks
+                        .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+                    lp.common
+                        .lv
+                        .block_ticks
+                        .add_empty_chunk(ChunkPos::new(0, 0))
+                        .unwrap();
+                    assert!(game.run_command(lp, "fill 0 79 0 15 79 15 stone"));
+                    check(game, &seen);
+                });
             })
         },
     );
@@ -179,6 +183,7 @@ pub(crate) use crate::game::server_side::native_hooks_server::death_source_tests
 
 pub(crate) fn mob(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     id: u32,
     name: &str,
     position: Vec3,
@@ -188,7 +193,7 @@ pub(crate) fn mob(
     mob.persistent = true;
     mob.no_ai = true;
     mob.ground.on_ground = true;
-    game.lv.entities.mobs.push(mob);
+    lp.common.lv.entities.mobs.push(mob);
 }
 
 pub(crate) fn bow() -> ItemStack {
@@ -210,18 +215,19 @@ pub(crate) fn bow() -> ItemStack {
 /// Reuse BowItem.releaseUsing, then make its collision deterministic (not its random spread).
 pub(crate) fn player_arrow(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     weapon: &ItemStack,
 ) -> u32 {
-    let selected = game.pl.selected;
-    game.pl.inventory[selected] = Some(weapon.clone());
-    game.pl.inventory[9] = Some(ItemStack::new("minecraft:arrow", 8));
-    game.release_bow(weapon, 20);
+    let selected = lp.common.pl.selected;
+    lp.common.pl.inventory[selected] = Some(weapon.clone());
+    lp.common.pl.inventory[9] = Some(ItemStack::new("minecraft:arrow", 8));
+    game.release_bow(lp, weapon, 20);
     assert_eq!(
-        game.lv.entities.projectiles.len(),
+        lp.common.lv.entities.projectiles.len(),
         1,
         "actual bow release spawned an arrow"
     );
-    game.lv.entities.projectiles.update(0, |arrow| {
+    lp.common.lv.entities.projectiles.update(0, |arrow| {
         arrow.core.position = Vec3::new(4.5, 80.5, 4.5);
         arrow.previous = arrow.core.position;
         arrow.core.velocity = Vec3::new(4.0, 0.0, 0.0);
@@ -229,10 +235,15 @@ pub(crate) fn player_arrow(
     })
 }
 
-pub(crate) fn finish_projectile_death(game: &mut sunrise_gameplay::game::ServerGame<'_>, id: u32) {
-    game.tick_projectiles().unwrap();
+pub(crate) fn finish_projectile_death(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    id: u32,
+) {
+    game.tick_projectiles(lp).unwrap();
     assert!(
-        game.lv
+        lp.common
+            .lv
             .entities
             .mobs
             .iter()
@@ -241,7 +252,7 @@ pub(crate) fn finish_projectile_death(game: &mut sunrise_gameplay::game::ServerG
             .health
             <= 0.0
     );
-    game.tick_creature_entities().unwrap();
+    game.tick_creature_entities(lp).unwrap();
 }
 
 #[test]
@@ -251,36 +262,38 @@ fn player_bow_death_retains_the_incoming_source_and_full_weapon() {
         "cut_layout::game::native_hooks::death_source_tests::player_bow_death_retains_the_incoming_source_and_full_weapon",
         || {
             observed(false, false, |game, seen| {
-                player(game);
-                mob(game, 41, "minecraft:zombie", Vec3::new(6.0, 80.0, 4.5));
-                game.lv.entities.mobs[0].health = 1.0;
-                let weapon = bow();
-                let expected = weapon.try_into_api().unwrap();
-                let arrow = player_arrow(game, &weapon);
-                // Death must not reconstruct the bow from the shooter's current hand.
-                let selected = game.pl.selected;
-                game.pl.inventory[selected] = Some(ItemStack::new("minecraft:stick", 1));
-                finish_projectile_death(game, 41);
-                let seen = seen.lock().unwrap();
-                assert_eq!(seen.deaths.len(), 1);
-                assert_eq!(seen.incoming.len(), 1);
-                assert_eq!(seen.deaths[0], seen.incoming[0]);
-                let hit = &seen.deaths[0];
-                assert_eq!((hit.entity, hit.kind.as_str()), (41, "minecraft:zombie"));
-                assert_eq!(
-                    (hit.damage_type.as_str(), hit.causing, hit.direct),
-                    ("minecraft:arrow", 11, arrow as i32)
-                );
-                assert!(
-                    hit.position.is_some(),
-                    "the arrow's original source position survives"
-                );
-                assert_eq!(
-                    hit.weapon.as_ref(),
-                    Some(&expected),
-                    "all bow components and damage survive"
-                );
-                assert!(expected.components().is_some());
+                game.with_turn(|game, lp| {
+                    player(game, lp);
+                    mob(game, lp, 41, "minecraft:zombie", Vec3::new(6.0, 80.0, 4.5));
+                    lp.common.lv.entities.mobs[0].health = 1.0;
+                    let weapon = bow();
+                    let expected = weapon.try_into_api().unwrap();
+                    let arrow = player_arrow(game, lp, &weapon);
+                    // Death must not reconstruct the bow from the shooter's current hand.
+                    let selected = lp.common.pl.selected;
+                    lp.common.pl.inventory[selected] = Some(ItemStack::new("minecraft:stick", 1));
+                    finish_projectile_death(game, lp, 41);
+                    let seen = seen.lock().unwrap();
+                    assert_eq!(seen.deaths.len(), 1);
+                    assert_eq!(seen.incoming.len(), 1);
+                    assert_eq!(seen.deaths[0], seen.incoming[0]);
+                    let hit = &seen.deaths[0];
+                    assert_eq!((hit.entity, hit.kind.as_str()), (41, "minecraft:zombie"));
+                    assert_eq!(
+                        (hit.damage_type.as_str(), hit.causing, hit.direct),
+                        ("minecraft:arrow", 11, arrow as i32)
+                    );
+                    assert!(
+                        hit.position.is_some(),
+                        "the arrow's original source position survives"
+                    );
+                    assert_eq!(
+                        hit.weapon.as_ref(),
+                        Some(&expected),
+                        "all bow components and damage survive"
+                    );
+                    assert!(expected.components().is_some());
+                });
             })
         },
     );
@@ -293,38 +306,46 @@ fn skeleton_arrow_death_credits_the_skeleton_not_the_player() {
         "cut_layout::game::native_hooks::death_source_tests::skeleton_arrow_death_credits_the_skeleton_not_the_player",
         || {
             observed(false, false, |game, seen| {
-                player(game);
-                game.pl.player.as_mut().unwrap().position = Vec3::new(12.0, 80.0, 12.0);
-                mob(game, 42, "minecraft:skeleton", Vec3::new(2.5, 80.0, 4.5));
-                mob(game, 43, "minecraft:zombie", Vec3::new(6.0, 80.0, 4.5));
-                game.lv.entities.mobs[1].health = 1.0;
-                let weapon = bow();
-                game.lv.entities.mobs[0]
-                    .extra
-                    .set_main_hand_stack(Some(weapon.clone()));
-                let mut shot = Projectile::new(
-                    ProjectileKind::Arrow {
-                        base_damage: 2.0,
-                        critical: false,
-                        effect: None,
-                    },
-                    Vec3::new(4.5, 80.5, 4.5),
-                    Some(Who::Mob(42)),
-                );
-                shot.left_owner = true;
-                shot.core.velocity = Vec3::new(4.0, 0.0, 0.0);
-                shot.arrow.as_mut().unwrap().fired_from_weapon = Some(weapon.clone());
-                game.add_projectile(shot);
-                let arrow = game.lv.entities.projectiles[0].core.id;
-                finish_projectile_death(game, 43);
-                let seen = seen.lock().unwrap();
-                assert_eq!(seen.deaths.len(), 1);
-                assert_eq!(seen.deaths[0], seen.incoming[0]);
-                assert_eq!(
-                    (seen.deaths[0].causing, seen.deaths[0].direct),
-                    (42, arrow as i32)
-                );
-                assert_eq!(seen.deaths[0].weapon, Some(weapon.try_into_api().unwrap()));
+                game.with_turn(|game, lp| {
+                    player(game, lp);
+                    lp.common.pl.player.as_mut().unwrap().position = Vec3::new(12.0, 80.0, 12.0);
+                    mob(
+                        game,
+                        lp,
+                        42,
+                        "minecraft:skeleton",
+                        Vec3::new(2.5, 80.0, 4.5),
+                    );
+                    mob(game, lp, 43, "minecraft:zombie", Vec3::new(6.0, 80.0, 4.5));
+                    lp.common.lv.entities.mobs[1].health = 1.0;
+                    let weapon = bow();
+                    lp.common.lv.entities.mobs[0]
+                        .extra
+                        .set_main_hand_stack(Some(weapon.clone()));
+                    let mut shot = Projectile::new(
+                        ProjectileKind::Arrow {
+                            base_damage: 2.0,
+                            critical: false,
+                            effect: None,
+                        },
+                        Vec3::new(4.5, 80.5, 4.5),
+                        Some(Who::Mob(42)),
+                    );
+                    shot.left_owner = true;
+                    shot.core.velocity = Vec3::new(4.0, 0.0, 0.0);
+                    shot.arrow.as_mut().unwrap().fired_from_weapon = Some(weapon.clone());
+                    game.add_projectile(lp, shot);
+                    let arrow = lp.common.lv.entities.projectiles[0].core.id;
+                    finish_projectile_death(game, lp, 43);
+                    let seen = seen.lock().unwrap();
+                    assert_eq!(seen.deaths.len(), 1);
+                    assert_eq!(seen.deaths[0], seen.incoming[0]);
+                    assert_eq!(
+                        (seen.deaths[0].causing, seen.deaths[0].direct),
+                        (42, arrow as i32)
+                    );
+                    assert_eq!(seen.deaths[0].weapon, Some(weapon.try_into_api().unwrap()));
+                });
             })
         },
     );
@@ -332,64 +353,68 @@ fn skeleton_arrow_death_credits_the_skeleton_not_the_player() {
 
 pub(crate) fn cancelled_mob(heal: bool) {
     observed(true, heal, |game, seen| {
-        player(game);
-        // Sheep's guaranteed mutton makes the absence of loot non-probabilistic.
-        mob(game, 44, "minecraft:sheep", Vec3::new(6.0, 80.0, 4.5));
-        game.lv.entities.mobs[0].health = 1.0;
-        player_arrow(game, &bow());
-        game.tick_projectiles().unwrap();
-        game.tick_creature_entities().unwrap();
-        assert_eq!(seen.lock().unwrap().deaths.len(), 1);
-        assert_eq!(
-            game.lv.entities.mobs[0].health,
-            if heal { 5.0 } else { 0.0 }
-        );
-        assert!(game.lv.entities.dropped.is_empty());
-        let elapsed = game.lv.entities.mobs[0].death_time;
-        if !heal {
-            assert!(elapsed < 20);
-            for _ in elapsed..19 {
-                game.tick_creature_entities().unwrap();
+        game.with_turn(|game, lp| {
+            player(game, lp);
+            // Sheep's guaranteed mutton makes the absence of loot non-probabilistic.
+            mob(game, lp, 44, "minecraft:sheep", Vec3::new(6.0, 80.0, 4.5));
+            lp.common.lv.entities.mobs[0].health = 1.0;
+            player_arrow(game, lp, &bow());
+            game.tick_projectiles(lp).unwrap();
+            game.tick_creature_entities(lp).unwrap();
+            assert_eq!(seen.lock().unwrap().deaths.len(), 1);
+            assert_eq!(
+                lp.common.lv.entities.mobs[0].health,
+                if heal { 5.0 } else { 0.0 }
+            );
+            assert!(lp.common.lv.entities.dropped.is_empty());
+            let elapsed = lp.common.lv.entities.mobs[0].death_time;
+            if !heal {
+                assert!(elapsed < 20);
+                for _ in elapsed..19 {
+                    game.tick_creature_entities(lp).unwrap();
+                    assert!(
+                        lp.common
+                            .lv
+                            .entities
+                            .mobs
+                            .iter()
+                            .any(|mob| mob.core.id == 44 && !mob.removed)
+                    );
+                }
+                game.tick_creature_entities(lp).unwrap();
                 assert!(
-                    game.lv
+                    !lp.common
+                        .lv
                         .entities
                         .mobs
                         .iter()
-                        .any(|mob| mob.core.id == 44 && !mob.removed)
+                        .any(|mob| mob.core.id == 44 && !mob.removed),
+                    "body removed at tick 20"
                 );
-            }
-            game.tick_creature_entities().unwrap();
-            assert!(
-                !game
+            } else {
+                for _ in 0..25 {
+                    game.tick_creature_entities(lp).unwrap();
+                }
+                let mob = lp
+                    .common
                     .lv
                     .entities
                     .mobs
                     .iter()
-                    .any(|mob| mob.core.id == 44 && !mob.removed),
-                "body removed at tick 20"
-            );
-        } else {
-            for _ in 0..25 {
-                game.tick_creature_entities().unwrap();
+                    .find(|mob| mob.core.id == 44)
+                    .unwrap();
+                assert_eq!((mob.health, mob.death_time, mob.removed), (5.0, 0, false));
             }
-            let mob = game
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .find(|mob| mob.core.id == 44)
-                .unwrap();
-            assert_eq!((mob.health, mob.death_time, mob.removed), (5.0, 0, false));
-        }
-        for _ in 0..5 {
-            game.tick_creature_entities().unwrap();
-        }
-        assert_eq!(seen.lock().unwrap().deaths.len(), 1, "no death redispatch");
-        assert!(
-            game.lv.entities.dropped.is_empty(),
-            "a cancelled death never rolls loot"
-        );
-        assert!(game.lv.entities.orbs.is_empty());
+            for _ in 0..5 {
+                game.tick_creature_entities(lp).unwrap();
+            }
+            assert_eq!(seen.lock().unwrap().deaths.len(), 1, "no death redispatch");
+            assert!(
+                lp.common.lv.entities.dropped.is_empty(),
+                "a cancelled death never rolls loot"
+            );
+            assert!(lp.common.lv.entities.orbs.is_empty());
+        });
     });
 }
 
@@ -413,65 +438,69 @@ fn cancelled_unhealed_mob_is_removed_at_twenty_ticks_without_loot_or_redispatch(
 
 pub(crate) fn cancelled_player(heal: bool) {
     observed(true, heal, |game, seen| {
-        sunrise_gameplay::game::native_player_death::tests::add_guest(game);
-        game.server
-            .lan
-            .as_mut()
-            .unwrap()
-            .hub
-            .guests
-            .update(0, |guest| {
-                guest.health = 0.0;
-                guest.loaded = true;
-                guest.load_timeout = 0;
-                guest.inventory[0] = Some(ItemStack::new("minecraft:diamond", 3));
-                guest.vehicle = Some(99);
-            });
-        game.guest_die(0, 1);
-        assert_eq!(seen.lock().unwrap().deaths.len(), 1);
-        assert_eq!(
-            game.server.lan.as_ref().unwrap().hub.guests[0].health,
-            if heal { 5.0 } else { 0.0 }
-        );
-        let entity = game.server.lan.as_ref().unwrap().hub.guests[0].entity_id as u32;
-        for tick in 1..=20 {
-            // The ordinary server loop asks each tick; cancellation must not redispatch.
-            game.guest_die(0, 1);
+        game.with_turn(|game, lp| {
+            sunrise_gameplay::game::native_player_death::tests::add_guest(game, lp);
+            game.server
+                .lan
+                .as_mut()
+                .unwrap()
+                .hub
+                .guests
+                .update(0, |guest| {
+                    guest.health = 0.0;
+                    guest.loaded = true;
+                    guest.load_timeout = 0;
+                    guest.inventory[0] = Some(ItemStack::new("minecraft:diamond", 3));
+                    guest.vehicle = Some(99);
+                });
+            game.guest_die(lp, 0, 1);
+            assert_eq!(seen.lock().unwrap().deaths.len(), 1);
+            assert_eq!(
+                game.server.lan.as_ref().unwrap().hub.guests[0].health,
+                if heal { 5.0 } else { 0.0 }
+            );
+            let entity = game.server.lan.as_ref().unwrap().hub.guests[0].entity_id as u32;
+            for tick in 1..=20 {
+                // The ordinary server loop asks each tick; cancellation must not redispatch.
+                game.guest_die(lp, 0, 1);
+                if !heal {
+                    game.tick_guests(lp);
+                }
+                if heal || tick < 20 {
+                    let host: &dyn mod_api::Host =
+                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
+                    assert!(
+                        host.entity(entity).is_some(),
+                        "body remains before tickDeath removal"
+                    );
+                }
+            }
+            let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
+            assert_eq!(guest.health, if heal { 5.0 } else { 0.0 });
+            assert_eq!(
+                guest.inventory[0],
+                Some(ItemStack::new("minecraft:diamond", 3))
+            );
             if !heal {
-                game.tick_guests();
-            }
-            if heal || tick < 20 {
-                let host: &dyn mod_api::Host = game;
+                assert_eq!(guest.death_time, 20);
                 assert!(
-                    host.entity(entity).is_some(),
-                    "body remains before tickDeath removal"
+                    guest.vehicle.is_none(),
+                    "tickDeath removed the unhealed body from its vehicle"
                 );
+                let host: &dyn mod_api::Host =
+                    &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
+                assert!(
+                    host.entity(guest.entity_id as u32).is_none(),
+                    "tickDeath removed the body from entity lookup"
+                );
+            } else {
+                assert!(!guest.dead);
+                assert_eq!(guest.death_time, 0);
             }
-        }
-        let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
-        assert_eq!(guest.health, if heal { 5.0 } else { 0.0 });
-        assert_eq!(
-            guest.inventory[0],
-            Some(ItemStack::new("minecraft:diamond", 3))
-        );
-        if !heal {
-            assert_eq!(guest.death_time, 20);
-            assert!(
-                guest.vehicle.is_none(),
-                "tickDeath removed the unhealed body from its vehicle"
-            );
-            let host: &dyn mod_api::Host = game;
-            assert!(
-                host.entity(guest.entity_id as u32).is_none(),
-                "tickDeath removed the body from entity lookup"
-            );
-        } else {
-            assert!(!guest.dead);
-            assert_eq!(guest.death_time, 0);
-        }
-        assert_eq!(seen.lock().unwrap().deaths.len(), 1);
-        assert!(game.lv.entities.dropped.is_empty());
-        assert!(game.lv.entities.orbs.is_empty());
+            assert_eq!(seen.lock().unwrap().deaths.len(), 1);
+            assert!(lp.common.lv.entities.dropped.is_empty());
+            assert!(lp.common.lv.entities.orbs.is_empty());
+        });
     });
 }
 
@@ -500,50 +529,65 @@ fn cancelled_body_reconstruction_keeps_the_hit_and_original_twenty_tick_deadline
         "cut_layout::game::native_hooks::death_source_tests::cancelled_body_reconstruction_keeps_the_hit_and_original_twenty_tick_deadline",
         || {
             observed(true, false, |game, seen| {
-                player(game);
-                mob(game, 44, "minecraft:sheep", Vec3::new(6.0, 80.0, 4.5));
-                game.lv.entities.mobs[0].health = 1.0;
-                player_arrow(game, &bow());
-                game.tick_projectiles().unwrap();
-                game.tick_creature_entities().unwrap();
-                while game.mob_object(44).unwrap().death_time < 19 {
-                    game.tick_creature_entities().unwrap();
-                }
-                let original = game.mob_object(44).unwrap().accepted_hit.clone().unwrap();
-                // This is the exact NBT + non-Clone runtime-token reconstruction
-                // used by teleport_vehicle_across, not a copied in-memory Mob.
-                let tag = game.vehicle_tree_nbt(44).unwrap();
-                let state = game.capture_vehicle_tree_state(44).unwrap();
-                assert!(game.mob_object(44).unwrap().accepted_hit.is_none());
-                game.lv.entities.mobs.retain(|body| body.core.id != 44);
-                game.detach_entity(44);
-                game.native_leaves_flush();
-                let restored = game.restore_vehicle_tree_state(tag, state).unwrap().root;
-                game.native_joins_flush(false, 0);
-                assert_ne!(
-                    restored, 44,
-                    "the destination reconstructs under a fresh ID"
-                );
-                let body = game.mob_object(restored).unwrap();
-                assert_eq!(
-                    body.death_time, 19,
-                    "DeathTime survives the actual NBT codec"
-                );
-                assert_eq!(body.last_damage, original.committed);
-                assert!(Arc::ptr_eq(body.accepted_hit.as_ref().unwrap(), &original));
-                assert_eq!(seen.lock().unwrap().deaths.len(), 1);
-                game.tick_creature_entities().unwrap();
-                assert!(
-                    game.mob_object(restored).is_none(),
-                    "the next tick is the original twentieth tick"
-                );
-                assert_eq!(
-                    seen.lock().unwrap().deaths.len(),
-                    1,
-                    "a transfer does not retry a cancelled die"
-                );
-                assert!(game.lv.entities.dropped.is_empty());
-                assert!(game.lv.entities.orbs.is_empty());
+                game.with_turn(|game, lp| {
+                    player(game, lp);
+                    mob(game, lp, 44, "minecraft:sheep", Vec3::new(6.0, 80.0, 4.5));
+                    lp.common.lv.entities.mobs[0].health = 1.0;
+                    player_arrow(game, lp, &bow());
+                    game.tick_projectiles(lp).unwrap();
+                    game.tick_creature_entities(lp).unwrap();
+                    while game.mob_object(&lp.common, 44).unwrap().death_time < 19 {
+                        game.tick_creature_entities(lp).unwrap();
+                    }
+                    let original = game
+                        .mob_object(&lp.common, 44)
+                        .unwrap()
+                        .accepted_hit
+                        .clone()
+                        .unwrap();
+                    // This is the exact NBT + non-Clone runtime-token reconstruction
+                    // used by teleport_vehicle_across, not a copied in-memory Mob.
+                    let tag = game.vehicle_tree_nbt(lp, 44).unwrap();
+                    let state = game.capture_vehicle_tree_state(lp, 44).unwrap();
+                    assert!(
+                        game.mob_object(&lp.common, 44)
+                            .unwrap()
+                            .accepted_hit
+                            .is_none()
+                    );
+                    lp.common.lv.entities.mobs.retain(|body| body.core.id != 44);
+                    game.detach_entity(lp, 44);
+                    game.native_leaves_flush(lp);
+                    let restored = game
+                        .restore_vehicle_tree_state(lp, tag, state)
+                        .unwrap()
+                        .root;
+                    game.native_joins_flush(lp, false, 0);
+                    assert_ne!(
+                        restored, 44,
+                        "the destination reconstructs under a fresh ID"
+                    );
+                    let body = game.mob_object(&lp.common, restored).unwrap();
+                    assert_eq!(
+                        body.death_time, 19,
+                        "DeathTime survives the actual NBT codec"
+                    );
+                    assert_eq!(body.last_damage, original.committed);
+                    assert!(Arc::ptr_eq(body.accepted_hit.as_ref().unwrap(), &original));
+                    assert_eq!(seen.lock().unwrap().deaths.len(), 1);
+                    game.tick_creature_entities(lp).unwrap();
+                    assert!(
+                        game.mob_object(&lp.common, restored).is_none(),
+                        "the next tick is the original twentieth tick"
+                    );
+                    assert_eq!(
+                        seen.lock().unwrap().deaths.len(),
+                        1,
+                        "a transfer does not retry a cancelled die"
+                    );
+                    assert!(lp.common.lv.entities.dropped.is_empty());
+                    assert!(lp.common.lv.entities.orbs.is_empty());
+                });
             })
         },
     );
@@ -556,53 +600,63 @@ fn later_cancelled_mob_revival_is_transactional_and_a_second_kill_drops_loot() {
         "cut_layout::game::native_hooks::death_source_tests::later_cancelled_mob_revival_is_transactional_and_a_second_kill_drops_loot",
         || {
             observed(true, false, |game, seen| {
-                player(game);
-                mob(game, 44, "minecraft:sheep", Vec3::new(6.0, 80.0, 4.5));
-                game.lv.entities.mobs[0].health = 1.0;
-                player_arrow(game, &bow());
-                game.tick_projectiles().unwrap();
-                game.tick_creature_entities().unwrap();
-                let before = game.mob_object(44).unwrap().death_time;
-                let living = {
-                    let host: &mut dyn ServerHost = game;
-                    host.living(host.entity(44).unwrap()).unwrap()
-                };
-                game.storage_scope(|game, _| {
-                    assert!(living.set_health(game, 5.0));
-                    assert_eq!(game.mob_object(44).unwrap().death_time, 0);
-                    ((), false)
+                game.with_turn(|game, lp| {
+                    player(game, lp);
+                    mob(game, lp, 44, "minecraft:sheep", Vec3::new(6.0, 80.0, 4.5));
+                    lp.common.lv.entities.mobs[0].health = 1.0;
+                    player_arrow(game, lp, &bow());
+                    game.tick_projectiles(lp).unwrap();
+                    game.tick_creature_entities(lp).unwrap();
+                    let before = game.mob_object(&lp.common, 44).unwrap().death_time;
+                    let living = {
+                        let host: &mut dyn ServerHost =
+                            &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
+                        host.living(host.entity(44).unwrap()).unwrap()
+                    };
+                    game.storage_scope(lp, |game, lp, _| {
+                        assert!(living.set_health(
+                            &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                            5.0
+                        ));
+                        assert_eq!(game.mob_object(&lp.common, 44).unwrap().death_time, 0);
+                        ((), false)
+                    });
+                    let body = game.mob_object(&lp.common, 44).unwrap();
+                    assert_eq!(
+                        (body.health, body.death_time, body.death_canceled),
+                        (0.0, before, true)
+                    );
+                    game.tick_creature_entities(lp).unwrap();
+                    assert_eq!(
+                        seen.lock().unwrap().deaths.len(),
+                        1,
+                        "abort restored the processed attempt"
+                    );
+                    assert!(lp.common.lv.entities.dropped.is_empty());
+                    assert!(living.set_health(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        5.0
+                    ));
+                    let body = game.mob_object(&lp.common, 44).unwrap();
+                    assert_eq!(
+                        (body.health, body.death_time, body.death_canceled),
+                        (5.0, 0, false)
+                    );
+                    assert!(game.run_command(lp, "kill @e[type=minecraft:sheep]"));
+                    assert_eq!(
+                        seen.lock().unwrap().deaths.len(),
+                        2,
+                        "the genuine second death reaches its listener"
+                    );
+                    assert!(
+                        lp.common
+                            .lv
+                            .entities
+                            .dropped
+                            .iter()
+                            .any(|drop| &*drop.stack.item == "minecraft:mutton")
+                    );
                 });
-                let body = game.mob_object(44).unwrap();
-                assert_eq!(
-                    (body.health, body.death_time, body.death_canceled),
-                    (0.0, before, true)
-                );
-                game.tick_creature_entities().unwrap();
-                assert_eq!(
-                    seen.lock().unwrap().deaths.len(),
-                    1,
-                    "abort restored the processed attempt"
-                );
-                assert!(game.lv.entities.dropped.is_empty());
-                assert!(living.set_health(game, 5.0));
-                let body = game.mob_object(44).unwrap();
-                assert_eq!(
-                    (body.health, body.death_time, body.death_canceled),
-                    (5.0, 0, false)
-                );
-                assert!(game.run_command("kill @e[type=minecraft:sheep]"));
-                assert_eq!(
-                    seen.lock().unwrap().deaths.len(),
-                    2,
-                    "the genuine second death reaches its listener"
-                );
-                assert!(
-                    game.lv
-                        .entities
-                        .dropped
-                        .iter()
-                        .any(|drop| &*drop.stack.item == "minecraft:mutton")
-                );
             })
         },
     );
@@ -615,39 +669,41 @@ fn cancelled_corpse_ordinary_saved_load_does_not_retry_death_or_restart_its_cloc
         "cut_layout::game::native_hooks::death_source_tests::cancelled_corpse_ordinary_saved_load_does_not_retry_death_or_restart_its_clock",
         || {
             observed(true, false, |game, seen| {
-                player(game);
-                mob(game, 44, "minecraft:sheep", Vec3::new(6.0, 80.0, 4.5));
-                game.lv.entities.mobs[0].health = 1.0;
-                player_arrow(game, &bow());
-                game.tick_projectiles().unwrap();
-                game.tick_creature_entities().unwrap();
-                while game.mob_object(44).unwrap().death_time < 19 {
-                    game.tick_creature_entities().unwrap();
-                }
-                let saved = game.vehicle_tree_nbt(44).unwrap();
-                game.lv.entities.mobs.retain(|body| body.core.id != 44);
-                game.forget_entity(44);
-                game.native_leaves_flush();
-                // Ordinary disk reconstruction: deliberately no runtime transfer token.
-                let restored = game.load_mob(saved, None).unwrap();
-                game.native_joins_flush(false, 0);
-                let body = game.mob_object(restored).unwrap();
-                assert_eq!(
-                    (body.health, body.death_time, body.death_canceled),
-                    (0.0, 19, true)
-                );
-                game.tick_creature_entities().unwrap();
-                assert!(
-                    game.mob_object(restored).is_none(),
-                    "the twentieth tick remains the original deadline"
-                );
-                assert_eq!(
-                    seen.lock().unwrap().deaths.len(),
-                    1,
-                    "ordinary loading never retries the cancelled die"
-                );
-                assert!(game.lv.entities.dropped.is_empty());
-                assert!(game.lv.entities.orbs.is_empty());
+                game.with_turn(|game, lp| {
+                    player(game, lp);
+                    mob(game, lp, 44, "minecraft:sheep", Vec3::new(6.0, 80.0, 4.5));
+                    lp.common.lv.entities.mobs[0].health = 1.0;
+                    player_arrow(game, lp, &bow());
+                    game.tick_projectiles(lp).unwrap();
+                    game.tick_creature_entities(lp).unwrap();
+                    while game.mob_object(&lp.common, 44).unwrap().death_time < 19 {
+                        game.tick_creature_entities(lp).unwrap();
+                    }
+                    let saved = game.vehicle_tree_nbt(lp, 44).unwrap();
+                    lp.common.lv.entities.mobs.retain(|body| body.core.id != 44);
+                    game.forget_entity(lp, 44);
+                    game.native_leaves_flush(lp);
+                    // Ordinary disk reconstruction: deliberately no runtime transfer token.
+                    let restored = game.load_mob(lp, saved, None).unwrap();
+                    game.native_joins_flush(lp, false, 0);
+                    let body = game.mob_object(&lp.common, restored).unwrap();
+                    assert_eq!(
+                        (body.health, body.death_time, body.death_canceled),
+                        (0.0, 19, true)
+                    );
+                    game.tick_creature_entities(lp).unwrap();
+                    assert!(
+                        game.mob_object(&lp.common, restored).is_none(),
+                        "the twentieth tick remains the original deadline"
+                    );
+                    assert_eq!(
+                        seen.lock().unwrap().deaths.len(),
+                        1,
+                        "ordinary loading never retries the cancelled die"
+                    );
+                    assert!(lp.common.lv.entities.dropped.is_empty());
+                    assert!(lp.common.lv.entities.orbs.is_empty());
+                });
             })
         },
     );
@@ -660,85 +716,95 @@ fn later_cancelled_player_revival_is_transactional_and_a_second_kill_drops_inven
         "cut_layout::game::native_hooks::death_source_tests::later_cancelled_player_revival_is_transactional_and_a_second_kill_drops_inventory",
         || {
             observed(true, false, |game, seen| {
-                sunrise_gameplay::game::native_player_death::tests::add_guest(game);
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .guests
-                    .update(0, |guest| {
-                        guest.health = 0.0;
-                        guest.loaded = true;
-                        guest.load_timeout = 0;
-                        guest.inventory[0] = Some(ItemStack::new("minecraft:diamond", 3));
-                        guest.carried = Some(ItemStack::new("minecraft:diamond", 2));
+                game.with_turn(|game, lp| {
+                    sunrise_gameplay::game::native_player_death::tests::add_guest(game, lp);
+                    game.server
+                        .lan
+                        .as_mut()
+                        .unwrap()
+                        .hub
+                        .guests
+                        .update(0, |guest| {
+                            guest.health = 0.0;
+                            guest.loaded = true;
+                            guest.load_timeout = 0;
+                            guest.inventory[0] = Some(ItemStack::new("minecraft:diamond", 3));
+                            guest.carried = Some(ItemStack::new("minecraft:diamond", 2));
+                        });
+                    game.guest_die(lp, 0, 1);
+                    game.tick_guests(lp);
+                    let id = game.server.lan.as_ref().unwrap().hub.guests[0].entity_id as u32;
+                    let living = {
+                        let host: &mut dyn ServerHost =
+                            &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
+                        host.living(host.entity(id).unwrap()).unwrap()
+                    };
+                    game.storage_scope(lp, |game, lp, _| {
+                        assert!(living.set_health(
+                            &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                            5.0
+                        ));
+                        let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
+                        assert_eq!(
+                            (guest.health, guest.death_time, guest.death_canceled),
+                            (5.0, 0, false)
+                        );
+                        ((), false)
                     });
-                game.guest_die(0, 1);
-                game.tick_guests();
-                let id = game.server.lan.as_ref().unwrap().hub.guests[0].entity_id as u32;
-                let living = {
-                    let host: &mut dyn ServerHost = game;
-                    host.living(host.entity(id).unwrap()).unwrap()
-                };
-                game.storage_scope(|game, _| {
-                    assert!(living.set_health(game, 5.0));
+                    let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
+                    assert_eq!(
+                        (guest.health, guest.death_time, guest.death_canceled),
+                        (0.0, 1, true)
+                    );
+                    game.guest_die(lp, 0, 1);
+                    assert_eq!(
+                        seen.lock().unwrap().deaths.len(),
+                        1,
+                        "abort restored the cancelled attempt"
+                    );
+                    assert!(lp.common.lv.entities.dropped.is_empty());
+                    assert!(living.set_health(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        5.0
+                    ));
                     let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
                     assert_eq!(
                         (guest.health, guest.death_time, guest.death_canceled),
                         (5.0, 0, false)
                     );
-                    ((), false)
-                });
-                let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
-                assert_eq!(
-                    (guest.health, guest.death_time, guest.death_canceled),
-                    (0.0, 1, true)
-                );
-                game.guest_die(0, 1);
-                assert_eq!(
-                    seen.lock().unwrap().deaths.len(),
-                    1,
-                    "abort restored the cancelled attempt"
-                );
-                assert!(game.lv.entities.dropped.is_empty());
-                assert!(living.set_health(game, 5.0));
-                let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
-                assert_eq!(
-                    (guest.health, guest.death_time, guest.death_canceled),
-                    (5.0, 0, false)
-                );
-                assert!(!guest.motion.as_ref().unwrap().health.dead);
-                assert!(game.run_command("kill @a"));
-                game.guest_die(0, 1);
-                assert_eq!(seen.lock().unwrap().deaths.len(), 2);
-                assert!(game.server.lan.as_ref().unwrap().hub.guests[0].dead);
-                // Inventory drops in die; the cursor belongs to tickDeath at the
-                // ordinary twentieth tick, not to the earlier cancelled attempt.
-                for tick in 1..20 {
-                    game.lv.world.game_time += 1;
-                    game.tick_guests();
+                    assert!(!guest.motion.as_ref().unwrap().health.dead);
+                    assert!(game.run_command(lp, "kill @a"));
+                    game.guest_die(lp, 0, 1);
+                    assert_eq!(seen.lock().unwrap().deaths.len(), 2);
+                    assert!(game.server.lan.as_ref().unwrap().hub.guests[0].dead);
+                    // Inventory drops in die; the cursor belongs to tickDeath at the
+                    // ordinary twentieth tick, not to the earlier cancelled attempt.
+                    for tick in 1..20 {
+                        lp.common.lv.world.game_time += 1;
+                        game.tick_guests(lp);
+                        let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
+                        assert_eq!(guest.death_time, tick);
+                        assert!(guest.body_present());
+                        assert_eq!(guest.carried, Some(ItemStack::new("minecraft:diamond", 2)));
+                    }
+                    lp.common.lv.world.game_time += 1;
+                    game.tick_guests(lp);
                     let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
-                    assert_eq!(guest.death_time, tick);
-                    assert!(guest.body_present());
-                    assert_eq!(guest.carried, Some(ItemStack::new("minecraft:diamond", 2)));
-                }
-                game.lv.world.game_time += 1;
-                game.tick_guests();
-                let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
-                assert_eq!(guest.death_time, 20);
-                assert!(!guest.body_present());
-                assert!(guest.carried.is_none());
-                assert_eq!(
-                    game.lv
-                        .entities
-                        .dropped
-                        .iter()
-                        .filter(|drop| &*drop.stack.item == "minecraft:diamond")
-                        .map(|drop| drop.stack.count)
-                        .sum::<u32>(),
-                    5
-                );
+                    assert_eq!(guest.death_time, 20);
+                    assert!(!guest.body_present());
+                    assert!(guest.carried.is_none());
+                    assert_eq!(
+                        lp.common
+                            .lv
+                            .entities
+                            .dropped
+                            .iter()
+                            .filter(|drop| &*drop.stack.item == "minecraft:diamond")
+                            .map(|drop| drop.stack.count)
+                            .sum::<u32>(),
+                        5
+                    );
+                });
             })
         },
     );
@@ -753,33 +819,35 @@ fn a_killed_guest_with_no_combat_entry_reports_its_drops() {
         "cut_layout::game::native_hooks::death_source_tests::a_killed_guest_with_no_combat_entry_reports_its_drops",
         || {
             observed(false, false, |game, seen| {
-                sunrise_gameplay::game::native_player_death::tests::add_guest(game);
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .guests
-                    .update(0, |guest| {
-                        guest.loaded = true;
-                        guest.load_timeout = 0;
-                        guest.inventory[0] = Some(ItemStack::new("minecraft:diamond", 3));
-                    });
-                assert!(game.run_command("kill @a"));
-                game.guest_die(0, 1);
-                let id = game.server.lan.as_ref().unwrap().hub.guests[0].entity_id as u32;
-                let kill = Hit {
-                    entity: id,
-                    kind: "minecraft:player".into(),
-                    damage_type: "minecraft:generic_kill".into(),
-                    causing: 0,
-                    direct: 0,
-                    position: None,
-                    weapon: None,
-                };
-                let seen = seen.lock().unwrap();
-                assert_eq!(seen.deaths, vec![kill.clone()]);
-                assert_eq!(seen.drops, vec![(kill, vec!["minecraft:diamond".into()])]);
+                game.with_turn(|game, lp| {
+                    sunrise_gameplay::game::native_player_death::tests::add_guest(game, lp);
+                    game.server
+                        .lan
+                        .as_mut()
+                        .unwrap()
+                        .hub
+                        .guests
+                        .update(0, |guest| {
+                            guest.loaded = true;
+                            guest.load_timeout = 0;
+                            guest.inventory[0] = Some(ItemStack::new("minecraft:diamond", 3));
+                        });
+                    assert!(game.run_command(lp, "kill @a"));
+                    game.guest_die(lp, 0, 1);
+                    let id = game.server.lan.as_ref().unwrap().hub.guests[0].entity_id as u32;
+                    let kill = Hit {
+                        entity: id,
+                        kind: "minecraft:player".into(),
+                        damage_type: "minecraft:generic_kill".into(),
+                        causing: 0,
+                        direct: 0,
+                        position: None,
+                        weapon: None,
+                    };
+                    let seen = seen.lock().unwrap();
+                    assert_eq!(seen.deaths, vec![kill.clone()]);
+                    assert_eq!(seen.drops, vec![(kill, vec!["minecraft:diamond".into()])]);
+                });
             })
         },
     );
@@ -788,10 +856,11 @@ fn a_killed_guest_with_no_combat_entry_reports_its_drops() {
 /// A loaded guest at `position` with `health` and a diamond to drop.
 pub(crate) fn standing_guest(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     position: [f64; 3],
     health: f32,
 ) -> u32 {
-    sunrise_gameplay::game::native_player_death::tests::add_guest(game);
+    sunrise_gameplay::game::native_player_death::tests::add_guest(game, lp);
     game.server
         .lan
         .as_mut()
@@ -810,8 +879,17 @@ pub(crate) fn standing_guest(
 
 /// A skeleton (42) at x 2.5 and its arrow from x 4.5 flying east along z 4.5, through a
 /// guest standing at x 6.
-pub(crate) fn skeleton_shot_at_guest(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> u32 {
-    mob(game, 42, "minecraft:skeleton", Vec3::new(2.5, 80.0, 4.5));
+pub(crate) fn skeleton_shot_at_guest(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+) -> u32 {
+    mob(
+        game,
+        lp,
+        42,
+        "minecraft:skeleton",
+        Vec3::new(2.5, 80.0, 4.5),
+    );
     let mut shot = Projectile::new(
         ProjectileKind::Arrow {
             base_damage: 2.0,
@@ -823,8 +901,8 @@ pub(crate) fn skeleton_shot_at_guest(game: &mut sunrise_gameplay::game::ServerGa
     );
     shot.left_owner = true;
     shot.core.velocity = Vec3::new(4.0, 0.0, 0.0);
-    game.add_projectile(shot);
-    game.lv.entities.projectiles[0].core.id
+    game.add_projectile(lp, shot);
+    lp.common.lv.entities.projectiles[0].core.id
 }
 
 /// An arrow kills a guest: `living_drops` hears the source `living_death` heard (#4843): an
@@ -838,21 +916,23 @@ fn an_arrow_killed_guest_reports_the_arrow_to_living_drops() {
         "cut_layout::game::native_hooks::death_source_tests::an_arrow_killed_guest_reports_the_arrow_to_living_drops",
         || {
             observed(false, false, |game, seen| {
-                let id = standing_guest(game, [6.0, 80.0, 4.5], 1.0);
-                skeleton_shot_at_guest(game);
-                game.tick_projectiles().unwrap();
-                assert!(game.server.lan.as_ref().unwrap().hub.guests[0].health <= 0.0);
-                game.guest_die(0, 1);
-                let seen = seen.lock().unwrap();
-                assert_eq!(seen.deaths.len(), 1, "one death");
-                let death = &seen.deaths[0];
-                assert_eq!(death.entity, id);
-                assert_eq!(death.damage_type, "minecraft:arrow");
-                assert_eq!(death.causing, 42, "the skeleton caused it");
-                assert!(death.position.is_some(), "the hit's position is set");
-                let mut heard = death.clone();
-                heard.weapon = None;
-                assert_eq!(seen.drops, vec![(heard, vec!["minecraft:diamond".into()])]);
+                game.with_turn(|game, lp| {
+                    let id = standing_guest(game, lp, [6.0, 80.0, 4.5], 1.0);
+                    skeleton_shot_at_guest(game, lp);
+                    game.tick_projectiles(lp).unwrap();
+                    assert!(game.server.lan.as_ref().unwrap().hub.guests[0].health <= 0.0);
+                    game.guest_die(lp, 0, 1);
+                    let seen = seen.lock().unwrap();
+                    assert_eq!(seen.deaths.len(), 1, "one death");
+                    let death = &seen.deaths[0];
+                    assert_eq!(death.entity, id);
+                    assert_eq!(death.damage_type, "minecraft:arrow");
+                    assert_eq!(death.causing, 42, "the skeleton caused it");
+                    assert!(death.position.is_some(), "the hit's position is set");
+                    let mut heard = death.clone();
+                    heard.weapon = None;
+                    assert_eq!(seen.drops, vec![(heard, vec!["minecraft:diamond".into()])]);
+                });
             })
         },
     );
@@ -867,29 +947,31 @@ fn a_guest_killed_after_a_hit_reports_generic_kill() {
         "cut_layout::game::native_hooks::death_source_tests::a_guest_killed_after_a_hit_reports_generic_kill",
         || {
             observed(false, false, |game, seen| {
-                let id = standing_guest(game, [6.0, 80.0, 4.5], 20.0);
-                skeleton_shot_at_guest(game);
-                game.tick_projectiles().unwrap();
-                let health = game.server.lan.as_ref().unwrap().hub.guests[0].health;
-                assert!(
-                    health > 0.0 && health < 20.0,
-                    "the arrow hurt the guest: {health}"
-                );
-                assert_eq!(seen.lock().unwrap().deaths.len(), 0);
-                assert!(game.run_command("kill @a"));
-                game.guest_die(0, 1);
-                let kill = Hit {
-                    entity: id,
-                    kind: "minecraft:player".into(),
-                    damage_type: "minecraft:generic_kill".into(),
-                    causing: 0,
-                    direct: 0,
-                    position: None,
-                    weapon: None,
-                };
-                let seen = seen.lock().unwrap();
-                assert_eq!(seen.deaths, vec![kill.clone()]);
-                assert_eq!(seen.drops, vec![(kill, vec!["minecraft:diamond".into()])]);
+                game.with_turn(|game, lp| {
+                    let id = standing_guest(game, lp, [6.0, 80.0, 4.5], 20.0);
+                    skeleton_shot_at_guest(game, lp);
+                    game.tick_projectiles(lp).unwrap();
+                    let health = game.server.lan.as_ref().unwrap().hub.guests[0].health;
+                    assert!(
+                        health > 0.0 && health < 20.0,
+                        "the arrow hurt the guest: {health}"
+                    );
+                    assert_eq!(seen.lock().unwrap().deaths.len(), 0);
+                    assert!(game.run_command(lp, "kill @a"));
+                    game.guest_die(lp, 0, 1);
+                    let kill = Hit {
+                        entity: id,
+                        kind: "minecraft:player".into(),
+                        damage_type: "minecraft:generic_kill".into(),
+                        causing: 0,
+                        direct: 0,
+                        position: None,
+                        weapon: None,
+                    };
+                    let seen = seen.lock().unwrap();
+                    assert_eq!(seen.deaths, vec![kill.clone()]);
+                    assert_eq!(seen.drops, vec![(kill, vec!["minecraft:diamond".into()])]);
+                });
             })
         },
     );
@@ -903,50 +985,52 @@ fn mob_death_and_handle_preserve_namespaced_types() {
         "cut_layout::game::native_hooks::death_source_tests::mob_death_and_handle_preserve_namespaced_types",
         || {
             observed(false, false, |game, seen| {
-                // Entity-type keys are frozen once per Parts snapshot. This
-                // fixture needs its synthetic type in that first publication.
-                let blocks = &game.pack.assets.registry;
-                crate::game::api_values::register_game_keys((0..blocks.len()).map(|i| {
-                    blocks
-                        .state(sunrise_world::registry::BlockStateId(i as u32))
-                        .unwrap()
-                        .name
-                        .clone()
-                }));
-                mod_api::__private::resolve_entity_types(
-                    ["vulture:vulture", "minecraft:sheep"],
-                    |_| Some(true),
-                )
-                .unwrap();
-                let sheep = game.res.mob_types().get("minecraft:sheep").unwrap().clone();
-                for (index, id) in ["vulture:vulture", "sheep", "minecraft:sheep"]
-                    .into_iter()
-                    .enumerate()
-                {
-                    let mut kind = (*sheep).clone();
-                    kind.id = id.to_owned();
-                    // A type row keeps the key of its own name, as accepting the type table
-                    // gives it (world_rest.rs); this fixture builds its rows after that.
-                    kind.type_key = mod_api::__private::resolved_entity_type_key(id);
-                    let mut mob = Mob::new(
-                        201 + index as u32,
-                        Arc::new(kind),
-                        Vec3::new(4.5, 80.0, 4.5),
-                        0.0,
+                game.with_turn(|game, lp| {
+                    // Entity-type keys are frozen once per Parts snapshot. This
+                    // fixture needs its synthetic type in that first publication.
+                    let blocks = &game.pack.assets.registry;
+                    crate::game::api_values::register_game_keys((0..blocks.len()).map(|i| {
+                        blocks
+                            .state(sunrise_world::registry::BlockStateId(i as u32))
+                            .unwrap()
+                            .name
+                            .clone()
+                    }));
+                    mod_api::__private::resolve_entity_types(
+                        ["vulture:vulture", "minecraft:sheep"],
+                        |_| Some(true),
+                    )
+                    .unwrap();
+                    let sheep = game.res.mob_types().get("minecraft:sheep").unwrap().clone();
+                    for (index, id) in ["vulture:vulture", "sheep", "minecraft:sheep"]
+                        .into_iter()
+                        .enumerate()
+                    {
+                        let mut kind = (*sheep).clone();
+                        kind.id = id.to_owned();
+                        // A type row keeps the key of its own name, as accepting the type table
+                        // gives it (world_rest.rs); this fixture builds its rows after that.
+                        kind.type_key = mod_api::__private::resolved_entity_type_key(id);
+                        let mut mob = Mob::new(
+                            201 + index as u32,
+                            Arc::new(kind),
+                            Vec3::new(4.5, 80.0, 4.5),
+                            0.0,
+                        );
+                        mob.persistent = true;
+                        mob.no_ai = true;
+                        lp.common.lv.entities.mobs.push(mob);
+                    }
+                    assert!(game.run_command(lp, "kill @e"));
+                    assert_eq!(
+                        seen.lock().unwrap().kinds,
+                        [
+                            ("vulture:vulture".to_owned(), "vulture:vulture".to_owned()),
+                            ("minecraft:sheep".to_owned(), "minecraft:sheep".to_owned()),
+                            ("minecraft:sheep".to_owned(), "minecraft:sheep".to_owned()),
+                        ]
                     );
-                    mob.persistent = true;
-                    mob.no_ai = true;
-                    game.lv.entities.mobs.push(mob);
-                }
-                assert!(game.run_command("kill @e"));
-                assert_eq!(
-                    seen.lock().unwrap().kinds,
-                    [
-                        ("vulture:vulture".to_owned(), "vulture:vulture".to_owned()),
-                        ("minecraft:sheep".to_owned(), "minecraft:sheep".to_owned()),
-                        ("minecraft:sheep".to_owned(), "minecraft:sheep".to_owned()),
-                    ]
-                );
+                });
             })
         },
     );

@@ -62,31 +62,34 @@ fn game<'a>(
         crate::game::profile_resolver,
     )
     .unwrap();
-    let server =
-        sunrise_client_gameplay::game::client_side::native_client_session::tests::logged_client(
-            &mut game,
-        );
-    // The atlas the game bakes at startup: `mob_geometry` finds a body's texture in it.
-    game.client.gui.atlas = sunrise_client::hud::HudAtlas::build(
-        &sunrise_assets::resource_source::ResourceSource::directory(root.clone()),
-    )
-    .unwrap();
-    game.lv
-        .world
-        .chunks
-        .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-    let stone = game
-        .pack
-        .assets
-        .registry
-        .default_state("minecraft:stone")
+    game.with_here(|game, lp| {
+        let server =
+            sunrise_client_gameplay::game::client_side::native_client_session::tests::logged_client(
+                game, lp,
+            );
+        // The atlas the game bakes at startup: `mob_geometry` finds a body's texture in it.
+        game.client.gui.atlas = sunrise_client::hud::HudAtlas::build(
+            &sunrise_assets::resource_source::ResourceSource::directory(root.clone()),
+        )
         .unwrap();
-    for x in 0..16 {
-        for z in 0..16 {
-            game.lv.world.set(x, 63, z, stone).unwrap();
+        lp.common
+            .lv
+            .world
+            .chunks
+            .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+        let stone = game
+            .pack
+            .assets
+            .registry
+            .default_state("minecraft:stone")
+            .unwrap();
+        for x in 0..16 {
+            for z in 0..16 {
+                lp.common.lv.world.set(x, 63, z, stone).unwrap();
+            }
         }
-    }
-    (game, server)
+        (game, server)
+    })
 }
 
 /// `/effect give @e[type=minecraft:pig,limit=1] minecraft:invisibility 100 0`
@@ -99,53 +102,61 @@ fn game<'a>(
 fn a_spectator_sees_the_invisible_body() {
     let mut resources = None;
     let (mut game, _server) = game(&mut resources);
-    let profile = game.client.remote.as_ref().unwrap().profile();
-    let types = MobTypes::load(&root()).unwrap();
-    let kind = Arc::new(types.types["minecraft:pig"].clone());
-    let mut pig = Mob::new(1, kind, Vec3::new(0.5, 64.0, 0.5), 0.0);
-    pig.invisible = true;
-    game.lv.entities.mobs.push(pig);
-    let camera = glam::DVec3::new(6.5, 65.0, 6.5);
+    game.with_here(|game, lp| {
+        let profile = game.client.remote.as_ref().unwrap().profile();
+        let types = MobTypes::load(&root()).unwrap();
+        let kind = Arc::new(types.types["minecraft:pig"].clone());
+        let mut pig = Mob::new(1, kind, Vec3::new(0.5, 64.0, 0.5), 0.0);
+        pig.invisible = true;
+        lp.common.lv.entities.mobs.push(pig);
+        let camera = glam::DVec3::new(6.5, 65.0, 6.5);
 
-    // Anyone but a spectator sees no body at all.
-    game.handle_packet(C::PlayerInfoUpdate(play::PlayerInfoUpdate {
-        actions: 1 | 4,
-        entries: vec![play::PlayerInfo {
-            uuid: profile,
-            name: Some("SpectatorViewTest".into()),
-            game_mode: Some(GameMode::Survival.id()),
-            ..Default::default()
-        }],
-    }))
-    .unwrap();
-    game.set_local_mode(GameMode::Survival);
-    let mut out = Vec::new();
-    game.mob_geometry(camera, 0.0, &mut out);
-    assert!(out.is_empty(), "an invisible body is hidden from a player");
+        // Anyone but a spectator sees no body at all.
+        game.handle_packet(
+            lp,
+            C::PlayerInfoUpdate(play::PlayerInfoUpdate {
+                actions: 1 | 4,
+                entries: vec![play::PlayerInfo {
+                    uuid: profile,
+                    name: Some("SpectatorViewTest".into()),
+                    game_mode: Some(GameMode::Survival.id()),
+                    ..Default::default()
+                }],
+            }),
+        )
+        .unwrap();
+        game.set_local_mode(lp, GameMode::Survival);
+        let mut out = Vec::new();
+        game.mob_geometry(lp, camera, 0.0, &mut out);
+        assert!(out.is_empty(), "an invisible body is hidden from a player");
 
-    // A spectator sees it forced translucent.
-    game.handle_packet(C::PlayerInfoUpdate(play::PlayerInfoUpdate {
-        actions: 4,
-        entries: vec![play::PlayerInfo {
-            uuid: profile,
-            game_mode: Some(GameMode::Spectator.id()),
-            ..Default::default()
-        }],
-    }))
-    .unwrap();
-    game.set_local_mode(GameMode::Spectator);
-    let mut out = Vec::new();
-    game.mob_geometry(camera, 0.0, &mut out);
-    assert!(!out.is_empty(), "a spectator sees the invisible body");
-    assert!(
-        out.iter().all(|v| v.color >> 24 == 0x26),
-        "the body is forced translucent (alpha 38)"
-    );
-    assert!(
-        out.iter()
-            .all(|v| v.layer & sunrise_client::gfx::OIT_ENTITY != 0),
-        "the translucent body blends"
-    );
+        // A spectator sees it forced translucent.
+        game.handle_packet(
+            lp,
+            C::PlayerInfoUpdate(play::PlayerInfoUpdate {
+                actions: 4,
+                entries: vec![play::PlayerInfo {
+                    uuid: profile,
+                    game_mode: Some(GameMode::Spectator.id()),
+                    ..Default::default()
+                }],
+            }),
+        )
+        .unwrap();
+        game.set_local_mode(lp, GameMode::Spectator);
+        let mut out = Vec::new();
+        game.mob_geometry(lp, camera, 0.0, &mut out);
+        assert!(!out.is_empty(), "a spectator sees the invisible body");
+        assert!(
+            out.iter().all(|v| v.color >> 24 == 0x26),
+            "the body is forced translucent (alpha 38)"
+        );
+        assert!(
+            out.iter()
+                .all(|v| v.layer & sunrise_client::gfx::OIT_ENTITY != 0),
+            "the translucent body blends"
+        );
+    });
 }
 
 /// Issue #6915: an invisible illusioner hides its real body and draws its four scattered mirror
@@ -174,7 +185,7 @@ fn an_invisible_illusioner_draws_four_mirrors_for_an_ordinary_player() {
 
     let mut resources = None;
     let (mut game, _server) = game(&mut resources);
-    let profile = game.client.remote.as_ref().unwrap().profile();
+    game.with_here(|game, lp| {let profile = game.client.remote.as_ref().unwrap().profile();
     let types = MobTypes::load(&root()).unwrap();
     let kind = Arc::new(types.types["minecraft:illusioner"].clone());
     // Non-dyadic camera-relative coordinates so folding the mirror offset in `f64` before
@@ -188,8 +199,8 @@ fn an_invisible_illusioner_draws_four_mirrors_for_an_ordinary_player() {
     // Vanilla `IllusionerRenderer`'s `ItemInHandLayer` shows the bow only when aggressive or casting.
     mob.ai.aggressive = true;
 
-    let set_mode = |game: &mut sunrise_client_gameplay::game::ClientGame<'_>, mode: GameMode| {
-        game.handle_packet(C::PlayerInfoUpdate(play::PlayerInfoUpdate {
+    let set_mode = |game: &mut sunrise_client_gameplay::game::ClientGame<'_>, lp: &mut sunrise_client_gameplay::game::ClientTurn, mode: GameMode| {
+        game.handle_packet(lp, C::PlayerInfoUpdate(play::PlayerInfoUpdate {
             actions: 1 | 4,
             entries: vec![play::PlayerInfo {
                 uuid: profile,
@@ -199,16 +210,16 @@ fn an_invisible_illusioner_draws_four_mirrors_for_an_ordinary_player() {
             }],
         }))
         .unwrap();
-        game.set_local_mode(mode);
+        game.set_local_mode(lp, mode);
     };
-    set_mode(&mut game, GameMode::Survival);
+    set_mode(game, lp, GameMode::Survival);
 
     // Shared flag 6 (0x40) as the server syncs it: a remote client reads glowing from this
     // `SetEntityData`, matching vanilla 26.3 `Entity.isCurrentlyGlowing`. Bit 0x20 keeps the
     // body hidden; `apply_set_entity_data_entry` records the flag for any id and `apply` sets
     // the mob's invisible state.
-    let set_shared_flags = |game: &mut sunrise_client_gameplay::game::ClientGame<'_>, flags: i8| {
-        game.handle_packet(C::SetEntityData(play::SetEntityData {
+    let set_shared_flags = |game: &mut sunrise_client_gameplay::game::ClientGame<'_>, lp: &mut sunrise_client_gameplay::game::ClientTurn, flags: i8| {
+        game.handle_packet(lp, C::SetEntityData(play::SetEntityData {
             id: 1,
             values: vec![(0, serializer::BYTE, Value::Byte(flags))],
         }))
@@ -216,12 +227,12 @@ fn an_invisible_illusioner_draws_four_mirrors_for_an_ordinary_player() {
     };
 
     let draw_mobs_at =
-        |game: &sunrise_client_gameplay::game::ClientGame<'_>, cam: glam::DVec3, skinning: bool| {
+        |game: &sunrise_client_gameplay::game::ClientGame<'_>, lp: &sunrise_client_gameplay::game::ClientTurn, cam: glam::DVec3, skinning: bool| {
             game.client.skin_frame.borrow_mut().clear_draws();
-            let mut frame = game.begin_mob_geometry(cam, alpha);
+            let mut frame = game.begin_mob_geometry(lp, cam, alpha);
             frame.living.skinning = skinning;
             let mut out = Vec::new();
-            game.mob_run_geometry(&frame, 0..game.lv.entities.mobs.len(), &mut out);
+            game.mob_run_geometry(lp, &frame, 0..lp.common.lv.entities.mobs.len(), &mut out);
             let skin = game.client.skin_frame.borrow();
             let matrices: Vec<[f32; 16]> = skin
                 .jobs
@@ -233,12 +244,12 @@ fn an_invisible_illusioner_draws_four_mirrors_for_an_ordinary_player() {
 
     // Baseline: visible bare illusioner (both CPU and GPU-skinned positive control).
     let bare = mob.clone();
-    game.lv.entities.mobs.push(bare.clone());
-    let (visible_body_only, bare_cpu_mats) = draw_mobs_at(&game, camera, false);
+    lp.common.lv.entities.mobs.push(bare.clone());
+    let (visible_body_only, bare_cpu_mats) = draw_mobs_at(game, lp, camera, false);
     assert!(bare_cpu_mats.is_empty());
     let body_verts = visible_body_only.len();
     assert!(body_verts > 0, "visible illusioner draws a body");
-    let (bare_skinned_out, bare_skin_mats) = draw_mobs_at(&game, camera, true);
+    let (bare_skinned_out, bare_skin_mats) = draw_mobs_at(game, lp, camera, true);
     assert!(
         bare_skinned_out.is_empty(),
         "visible illusioner body should pose on GPU when LivingFrame.skinning = true"
@@ -255,14 +266,14 @@ fn an_invisible_illusioner_draws_four_mirrors_for_an_ordinary_player() {
         sunrise_items::equipment::HEAD,
         Some(ItemStack::new("minecraft:carved_pumpkin", 1)),
     );
-    game.lv.entities.mobs[0] = mob.clone();
-    let (visible_with_gear, _) = draw_mobs_at(&game, camera, false);
+    lp.common.lv.entities.mobs[0] = mob.clone();
+    let (visible_with_gear, _) = draw_mobs_at(game, lp, camera, false);
     let gear_verts = visible_with_gear.len() - body_verts;
     assert!(
         gear_verts > 0,
         "visible illusioner draws held bow and head item"
     );
-    let (vis_gear_skinned_out, vis_gear_skin_mats) = draw_mobs_at(&game, camera, true);
+    let (vis_gear_skinned_out, vis_gear_skin_mats) = draw_mobs_at(game, lp, camera, true);
     let bow_skin_job_count = vis_gear_skin_mats.len() - bare_skin_mats.len();
     let gear_cpu_verts_when_skinned = vis_gear_skinned_out.len();
     assert!(
@@ -349,8 +360,8 @@ fn an_invisible_illusioner_draws_four_mirrors_for_an_ordinary_player() {
         bow_only_mob
             .extra
             .set_slot_stack(sunrise_items::equipment::HEAD, None);
-        game.lv.entities.mobs[0] = bow_only_mob;
-        let (ref_cpu_bow, _) = draw_mobs_at(&game, glam::DVec3::ZERO, false);
+        lp.common.lv.entities.mobs[0] = bow_only_mob;
+        let (ref_cpu_bow, _) = draw_mobs_at(game, lp, glam::DVec3::ZERO, false);
         let bow_v_count = ref_cpu_bow.len() - body_verts;
         assert!(bow_v_count > 0);
         want_body_pos.push(
@@ -365,11 +376,11 @@ fn an_invisible_illusioner_draws_four_mirrors_for_an_ordinary_player() {
                 .map(|v| v.pos.map(f32::to_bits))
                 .collect::<Vec<_>>(),
         );
-        let (_, ref_skin_mats) = draw_mobs_at(&game, glam::DVec3::ZERO, true);
+        let (_, ref_skin_mats) = draw_mobs_at(game, lp, glam::DVec3::ZERO, true);
         want_bow_skin_mats.extend_from_slice(&ref_skin_mats[bare_skin_mats.len()..]);
 
-        game.lv.entities.mobs[0] = ref_mob;
-        let (ref_cpu_all, _) = draw_mobs_at(&game, glam::DVec3::ZERO, false);
+        lp.common.lv.entities.mobs[0] = ref_mob;
+        let (ref_cpu_all, _) = draw_mobs_at(game, lp, glam::DVec3::ZERO, false);
         let head_v_count = ref_cpu_all.len() - body_verts - bow_v_count;
         assert!(head_v_count > 0, "worn carved pumpkin draws head vertices");
         want_head_cpu_pos.push(
@@ -388,10 +399,10 @@ fn an_invisible_illusioner_draws_four_mirrors_for_an_ordinary_player() {
         ticks: 0,
         offsets: [offsets, offsets],
     });
-    game.lv.entities.mobs[0] = mob.clone();
+    lp.common.lv.entities.mobs[0] = mob.clone();
 
     for skinning in [false, true] {
-        let (out, skin_mats) = draw_mobs_at(&game, camera, skinning);
+        let (out, skin_mats) = draw_mobs_at(game, lp, camera, skinning);
         // First 4 * body_verts are the four CPU mirror bodies at exact bit-for-bit positions.
         let mirror_bodies = &out[..body_verts * illusioner::COPIES];
         assert!(
@@ -467,12 +478,12 @@ fn an_invisible_illusioner_draws_four_mirrors_for_an_ordinary_player() {
 
     // Glowing + invisible: keeps all 4 mirrors AND records outlines for all 4.
     game.client.glowing_vertices.borrow_mut().clear();
-    set_shared_flags(&mut game, 0x20 | 0x40);
-    game.lv.entities.mobs[0].extra.set_main_hand_stack(None);
-    game.lv.entities.mobs[0]
+    set_shared_flags(game, lp, 0x20 | 0x40);
+    lp.common.lv.entities.mobs[0].extra.set_main_hand_stack(None);
+    lp.common.lv.entities.mobs[0]
         .extra
         .set_slot_stack(sunrise_items::equipment::HEAD, None);
-    let (glow_out, _) = draw_mobs_at(&game, camera, false);
+    let (glow_out, _) = draw_mobs_at(game, lp, camera, false);
     assert_eq!(glow_out.len(), body_verts * illusioner::COPIES);
     assert_eq!(
         game.client.glowing_vertices.borrow().len(),
@@ -480,9 +491,9 @@ fn an_invisible_illusioner_draws_four_mirrors_for_an_ordinary_player() {
     );
 
     // Spectator view: illusioner mirrors stay opaque (0xFF), not forced translucent (0x26).
-    set_shared_flags(&mut game, 0x20);
-    set_mode(&mut game, GameMode::Spectator);
-    let (spec_out, _) = draw_mobs_at(&game, camera, false);
+    set_shared_flags(game, lp, 0x20);
+    set_mode(game, lp, GameMode::Spectator);
+    let (spec_out, _) = draw_mobs_at(game, lp, camera, false);
     assert_eq!(spec_out.len(), body_verts * illusioner::COPIES);
-    assert!(spec_out.iter().all(|v| v.color >> 24 == 0xFF));
+    assert!(spec_out.iter().all(|v| v.color >> 24 == 0xFF));});
 }

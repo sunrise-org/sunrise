@@ -44,6 +44,7 @@ pub(crate) mod input_routing;
 /// for the test's duration) and `WindowId`.
 pub(crate) fn attach_offscreen_window(
     game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
+    lp: &mut sunrise_client_gameplay::game::ClientTurn,
 ) -> (EventLoop<()>, winit::window::WindowId) {
     let (event_loop, window) =
         sunrise_client_gameplay::game::native_entity_refs::tests::test_window([640, 480]);
@@ -56,7 +57,7 @@ pub(crate) fn attach_offscreen_window(
         game.set_renderer(renderer);
     }
     game.client.title.0 = None;
-    game.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+    lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
         game.motion,
         sunrise_core::geometry::Vec3::ZERO,
     )));
@@ -199,60 +200,62 @@ fn button_on_press_state_mutation_keyboard_and_synchronous_transitions() {
 
     with_mods(mods, || {
         with_client_game(|game| {
-            let (_event_loop, win_id) = attach_offscreen_window(game);
-            assert!(game.mod_screen_open("mod_a"));
+            game.with_here(|game, lp| {
+                let (_event_loop, win_id) = attach_offscreen_window(game, lp);
+                assert!(game.mod_screen_open(lp, "mod_a"));
 
-            // Enter and Space activate the initially focused button.
-            assert!(game.mounted_widget_key_pressed(KeyCode::Enter, false, 0));
-            assert_eq!(
-                game.mounted_widget_targets()[1].rect,
-                [20.0, 50.0, 100.0, 20.0]
-            );
-            assert!(game.mounted_widget_key_pressed(KeyCode::Space, false, 0));
-            assert_eq!(game.mounted_widget_targets()[1].rect[2], i32::MAX as f32);
-            let mut batch = HudBatch::scratch([640, 480]);
-            game.draw_mounted_screen_widgets(&mut batch);
-            assert!(!batch.vertices.is_empty());
-            assert!(
-                batch
-                    .vertices
-                    .iter()
-                    .all(|vertex| vertex.pos.into_iter().all(f32::is_finite))
-            );
-            assert_eq!(take_log(&log), vec!["kb_pressed", "kb_pressed"]);
+                // Enter and Space activate the initially focused button.
+                assert!(game.mounted_widget_key_pressed(lp, KeyCode::Enter, false, 0));
+                assert_eq!(
+                    game.mounted_widget_targets()[1].rect,
+                    [20.0, 50.0, 100.0, 20.0]
+                );
+                assert!(game.mounted_widget_key_pressed(lp, KeyCode::Space, false, 0));
+                assert_eq!(game.mounted_widget_targets()[1].rect[2], i32::MAX as f32);
+                let mut batch = HudBatch::scratch([640, 480]);
+                game.draw_mounted_screen_widgets(lp, &mut batch);
+                assert!(!batch.vertices.is_empty());
+                assert!(
+                    batch
+                        .vertices
+                        .iter()
+                        .all(|vertex| vertex.pos.into_iter().all(f32::is_finite))
+                );
+                assert_eq!(take_log(&log), vec!["kb_pressed", "kb_pressed"]);
 
-            // Clicking the toggle button mutates its ButtonState (label + active = false).
-            move_mouse(game, win_id, 50.0, 30.0);
-            send_mouse_button(game, win_id, MouseButton::Left, true);
-            send_mouse_button(game, win_id, MouseButton::Left, false);
-            assert_eq!(take_log(&log), vec!["toggle:true"]);
-            // Second click does nothing because the button disabled itself.
-            send_mouse_button(game, win_id, MouseButton::Left, true);
-            send_mouse_button(game, win_id, MouseButton::Left, false);
-            assert!(take_log(&log).is_empty());
+                // Clicking the toggle button mutates its ButtonState (label + active = false).
+                move_mouse(game, lp, win_id, 50.0, 30.0);
+                send_mouse_button(game, lp, win_id, MouseButton::Left, true);
+                send_mouse_button(game, lp, win_id, MouseButton::Left, false);
+                assert_eq!(take_log(&log), vec!["toggle:true"]);
+                // Second click does nothing because the button disabled itself.
+                send_mouse_button(game, lp, win_id, MouseButton::Left, true);
+                send_mouse_button(game, lp, win_id, MouseButton::Left, false);
+                assert!(take_log(&log).is_empty());
 
-            // Clicking "To B" calls host.mod_screen_open("mod_b") synchronously inside on_press.
-            move_mouse(game, win_id, 50.0, 90.0);
-            send_mouse_button(game, win_id, MouseButton::Left, true);
-            send_mouse_button(game, win_id, MouseButton::Left, false);
-            assert_eq!(game.client.screen, Screen::Mod);
-            assert_eq!(game.mod_screen(), Some("mod_b"));
-            assert_eq!(
-                take_log(&log),
-                vec!["init_mod_b", "switch_to_b:true:Some(\"mod_b\")"]
-            );
-            // Extracted mod_a button was disposed rather than written back into mod_b's table.
-            assert_eq!(mod_a_btn_drops.load(Ordering::SeqCst), 1);
-            assert_eq!(game.client.screen_state.0.widgets.len(), 1);
-            assert_eq!(mod_b_btn_drops.load(Ordering::SeqCst), 0);
+                // Clicking "To B" calls host.mod_screen_open("mod_b") synchronously inside on_press.
+                move_mouse(game, lp, win_id, 50.0, 90.0);
+                send_mouse_button(game, lp, win_id, MouseButton::Left, true);
+                send_mouse_button(game, lp, win_id, MouseButton::Left, false);
+                assert_eq!(game.client.screen, Screen::Mod);
+                assert_eq!(game.mod_screen(), Some("mod_b"));
+                assert_eq!(
+                    take_log(&log),
+                    vec!["init_mod_b", "switch_to_b:true:Some(\"mod_b\")"]
+                );
+                // Extracted mod_a button was disposed rather than written back into mod_b's table.
+                assert_eq!(mod_a_btn_drops.load(Ordering::SeqCst), 1);
+                assert_eq!(game.client.screen_state.0.widgets.len(), 1);
+                assert_eq!(mod_b_btn_drops.load(Ordering::SeqCst), 0);
 
-            // Pressing Enter on mod_b's focused button calls host.close_screen() synchronously.
-            assert!(game.mounted_widget_key_pressed(KeyCode::Enter, false, 0));
-            assert_eq!(game.client.screen, Screen::Playing);
-            assert_eq!(game.mod_screen(), None);
-            assert_eq!(take_log(&log), vec!["close_b:true:None"]);
-            assert_eq!(mod_b_btn_drops.load(Ordering::SeqCst), 1);
-            assert!(game.client.screen_state.0.widgets.is_empty());
+                // Pressing Enter on mod_b's focused button calls host.close_screen() synchronously.
+                assert!(game.mounted_widget_key_pressed(lp, KeyCode::Enter, false, 0));
+                assert_eq!(game.client.screen, Screen::Playing);
+                assert_eq!(game.mod_screen(), None);
+                assert_eq!(take_log(&log), vec!["close_b:true:None"]);
+                assert_eq!(mod_b_btn_drops.load(Ordering::SeqCst), 1);
+                assert!(game.client.screen_state.0.widgets.is_empty());
+            });
         });
     });
 }
@@ -462,124 +465,128 @@ fn custom_screen_widget_callbacks_and_per_widget_panic_isolation() {
 
     with_mods(mods, || {
         with_client_game(|game| {
-            let (_event_loop, win_id) = attach_offscreen_window(game);
-            let _ = mod_api::__private::take_hook_panics();
-            assert!(game.mod_screen_open("panic_mod"));
+            game.with_here(|game, lp| {
+                let (_event_loop, win_id) = attach_offscreen_window(game, lp);
+                let _ = mod_api::__private::take_hook_panics();
+                assert!(game.mod_screen_open(lp, "panic_mod"));
 
-            // Exercise every ScreenWidget callback on the recording widget.
-            move_mouse(game, win_id, 40.0, 30.0);
-            send_mouse_button(game, win_id, MouseButton::Left, true);
-            move_mouse(game, win_id, 55.0, 30.0);
-            send_mouse_button(game, win_id, MouseButton::Left, false);
-            // Second click within 250ms delivers double_click = true.
-            send_mouse_button(game, win_id, MouseButton::Left, true);
-            send_mouse_button(game, win_id, MouseButton::Left, false);
-            send_scroll(game, win_id, 0.0, 1.0);
-            assert!(game.mounted_widget_key_pressed(KeyCode::KeyG, false, 0));
-            assert!(game.mounted_widget_key_released(KeyCode::KeyG, 0));
-            assert!(game.mounted_widget_char_typed('g', 0));
-            let mut batch = HudBatch::scratch([640, 480]);
-            game.draw_mounted_screen_widgets(&mut batch);
+                // Exercise every ScreenWidget callback on the recording widget.
+                move_mouse(game, lp, win_id, 40.0, 30.0);
+                send_mouse_button(game, lp, win_id, MouseButton::Left, true);
+                move_mouse(game, lp, win_id, 55.0, 30.0);
+                send_mouse_button(game, lp, win_id, MouseButton::Left, false);
+                // Second click within 250ms delivers double_click = true.
+                send_mouse_button(game, lp, win_id, MouseButton::Left, true);
+                send_mouse_button(game, lp, win_id, MouseButton::Left, false);
+                send_scroll(game, lp, win_id, 0.0, 1.0);
+                assert!(game.mounted_widget_key_pressed(lp, KeyCode::KeyG, false, 0));
+                assert!(game.mounted_widget_key_released(lp, KeyCode::KeyG, 0));
+                assert!(game.mounted_widget_char_typed(lp, 'g', 0));
+                let mut batch = HudBatch::scratch([640, 480]);
+                game.draw_mounted_screen_widgets(lp, &mut batch);
 
-            let events = take_log(&log);
-            assert!(events.iter().any(|e| e == "click:0:false"), "{events:?}");
-            assert!(events.iter().any(|e| e == "focus:true"), "{events:?}");
-            assert!(events.iter().any(|e| e == "drag:0:15,0"), "{events:?}");
-            assert!(events.iter().any(|e| e == "release:0"), "{events:?}");
-            assert!(events.iter().any(|e| e == "click:0:true"), "{events:?}");
-            assert!(
-                events.iter().any(|e| e.starts_with("scroll:0,")),
-                "{events:?}"
-            );
-            assert!(
-                events.iter().any(|e| e == "key_down:key.keyboard.g:false"),
-                "{events:?}"
-            );
-            assert!(
-                events.iter().any(|e| e == "key_up:key.keyboard.g"),
-                "{events:?}"
-            );
-            assert!(events.iter().any(|e| e == "char:g"), "{events:?}");
-            assert!(
-                events.iter().any(|e| e == "render:55,30:true:true"),
-                "{events:?}"
-            );
+                let events = take_log(&log);
+                assert!(events.iter().any(|e| e == "click:0:false"), "{events:?}");
+                assert!(events.iter().any(|e| e == "focus:true"), "{events:?}");
+                assert!(events.iter().any(|e| e == "drag:0:15,0"), "{events:?}");
+                assert!(events.iter().any(|e| e == "release:0"), "{events:?}");
+                assert!(events.iter().any(|e| e == "click:0:true"), "{events:?}");
+                assert!(
+                    events.iter().any(|e| e.starts_with("scroll:0,")),
+                    "{events:?}"
+                );
+                assert!(
+                    events.iter().any(|e| e == "key_down:key.keyboard.g:false"),
+                    "{events:?}"
+                );
+                assert!(
+                    events.iter().any(|e| e == "key_up:key.keyboard.g"),
+                    "{events:?}"
+                );
+                assert!(events.iter().any(|e| e == "char:g"), "{events:?}");
+                assert!(
+                    events.iter().any(|e| e == "render:55,30:true:true"),
+                    "{events:?}"
+                );
 
-            // The focused custom child is blurred on a rebuild, on close, and
-            // when temporarily extracted if it closes the screen itself.
-            game.handle_window_event(
-                &NoLoop,
-                win_id,
-                WindowEvent::Resized(PhysicalSize::new(800, 600)),
-                InputOrigin::User,
-            );
-            assert_eq!(take_log(&log), ["focus:false"]);
-            // Match the offscreen window's 640x480 inner size again so pointer projection stays 1:1.
-            game.handle_window_event(
-                &NoLoop,
-                win_id,
-                WindowEvent::Resized(PhysicalSize::new(640, 480)),
-                InputOrigin::User,
-            );
-            assert!(take_log(&log).is_empty());
-            game.sync_mounted_focus(game.mounted_widget_targets()[0]);
-            assert!(game.close_screen());
-            assert_eq!(take_log(&log), ["focus:true", "focus:false"]);
-            assert!(game.mod_screen_open("panic_mod"));
-            game.sync_mounted_focus(game.mounted_widget_targets()[0]);
-            assert!(game.mounted_widget_key_pressed(KeyCode::KeyX, false, 0));
-            assert_eq!(game.client.screen, Screen::Playing);
-            assert_eq!(
-                take_log(&log),
-                ["focus:true", "key_down:key.keyboard.x:false", "focus:false"]
-            );
-            assert!(game.mod_screen_open("panic_mod"));
+                // The focused custom child is blurred on a rebuild, on close, and
+                // when temporarily extracted if it closes the screen itself.
+                game.handle_window_event(
+                    lp,
+                    &NoLoop,
+                    win_id,
+                    WindowEvent::Resized(PhysicalSize::new(800, 600)),
+                    InputOrigin::User,
+                );
+                assert_eq!(take_log(&log), ["focus:false"]);
+                // Match the offscreen window's 640x480 inner size again so pointer projection stays 1:1.
+                game.handle_window_event(
+                    lp,
+                    &NoLoop,
+                    win_id,
+                    WindowEvent::Resized(PhysicalSize::new(640, 480)),
+                    InputOrigin::User,
+                );
+                assert!(take_log(&log).is_empty());
+                game.sync_mounted_focus(game.mounted_widget_targets()[0]);
+                assert!(game.close_screen(lp));
+                assert_eq!(take_log(&log), ["focus:true", "focus:false"]);
+                assert!(game.mod_screen_open(lp, "panic_mod"));
+                game.sync_mounted_focus(game.mounted_widget_targets()[0]);
+                assert!(game.mounted_widget_key_pressed(lp, KeyCode::KeyX, false, 0));
+                assert_eq!(game.client.screen, Screen::Playing);
+                assert_eq!(
+                    take_log(&log),
+                    ["focus:true", "key_down:key.keyboard.x:false", "focus:false"]
+                );
+                assert!(game.mod_screen_open(lp, "panic_mod"));
 
-            // 1) Panic in Button on_press disables only the button and queues a panic notice.
-            move_mouse(game, win_id, 40.0, 60.0);
-            send_mouse_button(game, win_id, MouseButton::Left, true);
-            send_mouse_button(game, win_id, MouseButton::Left, false);
-            assert!(game.client.screen_state.0.widgets.is_disabled(1));
+                // 1) Panic in Button on_press disables only the button and queues a panic notice.
+                move_mouse(game, lp, win_id, 40.0, 60.0);
+                send_mouse_button(game, lp, win_id, MouseButton::Left, true);
+                send_mouse_button(game, lp, win_id, MouseButton::Left, false);
+                assert!(game.client.screen_state.0.widgets.is_disabled(1));
 
-            // 2) Panic in TextField on_change disables only the text field.
-            move_mouse(game, win_id, 40.0, 90.0);
-            send_mouse_button(game, win_id, MouseButton::Left, true);
-            send_mouse_button(game, win_id, MouseButton::Left, false);
-            assert!(game.mounted_widget_char_typed('a', 0));
-            assert!(game.client.screen_state.0.widgets.is_disabled(2));
+                // 2) Panic in TextField on_change disables only the text field.
+                move_mouse(game, lp, win_id, 40.0, 90.0);
+                send_mouse_button(game, lp, win_id, MouseButton::Left, true);
+                send_mouse_button(game, lp, win_id, MouseButton::Left, false);
+                assert!(game.mounted_widget_char_typed(lp, 'a', 0));
+                assert!(game.client.screen_state.0.widgets.is_disabled(2));
 
-            // 3) Panic in custom ScreenWidget mouse_clicked disables only the custom widget.
-            panic_custom.store(true, Ordering::SeqCst);
-            move_mouse(game, win_id, 40.0, 30.0);
-            send_mouse_button(game, win_id, MouseButton::Left, true);
-            send_mouse_button(game, win_id, MouseButton::Left, false);
-            assert!(game.client.screen_state.0.widgets.is_disabled(0));
+                // 3) Panic in custom ScreenWidget mouse_clicked disables only the custom widget.
+                panic_custom.store(true, Ordering::SeqCst);
+                move_mouse(game, lp, win_id, 40.0, 30.0);
+                send_mouse_button(game, lp, win_id, MouseButton::Left, true);
+                send_mouse_button(game, lp, win_id, MouseButton::Left, false);
+                assert!(game.client.screen_state.0.widgets.is_disabled(0));
 
-            let notices = mod_api::__private::take_hook_panics();
-            assert_eq!(notices.len(), 3, "{notices:?}");
-            assert!(notices.iter().any(|n| n.hook == "button_press"));
-            assert!(notices.iter().any(|n| n.hook == "text_field_change"));
-            assert!(
-                notices
-                    .iter()
-                    .any(|n| n.hook == "screen_widget_mouse_clicked")
-            );
+                let notices = mod_api::__private::take_hook_panics();
+                assert_eq!(notices.len(), 3, "{notices:?}");
+                assert!(notices.iter().any(|n| n.hook == "button_press"));
+                assert!(notices.iter().any(|n| n.hook == "text_field_change"));
+                assert!(
+                    notices
+                        .iter()
+                        .any(|n| n.hook == "screen_widget_mouse_clicked")
+                );
 
-            // 4) Healthy sibling keeps working; non-panic refusal (`mod_screen_open` returning false)
-            // does NOT disable the widget and queues no panic notice.
-            block_open.store(true, Ordering::SeqCst);
-            take_log(&log);
-            move_mouse(game, win_id, 40.0, 120.0);
-            send_mouse_button(game, win_id, MouseButton::Left, true);
-            send_mouse_button(game, win_id, MouseButton::Left, false);
-            send_mouse_button(game, win_id, MouseButton::Left, true);
-            send_mouse_button(game, win_id, MouseButton::Left, false);
-            assert_eq!(
-                take_log(&log),
-                vec!["sibling_open:false", "sibling_open:false"]
-            );
-            assert!(!game.client.screen_state.0.widgets.is_disabled(3));
-            assert!(mod_api::__private::take_hook_panics().is_empty());
+                // 4) Healthy sibling keeps working; non-panic refusal (`mod_screen_open` returning false)
+                // does NOT disable the widget and queues no panic notice.
+                block_open.store(true, Ordering::SeqCst);
+                take_log(&log);
+                move_mouse(game, lp, win_id, 40.0, 120.0);
+                send_mouse_button(game, lp, win_id, MouseButton::Left, true);
+                send_mouse_button(game, lp, win_id, MouseButton::Left, false);
+                send_mouse_button(game, lp, win_id, MouseButton::Left, true);
+                send_mouse_button(game, lp, win_id, MouseButton::Left, false);
+                assert_eq!(
+                    take_log(&log),
+                    vec!["sibling_open:false", "sibling_open:false"]
+                );
+                assert!(!game.client.screen_state.0.widgets.is_disabled(3));
+                assert!(mod_api::__private::take_hook_panics().is_empty());
+            });
         });
     });
 }
@@ -687,40 +694,42 @@ fn init_post_edits_ordered_children_and_discards_a_failed_stage() {
         .collect();
     with_mods(mods.into(), || {
         with_client_game(|game| {
-            let (_event_loop, win_id) = attach_offscreen_window(game);
-            game.client.pause_menu = true;
-            game.set_screen(Screen::Paused);
-            assert_eq!(take_log(&log), ["added", "about to panic", "published"]);
-            assert_eq!(game.client.screen_state.0.widgets.len(), 1);
-            assert!(!game.client.screen_state.0.widgets.has_focus());
-            let resume_label = ApiText::translate("menu.returnToGame", vec![]);
-            let options_label = ApiText::translate("menu.options", vec![]);
-            {
-                let live = game.screen_widgets().expect("pause screen is open");
+            game.with_here(|game, lp| {
+                let (_event_loop, win_id) = attach_offscreen_window(game, lp);
+                game.client.pause_menu = true;
+                game.set_screen(lp, Screen::Paused);
+                assert_eq!(take_log(&log), ["added", "about to panic", "published"]);
+                assert_eq!(game.client.screen_state.0.widgets.len(), 1);
+                assert!(!game.client.screen_state.0.widgets.has_focus());
+                let resume_label = ApiText::translate("menu.returnToGame", vec![]);
+                let options_label = ApiText::translate("menu.options", vec![]);
+                {
+                    let live = game.screen_widgets(lp).expect("pause screen is open");
+                    assert!(
+                        live.children()
+                            .iter()
+                            .all(|child| child.message.as_ref() != Some(&resume_label))
+                    );
+                    assert!(
+                        live.children()
+                            .iter()
+                            .any(|child| child.message.as_ref() == Some(&options_label))
+                    );
+                }
+                let [x, y, _, _] = game.mounted_widget_targets()[0].rect;
+                move_mouse(game, lp, win_id, f64::from(x + 5.0), f64::from(y + 5.0));
                 assert!(
-                    live.children()
-                        .iter()
-                        .all(|child| child.message.as_ref() != Some(&resume_label))
+                    !game.pause_click(lp).unwrap(),
+                    "removed vanilla action must not activate"
                 );
-                assert!(
-                    live.children()
-                        .iter()
-                        .any(|child| child.message.as_ref() == Some(&options_label))
-                );
-            }
-            let [x, y, _, _] = game.mounted_widget_targets()[0].rect;
-            move_mouse(game, win_id, f64::from(x + 5.0), f64::from(y + 5.0));
-            assert!(
-                !game.pause_click().unwrap(),
-                "removed vanilla action must not activate"
-            );
-            send_mouse_button(game, win_id, MouseButton::Left, true);
-            send_mouse_button(game, win_id, MouseButton::Left, false);
-            assert_eq!(game.client.screen, Screen::Paused);
-            assert_eq!(take_log(&log), ["replacement pressed"]);
-            let notices = mod_api::__private::take_hook_panics();
-            assert_eq!(notices.len(), 1);
-            assert_eq!(notices[0].mod_id, "child_b");
+                send_mouse_button(game, lp, win_id, MouseButton::Left, true);
+                send_mouse_button(game, lp, win_id, MouseButton::Left, false);
+                assert_eq!(game.client.screen, Screen::Paused);
+                assert_eq!(take_log(&log), ["replacement pressed"]);
+                let notices = mod_api::__private::take_hook_panics();
+                assert_eq!(notices.len(), 1);
+                assert_eq!(notices[0].mod_id, "child_b");
+            });
         });
     });
 }
@@ -790,7 +799,8 @@ fn mounted_button_sprites_keep_their_pixels_and_accessibility() {
         .into(),
         || {
             with_client_game(|game| {
-                let (_event_loop, _win_id) = attach_offscreen_window(game);
+                game.with_here(|game, lp| {
+                let (_event_loop, _win_id) = attach_offscreen_window(game, lp);
                 let atlas = &mut game.client.gui.atlas;
                 let slot = atlas.sprites["sunrise/skin0"];
                 let (aw, ah) = (atlas.width as f32, atlas.height as f32);
@@ -845,19 +855,19 @@ fn mounted_button_sprites_keep_their_pixels_and_accessibility() {
                 }
                 widgets::end_frame(1);
                 let stock = render_hud(&stock, &game.client.gui.atlas, SIZE).unwrap();
-                assert!(game.mod_screen_open("sprite_fixture"));
-                let frame = |game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
+                assert!(game.mod_screen_open(lp, "sprite_fixture"));
+                let frame = |game: &mut sunrise_client_gameplay::game::ClientGame<'_>, lp: &mut sunrise_client_gameplay::game::ClientTurn,
                              at,
                              serial| {
                     game.client.cursor = at;
                     let mut batch = HudBatch::scratch(SIZE);
                     batch.patches.push(patch.clone());
                     widgets::begin_screen(|| ScreenInfo::new("fixture", "Mounted sprite buttons"));
-                    game.draw_mounted_screen_widgets(&mut batch);
+                    game.draw_mounted_screen_widgets(lp, &mut batch);
                     widgets::end_frame(serial);
                     render_hud(&batch, &game.client.gui.atlas, SIZE).unwrap()
                 };
-                let custom = frame(game, (1.0, 1.0), 2);
+                let custom = frame(game, lp, (1.0, 1.0), 2);
                 for i in 0..COUNT {
                     let expected = color(i, if i == 1 { 2 } else { 0 });
                     assert_eq!(pixel(&custom, bounds(i)), expected);
@@ -886,20 +896,20 @@ fn mounted_button_sprites_keep_their_pixels_and_accessibility() {
                     assert!(matches!(button.kind, Kind::Mounted { field: false, .. }));
                 }
 
-                let hovered = frame(game, (11.0, 11.0), 3);
+                let hovered = frame(game, lp, (11.0, 11.0), 3);
                 assert_eq!(pixel(&hovered, bounds(0)), color(0, 1));
                 assert_eq!(widgets::take_cursor(), Cursor::PointingHand);
-                let disabled = frame(game, (31.0, 11.0), 4);
+                let disabled = frame(game, lp, (31.0, 11.0), 4);
                 assert_eq!(pixel(&disabled, bounds(1)), color(1, 2));
-                assert!(!game.mounted_widget_mouse_clicked([31.0, 11.0], 0, 0, false));
-                assert!(game.mounted_widget_mouse_clicked([11.0, 11.0], 0, 0, false));
-                assert!(game.mounted_widget_mouse_released([11.0, 11.0], 0, 0));
-                assert!(game.key_focus_key(&NoLoop, KeyCode::Tab).is_some());
+                assert!(!game.mounted_widget_mouse_clicked(lp, [31.0, 11.0], 0, 0, false));
+                assert!(game.mounted_widget_mouse_clicked(lp, [11.0, 11.0], 0, 0, false));
+                assert!(game.mounted_widget_mouse_released(lp, [11.0, 11.0], 0, 0));
+                assert!(game.key_focus_key(lp, &NoLoop, KeyCode::Tab).is_some());
                 assert_eq!(game.client.screen_state.0.widgets.focused_index(), Some(2));
 
                 let _ = widgets::take_cursor();
                 widgets::set_narrating(true);
-                let focused = frame(game, (1.0, 1.0), 5);
+                let focused = frame(game, lp, (1.0, 1.0), 5);
                 widgets::set_narrating(false);
                 assert_eq!(widgets::take_cursor(), Cursor::Arrow);
                 assert_eq!(pixel(&focused, bounds(2)), color(2, 1));
@@ -917,9 +927,10 @@ fn mounted_button_sprites_keep_their_pixels_and_accessibility() {
                         .all(|(i, item)| item.hovered == Some(i == 2))
                 );
                 assert_eq!(narration.items[2].rect, bounds(2));
-                assert!(game.mounted_widget_key_pressed(KeyCode::Enter, false, 0));
-                assert!(game.mounted_widget_key_pressed(KeyCode::Space, false, 0));
+                assert!(game.mounted_widget_key_pressed(lp, KeyCode::Enter, false, 0));
+                assert!(game.mounted_widget_key_pressed(lp, KeyCode::Space, false, 0));
                 assert_eq!(*log.lock().unwrap(), [0, 2, 2]);
+            });
             });
         },
     );
@@ -960,106 +971,108 @@ fn mounted_widgets_draw_as_the_games_own() {
         vec![ModEntry::new("stock_widgets", Box::new(StockWidgets))].into(),
         || {
             with_client_game(|game| {
-                game.set_screen(Screen::Paused);
-                game.client.cursor = (11.0, 11.0);
-                let focus_time = Instant::now();
-                game.with_mounted_widget(1, |_, entry| {
-                    let MountedWidgetKind::TextField { edit_box, .. } = &mut entry.kind else {
-                        panic!("expected the initialized text field")
-                    };
-                    edit_box.reset_blink_at(focus_time);
-                });
-                let visible_at = focus_time + Duration::from_millis(299);
-                let mut ours = HudBatch::scratch([320, 240]);
-                game.draw_mounted_screen_widgets_at(&mut ours, visible_at);
-                let mut stock = HudBatch::scratch([320, 240]);
-                sunrise_client::ui::button(
-                    &mut stock,
-                    &game.client.gui.atlas,
-                    10.0,
-                    10.0,
-                    100.0,
-                    20.0,
-                    &sunrise_game_data::text::Text::literal("Done"),
-                    true,
-                    true,
-                );
-                let n = stock.vertices.len();
-                assert!(n > 0);
-                assert_eq!(
-                    bytemuck::cast_slice::<_, u8>(&ours.vertices[..n]),
-                    bytemuck::cast_slice::<_, u8>(&stock.vertices)
-                );
+                game.with_here(|game, lp| {
+                    game.set_screen(lp, Screen::Paused);
+                    game.client.cursor = (11.0, 11.0);
+                    let focus_time = Instant::now();
+                    game.with_mounted_widget(1, |_, entry| {
+                        let MountedWidgetKind::TextField { edit_box, .. } = &mut entry.kind else {
+                            panic!("expected the initialized text field")
+                        };
+                        edit_box.reset_blink_at(focus_time);
+                    });
+                    let visible_at = focus_time + Duration::from_millis(299);
+                    let mut ours = HudBatch::scratch([320, 240]);
+                    game.draw_mounted_screen_widgets_at(lp, &mut ours, visible_at);
+                    let mut stock = HudBatch::scratch([320, 240]);
+                    sunrise_client::ui::button(
+                        &mut stock,
+                        &game.client.gui.atlas,
+                        10.0,
+                        10.0,
+                        100.0,
+                        20.0,
+                        &sunrise_game_data::text::Text::literal("Done"),
+                        true,
+                        true,
+                    );
+                    let n = stock.vertices.len();
+                    assert!(n > 0);
+                    assert_eq!(
+                        bytemuck::cast_slice::<_, u8>(&ours.vertices[..n]),
+                        bytemuck::cast_slice::<_, u8>(&stock.vertices)
+                    );
 
-                let mut stock_field = sunrise_client::ui::EditBox::new(10.0, 40.0, 60.0, 20.0);
-                stock_field.max_length = 64;
-                stock_field.set_value(LONG);
-                stock_field.focused = true;
-                stock_field.reset_blink_at(focus_time);
-                stock_field.draw_at(&mut stock, &game.client.gui.atlas, None, visible_at);
-                assert_eq!(
-                    bytemuck::cast_slice::<_, u8>(&ours.vertices),
-                    bytemuck::cast_slice::<_, u8>(&stock.vertices)
-                );
+                    let mut stock_field = sunrise_client::ui::EditBox::new(10.0, 40.0, 60.0, 20.0);
+                    stock_field.max_length = 64;
+                    stock_field.set_value(LONG);
+                    stock_field.focused = true;
+                    stock_field.reset_blink_at(focus_time);
+                    stock_field.draw_at(&mut stock, &game.client.gui.atlas, None, visible_at);
+                    assert_eq!(
+                        bytemuck::cast_slice::<_, u8>(&ours.vertices),
+                        bytemuck::cast_slice::<_, u8>(&stock.vertices)
+                    );
 
-                // Independent literal foreground glyph origins for "ixty pixels" + "_" caret in
-                // vanilla 26.3's ascii.png inside [10, 40, 60, 20] (inner width 52, text_x = 14,
-                // text_y = 46): widths i=2, x=6, t=4, y=6, space=4, p=6, i=2, x=6, e=6, l=3, s=6
-                // (total 51 <= 52, scrolled to index 34), caret "_" at 14 + 51 + 1 = 66.
-                const EXPECTED_FOREGROUND_ORIGINS: [[f32; 2]; 11] = [
-                    [14.0, 46.0],
-                    [16.0, 46.0],
-                    [22.0, 46.0],
-                    [26.0, 46.0],
-                    [36.0, 46.0],
-                    [42.0, 46.0],
-                    [44.0, 46.0],
-                    [50.0, 46.0],
-                    [56.0, 46.0],
-                    [59.0, 46.0],
-                    [66.0, 46.0],
-                ];
-                let fg_color = sunrise_client::hud::rgba(224, 224, 224, 255);
-                let shadow_color = sunrise_client::hud::rgba(56, 56, 56, 255);
-                let field_text_verts: Vec<_> = ours.vertices[n..]
-                    .iter()
-                    .copied()
-                    .filter(|v| v.text == 1)
-                    .collect();
-                assert_eq!(
-                    field_text_verts.len(),
-                    EXPECTED_FOREGROUND_ORIGINS.len() * 12
-                );
-                let mut fg_origins = Vec::new();
-                let mut shadow_origins = Vec::new();
-                for quad in field_text_verts.as_chunks::<6>().0 {
-                    if quad[0].color == fg_color {
-                        fg_origins.push(quad[0].pos);
-                    } else if quad[0].color == shadow_color {
-                        shadow_origins.push(quad[0].pos);
-                    } else {
-                        panic!("unexpected text quad color: {:#010x}", quad[0].color);
+                    // Independent literal foreground glyph origins for "ixty pixels" + "_" caret in
+                    // vanilla 26.3's ascii.png inside [10, 40, 60, 20] (inner width 52, text_x = 14,
+                    // text_y = 46): widths i=2, x=6, t=4, y=6, space=4, p=6, i=2, x=6, e=6, l=3, s=6
+                    // (total 51 <= 52, scrolled to index 34), caret "_" at 14 + 51 + 1 = 66.
+                    const EXPECTED_FOREGROUND_ORIGINS: [[f32; 2]; 11] = [
+                        [14.0, 46.0],
+                        [16.0, 46.0],
+                        [22.0, 46.0],
+                        [26.0, 46.0],
+                        [36.0, 46.0],
+                        [42.0, 46.0],
+                        [44.0, 46.0],
+                        [50.0, 46.0],
+                        [56.0, 46.0],
+                        [59.0, 46.0],
+                        [66.0, 46.0],
+                    ];
+                    let fg_color = sunrise_client::hud::rgba(224, 224, 224, 255);
+                    let shadow_color = sunrise_client::hud::rgba(56, 56, 56, 255);
+                    let field_text_verts: Vec<_> = ours.vertices[n..]
+                        .iter()
+                        .copied()
+                        .filter(|v| v.text == 1)
+                        .collect();
+                    assert_eq!(
+                        field_text_verts.len(),
+                        EXPECTED_FOREGROUND_ORIGINS.len() * 12
+                    );
+                    let mut fg_origins = Vec::new();
+                    let mut shadow_origins = Vec::new();
+                    for quad in field_text_verts.as_chunks::<6>().0 {
+                        if quad[0].color == fg_color {
+                            fg_origins.push(quad[0].pos);
+                        } else if quad[0].color == shadow_color {
+                            shadow_origins.push(quad[0].pos);
+                        } else {
+                            panic!("unexpected text quad color: {:#010x}", quad[0].color);
+                        }
                     }
-                }
-                assert_eq!(fg_origins, EXPECTED_FOREGROUND_ORIGINS);
-                assert_eq!(
-                    shadow_origins,
-                    EXPECTED_FOREGROUND_ORIGINS.map(|[x, y]| [x + 1.0, y + 1.0])
-                );
+                    assert_eq!(fg_origins, EXPECTED_FOREGROUND_ORIGINS);
+                    assert_eq!(
+                        shadow_origins,
+                        EXPECTED_FOREGROUND_ORIGINS.map(|[x, y]| [x + 1.0, y + 1.0])
+                    );
 
-                let mut hidden = HudBatch::scratch([320, 240]);
-                let hidden_at = focus_time + Duration::from_millis(300);
-                game.draw_mounted_screen_widgets_at(&mut hidden, hidden_at);
-                // The final glyph and its shadow disappear at the phase boundary.
-                assert_eq!(
-                    hidden.vertices.iter().filter(|v| v.text == 1).count() + 12,
-                    ours.vertices.iter().filter(|v| v.text == 1).count(),
-                );
+                    let mut hidden = HudBatch::scratch([320, 240]);
+                    let hidden_at = focus_time + Duration::from_millis(300);
+                    game.draw_mounted_screen_widgets_at(lp, &mut hidden, hidden_at);
+                    // The final glyph and its shadow disappear at the phase boundary.
+                    assert_eq!(
+                        hidden.vertices.iter().filter(|v| v.text == 1).count() + 12,
+                        ours.vertices.iter().filter(|v| v.text == 1).count(),
+                    );
 
-                assert!(game.mounted_widget_mouse_clicked([16.0, 50.0], 0, 0, false));
-                assert_eq!(game.mounted_focused_text_edit(None).unwrap().cursor, 35);
-                assert!(game.mounted_widget_mouse_clicked([36.0, 50.0], 0, 0, false));
-                assert_eq!(game.mounted_focused_text_edit(None).unwrap().cursor, 39);
+                    assert!(game.mounted_widget_mouse_clicked(lp, [16.0, 50.0], 0, 0, false));
+                    assert_eq!(game.mounted_focused_text_edit(lp, None).unwrap().cursor, 35);
+                    assert!(game.mounted_widget_mouse_clicked(lp, [36.0, 50.0], 0, 0, false));
+                    assert_eq!(game.mounted_focused_text_edit(lp, None).unwrap().cursor, 39);
+                });
             });
         },
     );
@@ -1202,95 +1215,99 @@ fn mounting_lifecycle_focus_remove_resize_and_close_dispose() {
 
     with_mods(mods, || {
         with_client_game(|game| {
-            let (_event_loop, win_id) = attach_offscreen_window(game);
+            game.with_here(|game, lp| {
+                let (_event_loop, win_id) = attach_offscreen_window(game, lp);
 
-            assert!(game.mod_screen_open("mount_mod"));
-            assert_eq!(init_count.load(Ordering::SeqCst), 1);
-            // The failed listener cannot publish its widget or focus, and the healthy listener
-            // still mounts. Its failed stage is disposed and diagnosed exactly once.
-            assert_eq!(failed_drops.load(Ordering::SeqCst), 1);
-            let notices = mod_api::__private::take_hook_panics();
-            assert_eq!(notices.len(), 1);
-            assert_eq!(notices[0].mod_id, "failed_mount");
-            assert_eq!(notices[0].hook, "screen_init_post");
+                assert!(game.mod_screen_open(lp, "mount_mod"));
+                assert_eq!(init_count.load(Ordering::SeqCst), 1);
+                // The failed listener cannot publish its widget or focus, and the healthy listener
+                // still mounts. Its failed stage is disposed and diagnosed exactly once.
+                assert_eq!(failed_drops.load(Ordering::SeqCst), 1);
+                let notices = mod_api::__private::take_hook_panics();
+                assert_eq!(notices.len(), 1);
+                assert_eq!(notices[0].mod_id, "failed_mount");
+                assert_eq!(notices[0].hook, "screen_init_post");
 
-            // All 5 mounted widgets received distinct ScreenWidgetIds.
-            let assigned = std::mem::take(&mut *ids.lock().unwrap());
-            assert_eq!(assigned.len(), 5);
-            for i in 0..assigned.len() {
-                for j in (i + 1)..assigned.len() {
-                    assert_ne!(assigned[i], assigned[j]);
+                // All 5 mounted widgets received distinct ScreenWidgetIds.
+                let assigned = std::mem::take(&mut *ids.lock().unwrap());
+                assert_eq!(assigned.len(), 5);
+                for i in 0..assigned.len() {
+                    for j in (i + 1)..assigned.len() {
+                        assert_ne!(assigned[i], assigned[j]);
+                    }
                 }
-            }
-            assert_eq!(
-                std::mem::take(&mut *remove_results.lock().unwrap()),
-                vec![true, false]
-            );
-            assert_eq!(
-                std::mem::take(&mut *focus_results.lock().unwrap()),
-                vec![false, false, true]
-            );
-            // The removed custom widget was dropped immediately during init; 3 live drop counters remain.
-            assert_eq!(drops.load(Ordering::SeqCst), 1);
-            // 4 entries stay mounted (btn, tf, kept custom, inactive btn) and tf (index 1) has focus.
-            assert_eq!(game.client.screen_state.0.widgets.len(), 4);
-            assert_eq!(game.client.screen_state.0.widgets.focused_index(), Some(1));
+                assert_eq!(
+                    std::mem::take(&mut *remove_results.lock().unwrap()),
+                    vec![true, false]
+                );
+                assert_eq!(
+                    std::mem::take(&mut *focus_results.lock().unwrap()),
+                    vec![false, false, true]
+                );
+                // The removed custom widget was dropped immediately during init; 3 live drop counters remain.
+                assert_eq!(drops.load(Ordering::SeqCst), 1);
+                // 4 entries stay mounted (btn, tf, kept custom, inactive btn) and tf (index 1) has focus.
+                assert_eq!(game.client.screen_state.0.widgets.len(), 4);
+                assert_eq!(game.client.screen_state.0.widgets.focused_index(), Some(1));
 
-            // Click into the text field to establish drag state, then resize the window.
-            move_mouse(game, win_id, 30.0, 50.0);
-            send_mouse_button(game, win_id, MouseButton::Left, true);
-            assert_eq!(game.client.screen_state.0.widgets.dragging(), Some((1, 0)));
+                // Click into the text field to establish drag state, then resize the window.
+                move_mouse(game, lp, win_id, 30.0, 50.0);
+                send_mouse_button(game, lp, win_id, MouseButton::Left, true);
+                assert_eq!(game.client.screen_state.0.widgets.dragging(), Some((1, 0)));
 
-            let gen_before_resize = game.client.screen_state.0.widgets.generation();
-            game.handle_window_event(
-                &NoLoop,
-                win_id,
-                WindowEvent::Resized(PhysicalSize::new(800, 600)),
-                InputOrigin::User,
-            );
-            // No render or observe_screen call between resize and fresh input.
-            assert_eq!(init_count.load(Ordering::SeqCst), 2);
-            assert_eq!(failed_drops.load(Ordering::SeqCst), 1);
-            game.screen_chars_typed(Some("r"));
-            assert_eq!(game.mounted_focused_text_edit(None).unwrap().value, "r");
-            assert_ne!(
-                game.client.screen_state.0.widgets.generation(),
-                gen_before_resize
-            );
-            // Prior 3 live drop counters + 1 newly removed drop counter = 5 total drops.
-            assert_eq!(drops.load(Ordering::SeqCst), 5);
-            // Drag state cleared on rebuild; initial focus re-applied to the newly mounted text field.
-            assert_eq!(game.client.screen_state.0.widgets.dragging(), None);
-            assert_eq!(game.client.screen_state.0.widgets.focused_index(), Some(1));
+                let gen_before_resize = game.client.screen_state.0.widgets.generation();
+                game.handle_window_event(
+                    lp,
+                    &NoLoop,
+                    win_id,
+                    WindowEvent::Resized(PhysicalSize::new(800, 600)),
+                    InputOrigin::User,
+                );
+                // No render or observe_screen call between resize and fresh input.
+                assert_eq!(init_count.load(Ordering::SeqCst), 2);
+                assert_eq!(failed_drops.load(Ordering::SeqCst), 1);
+                game.screen_chars_typed(lp, Some("r"));
+                assert_eq!(game.mounted_focused_text_edit(lp, None).unwrap().value, "r");
+                assert_ne!(
+                    game.client.screen_state.0.widgets.generation(),
+                    gen_before_resize
+                );
+                // Prior 3 live drop counters + 1 newly removed drop counter = 5 total drops.
+                assert_eq!(drops.load(Ordering::SeqCst), 5);
+                // Drag state cleared on rebuild; initial focus re-applied to the newly mounted text field.
+                assert_eq!(game.client.screen_state.0.widgets.dragging(), None);
+                assert_eq!(game.client.screen_state.0.widgets.focused_index(), Some(1));
 
-            // Closing the screen disposes the remaining 3 widgets and clears focus/drag state.
-            assert!(game.close_screen());
-            assert_eq!(game.client.screen, Screen::Playing);
-            assert_eq!(drops.load(Ordering::SeqCst), 8);
-            assert!(game.client.screen_state.0.widgets.is_empty());
-            assert_eq!(game.client.screen_state.0.widgets.focused_index(), None);
-            assert_eq!(game.client.screen_state.0.widgets.dragging(), None);
+                // Closing the screen disposes the remaining 3 widgets and clears focus/drag state.
+                assert!(game.close_screen(lp));
+                assert_eq!(game.client.screen, Screen::Playing);
+                assert_eq!(drops.load(Ordering::SeqCst), 8);
+                assert!(game.client.screen_state.0.widgets.is_empty());
+                assert_eq!(game.client.screen_state.0.widgets.focused_index(), None);
+                assert_eq!(game.client.screen_state.0.widgets.dragging(), None);
 
-            // Options arranges its existing children instead of rebuilding them.
-            game.open_options(false);
-            let field = game.client.screen_state.0.widgets.focused_id().unwrap();
-            assert_eq!(init_count.load(Ordering::SeqCst), 3);
-            let mut edit = game.mounted_focused_text_edit(None).unwrap();
-            edit.value = "note".to_owned();
-            edit.highlight = 1;
-            edit.cursor = 3;
-            game.mounted_focused_text_edit(Some(&edit)).unwrap();
-            game.handle_window_event(
-                &NoLoop,
-                win_id,
-                WindowEvent::Resized(PhysicalSize::new(900, 700)),
-                InputOrigin::User,
-            );
-            assert_eq!(init_count.load(Ordering::SeqCst), 3);
-            assert_eq!(game.client.screen_state.0.widgets.focused_id(), Some(field));
-            let preserved = game.mounted_focused_text_edit(None).unwrap();
-            assert_eq!(preserved.value, "note");
-            assert_eq!((preserved.highlight, preserved.cursor), (1, 3));
+                // Options arranges its existing children instead of rebuilding them.
+                game.open_options(lp, false);
+                let field = game.client.screen_state.0.widgets.focused_id().unwrap();
+                assert_eq!(init_count.load(Ordering::SeqCst), 3);
+                let mut edit = game.mounted_focused_text_edit(lp, None).unwrap();
+                edit.value = "note".to_owned();
+                edit.highlight = 1;
+                edit.cursor = 3;
+                game.mounted_focused_text_edit(lp, Some(&edit)).unwrap();
+                game.handle_window_event(
+                    lp,
+                    &NoLoop,
+                    win_id,
+                    WindowEvent::Resized(PhysicalSize::new(900, 700)),
+                    InputOrigin::User,
+                );
+                assert_eq!(init_count.load(Ordering::SeqCst), 3);
+                assert_eq!(game.client.screen_state.0.widgets.focused_id(), Some(field));
+                let preserved = game.mounted_focused_text_edit(lp, None).unwrap();
+                assert_eq!(preserved.value, "note");
+                assert_eq!((preserved.highlight, preserved.cursor), (1, 3));
+            });
         });
     });
 }
@@ -1744,15 +1761,16 @@ fn separate_input_pre_post_parity_and_receiving_screen() {
 
     with_mods(mods, || {
         with_client_game(|game| {
-            let (_event_loop, win_id) = attach_offscreen_window(game);
+            game.with_here(|game, lp| {
+            let (_event_loop, win_id) = attach_offscreen_window(game, lp);
 
             // 1) Open Paused and click the button that transitions paused -> mod ("target_mod"):
             //    MouseButtonPressed.Post MUST still carry screen A's id ("paused"), not "mod".
-            game.set_screen(Screen::Paused);
-            game.observe_screen();
+            game.set_screen(lp, Screen::Paused);
+            game.observe_screen(lp);
             take_log(&log);
-            move_mouse(game, win_id, 40.0, 30.0);
-            send_mouse_button(game, win_id, MouseButton::Left, true);
+            move_mouse(game, lp, win_id, 40.0, 30.0);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, true);
             assert_eq!(game.client.screen, Screen::Mod);
             assert_eq!(game.mod_screen(), Some("target_mod"));
             assert_eq!(
@@ -1760,7 +1778,7 @@ fn separate_input_pre_post_parity_and_receiving_screen() {
                 vec!["press_pre:paused:0:false", "press_post:paused:0:false:true"]
             );
             // Release now happens on "mod".
-            send_mouse_button(game, win_id, MouseButton::Left, false);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, false);
             assert_eq!(
                 take_log(&log),
                 vec!["release_pre:mod:0", "release_post:mod:0:false"]
@@ -1769,15 +1787,15 @@ fn separate_input_pre_post_parity_and_receiving_screen() {
             // 2) Force an unhandled result on a handled click suppresses last_click recording,
             //    so an immediate second click does NOT see double_click = true.
             *override_press_handled.lock().unwrap() = Some(false);
-            move_mouse(game, win_id, 40.0, 70.0);
-            send_mouse_button(game, win_id, MouseButton::Left, true);
-            send_mouse_button(game, win_id, MouseButton::Left, false);
+            move_mouse(game, lp, win_id, 40.0, 70.0);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, true);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, false);
             assert!(game.client.screen_state.0.last_click.is_none());
             take_log(&log);
             // Next click immediately after sees double_click = false.
             *override_press_handled.lock().unwrap() = None;
-            send_mouse_button(game, win_id, MouseButton::Left, true);
-            send_mouse_button(game, win_id, MouseButton::Left, false);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, true);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, false);
             let entries = take_log(&log);
             assert_eq!(
                 entries,
@@ -1794,14 +1812,14 @@ fn separate_input_pre_post_parity_and_receiving_screen() {
             //    immediate second click receives double_click = true on both Pre and Post.
             game.client.screen_state.0.last_click = None;
             *override_press_handled.lock().unwrap() = Some(true);
-            move_mouse(game, win_id, 400.0, 400.0);
-            send_mouse_button(game, win_id, MouseButton::Left, true);
-            send_mouse_button(game, win_id, MouseButton::Left, false);
+            move_mouse(game, lp, win_id, 400.0, 400.0);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, true);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, false);
             assert!(game.client.screen_state.0.last_click.is_some());
             take_log(&log);
             *override_press_handled.lock().unwrap() = None;
-            send_mouse_button(game, win_id, MouseButton::Left, true);
-            send_mouse_button(game, win_id, MouseButton::Left, false);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, true);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, false);
             assert_eq!(
                 take_log(&log),
                 vec![
@@ -1814,11 +1832,11 @@ fn separate_input_pre_post_parity_and_receiving_screen() {
 
             // 4) A focused button consumes a left drag and release, even
             // outside its bounds. Drag.Post is absent; Release.Post says handled.
-            move_mouse(game, win_id, 40.0, 110.0);
-            send_mouse_button(game, win_id, MouseButton::Left, true);
+            move_mouse(game, lp, win_id, 40.0, 110.0);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, true);
             take_log(&log);
-            move_mouse(game, win_id, 115.0, 110.0);
-            send_mouse_button(game, win_id, MouseButton::Left, false);
+            move_mouse(game, lp, win_id, 115.0, 110.0);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, false);
             assert_eq!(
                 take_log(&log),
                 [
@@ -1832,22 +1850,22 @@ fn separate_input_pre_post_parity_and_receiving_screen() {
             // Handled drag/scroll -> Pre fires, Post does NOT fire.
             handle_drag.store(true, Ordering::SeqCst);
             handle_scroll.store(true, Ordering::SeqCst);
-            move_mouse(game, win_id, 40.0, 70.0);
-            send_mouse_button(game, win_id, MouseButton::Left, true);
+            move_mouse(game, lp, win_id, 40.0, 70.0);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, true);
             take_log(&log);
-            move_mouse(game, win_id, 55.0, 70.0);
-            send_scroll(game, win_id, 0.0, 1.0);
+            move_mouse(game, lp, win_id, 55.0, 70.0);
+            send_scroll(game, lp, win_id, 0.0, 1.0);
             assert_eq!(take_log(&log), vec!["drag_pre:mod", "scroll_pre:mod"]);
-            send_mouse_button(game, win_id, MouseButton::Left, false);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, false);
 
             //    Unhandled drag/scroll -> Pre AND Post both fire on "mod".
             handle_drag.store(false, Ordering::SeqCst);
             handle_scroll.store(false, Ordering::SeqCst);
-            move_mouse(game, win_id, 40.0, 70.0);
-            send_mouse_button(game, win_id, MouseButton::Left, true);
+            move_mouse(game, lp, win_id, 40.0, 70.0);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, true);
             take_log(&log);
-            move_mouse(game, win_id, 50.0, 70.0);
-            send_scroll(game, win_id, 0.0, -1.0);
+            move_mouse(game, lp, win_id, 50.0, 70.0);
+            send_scroll(game, lp, win_id, 0.0, -1.0);
             assert_eq!(
                 take_log(&log),
                 vec![
@@ -1857,12 +1875,12 @@ fn separate_input_pre_post_parity_and_receiving_screen() {
                     "scroll_post:mod"
                 ]
             );
-            send_mouse_button(game, win_id, MouseButton::Left, false);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, false);
 
             // 5) CharacterTyped.Post and Preedit.Post fire when unhandled on "mod".
             take_log(&log);
-            game.screen_chars_typed(Some("z"));
-            game.ime_preedit("hi", Some((0, 2)));
+            game.screen_chars_typed(lp, Some("z"));
+            game.ime_preedit(lp, "hi", Some((0, 2)));
             assert_eq!(
                 take_log(&log),
                 vec![
@@ -1879,7 +1897,7 @@ fn separate_input_pre_post_parity_and_receiving_screen() {
             game.client.keys.clear();
             cancel_key_post.store(true, Ordering::SeqCst);
             take_log(&log);
-            send_key_control(game, "key w down");
+            send_key_control(game, lp, "key w down");
             assert!(!game.client.keys.raw(&KeyCode::KeyW));
             assert_eq!(
                 take_log(&log),
@@ -1889,7 +1907,7 @@ fn separate_input_pre_post_parity_and_receiving_screen() {
                 ]
             );
             cancel_key_post.store(false, Ordering::SeqCst);
-            send_key_control(game, "key w down");
+            send_key_control(game, lp, "key w down");
             assert!(!game.client.keys.raw(&KeyCode::KeyW));
             assert_eq!(
                 take_log(&log),
@@ -1905,7 +1923,7 @@ fn separate_input_pre_post_parity_and_receiving_screen() {
             assert!(game.client.keys.raw(&KeyCode::KeyW));
             take_log(&log);
             cancel_key_post.store(true, Ordering::SeqCst);
-            send_key_control(game, "key w up");
+            send_key_control(game, lp, "key w up");
             assert!(game.client.keys.raw(&KeyCode::KeyW));
             assert_eq!(
                 take_log(&log),
@@ -1915,7 +1933,7 @@ fn separate_input_pre_post_parity_and_receiving_screen() {
                 ]
             );
             cancel_key_post.store(false, Ordering::SeqCst);
-            send_key_control(game, "key w up");
+            send_key_control(game, lp, "key w up");
             assert!(!game.client.keys.raw(&KeyCode::KeyW));
             assert_eq!(
                 take_log(&log),
@@ -1926,7 +1944,7 @@ fn separate_input_pre_post_parity_and_receiving_screen() {
             );
             //    `key w tap` runs both press and release phases through Pre and Post.
             take_log(&log);
-            send_key_control(game, "key w tap");
+            send_key_control(game, lp, "key w tap");
             assert!(!game.client.keys.raw(&KeyCode::KeyW));
             assert_eq!(
                 take_log(&log),
@@ -1941,34 +1959,34 @@ fn separate_input_pre_post_parity_and_receiving_screen() {
             // 7) Closing screen from button press still fires MouseButtonPressed.Post with "mod"
             //    even though the screen is now Playing.
             game.client.screen_state.0.last_click = None;
-            move_mouse(game, win_id, 40.0, 30.0);
+            move_mouse(game, lp, win_id, 40.0, 30.0);
             take_log(&log);
-            send_mouse_button(game, win_id, MouseButton::Left, true);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, true);
             assert_eq!(game.client.screen, Screen::Playing);
             assert_eq!(
                 take_log(&log),
                 vec!["press_pre:mod:0:false", "press_post:mod:0:false:true"]
             );
-            send_mouse_button(game, win_id, MouseButton::Left, false);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, false);
 
             // Advancements consumes its binding itself, so Post never sees it and cannot veto it.
-            game.set_screen(Screen::Advancements);
+            game.set_screen(lp, Screen::Advancements);
             take_log(&log);
             cancel_key_post.store(true, Ordering::SeqCst);
-            send_key_control(game, "key l down");
+            send_key_control(game, lp, "key l down");
             assert_eq!(game.client.screen, Screen::Playing);
             assert_eq!(
                 take_log(&log),
                 ["key_press_pre:advancements:key.keyboard.l"]
             );
 
-            game.set_screen(Screen::Advancements);
+            game.set_screen(lp, Screen::Advancements);
             game.client
                 .settings
                 .keys
                 .set("key.advancements", "key.keyboard.u");
             take_log(&log);
-            send_key_control(game, "key l down");
+            send_key_control(game, lp, "key l down");
             assert_eq!(game.client.screen, Screen::Advancements);
             assert_eq!(
                 take_log(&log),
@@ -1977,7 +1995,7 @@ fn separate_input_pre_post_parity_and_receiving_screen() {
                     "key_press_post:advancements:key.keyboard.l"
                 ]
             );
-            send_key_control(game, "key u down");
+            send_key_control(game, lp, "key u down");
             assert_eq!(game.client.screen, Screen::Playing);
             assert_eq!(
                 take_log(&log),
@@ -1990,12 +2008,12 @@ fn separate_input_pre_post_parity_and_receiving_screen() {
             cancel_key_post.store(false, Ordering::SeqCst);
 
             // 8) Advancements blank-space press/release and no-tab scroll report unhandled.
-            game.set_screen(Screen::Advancements);
+            game.set_screen(lp, Screen::Advancements);
             take_log(&log);
-            move_mouse(game, win_id, 5.0, 5.0);
-            send_mouse_button(game, win_id, MouseButton::Left, true);
-            send_mouse_button(game, win_id, MouseButton::Left, false);
-            send_scroll(game, win_id, 0.0, 1.0);
+            move_mouse(game, lp, win_id, 5.0, 5.0);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, true);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, false);
+            send_scroll(game, lp, win_id, 0.0, 1.0);
             assert_eq!(
                 take_log(&log),
                 vec![
@@ -2008,10 +2026,10 @@ fn separate_input_pre_post_parity_and_receiving_screen() {
                 ]
             );
             // Main Options sends Post for an unhandled key and an unhandled character.
-            game.open_options(false);
+            game.open_options(lp, false);
             take_log(&log);
-            send_key_control(game, "key z down");
-            game.dispatch_window_keyboard(&NoLoop, None, true, false, None, Some("z"))
+            send_key_control(game, lp, "key z down");
+            game.dispatch_window_keyboard(lp, &NoLoop, None, true, false, None, Some("z"))
                 .unwrap();
             assert_eq!(
                 take_log(&log),
@@ -2022,26 +2040,26 @@ fn separate_input_pre_post_parity_and_receiving_screen() {
                     "char_post:options:z",
                 ]
             );
-            move_mouse(game, win_id, 3.0, 3.0);
-            send_scroll(game, win_id, 0.0, 1.0);
+            move_mouse(game, lp, win_id, 3.0, 3.0);
+            send_scroll(game, lp, win_id, 0.0, 1.0);
             assert_eq!(
                 take_log(&log),
                 ["scroll_pre:options", "scroll_post:options"]
             );
 
             // There is a real held button, but Options' blank background did not grab a child.
-            send_mouse_button(game, win_id, MouseButton::Left, true);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, true);
             take_log(&log);
-            move_mouse(game, win_id, 5.0, 6.0);
+            move_mouse(game, lp, win_id, 5.0, 6.0);
             assert_eq!(take_log(&log), ["drag_pre:options", "drag_post:options"]);
-            send_mouse_button(game, win_id, MouseButton::Left, false);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, false);
 
             // The socket sentinel reports a declined edit, not successful typing. Enter
             // is still a key (Post reports it), never a click on the selected custom child.
-            game.set_screen(Screen::Stats);
+            game.set_screen(lp, Screen::Stats);
             take_log(&log);
-            assert!(game.type_into_screen("\\b").is_err());
-            send_key_control(game, "key enter down");
+            assert!(game.type_into_screen(lp, "\\b").is_err());
+            send_key_control(game, lp, "key enter down");
             assert_eq!(
                 take_log(&log),
                 [
@@ -2052,29 +2070,29 @@ fn separate_input_pre_post_parity_and_receiving_screen() {
 
             // A custom child needn't capture keyboard shortcuts to receive independent text.
             assert!(!game.mounted_widget_captures_input());
-            game.dispatch_window_keyboard(&NoLoop, None, true, false, None, Some("φ"))
+            game.dispatch_window_keyboard(lp, &NoLoop, None, true, false, None, Some("φ"))
                 .unwrap();
             assert_eq!(take_log(&log), ["char_pre:stats:φ", "editor_char:φ"]);
 
             // Two mounted fields at identical bounds still have distinct focus identities.
-            game.set_screen(Screen::Chat);
-            game.open_screen_overlay("link_prompt", |game| {
+            game.set_screen(lp, Screen::Chat);
+            game.open_screen_overlay(lp, "link_prompt", |game, lp| {
                 game.client.link_prompt = Some("https://example.com".into())
             });
             assert_eq!(game.client.screen_state.0.widgets.focused_index(), Some(0));
-            game.ime_preedit("old", Some((0, 3)));
+            game.ime_preedit(lp, "old", Some((0, 3)));
             assert!(sunrise_client::preedit::composing());
-            send_key_control(game, "key tab down");
+            send_key_control(game, lp, "key tab down");
             assert_eq!(game.client.screen_state.0.widgets.focused_index(), Some(1));
-            game.ime_preedit("new", Some((0, 3)));
-            game.sync_ime(); // the redraw must not clear B's newly accepted preedit
+            game.ime_preedit(lp, "new", Some((0, 3)));
+            game.sync_ime(lp); // the redraw must not clear B's newly accepted preedit
             assert!(sunrise_client::preedit::composing());
-            game.ime_commit("new");
-            assert_eq!(game.mounted_focused_text_edit(None).unwrap().value, "new");
+            game.ime_commit(lp, "new");
+            assert_eq!(game.mounted_focused_text_edit(lp, None).unwrap().value, "new");
 
             // A non-cancelling rewrite can replace the receiver via on_change. Post is owed to the prompt.
             take_log(&log);
-            game.screen_chars_typed(Some("~"));
+            game.screen_chars_typed(lp, Some("~"));
             assert_eq!(game.mod_screen(), Some("target_mod"));
             assert_eq!(
                 take_log(&log),
@@ -2083,26 +2101,26 @@ fn separate_input_pre_post_parity_and_receiving_screen() {
 
             // A drag that replaces its screen but declines the event still posts on the old receiver.
             transition_on_drag.store(true, Ordering::SeqCst);
-            send_mouse_button(game, win_id, MouseButton::Left, false);
-            move_mouse(game, win_id, 40.0, 70.0);
-            send_mouse_button(game, win_id, MouseButton::Left, true);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, false);
+            move_mouse(game, lp, win_id, 40.0, 70.0);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, true);
             take_log(&log);
-            move_mouse(game, win_id, 50.0, 70.0);
+            move_mouse(game, lp, win_id, 50.0, 70.0);
             assert_eq!(game.client.screen, Screen::Playing);
             assert_eq!(take_log(&log), ["drag_pre:mod", "drag_post:mod"]);
-            send_mouse_button(game, win_id, MouseButton::Left, false);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, false);
 
             // Closing a confirmation exposes the Chat child before any intervening frame.
-            game.set_screen(Screen::Chat);
-            game.open_screen_overlay("link_prompt", |game| {
+            game.set_screen(lp, Screen::Chat);
+            game.open_screen_overlay(lp, "link_prompt", |game, lp| {
                 game.client.link_prompt = Some("https://example.com".into())
             });
             let prompt = game.client.screen_state.0.widgets.focused_id();
-            game.answer_link_prompt(false);
+            game.answer_link_prompt(lp, false);
             assert_ne!(game.client.screen_state.0.widgets.focused_id(), prompt);
             take_log(&log);
-            game.screen_chars_typed(Some("c"));
-            assert_eq!(game.mounted_focused_text_edit(None).unwrap().value, "c");
+            game.screen_chars_typed(lp, Some("c"));
+            assert_eq!(game.mounted_focused_text_edit(lp, None).unwrap().value, "c");
             assert_eq!(take_log(&log), ["char_pre:chat:c"]);
 
             // A held dialog slider consumes drag on the overlay, not on Options under it.
@@ -2111,8 +2129,8 @@ fn separate_input_pre_post_parity_and_receiving_screen() {
                 r#"{type:"minecraft:notice",title:"Wait",after_action:"wait_for_response",inputs:[{type:"minecraft:number_range",key:"amount",label:"Amount",start:0.0f,end:10.0f,initial:0.0f}]}"#,
             )
             .unwrap();
-            game.open_options(false);
-            game.show_dialog(&dialog);
+            game.open_options(lp, false);
+            game.show_dialog(lp, &dialog);
             let layout = Layout::new(
                 &game.decode_dialog(&dialog, None).unwrap(),
                 &game.client.gui.atlas.font,
@@ -2126,12 +2144,12 @@ fn separate_input_pre_post_parity_and_receiving_screen() {
                 })
                 .unwrap();
             let [x, y, width, _] = slider;
-            move_mouse(game, win_id, f64::from(x + 4.0), f64::from(y + 6.0));
-            send_mouse_button(game, win_id, MouseButton::Left, true);
+            move_mouse(game, lp, win_id, f64::from(x + 4.0), f64::from(y + 6.0));
+            send_mouse_button(game, lp, win_id, MouseButton::Left, true);
             take_log(&log);
-            move_mouse(game, win_id, f64::from(x + width - 4.0), f64::from(y + 6.0));
+            move_mouse(game, lp, win_id, f64::from(x + width - 4.0), f64::from(y + 6.0));
             assert_eq!(take_log(&log), ["drag_pre:dialog"]);
-            send_mouse_button(game, win_id, MouseButton::Left, false);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, false);
             let release = take_log(&log);
             assert_eq!(release.len(), 2, "{release:?}");
             assert_eq!(release[0], "release_pre:dialog:0");
@@ -2154,7 +2172,7 @@ fn separate_input_pre_post_parity_and_receiving_screen() {
             // Call the receiving dialog's action without a pointer click moving focus first.
             game.client.cursor = (x + 4.0, y + 6.0);
             veto_dialog.store(true, Ordering::SeqCst);
-            assert!(game.dialog_click().unwrap());
+            assert!(game.dialog_click(lp).unwrap());
             assert!(game.dialog_open());
             assert!(game.dialog_status()["screen"].is_null());
             assert_eq!(game.client.screen_state.0.screen_instance, instance);
@@ -2165,14 +2183,14 @@ fn separate_input_pre_post_parity_and_receiving_screen() {
             assert_eq!(take_log(&log), ["opening:dialog->dialog"]);
 
             veto_dialog.store(false, Ordering::SeqCst);
-            assert!(game.dialog_click().unwrap());
+            assert!(game.dialog_click(lp).unwrap());
             assert_eq!(game.dialog_status()["screen"], "waiting_for_response");
             assert_eq!(
                 game.client.screen_state.0.screen_instance,
                 instance.wrapping_add(1)
             );
             assert_eq!(take_log(&log), ["opening:dialog->dialog", "closing:dialog"]);
-            game.dispatch_window_keyboard(&NoLoop, Some(KeyCode::Enter), true, false, None, None)
+            game.dispatch_window_keyboard(lp, &NoLoop, Some(KeyCode::Enter), true, false, None, None)
                 .unwrap();
             assert_eq!(
                 take_log(&log),
@@ -2181,16 +2199,16 @@ fn separate_input_pre_post_parity_and_receiving_screen() {
 
             // Warning Back also proposes a new dialog receiver. Keep the warning's
             // focused widget if that proposal is vetoed.
-            game.show_dialog(&dialog);
+            game.show_dialog(lp, &dialog);
             let [x, y, _, _] = game.dialog_warning_icon().unwrap();
             game.client.cursor = (x + 1.0, y + 1.0);
-            assert!(game.dialog_click().unwrap());
+            assert!(game.dialog_click(lp).unwrap());
             assert_eq!(game.dialog_status()["screen"], "warning");
             let warning = game.client.screen_state.0.widgets.focused_id().unwrap();
             let instance = game.client.screen_state.0.screen_instance;
             take_log(&log);
             veto_dialog.store(true, Ordering::SeqCst);
-            assert!(game.dialog_key(KeyCode::Escape, None).unwrap());
+            assert!(game.dialog_key(lp, KeyCode::Escape, None).unwrap());
             assert_eq!(game.dialog_status()["screen"], "warning");
             assert_eq!(game.client.screen_state.0.screen_instance, instance);
             assert_eq!(
@@ -2199,7 +2217,7 @@ fn separate_input_pre_post_parity_and_receiving_screen() {
             );
             assert_eq!(take_log(&log), ["opening:dialog->dialog"]);
             veto_dialog.store(false, Ordering::SeqCst);
-            assert!(game.dialog_key(KeyCode::Escape, None).unwrap());
+            assert!(game.dialog_key(lp, KeyCode::Escape, None).unwrap());
             assert!(game.dialog_status()["screen"].is_null());
             assert_eq!(
                 game.client.screen_state.0.screen_instance,
@@ -2207,22 +2225,22 @@ fn separate_input_pre_post_parity_and_receiving_screen() {
             );
             assert_eq!(take_log(&log), ["opening:dialog->dialog", "closing:dialog"]);
             game.close_dialogs();
-            game.set_screen(Screen::Playing);
+            game.set_screen(lp, Screen::Playing);
 
             // Only a real Yes/No hit consumes the press while the pack prompt covers gameplay.
             use sunrise_client::confirm_screen::Confirm;
             use sunrise_game_data::text::Text;
             use sunrise_protocol::packets::configuration::ResourcePackPush;
-            game.handle_pack_push(ResourcePackPush {
+            game.handle_pack_push(lp, ResourcePackPush {
                 id: 1,
                 url: "https://example.invalid/pack.zip".into(),
                 hash: String::new(),
                 required: false,
                 prompt: None,
             });
-            move_mouse(game, win_id, 4.0, 4.0);
+            move_mouse(game, lp, win_id, 4.0, 4.0);
             take_log(&log);
-            send_mouse_button(game, win_id, MouseButton::Left, true);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, true);
             assert_eq!(
                 take_log(&log),
                 [
@@ -2231,7 +2249,7 @@ fn separate_input_pre_post_parity_and_receiving_screen() {
                 ]
             );
             assert!(game.client.server_packs.0.prompt.is_some());
-            send_mouse_button(game, win_id, MouseButton::Left, false);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, false);
             let (_, (no_x, no_y)) = {
                 let layout = Confirm::new(
                     &game.client.gui.atlas.font,
@@ -2241,9 +2259,9 @@ fn separate_input_pre_post_parity_and_receiving_screen() {
                 );
                 (layout.buttons[0], layout.buttons[1])
             };
-            move_mouse(game, win_id, f64::from(no_x + 4.0), f64::from(no_y + 4.0));
+            move_mouse(game, lp, win_id, f64::from(no_x + 4.0), f64::from(no_y + 4.0));
             take_log(&log);
-            send_mouse_button(game, win_id, MouseButton::Left, true);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, true);
             assert!(game.client.server_packs.0.prompt.is_none());
             assert!(game.client.captured);
             assert!(
@@ -2257,12 +2275,12 @@ fn separate_input_pre_post_parity_and_receiving_screen() {
                     "press_post:server_pack_prompt:0:false:true"
                 ]
             );
-            send_mouse_button(game, win_id, MouseButton::Left, false);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, false);
 
             // Rebound close skips Post; a rebound slot swap runs even when Post cancels.
-            let saved_player = game.pl.player.take();
-            let _pipe = sunrise_client_gameplay::game::client_side::native_client_session::tests::logged_client(game);
-            game.pl.player = saved_player;
+            let saved_player = lp.common.pl.player.take();
+            let _pipe = sunrise_client_gameplay::game::client_side::native_client_session::tests::logged_client(game, lp);
+            lp.common.pl.player = saved_player;
             game.client
                 .settings
                 .keys
@@ -2271,20 +2289,20 @@ fn separate_input_pre_post_parity_and_receiving_screen() {
                 .settings
                 .keys
                 .set("key.hotbar.1", "key.keyboard.k");
-            game.open_player_inventory();
+            game.open_player_inventory(lp);
             assert_eq!(game.client.screen, Screen::Inventory);
-            game.pl.inventory[9] = Some(sunrise_items::items::ItemStack::new("minecraft:stick", 2));
+            lp.common.pl.inventory[9] = Some(sunrise_items::items::ItemStack::new("minecraft:stick", 2));
             let batch = game.gui_batch().unwrap();
             let layout = game.built_container(&batch).unwrap();
             let &(_, [x, y, _, _]) = layout.slots.iter().find(|(slot, _)| *slot == 9).unwrap();
-            move_mouse(game, win_id, f64::from(x + 5.0), f64::from(y + 5.0));
+            move_mouse(game, lp, win_id, f64::from(x + 5.0), f64::from(y + 5.0));
             cancel_key_post.store(true, Ordering::SeqCst);
             take_log(&log);
-            game.dispatch_window_keyboard(&NoLoop, Some(KeyCode::KeyK), true, false, None, None)
+            game.dispatch_window_keyboard(lp, &NoLoop, Some(KeyCode::KeyK), true, false, None, None)
                 .unwrap();
-            assert!(game.pl.inventory[9].is_none());
+            assert!(lp.common.pl.inventory[9].is_none());
             assert_eq!(
-                game.pl.inventory[0].as_ref().unwrap().item.as_ref(),
+                lp.common.pl.inventory[0].as_ref().unwrap().item.as_ref(),
                 "minecraft:stick"
             );
             assert_eq!(
@@ -2305,13 +2323,13 @@ fn separate_input_pre_post_parity_and_receiving_screen() {
                 }],
             );
             let mut batch = game.gui_batch().unwrap();
-            game.draw_mod_browser(&mut batch);
+            game.draw_mod_browser(lp, &mut batch);
             let search = game.client.panel.search.as_ref().unwrap();
             game.client.cursor = (search.x + 2.0, search.y + 2.0);
-            assert!(game.mod_browser_press(false));
+            assert!(game.mod_browser_press(lp, false));
             assert!(game.mod_browser_typing());
             cancel_key_post.store(false, Ordering::SeqCst);
-            game.dispatch_window_keyboard(&NoLoop, Some(KeyCode::KeyZ), true, false, None, None)
+            game.dispatch_window_keyboard(lp, &NoLoop, Some(KeyCode::KeyZ), true, false, None, None)
                 .unwrap();
             assert_eq!(game.client.screen, Screen::Inventory);
             assert!(game.mod_browser_typing());
@@ -2322,7 +2340,7 @@ fn separate_input_pre_post_parity_and_receiving_screen() {
                     "key_press_post:inventory:key.keyboard.z",
                 ]
             );
-            game.dispatch_window_keyboard(&NoLoop, Some(KeyCode::KeyJ), true, false, None, None)
+            game.dispatch_window_keyboard(lp, &NoLoop, Some(KeyCode::KeyJ), true, false, None, None)
                 .unwrap();
             assert_eq!(game.client.screen, Screen::Playing);
             assert_eq!(take_log(&log), ["key_press_pre:inventory:key.keyboard.j"]);
@@ -2332,7 +2350,7 @@ fn separate_input_pre_post_parity_and_receiving_screen() {
             use sunrise_items::items::ItemStack;
             use sunrise_level::{chunk::Chunk, containers::BlockEntity};
             let pos = (0, 0, 0);
-            game.lv
+            lp.common.lv
                 .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
@@ -2342,10 +2360,10 @@ fn separate_input_pre_post_parity_and_receiving_screen() {
                 .registry
                 .default_state("minecraft:chest")
                 .unwrap();
-            game.lv.world.set(pos.0, pos.1, pos.2, chest).unwrap();
+            lp.common.lv.world.set(pos.0, pos.1, pos.2, chest).unwrap();
             let mut stacks = vec![None; 27];
             stacks[1] = Some(ItemStack::new("minecraft:stick", 2));
-            game.lv
+            lp.common.lv
                 .world
                 .block_entities
                 .insert(pos, BlockEntity::Chest(stacks));
@@ -2355,21 +2373,21 @@ fn separate_input_pre_post_parity_and_receiving_screen() {
                 .unwrap()
                 .menu
                 .set(Some((1, "minecraft:generic_9x3".to_owned())));
-            game.pl.container = Some(pos);
+            lp.common.pl.container = Some(pos);
             game.client
                 .settings
                 .keys
                 .set("key.hotbar.1", "key.keyboard.1");
             game.client.settings.keys.set("key.drop", "key.keyboard.k");
-            game.open_player_inventory();
+            game.open_player_inventory(lp);
             let batch = game.gui_batch().unwrap();
             let layout = game.built_container(&batch).unwrap();
             let &(_, [x, y, _, _]) = layout.slots.iter().find(|(slot, _)| *slot == 301).unwrap();
-            move_mouse(game, win_id, f64::from(x + 5.0), f64::from(y + 5.0));
-            game.dispatch_window_keyboard(&NoLoop, Some(KeyCode::KeyK), true, false, None, None)
+            move_mouse(game, lp, win_id, f64::from(x + 5.0), f64::from(y + 5.0));
+            game.dispatch_window_keyboard(lp, &NoLoop, Some(KeyCode::KeyK), true, false, None, None)
                 .unwrap();
-            assert!(game.slot_view(300).is_none());
-            assert_eq!(game.slot_view(301).unwrap().count, 1);
+            assert!(game.slot_view(lp, 300).is_none());
+            assert_eq!(game.slot_view(lp, 301).unwrap().count, 1);
             assert_eq!(
                 take_log(&log),
                 [
@@ -2377,6 +2395,7 @@ fn separate_input_pre_post_parity_and_receiving_screen() {
                     "key_press_post:inventory:key.keyboard.k"
                 ]
             );
+        });
         });
     });
 }
@@ -2488,86 +2507,88 @@ fn text_field_editing_ime_and_double_click_word_selection() {
 
     with_mods(mods, || {
         with_client_game(|game| {
-            let (_event_loop, win_id) = attach_offscreen_window(game);
-            assert!(game.mod_screen_open("tf_mod"));
+            game.with_here(|game, lp| {
+                let (_event_loop, win_id) = attach_offscreen_window(game, lp);
+                assert!(game.mod_screen_open(lp, "tf_mod"));
 
-            // Typing directly into the mounted TextField without any render / DrawContext round-trip.
-            for ch in "hello world".chars() {
-                assert!(game.mounted_widget_char_typed(ch, 0));
-            }
-            assert_eq!(
-                changes.lock().unwrap().last().map(String::as_str),
-                Some("hello world")
-            );
-            changes.lock().unwrap().clear();
+                // Typing directly into the mounted TextField without any render / DrawContext round-trip.
+                for ch in "hello world".chars() {
+                    assert!(game.mounted_widget_char_typed(lp, ch, 0));
+                }
+                assert_eq!(
+                    changes.lock().unwrap().last().map(String::as_str),
+                    Some("hello world")
+                );
+                changes.lock().unwrap().clear();
 
-            // Backspace deletes 'd', Home moves to start, Delete removes 'h', Right moves past 'e',
-            // typing '!' inserts in place, End moves to end.
-            assert!(game.mounted_widget_key_pressed(KeyCode::Backspace, false, 0));
-            assert!(game.mounted_widget_key_pressed(KeyCode::Home, false, 0));
-            assert!(game.mounted_widget_key_pressed(KeyCode::Delete, false, 0));
-            assert!(game.mounted_widget_key_pressed(KeyCode::ArrowRight, false, 0));
-            assert!(game.mounted_widget_char_typed('!', 0));
-            assert!(game.mounted_widget_key_pressed(KeyCode::End, false, 0));
-            assert!(game.mounted_widget_char_typed('?', 0));
-            assert_eq!(
-                take_log(&changes),
-                vec!["hello worl", "ello worl", "e!llo worl", "e!llo worl?"]
-            );
+                // Backspace deletes 'd', Home moves to start, Delete removes 'h', Right moves past 'e',
+                // typing '!' inserts in place, End moves to end.
+                assert!(game.mounted_widget_key_pressed(lp, KeyCode::Backspace, false, 0));
+                assert!(game.mounted_widget_key_pressed(lp, KeyCode::Home, false, 0));
+                assert!(game.mounted_widget_key_pressed(lp, KeyCode::Delete, false, 0));
+                assert!(game.mounted_widget_key_pressed(lp, KeyCode::ArrowRight, false, 0));
+                assert!(game.mounted_widget_char_typed(lp, '!', 0));
+                assert!(game.mounted_widget_key_pressed(lp, KeyCode::End, false, 0));
+                assert!(game.mounted_widget_char_typed(lp, '?', 0));
+                assert_eq!(
+                    take_log(&changes),
+                    vec!["hello worl", "ello worl", "e!llo worl", "e!llo worl?"]
+                );
 
-            // Ctrl+A selects all, typing replaces the whole selection, Enter fires on_submit.
-            let select_mod = if cfg!(target_os = "macos") { 8 } else { 2 };
-            assert!(game.mounted_widget_key_pressed(KeyCode::KeyA, false, select_mod));
-            for ch in "alpha beta".chars() {
-                assert!(game.mounted_widget_char_typed(ch, 0));
-            }
-            assert!(game.mounted_widget_key_pressed(KeyCode::Enter, false, 0));
-            assert_eq!(take_log(&submits), vec!["alpha beta"]);
-            changes.lock().unwrap().clear();
+                // Ctrl+A selects all, typing replaces the whole selection, Enter fires on_submit.
+                let select_mod = if cfg!(target_os = "macos") { 8 } else { 2 };
+                assert!(game.mounted_widget_key_pressed(lp, KeyCode::KeyA, false, select_mod));
+                for ch in "alpha beta".chars() {
+                    assert!(game.mounted_widget_char_typed(lp, ch, 0));
+                }
+                assert!(game.mounted_widget_key_pressed(lp, KeyCode::Enter, false, 0));
+                assert_eq!(take_log(&submits), vec!["alpha beta"]);
+                changes.lock().unwrap().clear();
 
-            // Focused text field captures IME preedit and commit.
-            assert!(game.text_field_focused());
-            game.ime_preedit("ka", Some((0, 2)));
-            assert!(take_log(&preedit_posts).is_empty());
-            game.ime_commit("!");
-            assert_eq!(take_log(&changes), vec!["alpha beta!"]);
+                // Focused text field captures IME preedit and commit.
+                assert!(game.text_field_focused(lp));
+                game.ime_preedit(lp, "ka", Some((0, 2)));
+                assert!(take_log(&preedit_posts).is_empty());
+                game.ime_commit(lp, "!");
+                assert_eq!(take_log(&changes), vec!["alpha beta!"]);
 
-            // Double-click inside the text field selects the first word ("alpha").
-            pressed_double_clicks.lock().unwrap().clear();
-            move_mouse(game, win_id, 30.0, 30.0);
-            send_mouse_button(game, win_id, MouseButton::Left, true);
-            send_mouse_button(game, win_id, MouseButton::Left, false);
-            send_mouse_button(game, win_id, MouseButton::Left, true);
-            send_mouse_button(game, win_id, MouseButton::Left, false);
-            assert_eq!(
-                std::mem::take(&mut *pressed_double_clicks.lock().unwrap()),
-                vec![false, true]
-            );
-            // Vanilla EditBox.selectWord uses getWordPosition(1, pos, stripSpaces=true), which
-            // selects "alpha " including the trailing space; replacing it yields "Xbeta!".
-            assert!(game.mounted_widget_char_typed('X', 0));
-            assert_eq!(take_log(&changes), vec!["Xbeta!"]);
+                // Double-click inside the text field selects the first word ("alpha").
+                pressed_double_clicks.lock().unwrap().clear();
+                move_mouse(game, lp, win_id, 30.0, 30.0);
+                send_mouse_button(game, lp, win_id, MouseButton::Left, true);
+                send_mouse_button(game, lp, win_id, MouseButton::Left, false);
+                send_mouse_button(game, lp, win_id, MouseButton::Left, true);
+                send_mouse_button(game, lp, win_id, MouseButton::Left, false);
+                assert_eq!(
+                    std::mem::take(&mut *pressed_double_clicks.lock().unwrap()),
+                    vec![false, true]
+                );
+                // Vanilla EditBox.selectWord uses getWordPosition(1, pos, stripSpaces=true), which
+                // selects "alpha " including the trailing space; replacing it yields "Xbeta!".
+                assert!(game.mounted_widget_char_typed(lp, 'X', 0));
+                assert_eq!(take_log(&changes), vec!["Xbeta!"]);
 
-            // Clicking the non-capturing custom widget shifts focus off the text field.
-            move_mouse(game, win_id, 40.0, 70.0);
-            send_mouse_button(game, win_id, MouseButton::Left, true);
-            send_mouse_button(game, win_id, MouseButton::Left, false);
-            assert!(!game.text_field_focused());
-            game.ime_preedit("ni", Some((0, 2)));
-            assert_eq!(take_log(&preedit_posts), vec!["mod:ni"]);
+                // Clicking the non-capturing custom widget shifts focus off the text field.
+                move_mouse(game, lp, win_id, 40.0, 70.0);
+                send_mouse_button(game, lp, win_id, MouseButton::Left, true);
+                send_mouse_button(game, lp, win_id, MouseButton::Left, false);
+                assert!(!game.text_field_focused(lp));
+                game.ime_preedit(lp, "ni", Some((0, 2)));
+                assert_eq!(take_log(&preedit_posts), vec!["mod:ni"]);
 
-            // A click that hits no child leaves the current focus unchanged.
-            let focused = game.client.screen_state.0.widgets.focused_id().unwrap();
-            move_mouse(game, win_id, 400.0, 400.0);
-            send_mouse_button(game, win_id, MouseButton::Left, true);
-            send_mouse_button(game, win_id, MouseButton::Left, false);
-            assert_eq!(
-                game.client.screen_state.0.widgets.focused_id(),
-                Some(focused)
-            );
-            assert!(!game.text_field_focused());
-            game.ime_preedit("go", Some((0, 2)));
-            assert_eq!(take_log(&preedit_posts), vec!["mod:go"]);
+                // A click that hits no child leaves the current focus unchanged.
+                let focused = game.client.screen_state.0.widgets.focused_id().unwrap();
+                move_mouse(game, lp, win_id, 400.0, 400.0);
+                send_mouse_button(game, lp, win_id, MouseButton::Left, true);
+                send_mouse_button(game, lp, win_id, MouseButton::Left, false);
+                assert_eq!(
+                    game.client.screen_state.0.widgets.focused_id(),
+                    Some(focused)
+                );
+                assert!(!game.text_field_focused(lp));
+                game.ime_preedit(lp, "go", Some((0, 2)));
+                assert_eq!(take_log(&preedit_posts), vec!["mod:go"]);
+            });
         });
     });
 }
@@ -2646,112 +2667,123 @@ fn title_init_post_lists_and_removes_the_title_screens_own_widgets() {
     )];
     with_mods(mods.into(), || {
         with_client_game(|game| {
-            let (_event_loop, win_id) = attach_offscreen_window(game);
-            let saves = std::env::temp_dir().join("sunrise-title-children-test-no-saves");
-            game.client.title.0 = Some(game.new_title(saves));
-            game.observe_screen();
-            let children = seen.lock().unwrap().clone();
-            let key = |label: &Option<ApiText>| label.clone().unwrap();
-            let vanilla: Vec<_> = [
-                "menu.singleplayer",
-                "menu.multiplayer",
-                "menu.online",
-                "gui.friends.open",
-                "options.language",
-                "options.accessibility",
-                "menu.options",
-                "menu.quit",
-                "sunrise.title.not_affiliated",
-            ]
-            .map(|key| ApiText::translate(key, vec![]))
-            .into();
-            // The shell adds the Mods button after Realms.
-            let listed: Vec<_> = children
-                .iter()
-                .map(|(label, _)| key(label))
-                .filter(|label| vanilla.contains(label))
-                .collect();
-            assert_eq!(listed, vanilla);
-            assert_eq!(
-                children[..3]
+            game.with_here(|game, lp| {
+                let (_event_loop, win_id) = attach_offscreen_window(game, lp);
+                let saves = std::env::temp_dir().join("sunrise-title-children-test-no-saves");
+                game.client.title.0 = Some(game.new_title(saves));
+                game.observe_screen(lp);
+                let children = seen.lock().unwrap().clone();
+                let key = |label: &Option<ApiText>| label.clone().unwrap();
+                let vanilla: Vec<_> = [
+                    "menu.singleplayer",
+                    "menu.multiplayer",
+                    "menu.online",
+                    "gui.friends.open",
+                    "options.language",
+                    "options.accessibility",
+                    "menu.options",
+                    "menu.quit",
+                    "sunrise.title.not_affiliated",
+                ]
+                .map(|key| ApiText::translate(key, vec![]))
+                .into();
+                // The shell adds the Mods button after Realms.
+                let listed: Vec<_> = children
                     .iter()
-                    .map(|(l, _)| key(l))
-                    .collect::<Vec<_>>(),
-                vanilla[..3]
-            );
-            assert_eq!(
-                children[children.len() - 6..]
-                    .iter()
-                    .map(|(l, _)| key(l))
-                    .collect::<Vec<_>>(),
-                vanilla[3..]
-            );
-            // TitleScreen.init's bounds on a 640x480 screen at GUI scale 1.
-            let rect = |key: &str| {
-                let key = ApiText::translate(key, vec![]);
-                children
-                    .iter()
-                    .find(|(label, _)| label.as_ref() == Some(&key))
-                    .unwrap()
-                    .1
-            };
-            let top = rect("menu.singleplayer")[1];
-            assert_eq!(rect("menu.singleplayer"), [220.0, top, 200.0, 20.0]);
-            assert_eq!(rect("menu.options")[2..], [98.0, 20.0]);
-            assert_eq!(rect("menu.quit")[0], 322.0);
-            assert_eq!(rect("menu.quit")[1], rect("menu.options")[1]);
-            let notice = rect("sunrise.title.not_affiliated");
-            assert_eq!(
-                (notice[0] + notice[2], notice[1], notice[3]),
-                (638.0, 470.0, 10.0)
-            );
+                    .map(|(label, _)| key(label))
+                    .filter(|label| vanilla.contains(label))
+                    .collect();
+                assert_eq!(listed, vanilla);
+                assert_eq!(
+                    children[..3]
+                        .iter()
+                        .map(|(l, _)| key(l))
+                        .collect::<Vec<_>>(),
+                    vanilla[..3]
+                );
+                assert_eq!(
+                    children[children.len() - 6..]
+                        .iter()
+                        .map(|(l, _)| key(l))
+                        .collect::<Vec<_>>(),
+                    vanilla[3..]
+                );
+                // TitleScreen.init's bounds on a 640x480 screen at GUI scale 1.
+                let rect = |key: &str| {
+                    let key = ApiText::translate(key, vec![]);
+                    children
+                        .iter()
+                        .find(|(label, _)| label.as_ref() == Some(&key))
+                        .unwrap()
+                        .1
+                };
+                let top = rect("menu.singleplayer")[1];
+                assert_eq!(rect("menu.singleplayer"), [220.0, top, 200.0, 20.0]);
+                assert_eq!(rect("menu.options")[2..], [98.0, 20.0]);
+                assert_eq!(rect("menu.quit")[0], 322.0);
+                assert_eq!(rect("menu.quit")[1], rect("menu.options")[1]);
+                let notice = rect("sunrise.title.not_affiliated");
+                assert_eq!(
+                    (notice[0] + notice[2], notice[1], notice[3]),
+                    (638.0, 470.0, 10.0)
+                );
 
-            let click_rect = |game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
-                              key: &str| {
-                let [x, y, w, h] = rect(key);
-                move_mouse(game, win_id, f64::from(x + w / 2.0), f64::from(y + h / 2.0));
-                send_mouse_button(game, win_id, MouseButton::Left, true);
-                send_mouse_button(game, win_id, MouseButton::Left, false);
-            };
-            let drawn = |game: &mut sunrise_client_gameplay::game::ClientGame<'_>, serial| {
-                let _ = game.hud_layers([640, 480]);
-                sunrise_client::widgets::end_frame(serial);
-                sunrise_client::widgets::last_labelled()
-                    .into_iter()
-                    .map(|widget| widget.label)
-                    .collect::<Vec<_>>()
-            };
-            let label = |key: &str| sunrise_client::lang::get(key);
-            let shown = drawn(game, 1);
-            assert!(shown.contains(&label("menu.quit")));
-            assert!(!shown.contains(&label("menu.options")));
-            assert!(!shown.contains(&label("sunrise.title.not_affiliated")));
-            // Clicking removed bottom notice is blocked and does not open the credits screen.
-            click_rect(game, "sunrise.title.not_affiliated");
-            assert_eq!(game.client.screen, Screen::Playing);
+                let click_rect = |game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
+                                  lp: &mut sunrise_client_gameplay::game::ClientTurn,
+                                  key: &str| {
+                    let [x, y, w, h] = rect(key);
+                    move_mouse(
+                        game,
+                        lp,
+                        win_id,
+                        f64::from(x + w / 2.0),
+                        f64::from(y + h / 2.0),
+                    );
+                    send_mouse_button(game, lp, win_id, MouseButton::Left, true);
+                    send_mouse_button(game, lp, win_id, MouseButton::Left, false);
+                };
+                let drawn = |game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
+                             lp: &mut sunrise_client_gameplay::game::ClientTurn,
+                             serial| {
+                    let _ = game.hud_layers(lp, [640, 480]);
+                    sunrise_client::widgets::end_frame(serial);
+                    sunrise_client::widgets::last_labelled()
+                        .into_iter()
+                        .map(|widget| widget.label)
+                        .collect::<Vec<_>>()
+                };
+                let label = |key: &str| sunrise_client::lang::get(key);
+                let shown = drawn(game, lp, 1);
+                assert!(shown.contains(&label("menu.quit")));
+                assert!(!shown.contains(&label("menu.options")));
+                assert!(!shown.contains(&label("sunrise.title.not_affiliated")));
+                // Clicking removed bottom notice is blocked and does not open the credits screen.
+                click_rect(game, lp, "sunrise.title.not_affiliated");
+                assert_eq!(game.client.screen, Screen::Playing);
 
-            // The next init starts from the full set again.
-            remove.store(false, Ordering::SeqCst);
-            game.test_commit_screen_transition();
-            assert_eq!(*seen.lock().unwrap(), children);
-            let shown = drawn(game, 2);
-            assert!(shown.contains(&label("menu.options")));
-            assert!(shown.contains(&label("sunrise.title.not_affiliated")));
-            // Restored Options... opens Screen::Options via real pointer input.
-            click_rect(game, "menu.options");
-            assert_eq!(game.client.screen, Screen::Options);
-            game.leave_options();
-            assert_eq!(game.client.screen, Screen::Playing);
+                // The next init starts from the full set again.
+                remove.store(false, Ordering::SeqCst);
+                game.test_commit_screen_transition(lp);
+                assert_eq!(*seen.lock().unwrap(), children);
+                let shown = drawn(game, lp, 2);
+                assert!(shown.contains(&label("menu.options")));
+                assert!(shown.contains(&label("sunrise.title.not_affiliated")));
+                // Restored Options... opens Screen::Options via real pointer input.
+                click_rect(game, lp, "menu.options");
+                assert_eq!(game.client.screen, Screen::Options);
+                game.leave_options(lp);
+                assert_eq!(game.client.screen, Screen::Playing);
 
-            // The next click uses the rebuilt widgets before the next frame draws them.
-            remove.store(true, Ordering::SeqCst);
-            game.test_commit_screen_transition();
-            click_rect(game, "menu.options");
-            assert_eq!(game.client.screen, Screen::Playing);
-            assert!(
-                pressed.load(Ordering::SeqCst),
-                "the replacement took the click"
-            );
+                // The next click uses the rebuilt widgets before the next frame draws them.
+                remove.store(true, Ordering::SeqCst);
+                game.test_commit_screen_transition(lp);
+                click_rect(game, lp, "menu.options");
+                assert_eq!(game.client.screen, Screen::Playing);
+                assert!(
+                    pressed.load(Ordering::SeqCst),
+                    "the replacement took the click"
+                );
+            });
         });
     });
 }
@@ -2810,65 +2842,69 @@ fn config_opens_the_mods_own_screen_and_closing_it_returns_to_the_mods_screen() 
     ];
     with_mods(mods.into(), || {
         with_client_game(|game| {
-            let (_event_loop, _) = attach_offscreen_window(game);
-            assert!(mod_api::__private::has_config_screen("configured"));
-            assert!(!mod_api::__private::has_config_screen("plain"));
-            game.client.settings.mods.installed = ["configured", "plain"]
-                .map(|id| sunrise_client::mod_list::Installed {
-                    id: id.into(),
-                    title: id.into(),
-                    description: String::new(),
-                    problem: None,
-                    dev: false,
-                    native: Some(sunrise_client::mod_list::NativePage {
-                        own_screen: mod_api::__private::has_config_screen(id),
-                        ..Default::default()
-                    }),
-                })
-                .into();
-            let config = |game: &mut sunrise_client_gameplay::game::ClientGame<'_>| {
-                game.handle_option_events(vec![Event::ModConfigScreen(0)])
-                    .unwrap();
-            };
-            let on_mods = |game: &sunrise_client_gameplay::game::ClientGame<'_>| {
-                assert_eq!(game.client.screen, Screen::Options);
-                assert_eq!(game.client.chat_ui.options.page(), Page::Mods);
-            };
+            game.with_here(|game, lp| {
+                let (_event_loop, _) = attach_offscreen_window(game, lp);
+                assert!(mod_api::__private::has_config_screen("configured"));
+                assert!(!mod_api::__private::has_config_screen("plain"));
+                game.client.settings.mods.installed = ["configured", "plain"]
+                    .map(|id| sunrise_client::mod_list::Installed {
+                        id: id.into(),
+                        title: id.into(),
+                        description: String::new(),
+                        problem: None,
+                        dev: false,
+                        native: Some(sunrise_client::mod_list::NativePage {
+                            own_screen: mod_api::__private::has_config_screen(id),
+                            ..Default::default()
+                        }),
+                    })
+                    .into();
+                let config =
+                    |game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
+                     lp: &mut sunrise_client_gameplay::game::ClientTurn| {
+                        game.handle_option_events(lp, vec![Event::ModConfigScreen(0)])
+                            .unwrap();
+                    };
+                let on_mods = |game: &sunrise_client_gameplay::game::ClientGame<'_>| {
+                    assert_eq!(game.client.screen, Screen::Options);
+                    assert_eq!(game.client.chat_ui.options.page(), Page::Mods);
+                };
 
-            // In a world: over the pause menu's Options > Mods.
-            game.open_options(false);
-            game.client.chat_ui.options.show(Page::Mods);
-            config(game);
-            assert_eq!(asked.load(Ordering::SeqCst), 1);
-            assert_eq!(game.client.screen, Screen::Mod);
-            assert_eq!(game.mod_screen(), Some("configured"));
-            game.close_mod_screen();
-            on_mods(game);
-            assert_eq!(game.mod_screen(), None);
+                // In a world: over the pause menu's Options > Mods.
+                game.open_options(lp, false);
+                game.client.chat_ui.options.show(Page::Mods);
+                config(game, lp);
+                assert_eq!(asked.load(Ordering::SeqCst), 1);
+                assert_eq!(game.client.screen, Screen::Mod);
+                assert_eq!(game.mod_screen(), Some("configured"));
+                game.close_mod_screen(lp);
+                on_mods(game);
+                assert_eq!(game.mod_screen(), None);
 
-            // Declined: the Mods screen stays.
-            open.store(false, Ordering::SeqCst);
-            config(game);
-            assert_eq!(asked.load(Ordering::SeqCst), 2);
-            on_mods(game);
+                // Declined: the Mods screen stays.
+                open.store(false, Ordering::SeqCst);
+                config(game, lp);
+                assert_eq!(asked.load(Ordering::SeqCst), 2);
+                on_mods(game);
 
-            // On the title: closing returns to the Mods screen, not the title.
-            open.store(true, Ordering::SeqCst);
-            let saves = std::env::temp_dir().join("sunrise-config-screen-test-no-saves");
-            game.client.title.0 = Some(game.new_title(saves));
-            game.open_options(true);
-            game.client.chat_ui.options.show(Page::Mods);
-            config(game);
-            assert_eq!(game.mod_screen(), Some("configured"));
-            game.close_mod_screen();
-            on_mods(game);
-            assert!(game.client.title.0.is_some());
+                // On the title: closing returns to the Mods screen, not the title.
+                open.store(true, Ordering::SeqCst);
+                let saves = std::env::temp_dir().join("sunrise-config-screen-test-no-saves");
+                game.client.title.0 = Some(game.new_title(saves));
+                game.open_options(lp, true);
+                game.client.chat_ui.options.show(Page::Mods);
+                config(game, lp);
+                assert_eq!(game.mod_screen(), Some("configured"));
+                game.close_mod_screen(lp);
+                on_mods(game);
+                assert!(game.client.title.0.is_some());
 
-            // A mod screen opened another way still closes to the title.
-            assert!(game.mod_screen_open("configured"));
-            game.close_mod_screen();
-            assert_eq!(game.client.screen, Screen::Playing);
-            assert_eq!(game.mod_screen(), None);
+                // A mod screen opened another way still closes to the title.
+                assert!(game.mod_screen_open(lp, "configured"));
+                game.close_mod_screen(lp);
+                assert_eq!(game.client.screen, Screen::Playing);
+                assert_eq!(game.mod_screen(), None);
+            });
         });
     });
 }
@@ -2919,21 +2955,23 @@ fn sub_page_switch_clears_mounted_widgets_and_refires_init_post() {
     .into();
     with_mods(mods, || {
         with_client_game(|game| {
-            let (_el, _wid) = attach_offscreen_window(game);
-            game.open_options(false);
-            game.observe_screen();
-            assert_eq!(inits.load(Ordering::SeqCst), 1);
-            assert_eq!(drops.load(Ordering::SeqCst), 0);
+            game.with_here(|game, lp| {
+                let (_el, _wid) = attach_offscreen_window(game, lp);
+                game.open_options(lp, false);
+                game.observe_screen(lp);
+                assert_eq!(inits.load(Ordering::SeqCst), 1);
+                assert_eq!(drops.load(Ordering::SeqCst), 0);
 
-            // Switching OptionsUi to Page::Video announces ScreenView.id == "video_settings",
-            // clears mounted widgets, and re-fires screen_init_post.
-            game.client
-                .chat_ui
-                .options
-                .show(sunrise_client::options_ui::Page::Video);
-            game.observe_screen();
-            assert_eq!(inits.load(Ordering::SeqCst), 2);
-            assert_eq!(drops.load(Ordering::SeqCst), 1);
+                // Switching OptionsUi to Page::Video announces ScreenView.id == "video_settings",
+                // clears mounted widgets, and re-fires screen_init_post.
+                game.client
+                    .chat_ui
+                    .options
+                    .show(sunrise_client::options_ui::Page::Video);
+                game.observe_screen(lp);
+                assert_eq!(inits.load(Ordering::SeqCst), 2);
+                assert_eq!(drops.load(Ordering::SeqCst), 1);
+            });
         });
     });
 }
@@ -2957,28 +2995,29 @@ fn engine_screens_enumerate_stable_ids_and_modify_widgets_across_frames() {
     let mods = vec![ModEntry::new("enum_probe", Box::new(ProbeMod))].into();
     with_mods(mods, || {
         with_client_game(|game| {
-            let (_el, win_id) = attach_offscreen_window(game);
+            game.with_here(|game, lp| {
+            let (_el, win_id) = attach_offscreen_window(game, lp);
 
             // Check stable enumeration across two frames without input on multiple screens.
             let check_two_frames_stable =
-                |game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
+                |game: &mut sunrise_client_gameplay::game::ClientGame<'_>, lp: &mut sunrise_client_gameplay::game::ClientTurn,
                  serial: u64,
                  screen_name: &str|
                  -> Vec<ScreenWidgetId> {
                     let ids_before: Vec<ScreenWidgetId> = game
-                        .screen_widgets()
+                        .screen_widgets(lp)
                         .unwrap_or_else(|| panic!("{screen_name} should expose widgets"))
                         .children()
                         .iter()
                         .map(|c| c.id)
                         .collect();
                     assert!(!ids_before.is_empty(), "{screen_name} must list widgets");
-                    let _ = game.hud_layers([640, 480]);
+                    let _ = game.hud_layers(lp, [640, 480]);
                     sunrise_client::widgets::end_frame(serial);
-                    let _ = game.hud_layers([640, 480]);
+                    let _ = game.hud_layers(lp, [640, 480]);
                     sunrise_client::widgets::end_frame(serial + 1);
                     let ids_after: Vec<ScreenWidgetId> = game
-                        .screen_widgets()
+                        .screen_widgets(lp)
                         .unwrap()
                         .children()
                         .iter()
@@ -2993,17 +3032,17 @@ fn engine_screens_enumerate_stable_ids_and_modify_widgets_across_frames() {
 
             // Pause screen
             game.client.pause_menu = true;
-            game.set_screen(Screen::Paused);
-            game.observe_screen();
-            check_two_frames_stable(game, 50_000, "paused");
+            game.set_screen(lp, Screen::Paused);
+            game.observe_screen(lp);
+            check_two_frames_stable(game, lp, 50_000, "paused");
 
             // Options screen: rename "Done", verify draw + hit-test, and test setters.
-            game.open_options(false);
-            game.observe_screen();
-            check_two_frames_stable(game, 50_010, "options");
+            game.open_options(lp, false);
+            game.observe_screen(lp);
+            check_two_frames_stable(game, lp, 50_010, "options");
             let done_key = ApiText::translate("gui.done", vec![]);
             let (done_id, done_rect) = {
-                let widgets = game.screen_widgets().unwrap();
+                let widgets = game.screen_widgets(lp).unwrap();
                 let done = widgets
                     .children()
                     .iter()
@@ -3012,7 +3051,7 @@ fn engine_screens_enumerate_stable_ids_and_modify_widgets_across_frames() {
                 (done.id, done.rect)
             };
             {
-                let widgets = game.screen_widgets().unwrap();
+                let widgets = game.screen_widgets(lp).unwrap();
                 assert!(widgets.set_message(done_id, ApiText::literal("Apply Now")));
                 assert!(widgets.set_alpha(done_id, 0.75));
                 assert!(widgets.set_label_text_color(done_id, Some(0xFFAA_BBCC)));
@@ -3031,7 +3070,7 @@ fn engine_screens_enumerate_stable_ids_and_modify_widgets_across_frames() {
                 assert_eq!(updated.tab_order_group, 3);
                 assert_eq!(updated.override_render_highlighted_sprite, Some(true));
             }
-            let _ = game.hud_layers([640, 480]);
+            let _ = game.hud_layers(lp, [640, 480]);
             sunrise_client::widgets::end_frame(50_020);
             let drawn_labels: Vec<String> = sunrise_client::widgets::last_labelled()
                 .into_iter()
@@ -3043,20 +3082,20 @@ fn engine_screens_enumerate_stable_ids_and_modify_widgets_across_frames() {
             // Moving Done blocks the old rect and redirects clicks from the new rect.
             let moved_rect = [12.0, 12.0, 120.0, 20.0];
             assert!(
-                game.screen_widgets()
+                game.screen_widgets(lp)
                     .unwrap()
                     .set_bounds(done_id, moved_rect)
             );
-            let _ = game.hud_layers([640, 480]);
+            let _ = game.hud_layers(lp, [640, 480]);
             sunrise_client::widgets::end_frame(50_021);
             move_mouse(
                 game,
-                win_id,
+                lp, win_id,
                 f64::from(done_rect[0] + done_rect[2] / 2.0),
                 f64::from(done_rect[1] + done_rect[3] / 2.0),
             );
-            send_mouse_button(game, win_id, MouseButton::Left, true);
-            send_mouse_button(game, win_id, MouseButton::Left, false);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, true);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, false);
             assert_eq!(
                 game.client.screen,
                 Screen::Options,
@@ -3064,8 +3103,8 @@ fn engine_screens_enumerate_stable_ids_and_modify_widgets_across_frames() {
             );
 
             // Hiding Done prevents both drawing and clicking at its moved rect.
-            assert!(game.screen_widgets().unwrap().set_visible(done_id, false));
-            let _ = game.hud_layers([640, 480]);
+            assert!(game.screen_widgets(lp).unwrap().set_visible(done_id, false));
+            let _ = game.hud_layers(lp, [640, 480]);
             sunrise_client::widgets::end_frame(50_022);
             let hidden_labels: Vec<String> = sunrise_client::widgets::last_labelled()
                 .into_iter()
@@ -3074,12 +3113,12 @@ fn engine_screens_enumerate_stable_ids_and_modify_widgets_across_frames() {
             assert!(!hidden_labels.contains(&"Apply Now".to_owned()));
             move_mouse(
                 game,
-                win_id,
+                lp, win_id,
                 f64::from(moved_rect[0] + moved_rect[2] / 2.0),
                 f64::from(moved_rect[1] + moved_rect[3] / 2.0),
             );
-            send_mouse_button(game, win_id, MouseButton::Left, true);
-            send_mouse_button(game, win_id, MouseButton::Left, false);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, true);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, false);
             assert_eq!(
                 game.client.screen,
                 Screen::Options,
@@ -3087,23 +3126,23 @@ fn engine_screens_enumerate_stable_ids_and_modify_widgets_across_frames() {
             );
 
             // Restoring visibility and disabling blocks clicks; re-enabling lets moved click close Options.
-            assert!(game.screen_widgets().unwrap().set_visible(done_id, true));
-            assert!(game.screen_widgets().unwrap().set_active(done_id, false));
-            let _ = game.hud_layers([640, 480]);
+            assert!(game.screen_widgets(lp).unwrap().set_visible(done_id, true));
+            assert!(game.screen_widgets(lp).unwrap().set_active(done_id, false));
+            let _ = game.hud_layers(lp, [640, 480]);
             sunrise_client::widgets::end_frame(50_023);
-            send_mouse_button(game, win_id, MouseButton::Left, true);
-            send_mouse_button(game, win_id, MouseButton::Left, false);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, true);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, false);
             assert_eq!(
                 game.client.screen,
                 Screen::Options,
                 "inactive button must not accept clicks"
             );
 
-            assert!(game.screen_widgets().unwrap().set_active(done_id, true));
-            let _ = game.hud_layers([640, 480]);
+            assert!(game.screen_widgets(lp).unwrap().set_active(done_id, true));
+            let _ = game.hud_layers(lp, [640, 480]);
             sunrise_client::widgets::end_frame(50_024);
-            send_mouse_button(game, win_id, MouseButton::Left, true);
-            send_mouse_button(game, win_id, MouseButton::Left, false);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, true);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, false);
             assert_ne!(
                 game.client.screen,
                 Screen::Options,
@@ -3112,7 +3151,7 @@ fn engine_screens_enumerate_stable_ids_and_modify_widgets_across_frames() {
 
             // Stale ID after rebuild/switch returns false on setters, remove, and press.
             {
-                let widgets = game.screen_widgets().unwrap();
+                let widgets = game.screen_widgets(lp).unwrap();
                 assert!(!widgets.set_message(done_id, ApiText::literal("Stale")));
                 assert!(!widgets.set_bounds(done_id, [0.0, 0.0, 20.0, 20.0]));
                 assert!(!widgets.set_active(done_id, false));
@@ -3122,23 +3161,23 @@ fn engine_screens_enumerate_stable_ids_and_modify_widgets_across_frames() {
             }
 
             // Options sub-page (Video), Death screen, Title, and World Select all enumerate stably.
-            game.open_options(false);
+            game.open_options(lp, false);
             game.client
                 .chat_ui
                 .options
                 .show(sunrise_client::options_ui::Page::Video);
-            game.observe_screen();
-            check_two_frames_stable(game, 50_030, "options_video");
+            game.observe_screen(lp);
+            check_two_frames_stable(game, lp, 50_030, "options_video");
 
-            game.set_screen(Screen::Dead);
-            game.observe_screen();
-            check_two_frames_stable(game, 50_040, "dead");
+            game.set_screen(lp, Screen::Dead);
+            game.observe_screen(lp);
+            check_two_frames_stable(game, lp, 50_040, "dead");
 
-            game.set_screen(Screen::Playing);
+            game.set_screen(lp, Screen::Playing);
             let saves = std::env::temp_dir().join("sunrise-widgets-enum-test-no-saves");
             game.client.title.0 = Some(game.new_title(saves));
-            game.observe_screen();
-            let title_ids = check_two_frames_stable(game, 50_050, "title");
+            game.observe_screen(lp);
+            let title_ids = check_two_frames_stable(game, lp, 50_050, "title");
 
             // In-place Title sub-page change (Mode::Main -> Mode::Create when saves is empty):
             // drops the old page's widget IDs and keeps the new page's IDs stable across frames.
@@ -3148,14 +3187,14 @@ fn engine_screens_enumerate_stable_ids_and_modify_widgets_across_frames() {
                 .as_mut()
                 .unwrap()
                 .open_by_id("world_select");
-            game.observe_screen();
-            let create_ids = check_two_frames_stable(game, 50_060, "world_create");
+            game.observe_screen(lp);
+            let create_ids = check_two_frames_stable(game, lp, 50_060, "world_create");
             assert!(
                 title_ids.iter().all(|id| !create_ids.contains(id)),
                 "in-place Title Mode::Main -> Mode::Create must give up old page IDs"
             );
             {
-                let widgets = game.screen_widgets().unwrap();
+                let widgets = game.screen_widgets(lp).unwrap();
                 for &old_id in &title_ids {
                     assert!(
                         !widgets.set_visible(old_id, false),
@@ -3163,6 +3202,7 @@ fn engine_screens_enumerate_stable_ids_and_modify_widgets_across_frames() {
                     );
                 }
             }
+        })
         });
     });
 }
@@ -3245,46 +3285,48 @@ fn screen_init_pre_cancel_suppresses_engine_widgets_and_still_runs_init_post() {
 
     with_mods(mods, || {
         with_client_game(|game| {
-            let (_el, win_id) = attach_offscreen_window(game);
-            game.client.pause_menu = true;
-            game.set_screen(Screen::Paused);
-            game.observe_screen();
+            game.with_here(|game, lp| {
+                let (_el, win_id) = attach_offscreen_window(game, lp);
+                game.client.pause_menu = true;
+                game.set_screen(lp, Screen::Paused);
+                game.observe_screen(lp);
 
-            assert_eq!(take_log(&log), ["pre", "post"]);
-            // Cancelled Init.Pre suppressed all engine widgets; Init.Post sees only PreMount.
-            assert_eq!(
-                *post_children.lock().unwrap(),
-                vec![Some(ApiText::literal("PreMount"))]
-            );
-            let _ = game.hud_layers([640, 480]);
-            sunrise_client::widgets::end_frame(51_000);
-            let labels: Vec<String> = sunrise_client::widgets::last_labelled()
-                .into_iter()
-                .map(|w| w.label)
-                .collect();
-            assert!(labels.contains(&"PreMount".to_owned()));
-            assert!(labels.contains(&"PostMount".to_owned()));
-            assert!(!labels.contains(&sunrise_client::lang::get("menu.returnToGame")));
-            assert!(!labels.contains(&sunrise_client::lang::get("menu.options")));
+                assert_eq!(take_log(&log), ["pre", "post"]);
+                // Cancelled Init.Pre suppressed all engine widgets; Init.Post sees only PreMount.
+                assert_eq!(
+                    *post_children.lock().unwrap(),
+                    vec![Some(ApiText::literal("PreMount"))]
+                );
+                let _ = game.hud_layers(lp, [640, 480]);
+                sunrise_client::widgets::end_frame(51_000);
+                let labels: Vec<String> = sunrise_client::widgets::last_labelled()
+                    .into_iter()
+                    .map(|w| w.label)
+                    .collect();
+                assert!(labels.contains(&"PreMount".to_owned()));
+                assert!(labels.contains(&"PostMount".to_owned()));
+                assert!(!labels.contains(&sunrise_client::lang::get("menu.returnToGame")));
+                assert!(!labels.contains(&sunrise_client::lang::get("menu.options")));
 
-            // Clicking PreMount activates it.
-            move_mouse(game, win_id, 40.0, 24.0);
-            send_mouse_button(game, win_id, MouseButton::Left, true);
-            send_mouse_button(game, win_id, MouseButton::Left, false);
-            assert!(pre_pressed.load(Ordering::SeqCst));
+                // Clicking PreMount activates it.
+                move_mouse(game, lp, win_id, 40.0, 24.0);
+                send_mouse_button(game, lp, win_id, MouseButton::Left, true);
+                send_mouse_button(game, lp, win_id, MouseButton::Left, false);
+                assert!(pre_pressed.load(Ordering::SeqCst));
 
-            // Non-cancelled Init.Pre places PreMount before PauseScreen's own widgets.
-            cancel.store(false, Ordering::SeqCst);
-            game.set_screen(Screen::Playing);
-            game.set_screen(Screen::Paused);
-            game.observe_screen();
-            assert_eq!(take_log(&log), ["pre", "post"]);
-            let seen = post_children.lock().unwrap().clone();
-            assert_eq!(seen[0], Some(ApiText::literal("PreMount")));
-            assert_eq!(
-                seen[1],
-                Some(ApiText::translate("menu.returnToGame", vec![]))
-            );
+                // Non-cancelled Init.Pre places PreMount before PauseScreen's own widgets.
+                cancel.store(false, Ordering::SeqCst);
+                game.set_screen(lp, Screen::Playing);
+                game.set_screen(lp, Screen::Paused);
+                game.observe_screen(lp);
+                assert_eq!(take_log(&log), ["pre", "post"]);
+                let seen = post_children.lock().unwrap().clone();
+                assert_eq!(seen[0], Some(ApiText::literal("PreMount")));
+                assert_eq!(
+                    seen[1],
+                    Some(ApiText::translate("menu.returnToGame", vec![]))
+                );
+            });
         });
     });
 }
@@ -3361,15 +3403,16 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
 
     with_mods(mods, || {
         with_client_game(|game| {
-            let (_el, win_id) = attach_offscreen_window(game);
+            game.with_here(|game, lp| {
+            let (_el, win_id) = attach_offscreen_window(game, lp);
             game.client.pause_menu = true;
-            game.set_screen(Screen::Paused);
-            game.observe_screen();
+            game.set_screen(lp, Screen::Paused);
+            game.observe_screen(lp);
 
             // No Init listener ran, so pressing F triggers lazy discovery + live mutation in input hook.
-            send_key_control(game, "key f down");
+            send_key_control(game, lp, "key f down");
             assert!(fired.load(Ordering::SeqCst));
-            let _ = game.hud_layers([640, 480]);
+            let _ = game.hud_layers(lp, [640, 480]);
             sunrise_client::widgets::end_frame(52_000);
             let labels: Vec<String> = sunrise_client::widgets::last_labelled()
                 .into_iter()
@@ -3381,26 +3424,26 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             // press(id) activates mounted buttons and respects visible/active.
             let custom_pressed = Arc::new(AtomicUsize::new(0));
             let counter = custom_pressed.clone();
-            let custom_id = game.screen_widgets().unwrap().add_button(Button::new(
+            let custom_id = game.screen_widgets(lp).unwrap().add_button(Button::new(
                 [10.0, 10.0, 80.0, 20.0],
                 ApiText::literal("Trigger"),
                 move |_, _| {
                     counter.fetch_add(1, Ordering::SeqCst);
                 },
             ));
-            assert!(game.screen_widgets().unwrap().press(custom_id));
+            assert!(game.screen_widgets(lp).unwrap().press(custom_id));
             assert_eq!(custom_pressed.load(Ordering::SeqCst), 1);
 
-            assert!(game.screen_widgets().unwrap().set_visible(custom_id, false));
-            assert!(!game.screen_widgets().unwrap().press(custom_id));
-            assert!(game.screen_widgets().unwrap().set_visible(custom_id, true));
-            assert!(game.screen_widgets().unwrap().set_active(custom_id, false));
-            assert!(!game.screen_widgets().unwrap().press(custom_id));
+            assert!(game.screen_widgets(lp).unwrap().set_visible(custom_id, false));
+            assert!(!game.screen_widgets(lp).unwrap().press(custom_id));
+            assert!(game.screen_widgets(lp).unwrap().set_visible(custom_id, true));
+            assert!(game.screen_widgets(lp).unwrap().set_active(custom_id, false));
+            assert!(!game.screen_widgets(lp).unwrap().press(custom_id));
             assert_eq!(custom_pressed.load(Ordering::SeqCst), 1);
 
             // Moving a PauseScreen button still allows press(id) to activate Pause -> Options.
             let options_id = game
-                .screen_widgets()
+                .screen_widgets(lp)
                 .unwrap()
                 .children()
                 .iter()
@@ -3408,25 +3451,25 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
                 .unwrap()
                 .id;
             assert!(
-                game.screen_widgets()
+                game.screen_widgets(lp)
                     .unwrap()
                     .set_bounds(options_id, [18.0, 18.0, 96.0, 20.0])
             );
-            let _ = game.hud_layers([640, 480]);
+            let _ = game.hud_layers(lp, [640, 480]);
             sunrise_client::widgets::end_frame(52_001);
-            assert!(game.screen_widgets().unwrap().press(options_id));
+            assert!(game.screen_widgets(lp).unwrap().press(options_id));
             assert_eq!(game.client.screen, Screen::Options);
             // Old id is now stale.
-            assert!(!game.screen_widgets().unwrap().press(options_id));
+            assert!(!game.screen_widgets(lp).unwrap().press(options_id));
 
             // Clicking a moved PauseScreen button directly at its new bounds also activates it.
             game.client.pause_menu = true;
-            game.set_screen(Screen::Paused);
-            game.observe_screen();
+            game.set_screen(lp, Screen::Paused);
+            game.observe_screen(lp);
             let options_key = ApiText::translate("menu.options", vec![]);
             let moved_pause_opt = [18.0, 18.0, 96.0, 20.0];
             let pause_opt_id = {
-                let widgets = game.screen_widgets().unwrap();
+                let widgets = game.screen_widgets(lp).unwrap();
                 let id = widgets
                     .children()
                     .iter()
@@ -3437,11 +3480,11 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
                 id
             };
             let _ = pause_opt_id;
-            let _ = game.hud_layers([640, 480]);
+            let _ = game.hud_layers(lp, [640, 480]);
             sunrise_client::widgets::end_frame(52_002);
-            move_mouse(game, win_id, 50.0, 28.0);
-            send_mouse_button(game, win_id, MouseButton::Left, true);
-            send_mouse_button(game, win_id, MouseButton::Left, false);
+            move_mouse(game, lp, win_id, 50.0, 28.0);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, true);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, false);
             assert_eq!(
                 game.client.screen,
                 Screen::Options,
@@ -3451,12 +3494,12 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             // InventoryScreen + RecipeBookComponent: unlabelled ImageButtons (`message == None`)
             // appear in `children()` with stable IDs and can be moved and hidden, while labelled
             // sub-components carry vanilla `AbstractWidget.getMessage()`.
-            game.common.pl.creative = false;
-            game.set_screen(Screen::Inventory);
-            game.observe_screen();
+            lp.common.pl.creative = false;
+            game.set_screen(lp, Screen::Inventory);
+            game.observe_screen(lp);
             let search_msg = ApiText::translate("itemGroup.search", vec![]);
             let (toggle_id, orig_toggle_rect) = {
-                let widgets = game.screen_widgets().unwrap();
+                let widgets = game.screen_widgets(lp).unwrap();
                 let toggle = widgets
                     .children()
                     .iter()
@@ -3472,32 +3515,32 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             // clicking its moved rect opens RecipeBookComponent.
             let moved_toggle = [18.0, 18.0, 20.0, 18.0];
             assert!(
-                game.screen_widgets()
+                game.screen_widgets(lp)
                     .unwrap()
                     .set_bounds(toggle_id, moved_toggle)
             );
-            let _ = game.hud_layers([640, 480]);
+            let _ = game.hud_layers(lp, [640, 480]);
             sunrise_client::widgets::end_frame(52_003);
             move_mouse(
                 game,
-                win_id,
+                lp, win_id,
                 f64::from(orig_toggle_rect[0] + orig_toggle_rect[2] * 0.5),
                 f64::from(orig_toggle_rect[1] + orig_toggle_rect[3] * 0.5),
             );
-            send_mouse_button(game, win_id, MouseButton::Left, true);
-            send_mouse_button(game, win_id, MouseButton::Left, false);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, true);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, false);
             assert!(
                 !game
-                    .screen_widgets()
+                    .screen_widgets(lp)
                     .unwrap()
                     .children()
                     .iter()
                     .any(|c| c.message.as_ref() == Some(&search_msg)),
                 "clicking moved-away unlabelled toggle's original rect must be blocked"
             );
-            move_mouse(game, win_id, 28.0, 27.0);
-            send_mouse_button(game, win_id, MouseButton::Left, true);
-            send_mouse_button(game, win_id, MouseButton::Left, false);
+            move_mouse(game, lp, win_id, 28.0, 27.0);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, true);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, false);
             let filter_all = ApiText::translate(
                 "options.generic_value",
                 vec![
@@ -3513,7 +3556,7 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
                 ],
             );
             let (search_id, tab_id, filter_id) = {
-                let widgets = game.screen_widgets().unwrap();
+                let widgets = game.screen_widgets(lp).unwrap();
                 let children = widgets.children();
                 let toggle_after = children
                     .iter()
@@ -3543,13 +3586,13 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             };
             // Unlabelled RecipeBookTabButton can also be moved and hidden with a stable ID.
             assert!(
-                game.screen_widgets()
+                game.screen_widgets(lp)
                     .unwrap()
                     .set_bounds(tab_id, [18.0, 50.0, 35.0, 27.0])
             );
-            assert!(game.screen_widgets().unwrap().set_visible(tab_id, false));
+            assert!(game.screen_widgets(lp).unwrap().set_visible(tab_id, false));
             {
-                let widgets = game.screen_widgets().unwrap();
+                let widgets = game.screen_widgets(lp).unwrap();
                 let tab = widgets
                     .children()
                     .iter()
@@ -3561,9 +3604,9 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             }
             // Pressing the craftable filter toggles its vanilla optionNameValue message while
             // keeping the same stable id.
-            assert!(game.screen_widgets().unwrap().press(filter_id));
+            assert!(game.screen_widgets(lp).unwrap().press(filter_id));
             {
-                let widgets = game.screen_widgets().unwrap();
+                let widgets = game.screen_widgets(lp).unwrap();
                 let filter_after = widgets
                     .children()
                     .iter()
@@ -3574,13 +3617,13 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
                 assert!(widgets.set_visible(toggle_id, false));
                 assert!(!widgets.press(toggle_id));
             }
-            let _ = game.hud_layers([640, 480]);
+            let _ = game.hud_layers(lp, [640, 480]);
             sunrise_client::widgets::end_frame(52_004);
-            move_mouse(game, win_id, 28.0, 27.0);
-            send_mouse_button(game, win_id, MouseButton::Left, true);
-            send_mouse_button(game, win_id, MouseButton::Left, false);
+            move_mouse(game, lp, win_id, 28.0, 27.0);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, true);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, false);
             {
-                let widgets = game.screen_widgets().unwrap();
+                let widgets = game.screen_widgets(lp).unwrap();
                 assert!(
                     widgets
                         .children()
@@ -3590,28 +3633,28 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
                 );
                 assert!(widgets.set_visible(search_id, false));
             }
-            let _ = game.hud_layers([640, 480]);
+            let _ = game.hud_layers(lp, [640, 480]);
             sunrise_client::widgets::end_frame(52_005);
 
             // `press(id)` on Inventory must return false when the click does not reach that widget
             // (not unconditional true from AbstractContainerScreen's press fallback).
             game.common.level.recipe_book.open = [false; 4];
             assert!(
-                !game.screen_widgets().unwrap().press(filter_id),
+                !game.screen_widgets(lp).unwrap().press(filter_id),
                 "press(id) must return false when the click does not reach the Inventory widget"
             );
 
             // Non-Options route: moving a widget on DebugOptions over Done routes clicks
             // exclusively to the moved widget, and a mismatched-button release does not steal
             // the captured target's ownership.
-            game.toggle_debug_options();
-            game.observe_screen();
+            game.toggle_debug_options(lp);
+            game.observe_screen(lp);
             assert_eq!(game.client.screen, Screen::DebugOptions);
             let perf_msg = ApiText::translate("debug.options.profile.performance", vec![]);
             let default_msg = ApiText::translate("debug.options.profile.default", vec![]);
             let done_msg = ApiText::translate("gui.done", vec![]);
             let (perf_id, default_id, done_rect) = {
-                let widgets = game.screen_widgets().unwrap();
+                let widgets = game.screen_widgets(lp).unwrap();
                 let children = widgets.children();
                 let perf = children
                     .iter()
@@ -3631,11 +3674,11 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
                 (perf, default_btn, done)
             };
             assert!(
-                game.screen_widgets()
+                game.screen_widgets(lp)
                     .unwrap()
                     .set_bounds(perf_id, done_rect)
             );
-            let _ = game.hud_layers([640, 480]);
+            let _ = game.hud_layers(lp, [640, 480]);
             sunrise_client::widgets::end_frame(52_006);
             assert!(
                 !game
@@ -3646,11 +3689,11 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             );
             move_mouse(
                 game,
-                win_id,
+                lp, win_id,
                 f64::from(done_rect[0] + done_rect[2] * 0.5),
                 f64::from(done_rect[1] + done_rect[3] * 0.5),
             );
-            send_mouse_button(game, win_id, MouseButton::Left, true);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, true);
             assert!(
                 game.client
                     .debug_entries
@@ -3669,34 +3712,34 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
                 Some(0),
                 "Left press must keep active_redirect owned by button 0"
             );
-            send_mouse_button(game, win_id, MouseButton::Right, false);
+            send_mouse_button(game, lp, win_id, MouseButton::Right, false);
             assert_eq!(
                 game.client.screen_state.0.widgets.active_redirect_button(),
                 Some(0),
                 "Right release must not take Left's captured target"
             );
-            send_mouse_button(game, win_id, MouseButton::Left, false);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, false);
             assert_eq!(
                 game.client.screen_state.0.widgets.active_redirect_button(),
                 None,
                 "Left release must release Left's captured target"
             );
             // Restore Default profile via press(default_id) before moving on to BlockEditor/Stats/Dialog/Options.
-            assert!(game.screen_widgets().unwrap().press(default_id));
-            game.close_debug_options();
-            game.observe_screen();
+            assert!(game.screen_widgets(lp).unwrap().press(default_id));
+            game.close_debug_options(lp);
+            game.observe_screen(lp);
 
             // BlockEditor: coincident original bounds, moved slider over coincident buttons,
             // wrong-button release, and hiding the slider mid-drag.
-            let be_log = game.open_test_coincident_block_editor((0, 64, 0));
-            game.observe_screen();
+            let be_log = game.open_test_coincident_block_editor(lp, (0, 64, 0));
+            game.observe_screen(lp);
             assert_eq!(game.client.screen, Screen::BlockEditor);
             let alpha_msg = ApiText::literal("Alpha");
             let beta_msg = ApiText::literal("Beta");
             let gain_msg = ApiText::literal("Gain");
             let mix_msg = ApiText::literal("Mix");
             let (alpha_id, beta_id, gain_id, mix_id, shared_rect) = {
-                let widgets = game.screen_widgets().unwrap();
+                let widgets = game.screen_widgets(lp).unwrap();
                 let children = widgets.children();
                 let alpha = children
                     .iter()
@@ -3721,14 +3764,14 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
                 (alpha.id, beta.id, gain.id, mix.id, alpha.rect)
             };
             // Pressing Alpha by id activates ONLY button 1, never coincident button 2.
-            assert!(game.screen_widgets().unwrap().press(alpha_id));
+            assert!(game.screen_widgets(lp).unwrap().press(alpha_id));
             assert_eq!(
                 std::mem::take(&mut *be_log.lock().unwrap()),
                 vec!["button:1".to_owned()],
                 "selected-child dispatch must invoke only Alpha even when Beta has identical bounds"
             );
             // Pressing Beta by id activates ONLY button 2.
-            assert!(game.screen_widgets().unwrap().press(beta_id));
+            assert!(game.screen_widgets(lp).unwrap().press(beta_id));
             assert_eq!(
                 std::mem::take(&mut *be_log.lock().unwrap()),
                 vec!["button:2".to_owned()],
@@ -3736,19 +3779,19 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             );
             // Move the Gain slider onto the coincident buttons' exact rect.
             assert!(
-                game.screen_widgets()
+                game.screen_widgets(lp)
                     .unwrap()
                     .set_bounds(gain_id, shared_rect)
             );
-            let _ = game.hud_layers([640, 480]);
+            let _ = game.hud_layers(lp, [640, 480]);
             sunrise_client::widgets::end_frame(52_007);
             move_mouse(
                 game,
-                win_id,
+                lp, win_id,
                 f64::from(shared_rect[0] + 10.0),
                 f64::from(shared_rect[1] + shared_rect[3] * 0.5),
             );
-            send_mouse_button(game, win_id, MouseButton::Left, true);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, true);
             assert_eq!(
                 std::mem::take(&mut *be_log.lock().unwrap()),
                 vec!["slider:3".to_owned()],
@@ -3758,8 +3801,8 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             // with Left held, a Right press and release clears activeButton so subsequent Left
             // motion sends no drag, Right release dispatches no release action, and a later Left
             // release still reaches the focused child.
-            send_mouse_button(game, win_id, MouseButton::Right, true);
-            send_mouse_button(game, win_id, MouseButton::Right, false);
+            send_mouse_button(game, lp, win_id, MouseButton::Right, true);
+            send_mouse_button(game, lp, win_id, MouseButton::Right, false);
             assert_eq!(
                 game.client.screen_state.0.widgets.active_redirect_button(),
                 Some(0),
@@ -3767,7 +3810,7 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             );
             move_mouse(
                 game,
-                win_id,
+                lp, win_id,
                 f64::from(shared_rect[0] + shared_rect[2] - 10.0),
                 f64::from(shared_rect[1] + shared_rect[3] * 0.5),
             );
@@ -3779,7 +3822,7 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
                 game.client.screen_state.0.widgets.active_redirect_button(),
                 Some(0)
             );
-            send_mouse_button(game, win_id, MouseButton::Left, false);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, false);
             assert_eq!(
                 game.client.screen_state.0.widgets.active_redirect_button(),
                 None,
@@ -3790,11 +3833,11 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             // retargeting Alpha/Beta underneath.
             move_mouse(
                 game,
-                win_id,
+                lp, win_id,
                 f64::from(shared_rect[0] + 10.0),
                 f64::from(shared_rect[1] + shared_rect[3] * 0.5),
             );
-            send_mouse_button(game, win_id, MouseButton::Left, true);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, true);
             assert_eq!(
                 std::mem::take(&mut *be_log.lock().unwrap()),
                 vec!["slider:3".to_owned()],
@@ -3802,7 +3845,7 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             );
             move_mouse(
                 game,
-                win_id,
+                lp, win_id,
                 f64::from(shared_rect[0] + shared_rect[2] - 10.0),
                 f64::from(shared_rect[1] + shared_rect[3] * 0.5),
             );
@@ -3811,10 +3854,10 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
                 vec!["slider:3".to_owned()],
                 "plain Left drag must move the captured slider"
             );
-            assert!(game.screen_widgets().unwrap().set_visible(gain_id, false));
+            assert!(game.screen_widgets(lp).unwrap().set_visible(gain_id, false));
             move_mouse(
                 game,
-                win_id,
+                lp, win_id,
                 f64::from(shared_rect[0] + shared_rect[2] * 0.5),
                 f64::from(shared_rect[1] + shared_rect[3] * 0.5),
             );
@@ -3827,17 +3870,17 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
                 None,
                 "hiding captured widget mid-drag must cancel gesture ownership"
             );
-            send_mouse_button(game, win_id, MouseButton::Left, false);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, false);
 
             // Hide-then-release with no move in between must cancel without dispatching release.
-            assert!(game.screen_widgets().unwrap().set_visible(gain_id, true));
+            assert!(game.screen_widgets(lp).unwrap().set_visible(gain_id, true));
             move_mouse(
                 game,
-                win_id,
+                lp, win_id,
                 f64::from(shared_rect[0] + 10.0),
                 f64::from(shared_rect[1] + shared_rect[3] * 0.5),
             );
-            send_mouse_button(game, win_id, MouseButton::Left, true);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, true);
             assert_eq!(
                 std::mem::take(&mut *be_log.lock().unwrap()),
                 vec!["slider:3".to_owned()],
@@ -3847,8 +3890,8 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
                 game.client.screen_state.0.widgets.active_redirect_button(),
                 Some(0)
             );
-            assert!(game.screen_widgets().unwrap().set_visible(gain_id, false));
-            send_mouse_button(game, win_id, MouseButton::Left, false);
+            assert!(game.screen_widgets(lp).unwrap().set_visible(gain_id, false));
+            send_mouse_button(game, lp, win_id, MouseButton::Left, false);
             assert_eq!(
                 game.client.screen_state.0.widgets.active_redirect_button(),
                 None,
@@ -3861,20 +3904,20 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
 
             // Two-receiver BlockEditor drag: programmatic press(mix_id) while a live physical
             // drag owns Gain must not retarget subsequent drag motion to Mix.
-            assert!(game.screen_widgets().unwrap().set_visible(gain_id, true));
+            assert!(game.screen_widgets(lp).unwrap().set_visible(gain_id, true));
             move_mouse(
                 game,
-                win_id,
+                lp, win_id,
                 f64::from(shared_rect[0] + 10.0),
                 f64::from(shared_rect[1] + shared_rect[3] * 0.5),
             );
-            send_mouse_button(game, win_id, MouseButton::Left, true);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, true);
             assert_eq!(
                 std::mem::take(&mut *be_log.lock().unwrap()),
                 vec!["slider:3".to_owned()],
                 "physical Left press captures Gain slider"
             );
-            assert!(game.screen_widgets().unwrap().press(mix_id));
+            assert!(game.screen_widgets(lp).unwrap().press(mix_id));
             assert_eq!(
                 std::mem::take(&mut *be_log.lock().unwrap()),
                 vec!["slider:4".to_owned()],
@@ -3882,7 +3925,7 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             );
             move_mouse(
                 game,
-                win_id,
+                lp, win_id,
                 f64::from(shared_rect[0] + shared_rect[2] - 10.0),
                 f64::from(shared_rect[1] + shared_rect[3] * 0.5),
             );
@@ -3891,20 +3934,20 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
                 vec!["slider:3".to_owned()],
                 "subsequent physical drag motion must still drive Gain, never Mix"
             );
-            send_mouse_button(game, win_id, MouseButton::Left, false);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, false);
             assert_eq!(
                 game.client.screen_state.0.widgets.active_redirect_button(),
                 None
             );
-            game.close_block_editor();
-            game.observe_screen();
+            game.close_block_editor(lp);
+            game.observe_screen(lp);
 
             // Stats: moving Done directly over the non-widget scrollbar routes exclusively to Done.
-            game.open_stats();
-            game.observe_screen();
+            game.open_stats(lp);
+            game.observe_screen(lp);
             assert_eq!(game.client.screen, Screen::Stats);
             let stats_done_id = {
-                let widgets = game.screen_widgets().unwrap();
+                let widgets = game.screen_widgets(lp).unwrap();
                 widgets
                     .children()
                     .iter()
@@ -3916,20 +3959,20 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             let bar_x = ((gw - 280.0) / 2.0).floor() + 280.0 + 6.0;
             let bar_rect = [bar_x, 28.0, 6.0, 40.0];
             assert!(
-                game.screen_widgets()
+                game.screen_widgets(lp)
                     .unwrap()
                     .set_bounds(stats_done_id, bar_rect)
             );
-            let _ = game.hud_layers([640, 480]);
+            let _ = game.hud_layers(lp, [640, 480]);
             sunrise_client::widgets::end_frame(52_008);
             move_mouse(
                 game,
-                win_id,
+                lp, win_id,
                 f64::from(bar_rect[0] + 3.0),
                 f64::from(bar_rect[1] + 20.0),
             );
-            send_mouse_button(game, win_id, MouseButton::Left, true);
-            send_mouse_button(game, win_id, MouseButton::Left, false);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, true);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, false);
             assert_eq!(
                 game.client.screen,
                 Screen::Paused,
@@ -3944,11 +3987,11 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             .unwrap();
             use sunrise_client::clipboard::Clipboard as _;
             game.client.clipboard.0.set("UNCHANGED");
-            game.show_dialog(&dialog);
-            game.observe_screen();
+            game.show_dialog(lp, &dialog);
+            game.observe_screen(lp);
             let dismiss_msg = ApiText::literal("Dismiss");
             let dismiss_id = {
-                let widgets = game.screen_widgets().unwrap();
+                let widgets = game.screen_widgets(lp).unwrap();
                 widgets
                     .children()
                     .iter()
@@ -3970,20 +4013,20 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
                 .expect("Dialog exposes clickable text line");
             let link_rect = [line_x, line_y, 60.0, 12.0];
             assert!(
-                game.screen_widgets()
+                game.screen_widgets(lp)
                     .unwrap()
                     .set_bounds(dismiss_id, link_rect)
             );
-            let _ = game.hud([640, 480]);
+            let _ = game.hud(lp, [640, 480]);
             sunrise_client::widgets::end_frame(52_009);
             move_mouse(
                 game,
-                win_id,
+                lp, win_id,
                 f64::from(line_x + 10.0),
                 f64::from(line_y + 4.0),
             );
-            send_mouse_button(game, win_id, MouseButton::Left, true);
-            send_mouse_button(game, win_id, MouseButton::Left, false);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, true);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, false);
             assert!(
                 !game.dialog_open(),
                 "moved Dismiss button over clickable dialog text must close the dialog"
@@ -4000,11 +4043,11 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
                 r#"{type:"minecraft:notice",title:"Sliders",inputs:[{type:"minecraft:number_range",key:"first",label:"First",start:0.0f,end:100.0f,initial:10.0f},{type:"minecraft:number_range",key:"second",label:"Second",start:0.0f,end:100.0f,initial:10.0f}],action:{label:"CloseSliders"}}"#,
             )
             .unwrap();
-            game.show_dialog(&two_slider_dialog);
-            game.observe_screen();
+            game.show_dialog(lp, &two_slider_dialog);
+            game.observe_screen(lp);
             let close_sliders_msg = ApiText::literal("CloseSliders");
             let (first_rect, second_id, close_sliders_id) = {
-                let widgets = game.screen_widgets().unwrap();
+                let widgets = game.screen_widgets(lp).unwrap();
                 let children = widgets.children();
                 let first = children
                     .iter()
@@ -4030,16 +4073,16 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             };
             move_mouse(
                 game,
-                win_id,
+                lp, win_id,
                 f64::from(first_rect[0] + 6.0),
                 f64::from(first_rect[1] + first_rect[3] * 0.5),
             );
-            send_mouse_button(game, win_id, MouseButton::Left, true);
-            assert!(game.screen_widgets().unwrap().press(second_id));
-            let _ = game.hud([640, 480]);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, true);
+            assert!(game.screen_widgets(lp).unwrap().press(second_id));
+            let _ = game.hud(lp, [640, 480]);
             sunrise_client::widgets::end_frame(52_011);
             let (first_before_drag, second_after_press) = {
-                let widgets = game.screen_widgets().unwrap();
+                let widgets = game.screen_widgets(lp).unwrap();
                 let children = widgets.children();
                 let first = children
                     .iter()
@@ -4061,15 +4104,15 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             };
             move_mouse(
                 game,
-                win_id,
+                lp, win_id,
                 f64::from(first_rect[0] + first_rect[2] - 6.0),
                 f64::from(first_rect[1] + first_rect[3] * 0.5),
             );
-            send_mouse_button(game, win_id, MouseButton::Left, false);
-            let _ = game.hud([640, 480]);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, false);
+            let _ = game.hud(lp, [640, 480]);
             sunrise_client::widgets::end_frame(52_012);
             let (first_after_drag, second_after_drag) = {
-                let widgets = game.screen_widgets().unwrap();
+                let widgets = game.screen_widgets(lp).unwrap();
                 let children = widgets.children();
                 let first = children
                     .iter()
@@ -4097,21 +4140,21 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
                 second_after_drag, second_after_press,
                 "ID-directed press(second_id) must not retarget the live physical drag to Second"
             );
-            assert!(game.screen_widgets().unwrap().press(close_sliders_id));
+            assert!(game.screen_widgets(lp).unwrap().press(close_sliders_id));
             assert!(!game.dialog_open());
 
             // Station declined-press + bound Merchant trade press:
             // 1) Beacon confirm button with no payment/power selected declines even if forced active.
             game.open_station_client(
-                sunrise_gameplay_common::game::stations_common::Station::new_kind(
+                lp, sunrise_gameplay_common::game::stations_common::Station::new_kind(
                     sunrise_gameplay_common::game::stations_common::Kind::Beacon,
                     [0, 64, 0],
                 ),
             );
-            game.set_screen(Screen::Inventory);
-            game.observe_screen();
+            game.set_screen(lp, Screen::Inventory);
+            game.observe_screen(lp);
             let beacon_done_id = {
-                let widgets = game.screen_widgets().unwrap();
+                let widgets = game.screen_widgets(lp).unwrap();
                 widgets
                     .children()
                     .iter()
@@ -4120,12 +4163,12 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
                     .id
             };
             assert!(
-                game.screen_widgets()
+                game.screen_widgets(lp)
                     .unwrap()
                     .set_active(beacon_done_id, true)
             );
             assert!(
-                !game.screen_widgets().unwrap().press(beacon_done_id),
+                !game.screen_widgets(lp).unwrap().press(beacon_done_id),
                 "unpaid Beacon confirm press must decline via bound native identity"
             );
             assert_eq!(
@@ -4133,9 +4176,9 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
                 Screen::Inventory,
                 "declined Beacon confirm press must leave the station open"
             );
-            game.close_container_client();
-            game.set_screen(Screen::Playing);
-            game.observe_screen();
+            game.close_container_client(lp);
+            game.set_screen(lp, Screen::Playing);
+            game.observe_screen(lp);
 
             // 2) Merchant trade button moved over another trade button dispatches its bound row.
             use sunrise_items::items::ItemStack;
@@ -4168,12 +4211,12 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
                 xp: 1,
             };
             game.open_remote_merchant(
-                sunrise_sim::merchant::Session::new(vec![offer_a, offer_b], true),
+                lp, sunrise_sim::merchant::Session::new(vec![offer_a, offer_b], true),
                 None,
             );
-            game.observe_screen();
+            game.observe_screen(lp);
             let (trade0_id, trade1_rect) = {
-                let widgets = game.screen_widgets().unwrap();
+                let widgets = game.screen_widgets(lp).unwrap();
                 let children = widgets.children();
                 assert!(
                     children.len() >= 2,
@@ -4181,9 +4224,7 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
                 );
                 (children[0].id, children[1].rect)
             };
-            if let Some(m) = game
-                .common
-                .pl
+            if let Some(m) = lp.common.pl
                 .station
                 .as_mut()
                 .and_then(|s| s.merchant.as_mut())
@@ -4191,23 +4232,22 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
                 m.session.selection_hint = 1;
             }
             assert!(
-                game.screen_widgets()
+                game.screen_widgets(lp)
                     .unwrap()
                     .set_bounds(trade0_id, trade1_rect)
             );
-            let _ = game.hud([640, 480]);
+            let _ = game.hud(lp, [640, 480]);
             sunrise_client::widgets::end_frame(52_013);
             move_mouse(
                 game,
-                win_id,
+                lp, win_id,
                 f64::from(trade1_rect[0] + trade1_rect[2] * 0.5),
                 f64::from(trade1_rect[1] + trade1_rect[3] * 0.5),
             );
-            send_mouse_button(game, win_id, MouseButton::Left, true);
-            send_mouse_button(game, win_id, MouseButton::Left, false);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, true);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, false);
             assert_eq!(
-                game.common
-                    .pl
+                lp.common.pl
                     .station
                     .as_ref()
                     .and_then(|s| s.merchant.as_ref())
@@ -4215,20 +4255,20 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
                 Some(Some(0)),
                 "moved Merchant trade 0 over trade 1 must focus and select bound row 0"
             );
-            game.close_container_client();
-            game.set_screen(Screen::Playing);
-            game.observe_screen();
+            game.close_container_client(lp);
+            game.set_screen(lp, Screen::Playing);
+            game.observe_screen(lp);
 
             // 3) Programmatic press(id) on an Inventory widget must not leak skip_release into
             // a subsequent real slot click/release, and a physical bound widget press/release
             // consumes its own skip_release on release.
-            let saved_player = game.pl.player.take();
-            let _inv_pipe = sunrise_client_gameplay::game::client_side::native_client_session::tests::logged_client(game);
-            game.pl.player = saved_player;
-            game.common.pl.creative = false;
-            game.common.pl.carried = None;
-            game.common.pl.inventory[0] = Some(ItemStack::new("minecraft:stone", 8));
-            game.common.pl.inventory[1] = None;
+            let saved_player = lp.common.pl.player.take();
+            let _inv_pipe = sunrise_client_gameplay::game::client_side::native_client_session::tests::logged_client(game, lp);
+            lp.common.pl.player = saved_player;
+            lp.common.pl.creative = false;
+            lp.common.pl.carried = None;
+            lp.common.pl.inventory[0] = Some(ItemStack::new("minecraft:stone", 8));
+            lp.common.pl.inventory[1] = None;
             game.common.level.recipe_book.open = [false; 4];
             game.common.level.recipe_book.filtering = [false; 4];
             {
@@ -4252,7 +4292,7 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
                         category,
                     )
                 };
-                game.apply_packet(Clientbound::RecipeBookAdd(RecipeBookAdd {
+                game.apply_packet(lp, Clientbound::RecipeBookAdd(RecipeBookAdd {
                     entries: vec![
                         RecipeBookEntry {
                             id: 1,
@@ -4283,10 +4323,10 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
                 }))
                 .unwrap();
             }
-            game.set_screen(Screen::Inventory);
-            game.observe_screen();
+            game.set_screen(lp, Screen::Inventory);
+            game.observe_screen(lp);
             let inv_toggle_id = {
-                let widgets = game.screen_widgets().unwrap();
+                let widgets = game.screen_widgets(lp).unwrap();
                 widgets
                     .children()
                     .iter()
@@ -4298,9 +4338,9 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
                     .expect("Inventory exposes recipe book toggle button")
                     .id
             };
-            assert!(game.screen_widgets().unwrap().press(inv_toggle_id));
+            assert!(game.screen_widgets(lp).unwrap().press(inv_toggle_id));
             let (inv_filter_id, inv_filter_rect, planks_slot_rect) = {
-                let widgets = game.screen_widgets().unwrap();
+                let widgets = game.screen_widgets(lp).unwrap();
                 let children = widgets.children();
                 let filter = children
                     .iter()
@@ -4323,32 +4363,32 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             // Vanilla RecipeBookPage.mouseClicked: while the alternatives overlay is open under
             // active widget overrides, a physical click on an underlying book widget (filter)
             // dismisses the overlay without toggling the underlying widget.
-            assert!(game.screen_widgets().unwrap().set_alpha(inv_filter_id, 0.9));
-            let _ = game.hud([640, 480]);
+            assert!(game.screen_widgets(lp).unwrap().set_alpha(inv_filter_id, 0.9));
+            let _ = game.hud(lp, [640, 480]);
             sunrise_client::widgets::end_frame(52_014);
             move_mouse(
                 game,
-                win_id,
+                lp, win_id,
                 f64::from(planks_slot_rect[0] + planks_slot_rect[2] * 0.5),
                 f64::from(planks_slot_rect[1] + planks_slot_rect[3] * 0.5),
             );
-            send_mouse_button(game, win_id, MouseButton::Right, true);
-            send_mouse_button(game, win_id, MouseButton::Right, false);
+            send_mouse_button(game, lp, win_id, MouseButton::Right, true);
+            send_mouse_button(game, lp, win_id, MouseButton::Right, false);
             assert!(
                 game.recipe_book_overlay_open(),
                 "right-clicking a grouped recipe slot must open the alternatives overlay"
             );
-            let _ = game.hud([640, 480]);
+            let _ = game.hud(lp, [640, 480]);
             sunrise_client::widgets::end_frame(52_015);
             let filtering_before_overlay_click = game.common.level.recipe_book.filtering[0];
             move_mouse(
                 game,
-                win_id,
+                lp, win_id,
                 f64::from(inv_filter_rect[0] + inv_filter_rect[2] * 0.5),
                 f64::from(inv_filter_rect[1] + inv_filter_rect[3] * 0.5),
             );
-            send_mouse_button(game, win_id, MouseButton::Left, true);
-            send_mouse_button(game, win_id, MouseButton::Left, false);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, true);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, false);
             assert!(
                 !game.recipe_book_overlay_open(),
                 "physical click on an underlying book widget must dismiss the alternatives overlay"
@@ -4357,30 +4397,29 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
                 game.common.level.recipe_book.filtering[0], filtering_before_overlay_click,
                 "physical click while alternatives overlay is open must not toggle the underlying filter button"
             );
-            assert!(game.screen_widgets().unwrap().set_alpha(inv_filter_id, 1.0));
+            assert!(game.screen_widgets(lp).unwrap().set_alpha(inv_filter_id, 1.0));
             let inv_batch = sunrise_client::hud::HudBatch::new(
                 [640, 480],
                 game.client.settings.gui_scale_inputs(),
             );
-            let (inv_ox, inv_oy) = game.inventory_origin(&inv_batch);
-            let (inv_s0x, inv_s0y) = game.slot_position(0);
-            let (inv_s1x, inv_s1y) = game.slot_position(1);
+            let (inv_ox, inv_oy) = game.inventory_origin(lp, &inv_batch);
+            let (inv_s0x, inv_s0y) = game.slot_position(lp, 0);
+            let (inv_s1x, inv_s1y) = game.slot_position(lp, 1);
             move_mouse(
                 game,
-                win_id,
+                lp, win_id,
                 f64::from(inv_ox + inv_s0x + 8.0),
                 f64::from(inv_oy + inv_s0y + 8.0),
             );
-            assert_eq!(game.inventory_target(), (Some(0), false));
-            send_mouse_button(game, win_id, MouseButton::Left, true);
-            send_mouse_button(game, win_id, MouseButton::Left, false);
+            assert_eq!(game.inventory_target(lp), (Some(0), false));
+            send_mouse_button(game, lp, win_id, MouseButton::Left, true);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, false);
             assert_eq!(
-                game.common.pl.inventory[0], None,
+                lp.common.pl.inventory[0], None,
                 "real left click/release on slot 0 after press(id) must pick up the stack"
             );
             assert_eq!(
-                game.common
-                    .pl
+                lp.common.pl
                     .carried
                     .as_ref()
                     .map(|s| (s.item.as_ref(), s.count)),
@@ -4391,20 +4430,20 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             // release), then release slot 1: the stack must still place normally.
             move_mouse(
                 game,
-                win_id,
+                lp, win_id,
                 f64::from(inv_ox + inv_s1x + 8.0),
                 f64::from(inv_oy + inv_s1y + 8.0),
             );
-            assert_eq!(game.inventory_target(), (Some(1), false));
-            send_mouse_button(game, win_id, MouseButton::Left, true);
-            assert!(game.screen_widgets().unwrap().press(inv_filter_id));
-            send_mouse_button(game, win_id, MouseButton::Left, false);
+            assert_eq!(game.inventory_target(lp), (Some(1), false));
+            send_mouse_button(game, lp, win_id, MouseButton::Left, true);
+            assert!(game.screen_widgets(lp).unwrap().press(inv_filter_id));
+            send_mouse_button(game, lp, win_id, MouseButton::Left, false);
             assert_eq!(
-                game.common.pl.carried, None,
+                lp.common.pl.carried, None,
                 "programmatic press(id) must not leak skip_release into a real slot release"
             );
             assert_eq!(
-                game.common.pl.inventory[1]
+                lp.common.pl.inventory[1]
                     .as_ref()
                     .map(|s| (s.item.as_ref(), s.count)),
                 Some(("minecraft:stone", 8)),
@@ -4413,58 +4452,57 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             // Physical press + release on a bound inventory widget consumes its own skip_release.
             move_mouse(
                 game,
-                win_id,
+                lp, win_id,
                 f64::from(inv_filter_rect[0] + inv_filter_rect[2] * 0.5),
                 f64::from(inv_filter_rect[1] + inv_filter_rect[3] * 0.5),
             );
-            send_mouse_button(game, win_id, MouseButton::Left, true);
-            send_mouse_button(game, win_id, MouseButton::Left, false);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, true);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, false);
             move_mouse(
                 game,
-                win_id,
+                lp, win_id,
                 f64::from(inv_ox + inv_s1x + 8.0),
                 f64::from(inv_oy + inv_s1y + 8.0),
             );
-            assert_eq!(game.inventory_target(), (Some(1), false));
-            send_mouse_button(game, win_id, MouseButton::Left, true);
-            send_mouse_button(game, win_id, MouseButton::Left, false);
+            assert_eq!(game.inventory_target(lp), (Some(1), false));
+            send_mouse_button(game, lp, win_id, MouseButton::Left, true);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, false);
             assert_eq!(
-                game.common.pl.inventory[1], None,
+                lp.common.pl.inventory[1], None,
                 "slot 1 click after physical bound widget press/release must pick up stack"
             );
             assert_eq!(
-                game.common
-                    .pl
+                lp.common.pl
                     .carried
                     .as_ref()
                     .map(|s| (s.item.as_ref(), s.count)),
                 Some(("minecraft:stone", 8)),
                 "slot click after physical bound widget press/release must move stack into carried"
             );
-            game.common.pl.carried = None;
-            game.common.pl.inventory[0] = None;
-            game.common.pl.inventory[1] = None;
+            lp.common.pl.carried = None;
+            lp.common.pl.inventory[0] = None;
+            lp.common.pl.inventory[1] = None;
             game.common.level.recipe_book.open = [false; 4];
-            game.apply_packet(sunrise_protocol::packets::play::Clientbound::RecipeBookAdd(
+            game.apply_packet(lp, sunrise_protocol::packets::play::Clientbound::RecipeBookAdd(
                 sunrise_protocol::packets::recipes::RecipeBookAdd {
                     entries: Vec::new(),
                     replace: true,
                 },
             ))
             .unwrap();
-            game.close_container_client();
+            game.close_container_client(lp);
             game.client.remote = None;
             drop(_inv_pipe);
-            game.set_screen(Screen::Playing);
-            game.observe_screen();
+            game.set_screen(lp, Screen::Playing);
+            game.observe_screen(lp);
 
             // 4) Programmatic press(id) on a Creative page button must not leak skip_release into
             // a subsequent real slot click/release.
-            game.common.pl.creative = true;
-            game.common.pl.carried = None;
-            game.common.pl.inventory[0] = Some(ItemStack::new("minecraft:diamond", 4));
-            game.common.pl.inventory[1] = None;
-            game.common.pl.inventory[2] = None;
+            lp.common.pl.creative = true;
+            lp.common.pl.carried = None;
+            lp.common.pl.inventory[0] = Some(ItemStack::new("minecraft:diamond", 4));
+            lp.common.pl.inventory[1] = None;
+            lp.common.pl.inventory[2] = None;
             let added_creative_page_tab = if game.client.creative_screen.0.pages() < 2 {
                 let mut extra_tab = game.client.creative_screen.0.tabs[0].clone();
                 extra_tab.id = "test:page2".into();
@@ -4475,12 +4513,12 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
                 false
             };
             game.client.creative_screen.0.set_page(0);
-            game.set_screen(Screen::Creative);
-            game.observe_screen();
+            game.set_screen(lp, Screen::Creative);
+            game.observe_screen(lp);
             let next_page_msg = ApiText::literal(">");
             let prev_page_msg = ApiText::literal("<");
             let (next_page_id, next_page_rect, prev_page_id) = {
-                let widgets = game.screen_widgets().unwrap();
+                let widgets = game.screen_widgets(lp).unwrap();
                 let children = widgets.children();
                 let next = children
                     .iter()
@@ -4493,32 +4531,31 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
                     .id;
                 (next.id, next.rect, prev)
             };
-            assert!(game.screen_widgets().unwrap().press(next_page_id));
+            assert!(game.screen_widgets(lp).unwrap().press(next_page_id));
             assert_eq!(game.client.creative_screen.0.page, 1);
             let creative_batch = sunrise_client::hud::HudBatch::new(
                 [640, 480],
                 game.client.settings.gui_scale_inputs(),
             );
-            let (cr_ox, cr_oy) = game.inventory_origin(&creative_batch);
-            let (cr_s0x, cr_s0y) = game.slot_position(0);
-            let (cr_s1x, cr_s1y) = game.slot_position(1);
-            let (cr_s2x, cr_s2y) = game.slot_position(2);
+            let (cr_ox, cr_oy) = game.inventory_origin(lp, &creative_batch);
+            let (cr_s0x, cr_s0y) = game.slot_position(lp, 0);
+            let (cr_s1x, cr_s1y) = game.slot_position(lp, 1);
+            let (cr_s2x, cr_s2y) = game.slot_position(lp, 2);
             move_mouse(
                 game,
-                win_id,
+                lp, win_id,
                 f64::from(cr_ox + cr_s0x + 8.0),
                 f64::from(cr_oy + cr_s0y + 8.0),
             );
-            assert_eq!(game.inventory_target(), (Some(0), false));
-            send_mouse_button(game, win_id, MouseButton::Left, true);
-            send_mouse_button(game, win_id, MouseButton::Left, false);
+            assert_eq!(game.inventory_target(lp), (Some(0), false));
+            send_mouse_button(game, lp, win_id, MouseButton::Left, true);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, false);
             assert_eq!(
-                game.common.pl.inventory[0], None,
+                lp.common.pl.inventory[0], None,
                 "real left click/release on Creative slot 0 after press(id) must pick up the stack"
             );
             assert_eq!(
-                game.common
-                    .pl
+                lp.common.pl
                     .carried
                     .as_ref()
                     .map(|s| (s.item.as_ref(), s.count)),
@@ -4529,21 +4566,21 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             // release slot 1: the carried stack must still place normally.
             move_mouse(
                 game,
-                win_id,
+                lp, win_id,
                 f64::from(cr_ox + cr_s1x + 8.0),
                 f64::from(cr_oy + cr_s1y + 8.0),
             );
-            assert_eq!(game.inventory_target(), (Some(1), false));
-            send_mouse_button(game, win_id, MouseButton::Left, true);
-            assert!(game.screen_widgets().unwrap().press(prev_page_id));
+            assert_eq!(game.inventory_target(lp), (Some(1), false));
+            send_mouse_button(game, lp, win_id, MouseButton::Left, true);
+            assert!(game.screen_widgets(lp).unwrap().press(prev_page_id));
             assert_eq!(game.client.creative_screen.0.page, 0);
-            send_mouse_button(game, win_id, MouseButton::Left, false);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, false);
             assert_eq!(
-                game.common.pl.carried, None,
+                lp.common.pl.carried, None,
                 "programmatic Creative page press(id) must not leak skip_release into slot release"
             );
             assert_eq!(
-                game.common.pl.inventory[1]
+                lp.common.pl.inventory[1]
                     .as_ref()
                     .map(|s| (s.item.as_ref(), s.count)),
                 Some(("minecraft:diamond", 4)),
@@ -4551,26 +4588,25 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             );
             // Declined physical right-click on a Creative page button under active widget
             // overrides must arm skip_release so releasing over the arrow never throws from cursor.
-            assert!(game.screen_widgets().unwrap().set_alpha(next_page_id, 0.9));
-            let _ = game.hud([640, 480]);
+            assert!(game.screen_widgets(lp).unwrap().set_alpha(next_page_id, 0.9));
+            let _ = game.hud(lp, [640, 480]);
             sunrise_client::widgets::end_frame(52_016);
-            game.common.pl.inventory[1] = None;
-            game.common.pl.carried = Some(ItemStack::new("minecraft:diamond", 4));
+            lp.common.pl.inventory[1] = None;
+            lp.common.pl.carried = Some(ItemStack::new("minecraft:diamond", 4));
             move_mouse(
                 game,
-                win_id,
+                lp, win_id,
                 f64::from(next_page_rect[0] + next_page_rect[2] * 0.5),
                 f64::from(next_page_rect[1] + next_page_rect[3] * 0.5),
             );
-            send_mouse_button(game, win_id, MouseButton::Right, true);
-            send_mouse_button(game, win_id, MouseButton::Right, false);
+            send_mouse_button(game, lp, win_id, MouseButton::Right, true);
+            send_mouse_button(game, lp, win_id, MouseButton::Right, false);
             assert_eq!(
                 game.client.creative_screen.0.page, 0,
                 "right-clicking Creative '>' page button must decline activation"
             );
             assert_eq!(
-                game.common
-                    .pl
+                lp.common.pl
                     .carried
                     .as_ref()
                     .map(|s| (s.item.as_ref(), s.count)),
@@ -4582,46 +4618,46 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             // double-click PICKUP_ALL chain with the earlier left click on slot 1).
             move_mouse(
                 game,
-                win_id,
+                lp, win_id,
                 f64::from(cr_ox + cr_s2x + 8.0),
                 f64::from(cr_oy + cr_s2y + 8.0),
             );
-            assert_eq!(game.inventory_target(), (Some(2), false));
-            send_mouse_button(game, win_id, MouseButton::Left, true);
-            send_mouse_button(game, win_id, MouseButton::Left, false);
+            assert_eq!(game.inventory_target(lp), (Some(2), false));
+            send_mouse_button(game, lp, win_id, MouseButton::Left, true);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, false);
             assert_eq!(
-                game.common.pl.carried, None,
+                lp.common.pl.carried, None,
                 "slot 2 release after declined Creative page right-click must place carried stack"
             );
             assert_eq!(
-                game.common.pl.inventory[2]
+                lp.common.pl.inventory[2]
                     .as_ref()
                     .map(|s| (s.item.as_ref(), s.count)),
                 Some(("minecraft:diamond", 4)),
                 "slot 2 must receive the 4 diamonds after declined Creative page right-click"
             );
-            game.common.pl.carried = None;
-            game.common.pl.inventory[0] = None;
-            game.common.pl.inventory[1] = None;
-            game.common.pl.inventory[2] = None;
+            lp.common.pl.carried = None;
+            lp.common.pl.inventory[0] = None;
+            lp.common.pl.inventory[1] = None;
+            lp.common.pl.inventory[2] = None;
             if added_creative_page_tab {
                 game.client.creative_screen.0.tabs.pop();
             }
-            game.common.pl.creative = false;
-            game.close_container_client();
-            game.set_screen(Screen::Playing);
-            game.observe_screen();
+            lp.common.pl.creative = false;
+            game.close_container_client(lp);
+            game.set_screen(lp, Screen::Playing);
+            game.observe_screen(lp);
 
             // Programmatic press(slider_b) during a physical drag on Options slider A must not
             // replace the physical drag owner.
-            game.open_options(false);
+            game.open_options(lp, false);
             game.client
                 .chat_ui
                 .options
                 .show(sunrise_client::options_ui::Page::Sound);
-            game.observe_screen();
+            game.observe_screen(lp);
             let (master_id, master_rect, music_id) = {
-                let widgets = game.screen_widgets().unwrap();
+                let widgets = game.screen_widgets(lp).unwrap();
                 let children = widgets.children();
                 let master = children
                     .iter()
@@ -4641,20 +4677,20 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
                     .expect("Options Sound exposes Music Volume slider");
                 (master.id, master.rect, music.id)
             };
-            assert!(game.screen_widgets().unwrap().set_alpha(master_id, 0.9));
-            let _ = game.hud_layers([640, 480]);
+            assert!(game.screen_widgets(lp).unwrap().set_alpha(master_id, 0.9));
+            let _ = game.hud_layers(lp, [640, 480]);
             sunrise_client::widgets::end_frame(52_017);
             game.client.settings.master_volume = 0.2;
             game.client.settings.volumes[1] = 0.2;
             move_mouse(
                 game,
-                win_id,
+                lp, win_id,
                 f64::from(master_rect[0] + 10.0),
                 f64::from(master_rect[1] + master_rect[3] * 0.5),
             );
-            send_mouse_button(game, win_id, MouseButton::Left, true);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, true);
             let master_after_press = game.client.settings.master_volume;
-            assert!(game.screen_widgets().unwrap().press(music_id));
+            assert!(game.screen_widgets(lp).unwrap().press(music_id));
             let music_after_press = game.client.settings.volumes[1];
             assert!(
                 (music_after_press - 0.2).abs() > 0.05,
@@ -4662,7 +4698,7 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             );
             move_mouse(
                 game,
-                win_id,
+                lp, win_id,
                 f64::from(master_rect[0] + master_rect[2] - 10.0),
                 f64::from(master_rect[1] + master_rect[3] * 0.5),
             );
@@ -4674,15 +4710,15 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
                 game.client.settings.volumes[1], music_after_press,
                 "programmatic press(music_id) must not retarget the live physical drag to Music"
             );
-            send_mouse_button(game, win_id, MouseButton::Left, false);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, false);
 
             // Moving an engine slider over another engine button routes press, drag, and release
             // exclusively to the moved slider; the button underneath receives none.
-            game.open_options(false);
-            game.observe_screen();
+            game.open_options(lp, false);
+            game.observe_screen(lp);
             let online_msg = ApiText::translate("options.online", vec![]);
             let (fov_id, online_rect) = {
-                let widgets = game.screen_widgets().unwrap();
+                let widgets = game.screen_widgets(lp).unwrap();
                 let children = widgets.children();
                 let fov = children
                     .iter()
@@ -4701,24 +4737,24 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
                 (fov, online)
             };
             assert!(
-                game.screen_widgets()
+                game.screen_widgets(lp)
                     .unwrap()
                     .set_bounds(fov_id, online_rect)
             );
-            let _ = game.hud_layers([640, 480]);
+            let _ = game.hud_layers(lp, [640, 480]);
             sunrise_client::widgets::end_frame(52_010);
             game.client.settings.fov = 70.0;
             move_mouse(
                 game,
-                win_id,
+                lp, win_id,
                 f64::from(online_rect[0] + 10.0),
                 f64::from(online_rect[1] + online_rect[3] * 0.5),
             );
-            send_mouse_button(game, win_id, MouseButton::Left, true);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, true);
             let fov_after_press = game.client.settings.fov;
             move_mouse(
                 game,
-                win_id,
+                lp, win_id,
                 f64::from(online_rect[0] + online_rect[2] - 10.0),
                 f64::from(online_rect[1] + online_rect[3] * 0.5),
             );
@@ -4731,16 +4767,16 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             // with Left held, a Right press and release clears activeButton so subsequent Left
             // motion sends no drag, yet preserves active_pointer so hiding FOV before Left
             // release cancels through release_resolved without emitting ButtonClick/Changed.
-            send_mouse_button(game, win_id, MouseButton::Right, true);
+            send_mouse_button(game, lp, win_id, MouseButton::Right, true);
             last_release_handled.store(true, Ordering::SeqCst);
-            send_mouse_button(game, win_id, MouseButton::Right, false);
+            send_mouse_button(game, lp, win_id, MouseButton::Right, false);
             assert!(
                 !last_release_handled.load(Ordering::SeqCst),
                 "Right release while Left dragged FOV must not dispatch a release action"
             );
             move_mouse(
                 game,
-                win_id,
+                lp, win_id,
                 f64::from(online_rect[0] + 10.0),
                 f64::from(online_rect[1] + online_rect[3] * 0.5),
             );
@@ -4748,28 +4784,28 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
                 game.client.settings.fov, fov_after_drag,
                 "Left motion after Right press and release must leave FOV unchanged (vanilla MouseHandler)"
             );
-            assert!(game.screen_widgets().unwrap().set_visible(fov_id, false));
+            assert!(game.screen_widgets(lp).unwrap().set_visible(fov_id, false));
             last_release_handled.store(true, Ordering::SeqCst);
-            send_mouse_button(game, win_id, MouseButton::Left, false);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, false);
             assert!(
                 !last_release_handled.load(Ordering::SeqCst),
                 "Left release after hiding FOV must cancel via release_resolved without ButtonClick/Changed"
             );
 
             // Plain Left drag + hide mid-drag cancels further drag motion.
-            assert!(game.screen_widgets().unwrap().set_visible(fov_id, true));
+            assert!(game.screen_widgets(lp).unwrap().set_visible(fov_id, true));
             game.client.settings.fov = 70.0;
             move_mouse(
                 game,
-                win_id,
+                lp, win_id,
                 f64::from(online_rect[0] + 10.0),
                 f64::from(online_rect[1] + online_rect[3] * 0.5),
             );
-            send_mouse_button(game, win_id, MouseButton::Left, true);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, true);
             let fov_after_plain_press = game.client.settings.fov;
             move_mouse(
                 game,
-                win_id,
+                lp, win_id,
                 f64::from(online_rect[0] + online_rect[2] - 10.0),
                 f64::from(online_rect[1] + online_rect[3] * 0.5),
             );
@@ -4778,10 +4814,10 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
                 fov_after_plain_drag > fov_after_plain_press,
                 "re-shown moved slider must receive plain Left press and drag"
             );
-            assert!(game.screen_widgets().unwrap().set_visible(fov_id, false));
+            assert!(game.screen_widgets(lp).unwrap().set_visible(fov_id, false));
             move_mouse(
                 game,
-                win_id,
+                lp, win_id,
                 f64::from(online_rect[0] + 10.0),
                 f64::from(online_rect[1] + online_rect[3] * 0.5),
             );
@@ -4789,12 +4825,13 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
                 game.client.settings.fov, fov_after_plain_drag,
                 "hiding Options slider mid-drag must cancel further Left drag motion"
             );
-            send_mouse_button(game, win_id, MouseButton::Left, false);
+            send_mouse_button(game, lp, win_id, MouseButton::Left, false);
             assert_eq!(
                 game.client.chat_ui.options.page(),
                 sunrise_client::options_ui::Page::Main,
                 "button underneath a moved widget must receive neither press, drag, nor release"
             );
+        });
         });
     });
 }
@@ -4844,104 +4881,108 @@ fn resize_rebuilds_default_screens_and_repositions_overriding_screens() {
 
     with_mods(mods, || {
         with_client_game(|game| {
-            let (_el, win_id) = attach_offscreen_window(game);
+            game.with_here(|game, lp| {
+                let (_el, win_id) = attach_offscreen_window(game, lp);
 
-            // 1) PauseScreen inherits Screen.repositionElements() -> rebuildWidgets().
-            game.client.pause_menu = true;
-            game.set_screen(Screen::Paused);
-            game.observe_screen();
-            assert_eq!(pre_count.load(Ordering::SeqCst), 1);
-            assert_eq!(post_count.load(Ordering::SeqCst), 1);
-            let options_key = ApiText::translate("menu.options", vec![]);
-            let pause_opt_id = game
-                .screen_widgets()
-                .unwrap()
-                .children()
-                .iter()
-                .find(|c| c.message.as_ref() == Some(&options_key))
-                .unwrap()
-                .id;
-            assert!(
-                game.screen_widgets()
+                // 1) PauseScreen inherits Screen.repositionElements() -> rebuildWidgets().
+                game.client.pause_menu = true;
+                game.set_screen(lp, Screen::Paused);
+                game.observe_screen(lp);
+                assert_eq!(pre_count.load(Ordering::SeqCst), 1);
+                assert_eq!(post_count.load(Ordering::SeqCst), 1);
+                let options_key = ApiText::translate("menu.options", vec![]);
+                let pause_opt_id = game
+                    .screen_widgets(lp)
                     .unwrap()
-                    .set_message(pause_opt_id, ApiText::literal("Renamed"))
-            );
-            game.handle_window_event(
-                &NoLoop,
-                win_id,
-                WindowEvent::Resized(PhysicalSize::new(800, 600)),
-                InputOrigin::User,
-            );
-            assert_eq!(pre_count.load(Ordering::SeqCst), 2);
-            assert_eq!(post_count.load(Ordering::SeqCst), 2);
-            // Old id is stale and message reverted to vanilla translation key.
-            let rebuilt_opt = game
-                .screen_widgets()
-                .unwrap()
-                .children()
-                .iter()
-                .find(|c| c.message.as_ref() == Some(&options_key))
-                .expect("rebuilt pause screen restores menu.options");
-            assert_ne!(rebuilt_opt.id, pause_opt_id);
+                    .children()
+                    .iter()
+                    .find(|c| c.message.as_ref() == Some(&options_key))
+                    .unwrap()
+                    .id;
+                assert!(
+                    game.screen_widgets(lp)
+                        .unwrap()
+                        .set_message(pause_opt_id, ApiText::literal("Renamed"))
+                );
+                game.handle_window_event(
+                    lp,
+                    &NoLoop,
+                    win_id,
+                    WindowEvent::Resized(PhysicalSize::new(800, 600)),
+                    InputOrigin::User,
+                );
+                assert_eq!(pre_count.load(Ordering::SeqCst), 2);
+                assert_eq!(post_count.load(Ordering::SeqCst), 2);
+                // Old id is stale and message reverted to vanilla translation key.
+                let rebuilt_opt = game
+                    .screen_widgets(lp)
+                    .unwrap()
+                    .children()
+                    .iter()
+                    .find(|c| c.message.as_ref() == Some(&options_key))
+                    .expect("rebuilt pause screen restores menu.options");
+                assert_ne!(rebuilt_opt.id, pause_opt_id);
 
-            // 2) OptionsScreen overrides repositionElements(): clears only engine bounds overrides.
-            game.open_options(false);
-            game.observe_screen();
-            let pre_before = pre_count.load(Ordering::SeqCst);
-            let post_before = post_count.load(Ordering::SeqCst);
-            let done_key = ApiText::translate("gui.done", vec![]);
-            let done_id = game
-                .screen_widgets()
-                .unwrap()
-                .children()
-                .iter()
-                .find(|c| c.message.as_ref() == Some(&done_key))
-                .unwrap()
-                .id;
-            let custom_bounds = [10.0, 10.0, 90.0, 20.0];
-            let mounted_bounds = [15.0, 15.0, 60.0, 20.0];
-            let mounted_id = {
-                let widgets = game.screen_widgets().unwrap();
-                assert!(widgets.set_bounds(done_id, custom_bounds));
-                assert!(widgets.set_message(done_id, ApiText::literal("Finish")));
-                assert!(widgets.set_active(done_id, false));
-                assert!(widgets.set_alpha(done_id, 0.5));
-                widgets.add_button(Button::new(
-                    mounted_bounds,
-                    ApiText::literal("Pinned"),
-                    |_, _| {},
-                ))
-            };
-            game.handle_window_event(
-                &NoLoop,
-                win_id,
-                WindowEvent::Resized(PhysicalSize::new(960, 720)),
-                InputOrigin::User,
-            );
-            assert_eq!(pre_count.load(Ordering::SeqCst), pre_before);
-            assert_eq!(post_count.load(Ordering::SeqCst), post_before);
-            let widgets = game.screen_widgets().unwrap();
-            let done_after = widgets
-                .children()
-                .iter()
-                .find(|c| c.id == done_id)
-                .expect("options Done keeps same id across reposition resize");
-            assert_ne!(
-                done_after.rect, custom_bounds,
-                "engine bounds override clears on reposition resize"
-            );
-            assert_eq!(done_after.message, Some(ApiText::literal("Finish")));
-            assert!(!done_after.active);
-            assert_eq!(done_after.alpha, 0.5);
-            let mounted_after = widgets
-                .children()
-                .iter()
-                .find(|c| c.id == mounted_id)
-                .expect("mounted widget survives reposition resize");
-            assert_eq!(
-                mounted_after.rect, mounted_bounds,
-                "mounted mod widget keeps its own bounds on reposition resize"
-            );
+                // 2) OptionsScreen overrides repositionElements(): clears only engine bounds overrides.
+                game.open_options(lp, false);
+                game.observe_screen(lp);
+                let pre_before = pre_count.load(Ordering::SeqCst);
+                let post_before = post_count.load(Ordering::SeqCst);
+                let done_key = ApiText::translate("gui.done", vec![]);
+                let done_id = game
+                    .screen_widgets(lp)
+                    .unwrap()
+                    .children()
+                    .iter()
+                    .find(|c| c.message.as_ref() == Some(&done_key))
+                    .unwrap()
+                    .id;
+                let custom_bounds = [10.0, 10.0, 90.0, 20.0];
+                let mounted_bounds = [15.0, 15.0, 60.0, 20.0];
+                let mounted_id = {
+                    let widgets = game.screen_widgets(lp).unwrap();
+                    assert!(widgets.set_bounds(done_id, custom_bounds));
+                    assert!(widgets.set_message(done_id, ApiText::literal("Finish")));
+                    assert!(widgets.set_active(done_id, false));
+                    assert!(widgets.set_alpha(done_id, 0.5));
+                    widgets.add_button(Button::new(
+                        mounted_bounds,
+                        ApiText::literal("Pinned"),
+                        |_, _| {},
+                    ))
+                };
+                game.handle_window_event(
+                    lp,
+                    &NoLoop,
+                    win_id,
+                    WindowEvent::Resized(PhysicalSize::new(960, 720)),
+                    InputOrigin::User,
+                );
+                assert_eq!(pre_count.load(Ordering::SeqCst), pre_before);
+                assert_eq!(post_count.load(Ordering::SeqCst), post_before);
+                let widgets = game.screen_widgets(lp).unwrap();
+                let done_after = widgets
+                    .children()
+                    .iter()
+                    .find(|c| c.id == done_id)
+                    .expect("options Done keeps same id across reposition resize");
+                assert_ne!(
+                    done_after.rect, custom_bounds,
+                    "engine bounds override clears on reposition resize"
+                );
+                assert_eq!(done_after.message, Some(ApiText::literal("Finish")));
+                assert!(!done_after.active);
+                assert_eq!(done_after.alpha, 0.5);
+                let mounted_after = widgets
+                    .children()
+                    .iter()
+                    .find(|c| c.id == mounted_id)
+                    .expect("mounted widget survives reposition resize");
+                assert_eq!(
+                    mounted_after.rect, mounted_bounds,
+                    "mounted mod widget keeps its own bounds on reposition resize"
+                );
+            });
         });
     });
 }
@@ -4990,43 +5031,45 @@ fn custom_widget_mouse_moved_and_should_take_focus_after_interaction() {
 
     with_mods(Vec::new().into(), || {
         with_client_game(|game| {
-            let (_el, win_id) = attach_offscreen_window(game);
-            game.client.pause_menu = true;
-            game.set_screen(Screen::Paused);
-            game.observe_screen();
+            game.with_here(|game, lp| {
+                let (_el, win_id) = attach_offscreen_window(game, lp);
+                game.client.pause_menu = true;
+                game.set_screen(lp, Screen::Paused);
+                game.observe_screen(lp);
 
-            let moved = Arc::new(Mutex::new(Vec::new()));
-            let clicked = Arc::new(AtomicBool::new(false));
-            let field_id = {
-                let widgets = game.screen_widgets().unwrap();
-                let field_id =
-                    widgets.add_text_field(TextField::new([20.0, 20.0, 120.0, 20.0], 32));
-                widgets.add_widget(Box::new(HoverNoFocusWidget {
-                    moved: moved.clone(),
-                    clicked: clicked.clone(),
-                }));
-                assert!(widgets.set_initial_focus(field_id));
-                field_id
-            };
-            assert_eq!(
-                game.client.screen_state.0.widgets.focused_id(),
-                Some(field_id)
-            );
+                let moved = Arc::new(Mutex::new(Vec::new()));
+                let clicked = Arc::new(AtomicBool::new(false));
+                let field_id = {
+                    let widgets = game.screen_widgets(lp).unwrap();
+                    let field_id =
+                        widgets.add_text_field(TextField::new([20.0, 20.0, 120.0, 20.0], 32));
+                    widgets.add_widget(Box::new(HoverNoFocusWidget {
+                        moved: moved.clone(),
+                        clicked: clicked.clone(),
+                    }));
+                    assert!(widgets.set_initial_focus(field_id));
+                    field_id
+                };
+                assert_eq!(
+                    game.client.screen_state.0.widgets.focused_id(),
+                    Some(field_id)
+                );
 
-            move_mouse(game, win_id, 220.0, 30.0);
-            assert!(
-                !moved.lock().unwrap().is_empty(),
-                "custom ScreenWidget::mouse_moved must receive pointer movement"
-            );
+                move_mouse(game, lp, win_id, 220.0, 30.0);
+                assert!(
+                    !moved.lock().unwrap().is_empty(),
+                    "custom ScreenWidget::mouse_moved must receive pointer movement"
+                );
 
-            send_mouse_button(game, win_id, MouseButton::Left, true);
-            send_mouse_button(game, win_id, MouseButton::Left, false);
-            assert!(clicked.load(Ordering::SeqCst));
-            assert_eq!(
-                game.client.screen_state.0.widgets.focused_id(),
-                Some(field_id),
-                "should_take_focus_after_interaction() == false must leave prior focus intact"
-            );
+                send_mouse_button(game, lp, win_id, MouseButton::Left, true);
+                send_mouse_button(game, lp, win_id, MouseButton::Left, false);
+                assert!(clicked.load(Ordering::SeqCst));
+                assert_eq!(
+                    game.client.screen_state.0.widgets.focused_id(),
+                    Some(field_id),
+                    "should_take_focus_after_interaction() == false must leave prior focus intact"
+                );
+            });
         });
     });
 }
@@ -5068,71 +5111,73 @@ fn discovery_replay_has_no_callback_or_live_state_side_effects() {
     .into();
     with_mods(mods, || {
         with_client_game(|game| {
-            let (_el, _win_id) = attach_offscreen_window(game);
+            game.with_here(|game, lp| {
+                let (_el, _win_id) = attach_offscreen_window(game, lp);
 
-            // 1. Inventory discovery must not dispatch `screen_transparent_background`.
-            game.set_screen(Screen::Inventory);
-            game.observe_screen();
-            let _ = game.screen_widgets().expect("inventory screen widgets");
-            assert_eq!(
-                bg_calls.load(Ordering::SeqCst),
-                0,
-                "discovery replay must not dispatch screen_transparent_background"
-            );
+                // 1. Inventory discovery must not dispatch `screen_transparent_background`.
+                game.set_screen(lp, Screen::Inventory);
+                game.observe_screen(lp);
+                let _ = game.screen_widgets(lp).expect("inventory screen widgets");
+                assert_eq!(
+                    bg_calls.load(Ordering::SeqCst),
+                    0,
+                    "discovery replay must not dispatch screen_transparent_background"
+                );
 
-            // 2. Creative Search discovery must not mutate live `creative_screen.0.search` fields.
-            game.set_screen(Screen::Creative);
-            let search_tab = game
-                .client
-                .creative_screen
-                .0
-                .search_tab()
-                .expect("creative search tab");
-            game.client.creative_screen.0.select(search_tab);
-            game.client.creative_screen.0.search.x = 7.0;
-            game.client.creative_screen.0.search.y = 9.0;
-            game.client.creative_screen.0.search.focused = false;
-            game.client.creative_screen.0.search.bordered = true;
-            game.client.creative_screen.0.search.text_color = 0xFF11_2233;
-            game.client.creative_screen.0.search.max_length = 12;
-            game.observe_screen();
-            let _ = game.screen_widgets().expect("creative screen widgets");
-            assert_eq!(game.client.creative_screen.0.search.x, 7.0);
-            assert_eq!(game.client.creative_screen.0.search.y, 9.0);
-            assert!(!game.client.creative_screen.0.search.focused);
-            assert!(game.client.creative_screen.0.search.bordered);
-            assert_eq!(game.client.creative_screen.0.search.text_color, 0xFF11_2233);
-            assert_eq!(game.client.creative_screen.0.search.max_length, 12);
+                // 2. Creative Search discovery must not mutate live `creative_screen.0.search` fields.
+                game.set_screen(lp, Screen::Creative);
+                let search_tab = game
+                    .client
+                    .creative_screen
+                    .0
+                    .search_tab()
+                    .expect("creative search tab");
+                game.client.creative_screen.0.select(search_tab);
+                game.client.creative_screen.0.search.x = 7.0;
+                game.client.creative_screen.0.search.y = 9.0;
+                game.client.creative_screen.0.search.focused = false;
+                game.client.creative_screen.0.search.bordered = true;
+                game.client.creative_screen.0.search.text_color = 0xFF11_2233;
+                game.client.creative_screen.0.search.max_length = 12;
+                game.observe_screen(lp);
+                let _ = game.screen_widgets(lp).expect("creative screen widgets");
+                assert_eq!(game.client.creative_screen.0.search.x, 7.0);
+                assert_eq!(game.client.creative_screen.0.search.y, 9.0);
+                assert!(!game.client.creative_screen.0.search.focused);
+                assert!(game.client.creative_screen.0.search.bordered);
+                assert_eq!(game.client.creative_screen.0.search.text_color, 0xFF11_2233);
+                assert_eq!(game.client.creative_screen.0.search.max_length, 12);
 
-            // 3. Options discovery must not consume or overwrite an in-flight `frame_draw`.
-            game.open_options(false);
-            game.observe_screen();
-            let mut batch = HudBatch::new([640, 480], game.client.settings.gui_scale_inputs());
-            let output = game
-                .client
-                .renderer
-                .0
-                .as_ref()
-                .map_or(Default::default(), |r| r.output());
-            game.client.chat_ui.options.draw_background(
-                &game.client.settings,
-                output,
-                &mut batch,
-                &game.client.gui.atlas,
-            );
-            let _ = game.screen_widgets().expect("options screen widgets");
-            // Completing the in-flight live Options draw must still succeed without panicking.
-            game.client.chat_ui.options.draw_contents(
-                &game.client.settings,
-                &mut batch,
-                &game.client.gui.atlas,
-                game.client.cursor,
-            );
-            game.client.chat_ui.options.draw_overlays(
-                &mut batch,
-                &game.client.gui.atlas,
-                game.client.cursor,
-            );
+                // 3. Options discovery must not consume or overwrite an in-flight `frame_draw`.
+                game.open_options(lp, false);
+                game.observe_screen(lp);
+                let mut batch = HudBatch::new([640, 480], game.client.settings.gui_scale_inputs());
+                let output = game
+                    .client
+                    .renderer
+                    .0
+                    .as_ref()
+                    .map_or(Default::default(), |r| r.output());
+                game.client.chat_ui.options.draw_background(
+                    &game.client.settings,
+                    output,
+                    &mut batch,
+                    &game.client.gui.atlas,
+                );
+                let _ = game.screen_widgets(lp).expect("options screen widgets");
+                // Completing the in-flight live Options draw must still succeed without panicking.
+                game.client.chat_ui.options.draw_contents(
+                    &game.client.settings,
+                    &mut batch,
+                    &game.client.gui.atlas,
+                    game.client.cursor,
+                );
+                game.client.chat_ui.options.draw_overlays(
+                    &mut batch,
+                    &game.client.gui.atlas,
+                    game.client.cursor,
+                );
+            });
         });
     });
 }
@@ -5150,62 +5195,64 @@ fn callback_clear_and_replace_does_not_overwrite_replacement_slot() {
 
     with_mods(Vec::new().into(), || {
         with_client_game(|game| {
-            let (_el, win_id) = attach_offscreen_window(game);
-            game.client.pause_menu = true;
-            game.set_screen(Screen::Paused);
-            game.observe_screen();
+            game.with_here(|game, lp| {
+                let (_el, win_id) = attach_offscreen_window(game, lp);
+                game.client.pause_menu = true;
+                game.set_screen(lp, Screen::Paused);
+                game.observe_screen(lp);
 
-            let first_drops = Arc::new(AtomicUsize::new(0));
-            let replacement_presses = Arc::new(AtomicUsize::new(0));
-            let replacement_id = Arc::new(Mutex::new(None));
+                let first_drops = Arc::new(AtomicUsize::new(0));
+                let replacement_presses = Arc::new(AtomicUsize::new(0));
+                let replacement_id = Arc::new(Mutex::new(None));
 
-            let first_drop_guard = DropCounter(first_drops.clone());
-            let rep_presses = replacement_presses.clone();
-            let rep_id_slot = replacement_id.clone();
+                let first_drop_guard = DropCounter(first_drops.clone());
+                let rep_presses = replacement_presses.clone();
+                let rep_id_slot = replacement_id.clone();
 
-            let first_id = game.screen_widgets().unwrap().add_button(Button::new(
-                [16.0, 16.0, 120.0, 20.0],
-                ApiText::literal("ReplaceMe"),
-                move |_state, host| {
-                    let _ = &first_drop_guard;
-                    let widgets = host.screen_widgets().expect("active screen widgets");
-                    widgets.clear();
-                    let presses = rep_presses.clone();
-                    let new_id = widgets.add_button(Button::new(
-                        [16.0, 16.0, 120.0, 20.0],
-                        ApiText::literal("Replacement"),
-                        move |_state, _host| {
-                            presses.fetch_add(1, Ordering::SeqCst);
-                        },
-                    ));
-                    *rep_id_slot.lock().unwrap() = Some(new_id);
-                },
-            ));
+                let first_id = game.screen_widgets(lp).unwrap().add_button(Button::new(
+                    [16.0, 16.0, 120.0, 20.0],
+                    ApiText::literal("ReplaceMe"),
+                    move |_state, host| {
+                        let _ = &first_drop_guard;
+                        let widgets = host.screen_widgets().expect("active screen widgets");
+                        widgets.clear();
+                        let presses = rep_presses.clone();
+                        let new_id = widgets.add_button(Button::new(
+                            [16.0, 16.0, 120.0, 20.0],
+                            ApiText::literal("Replacement"),
+                            move |_state, _host| {
+                                presses.fetch_add(1, Ordering::SeqCst);
+                            },
+                        ));
+                        *rep_id_slot.lock().unwrap() = Some(new_id);
+                    },
+                ));
 
-            // Click the first button: its callback clears and adds a replacement at slot 0.
-            move_mouse(game, win_id, 40.0, 26.0);
-            send_mouse_button(game, win_id, MouseButton::Left, true);
-            send_mouse_button(game, win_id, MouseButton::Left, false);
+                // Click the first button: its callback clears and adds a replacement at slot 0.
+                move_mouse(game, lp, win_id, 40.0, 26.0);
+                send_mouse_button(game, lp, win_id, MouseButton::Left, true);
+                send_mouse_button(game, lp, win_id, MouseButton::Left, false);
 
-            let new_id = replacement_id
-                .lock()
-                .unwrap()
-                .expect("callback added replacement button");
-            assert_ne!(new_id, first_id);
-            assert_eq!(
-                first_drops.load(Ordering::SeqCst),
-                1,
-                "removed callback owner must be disposed, not restored over slot 0"
-            );
-            {
-                let widgets = game.screen_widgets().unwrap();
-                let children = widgets.children();
-                assert_eq!(children.len(), 1);
-                assert_eq!(children[0].id, new_id);
-                assert_eq!(children[0].message, Some(ApiText::literal("Replacement")));
-                assert!(widgets.press(new_id));
-            }
-            assert_eq!(replacement_presses.load(Ordering::SeqCst), 1);
+                let new_id = replacement_id
+                    .lock()
+                    .unwrap()
+                    .expect("callback added replacement button");
+                assert_ne!(new_id, first_id);
+                assert_eq!(
+                    first_drops.load(Ordering::SeqCst),
+                    1,
+                    "removed callback owner must be disposed, not restored over slot 0"
+                );
+                {
+                    let widgets = game.screen_widgets(lp).unwrap();
+                    let children = widgets.children();
+                    assert_eq!(children.len(), 1);
+                    assert_eq!(children[0].id, new_id);
+                    assert_eq!(children[0].message, Some(ApiText::literal("Replacement")));
+                    assert!(widgets.press(new_id));
+                }
+                assert_eq!(replacement_presses.load(Ordering::SeqCst), 1);
+            });
         });
     });
 }
@@ -5248,34 +5295,37 @@ fn render_pre_veto_preserves_widget_ids_and_overrides() {
     .into();
     with_mods(mods, || {
         with_client_game(|game| {
-            let (_el, _win_id) = attach_offscreen_window(game);
-            game.client.pause_menu = true;
-            game.set_screen(Screen::Paused);
-            game.observe_screen();
+            game.with_here(|game, lp| {
+                let (_el, _win_id) = attach_offscreen_window(game, lp);
+                game.client.pause_menu = true;
+                game.set_screen(lp, Screen::Paused);
+                game.observe_screen(lp);
 
-            let ids_before: Vec<ScreenWidgetId> = game
-                .screen_widgets()
-                .unwrap()
-                .children()
-                .iter()
-                .map(|c| c.id)
-                .collect();
-            assert!(!ids_before.is_empty());
-            let target_id = ids_before[0];
+                let ids_before: Vec<ScreenWidgetId> = game
+                    .screen_widgets(lp)
+                    .unwrap()
+                    .children()
+                    .iter()
+                    .map(|c| c.id)
+                    .collect();
+                assert!(!ids_before.is_empty());
+                let target_id = ids_before[0];
 
-            // Veto one rendered frame via ScreenEvent.Render.Pre.
-            veto.store(true, Ordering::SeqCst);
-            let _ = game.hud_layers([640, 480]);
-            sunrise_client::widgets::end_frame(60_001);
+                // Veto one rendered frame via ScreenEvent.Render.Pre.
+                veto.store(true, Ordering::SeqCst);
+                let _ = game.hud_layers(lp, [640, 480]);
+                sunrise_client::widgets::end_frame(60_001);
 
-            // Live membership and existing IDs must remain intact after the vetoed frame.
-            let widgets = game.screen_widgets().unwrap();
-            let ids_after: Vec<ScreenWidgetId> = widgets.children().iter().map(|c| c.id).collect();
-            assert_eq!(ids_before, ids_after);
-            assert!(
-                widgets.set_message(target_id, ApiText::literal("Still Alive")),
-                "existing widget id must remain mutable after a Render.Pre veto"
-            );
+                // Live membership and existing IDs must remain intact after the vetoed frame.
+                let widgets = game.screen_widgets(lp).unwrap();
+                let ids_after: Vec<ScreenWidgetId> =
+                    widgets.children().iter().map(|c| c.id).collect();
+                assert_eq!(ids_before, ids_after);
+                assert!(
+                    widgets.set_message(target_id, ApiText::literal("Still Alive")),
+                    "existing widget id must remain mutable after a Render.Pre veto"
+                );
+            });
         });
     });
 }
@@ -5330,14 +5380,15 @@ fn closing_overlay_preserves_revealed_screen_widgets_without_reinit() {
     .into();
     with_mods(mods, || {
         with_client_game(|game| {
-            let (_el, _win_id) = attach_offscreen_window(game);
+            game.with_here(|game, lp| {
+            let (_el, _win_id) = attach_offscreen_window(game, lp);
 
             // Open chat screen and verify init fired once with our mounted button.
-            game.set_screen(Screen::Chat);
-            game.observe_screen();
+            game.set_screen(lp, Screen::Chat);
+            game.observe_screen(lp);
             assert_eq!(chat_inits.load(Ordering::SeqCst), 1);
             let chat_btn_id = game
-                .screen_widgets()
+                .screen_widgets(lp)
                 .unwrap()
                 .children()
                 .iter()
@@ -5347,7 +5398,7 @@ fn closing_overlay_preserves_revealed_screen_widgets_without_reinit() {
 
             // Open a link_prompt overlay over chat.
             game.client.link_prompt = Some("https://example.com".into());
-            game.observe_screen();
+            game.observe_screen(lp);
             assert_eq!(prompt_inits.load(Ordering::SeqCst), 1);
             assert_eq!(
                 chat_drops.load(Ordering::SeqCst),
@@ -5355,7 +5406,7 @@ fn closing_overlay_preserves_revealed_screen_widgets_without_reinit() {
                 "underlying chat widgets must stay alive while overlay is open"
             );
             let overlay_btn_id = {
-                let overlay_widgets = game.screen_widgets().unwrap();
+                let overlay_widgets = game.screen_widgets(lp).unwrap();
                 assert!(
                     !overlay_widgets
                         .children()
@@ -5388,15 +5439,15 @@ fn closing_overlay_preserves_revealed_screen_widgets_without_reinit() {
             };
 
             // Close the link_prompt overlay: chat is revealed without re-running Init.Pre/Post.
-            game.answer_link_prompt(false);
-            game.observe_screen();
+            game.answer_link_prompt(lp, false);
+            game.observe_screen(lp);
             assert_eq!(
                 chat_inits.load(Ordering::SeqCst),
                 1,
                 "closing an overlay must not re-run Init on the revealed screen"
             );
             assert_eq!(chat_drops.load(Ordering::SeqCst), 0);
-            let revealed = game.screen_widgets().unwrap();
+            let revealed = game.screen_widgets(lp).unwrap();
             assert!(
                 revealed.children().iter().any(|c| c.id == chat_btn_id),
                 "revealed chat screen must keep its existing mounted widget ID"
@@ -5418,6 +5469,7 @@ fn closing_overlay_preserves_revealed_screen_widgets_without_reinit() {
                 !revealed.remove(overlay_btn_id),
                 "old overlay ID must not remove a revealed screen widget"
             );
+        });
         });
     });
 }
@@ -5479,7 +5531,8 @@ fn a_text_field_formatter_draws_in_place_of_the_value() {
         vec![ModEntry::new("secret_field", Box::new(secret))].into(),
         || {
             with_client_game(|game| {
-                game.set_screen(Screen::Paused);
+                game.with_here(|game, lp| {
+                game.set_screen(lp, Screen::Paused);
                 game.client.cursor = (1.0, 1.0);
                 let focus_time = Instant::now();
                 game.with_mounted_widget(0, |_, entry| {
@@ -5496,7 +5549,7 @@ fn a_text_field_formatter_draws_in_place_of_the_value() {
                 widgets::set_narrating(true);
                 widgets::begin_screen(|| widgets::ScreenInfo::new("paused", ""));
                 let mut ours = HudBatch::scratch([320, 240]);
-                game.draw_mounted_screen_widgets_at(&mut ours, visible_at);
+                game.draw_mounted_screen_widgets_at(lp, &mut ours, visible_at);
                 widgets::end_frame(1);
                 widgets::set_narrating(false);
                 let narration = widgets::take_last_narration();
@@ -5546,6 +5599,7 @@ fn a_text_field_formatter_draws_in_place_of_the_value() {
                     "narration reads the raw value: {:?}",
                     narration.items.iter().map(|item| &item.what).collect::<Vec<_>>()
                 );
+            });
             });
         },
     );

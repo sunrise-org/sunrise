@@ -84,113 +84,123 @@ fn shoot_listener_panic_after_admission_preserves_owned_rows() {
         .into();
         mod_platform::testing::with_mods(mods, || {
             sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-                game.enter_level(dimension).unwrap();
-                game.options.dedicated = Some(Vec::new());
-                game.lv
-                    .world
-                    .chunks
-                    .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                let stone = game
-                    .pack
-                    .assets
-                    .registry
-                    .default_state("minecraft:stone")
-                    .unwrap();
-                game.lv.world.set(2, 64, 0, stone).unwrap();
-                // Hook handles resolve through the game's canonical residency table.
-                let journal = game.resident_entities.table.borrow().producer();
-                let observation = journal.observe_structural_events();
-                let owner = Owner {
-                    dimension: game.lv.dim.key(),
-                    kind: Kind::Projectile,
-                };
-                game.lv
-                    .entities
-                    .projectiles
-                    .bind_residency(&journal, owner, |p| (p.core.id, p.core.join));
-                for i in 0..3 {
-                    let x = if i == 2 { 5.5 } else { 0.5 };
-                    let kind = if i == 2 {
-                        // The missing snowball survives and queues its first-shot event.
-                        sunrise_sim::projectiles::ProjectileKind::Snowball
-                    } else {
-                        // Arrows stay alive after impact, so no row is terminal here.
-                        sunrise_sim::projectiles::ProjectileKind::Arrow {
-                            base_damage: 2.0,
-                            critical: false,
-                            effect: None,
-                        }
+                game.with_turn(|game, lp| {
+                    game.enter_level(lp, dimension).unwrap();
+                    game.options.dedicated = Some(Vec::new());
+                    lp.common
+                        .lv
+                        .world
+                        .chunks
+                        .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+                    let stone = game
+                        .pack
+                        .assets
+                        .registry
+                        .default_state("minecraft:stone")
+                        .unwrap();
+                    lp.common.lv.world.set(2, 64, 0, stone).unwrap();
+                    // Hook handles resolve through the game's canonical residency table.
+                    let journal = game.resident_entities.table.borrow().producer();
+                    let observation = journal.observe_structural_events();
+                    let owner = Owner {
+                        dimension: lp.common.lv.dim.key(),
+                        kind: Kind::Projectile,
                     };
-                    let mut p = Projectile::new(kind, Vec3::new(x, 64.5, 0.5), None);
-                    p.core.id = 71 + i;
-                    p.core.velocity = Vec3::new(3.0, 0.0, 0.0);
-                    game.lv.entities.projectiles.push(p);
-                }
-                let before: Vec<_> = game
-                    .lv
-                    .entities
-                    .projectiles
-                    .iter()
-                    .map(|p| (p.core.id, p.core.join))
-                    .collect();
-                game.tick_projectiles().unwrap();
-                assert_eq!(
-                    mod_api::__private::poisoned_listeners(mod_api::HookId::VanillaGameEvent),
-                    1
-                );
-                assert!(game.lv.entities.projectiles[..2].iter().all(|p| p.stuck));
-                assert!(admitted.load(Ordering::SeqCst));
-                assert!(
-                    panicked.load(Ordering::SeqCst),
-                    "did not reach the post-admission listener"
-                );
-                // Observe without stealing events already consumed by hook queries.
-                let mut events = Vec::new();
-                observation.drain_into(&mut events);
-                let mut depth = 0usize;
-                for event in events {
-                    assert_eq!(event.owner, owner);
-                    match event.change {
-                        Change::Lifted => depth += 1,
-                        Change::Restored => {
-                            depth = depth.checked_sub(1).expect("restore without lift")
-                        }
-                        _ => {}
+                    lp.common
+                        .lv
+                        .entities
+                        .projectiles
+                        .bind_residency(&journal, owner, |p| (p.core.id, p.core.join));
+                    for i in 0..3 {
+                        let x = if i == 2 { 5.5 } else { 0.5 };
+                        let kind = if i == 2 {
+                            // The missing snowball survives and queues its first-shot event.
+                            sunrise_sim::projectiles::ProjectileKind::Snowball
+                        } else {
+                            // Arrows stay alive after impact, so no row is terminal here.
+                            sunrise_sim::projectiles::ProjectileKind::Arrow {
+                                base_damage: 2.0,
+                                critical: false,
+                                effect: None,
+                            }
+                        };
+                        let mut p = Projectile::new(kind, Vec3::new(x, 64.5, 0.5), None);
+                        p.core.id = 71 + i;
+                        p.core.velocity = Vec3::new(3.0, 0.0, 0.0);
+                        lp.common.lv.entities.projectiles.push(p);
                     }
-                }
-                assert_eq!(depth, 0, "listener panic abandoned the lifted pass");
-                game.resident_entities
-                    .table
-                    .borrow_mut()
-                    .end_tick()
-                    .expect("listener panic abandoned the lifted pass");
-                let restored: Vec<_> = game
-                    .lv
-                    .entities
-                    .projectiles
-                    .iter()
-                    .map(|p| (p.core.id, p.core.join))
-                    .collect();
-                assert!(!game.has_open_transaction());
-                // The contained panic cannot retire a live owner or publish the aborted spawn.
-                assert_eq!(restored, before, "panic changed survivor identity or order");
-                let mut table = game.resident_entities.table.borrow_mut();
-                for expected in restored {
-                    let found = table.entity_lookup(&owner.dimension, expected.0, |at| {
-                        let list = &game.lv.entities.projectiles;
-                        let entity = &list[list.locate(at.join)?];
-                        Some(SourceEntity {
-                            id: entity.core.id,
-                            value: (entity.core.id, entity.core.join),
-                        })
-                    });
-                    let EntityLookup::Found { location, value } = found else {
-                        panic!("restored row did not resolve: {expected:?}");
-                    };
-                    assert_eq!(location.owner, owner);
-                    assert_eq!(value, expected);
-                }
-                table.end_tick().expect("panic left an abandoned operation");
+                    let before: Vec<_> = lp
+                        .common
+                        .lv
+                        .entities
+                        .projectiles
+                        .iter()
+                        .map(|p| (p.core.id, p.core.join))
+                        .collect();
+                    game.tick_projectiles(lp).unwrap();
+                    assert_eq!(
+                        mod_api::__private::poisoned_listeners(mod_api::HookId::VanillaGameEvent),
+                        1
+                    );
+                    assert!(
+                        lp.common.lv.entities.projectiles[..2]
+                            .iter()
+                            .all(|p| p.stuck)
+                    );
+                    assert!(admitted.load(Ordering::SeqCst));
+                    assert!(
+                        panicked.load(Ordering::SeqCst),
+                        "did not reach the post-admission listener"
+                    );
+                    // Observe without stealing events already consumed by hook queries.
+                    let mut events = Vec::new();
+                    observation.drain_into(&mut events);
+                    let mut depth = 0usize;
+                    for event in events {
+                        assert_eq!(event.owner, owner);
+                        match event.change {
+                            Change::Lifted => depth += 1,
+                            Change::Restored => {
+                                depth = depth.checked_sub(1).expect("restore without lift")
+                            }
+                            _ => {}
+                        }
+                    }
+                    assert_eq!(depth, 0, "listener panic abandoned the lifted pass");
+                    game.resident_entities
+                        .table
+                        .borrow_mut()
+                        .end_tick()
+                        .expect("listener panic abandoned the lifted pass");
+                    let restored: Vec<_> = lp
+                        .common
+                        .lv
+                        .entities
+                        .projectiles
+                        .iter()
+                        .map(|p| (p.core.id, p.core.join))
+                        .collect();
+                    assert!(!game.has_open_transaction());
+                    // The contained panic cannot retire a live owner or publish the aborted spawn.
+                    assert_eq!(restored, before, "panic changed survivor identity or order");
+                    let mut table = game.resident_entities.table.borrow_mut();
+                    for expected in restored {
+                        let found = table.entity_lookup(&owner.dimension, expected.0, |at| {
+                            let list = &lp.common.lv.entities.projectiles;
+                            let entity = &list[list.locate(at.join)?];
+                            Some(SourceEntity {
+                                id: entity.core.id,
+                                value: (entity.core.id, entity.core.join),
+                            })
+                        });
+                        let EntityLookup::Found { location, value } = found else {
+                            panic!("restored row did not resolve: {expected:?}");
+                        };
+                        assert_eq!(location.owner, owner);
+                        assert_eq!(value, expected);
+                    }
+                    table.end_tick().expect("panic left an abandoned operation");
+                });
             });
         });
     }
@@ -204,86 +214,93 @@ fn normal_dispatch_returns_the_owned_pass_for_explicit_restore() {
         sunrise_gameplay_common::game::Dim::Nether,
     ] {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-            game.enter_level(dimension).unwrap();
-            let journal = Journal::default();
-            let owner = Owner {
-                dimension: game.lv.dim.key(),
-                kind: Kind::Projectile,
-            };
-            game.lv
-                .entities
-                .projectiles
-                .bind_residency(&journal, owner, |p| (p.core.id, p.core.join));
-            let mut original = Projectile::new(
-                sunrise_sim::projectiles::ProjectileKind::Egg,
-                Vec3::new(3.5, 80.0, 0.5),
-                None,
-            );
-            original.core.id = 7;
-            game.lv.entities.projectiles.push(original);
-            let identity = (7, game.lv.entities.projectiles[0].core.join);
-            let mut pass = game.lv.entities.projectiles.lift();
-            let mut child = pass[0].clone();
-            child.core.id = 8;
-            child.core.join = sunrise_sim::join_seq::JoinSeq::UNJOINED;
-            game.lv.entities.projectiles.push(child);
-            let child_identity = (8, game.lv.entities.projectiles[0].core.join);
-            game.with_projectile_dispatch(&mut pass, |game| {
+            game.with_turn(|game, lp| {
+                game.enter_level(lp, dimension).unwrap();
+                let journal = Journal::default();
+                let owner = Owner {
+                    dimension: lp.common.lv.dim.key(),
+                    kind: Kind::Projectile,
+                };
+                lp.common
+                    .lv
+                    .entities
+                    .projectiles
+                    .bind_residency(&journal, owner, |p| (p.core.id, p.core.join));
+                let mut original = Projectile::new(
+                    sunrise_sim::projectiles::ProjectileKind::Egg,
+                    Vec3::new(3.5, 80.0, 0.5),
+                    None,
+                );
+                original.core.id = 7;
+                lp.common.lv.entities.projectiles.push(original);
+                let identity = (7, lp.common.lv.entities.projectiles[0].core.join);
+                let mut pass = lp.common.lv.entities.projectiles.lift();
+                let mut child = pass[0].clone();
+                child.core.id = 8;
+                child.core.join = sunrise_sim::join_seq::JoinSeq::UNJOINED;
+                lp.common.lv.entities.projectiles.push(child);
+                let child_identity = (8, lp.common.lv.entities.projectiles[0].core.join);
+                game.with_projectile_dispatch(lp, &mut pass, |game, lp| {
+                    assert_eq!(
+                        lp.common
+                            .lv
+                            .entities
+                            .projectiles
+                            .iter()
+                            .map(|p| (p.core.id, p.core.join))
+                            .collect::<Vec<_>>(),
+                        [child_identity]
+                    );
+                });
                 assert_eq!(
-                    game.lv
+                    pass.iter()
+                        .map(|p| (p.core.id, p.core.join))
+                        .collect::<Vec<_>>(),
+                    [identity]
+                );
+                assert_eq!(
+                    lp.common.lv.entities.projectiles.len(),
+                    1,
+                    "normal dispatch must not auto-restore"
+                );
+                lp.common
+                    .lv
+                    .entities
+                    .projectiles
+                    .restore(pass, sunrise_sim::join_seq::RestoreOrder::SpawnsFirst);
+                assert_eq!(
+                    lp.common
+                        .lv
                         .entities
                         .projectiles
                         .iter()
                         .map(|p| (p.core.id, p.core.join))
                         .collect::<Vec<_>>(),
-                    [child_identity]
+                    [child_identity, identity]
                 );
+                // An unwind leaving the dispatch itself (rather than a contained listener
+                // panic) still has to restore its owning pass before it propagates.
+                let mut pass = lp.common.lv.entities.projectiles.lift();
+                let unwind = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    game.with_projectile_dispatch(lp, &mut pass, |_, lp| panic!("dispatch unwind"));
+                }))
+                .expect_err("the dispatch guard must not swallow panics");
+                assert_eq!(unwind.downcast_ref::<&str>(), Some(&"dispatch unwind"));
+                assert!(pass.is_empty());
+                assert_eq!(
+                    lp.common
+                        .lv
+                        .entities
+                        .projectiles
+                        .iter()
+                        .map(|p| (p.core.id, p.core.join))
+                        .collect::<Vec<_>>(),
+                    [child_identity, identity]
+                );
+                EntityTable::new(journal)
+                    .end_tick()
+                    .expect("dispatch changed the lift depth");
             });
-            assert_eq!(
-                pass.iter()
-                    .map(|p| (p.core.id, p.core.join))
-                    .collect::<Vec<_>>(),
-                [identity]
-            );
-            assert_eq!(
-                game.lv.entities.projectiles.len(),
-                1,
-                "normal dispatch must not auto-restore"
-            );
-            game.lv
-                .entities
-                .projectiles
-                .restore(pass, sunrise_sim::join_seq::RestoreOrder::SpawnsFirst);
-            assert_eq!(
-                game.lv
-                    .entities
-                    .projectiles
-                    .iter()
-                    .map(|p| (p.core.id, p.core.join))
-                    .collect::<Vec<_>>(),
-                [child_identity, identity]
-            );
-            // An unwind leaving the dispatch itself (rather than a contained listener
-            // panic) still has to restore its owning pass before it propagates.
-            let mut pass = game.lv.entities.projectiles.lift();
-            let unwind = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                game.with_projectile_dispatch(&mut pass, |_| panic!("dispatch unwind"));
-            }))
-            .expect_err("the dispatch guard must not swallow panics");
-            assert_eq!(unwind.downcast_ref::<&str>(), Some(&"dispatch unwind"));
-            assert!(pass.is_empty());
-            assert_eq!(
-                game.lv
-                    .entities
-                    .projectiles
-                    .iter()
-                    .map(|p| (p.core.id, p.core.join))
-                    .collect::<Vec<_>>(),
-                [child_identity, identity]
-            );
-            EntityTable::new(journal)
-                .end_tick()
-                .expect("dispatch changed the lift depth");
         });
     }
 }

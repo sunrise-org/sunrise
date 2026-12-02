@@ -26,25 +26,27 @@ fn mace(breach: u32) -> ItemStack {
 fn taken(hand: Option<ItemStack>) -> f32 {
     let mut taken = 0.0;
     with_game(|g| {
-        g.pl.player = Some(Box::new(PlayerMotion::new(
-            g.motion,
-            Vec3::new(0.5, 64.0, 0.5),
-        )));
-        g.pl.player.as_mut().unwrap().entity_id = 77;
-        g.pl.armor = [
-            Some(ItemStack::new("minecraft:diamond_helmet", 1)),
-            Some(ItemStack::new("minecraft:diamond_chestplate", 1)),
-            Some(ItemStack::new("minecraft:diamond_leggings", 1)),
-            Some(ItemStack::new("minecraft:diamond_boots", 1)),
-        ];
-        g.apply_equipment();
-        let before = g.pl.player.as_ref().unwrap().health.health();
-        let kind = g.res.mob_types().get("minecraft:zombie").unwrap().clone();
-        let mut zombie = Mob::new(41, kind, Vec3::new(2.5, 64.0, 0.5), 0.0);
-        zombie.extra.set_main_hand_stack(hand);
-        g.lv.entities.mobs.push(zombie);
-        g.mob_hits_player(5.0, [2.5, 64.0, 0.5], "minecraft:mob_attack");
-        taken = before - g.pl.player.as_ref().unwrap().health.health();
+        g.with_turn(|g, lp| {
+            lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+                g.motion,
+                Vec3::new(0.5, 64.0, 0.5),
+            )));
+            lp.common.pl.player.as_mut().unwrap().entity_id = 77;
+            lp.common.pl.armor = [
+                Some(ItemStack::new("minecraft:diamond_helmet", 1)),
+                Some(ItemStack::new("minecraft:diamond_chestplate", 1)),
+                Some(ItemStack::new("minecraft:diamond_leggings", 1)),
+                Some(ItemStack::new("minecraft:diamond_boots", 1)),
+            ];
+            g.apply_equipment(lp);
+            let before = lp.common.pl.player.as_ref().unwrap().health.health();
+            let kind = g.res.mob_types().get("minecraft:zombie").unwrap().clone();
+            let mut zombie = Mob::new(41, kind, Vec3::new(2.5, 64.0, 0.5), 0.0);
+            zombie.extra.set_main_hand_stack(hand);
+            lp.common.lv.entities.mobs.push(zombie);
+            g.mob_hits_player(lp, 5.0, [2.5, 64.0, 0.5], "minecraft:mob_attack");
+            taken = before - lp.common.pl.player.as_ref().unwrap().health.health();
+        });
     });
     taken
 }

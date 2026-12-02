@@ -14,17 +14,19 @@ const FINISH: &str = "G 10,64,-4 minecraft:item_interact_finish";
 /// vibrations posted after the start's.
 fn eating(ticks: u32, f: impl FnOnce(&mut ServerGame<'_>)) -> Vec<String> {
     let lines = with_game("minecraft:golden_apple", |game| {
-        game.pl.creative = false;
-        game.build_registries();
-        game.ui.registries.permission = 4;
-        game.server_set_acting_use(true);
-        game.pl.inventory[9] = Some(ItemStack::new("minecraft:arrow", 64));
-        assert!(game.start_using_item());
-        for _ in 0..ticks {
-            game.tick_using_server();
-        }
-        assert_eq!(game.pl.using, Some((game.pl.selected, ticks)));
-        f(game);
+        game.with_turn(|game, lp| {
+            lp.common.pl.creative = false;
+            game.build_registries();
+            game.ui.registries.permission = 4;
+            game.server_set_acting_use(lp, true);
+            lp.common.pl.inventory[9] = Some(ItemStack::new("minecraft:arrow", 64));
+            assert!(game.start_using_item(lp));
+            for _ in 0..ticks {
+                game.tick_using_server(lp);
+            }
+            assert_eq!(lp.common.pl.using, Some((lp.common.pl.selected, ticks)));
+            f(game);
+        });
     })
     .expect("prepared resources");
     let mut lines: Vec<_> = lines
@@ -35,20 +37,22 @@ fn eating(ticks: u32, f: impl FnOnce(&mut ServerGame<'_>)) -> Vec<String> {
     lines
 }
 
-fn arrows(game: &ServerGame<'_>) -> u32 {
-    game.common.pl.inventory[9].as_ref().map_or(0, |s| s.count)
+fn arrows(game: &ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn) -> u32 {
+    lp.common.pl.inventory[9].as_ref().map_or(0, |s| s.count)
 }
 
 #[test]
 #[ignore = "daily"]
 fn a_bow_put_in_place_of_the_apple_stops_the_use() {
     let lines = eating(5, |game| {
-        *game.held_mut() = Some(ItemStack::new("minecraft:bow", 1));
-        game.tick_using_server();
-        assert!(game.pl.using.is_none());
-        game.server_set_acting_use(false);
-        assert!(!game.release_using_item());
-        assert_eq!(arrows(game), 64, "no arrow is fired");
+        game.with_turn(|game, lp| {
+            *game.held_mut(&lp.common) = Some(ItemStack::new("minecraft:bow", 1));
+            game.tick_using_server(lp);
+            assert!(lp.common.pl.using.is_none());
+            game.server_set_acting_use(lp, false);
+            assert!(!game.release_using_item(lp));
+            assert_eq!(arrows(game, lp), 64, "no arrow is fired");
+        });
     });
     assert_eq!(lines, [FINISH]);
 }
@@ -57,9 +61,11 @@ fn a_bow_put_in_place_of_the_apple_stops_the_use() {
 #[ignore = "daily"]
 fn replacing_the_apple_with_air_stops_the_use() {
     let lines = eating(5, |game| {
-        assert!(game.run_command("item replace entity @s weapon.mainhand with air"));
-        game.tick_using_server();
-        assert!(game.pl.using.is_none());
+        game.with_turn(|game, lp| {
+            assert!(game.run_command(lp, "item replace entity @s weapon.mainhand with air"));
+            game.tick_using_server(lp);
+            assert!(lp.common.pl.using.is_none());
+        });
     });
     assert_eq!(lines, [FINISH]);
 }
@@ -68,9 +74,11 @@ fn replacing_the_apple_with_air_stops_the_use() {
 #[ignore = "daily"]
 fn clearing_the_apple_ends_the_use_silently() {
     let lines = eating(5, |game| {
-        assert!(game.run_command("clear @s minecraft:golden_apple"));
-        game.tick_using_server();
-        assert!(game.pl.using.is_none());
+        game.with_turn(|game, lp| {
+            assert!(game.run_command(lp, "clear @s minecraft:golden_apple"));
+            game.tick_using_server(lp);
+            assert!(lp.common.pl.using.is_none());
+        });
     });
     assert!(lines.is_empty(), "{lines:?}");
 }
@@ -79,13 +87,18 @@ fn clearing_the_apple_ends_the_use_silently() {
 #[ignore = "daily"]
 fn another_apple_stack_goes_on_with_the_use() {
     eating(5, |game| {
-        assert!(game.run_command("item replace entity @s weapon.mainhand with golden_apple 3"));
-        for _ in 5..32 {
-            assert!(game.pl.using.is_some());
-            game.tick_using_server();
-        }
-        assert!(game.pl.using.is_none());
-        assert_eq!(game.held().map(|s| s.count), Some(2));
+        game.with_turn(|game, lp| {
+            assert!(game.run_command(
+                lp,
+                "item replace entity @s weapon.mainhand with golden_apple 3"
+            ));
+            for _ in 5..32 {
+                assert!(lp.common.pl.using.is_some());
+                game.tick_using_server(lp);
+            }
+            assert!(lp.common.pl.using.is_none());
+            assert_eq!(game.held(&lp.common).map(|s| s.count), Some(2));
+        });
     });
 }
 
@@ -93,11 +106,13 @@ fn another_apple_stack_goes_on_with_the_use() {
 #[ignore = "daily"]
 fn releasing_right_after_a_bow_replaced_the_apple_fires_nothing() {
     let lines = eating(20, |game| {
-        *game.held_mut() = Some(ItemStack::new("minecraft:bow", 1));
-        game.server_set_acting_use(false);
-        assert!(game.release_using_item());
-        assert!(game.pl.using.is_none());
-        assert_eq!(arrows(game), 64, "no arrow is fired");
+        game.with_turn(|game, lp| {
+            *game.held_mut(&lp.common) = Some(ItemStack::new("minecraft:bow", 1));
+            game.server_set_acting_use(lp, false);
+            assert!(game.release_using_item(lp));
+            assert!(lp.common.pl.using.is_none());
+            assert_eq!(arrows(game, lp), 64, "no arrow is fired");
+        });
     });
     assert_eq!(lines, [FINISH]);
 }
@@ -106,12 +121,17 @@ fn releasing_right_after_a_bow_replaced_the_apple_fires_nothing() {
 #[ignore = "daily"]
 fn a_command_putting_the_apple_back_keeps_the_use() {
     let lines = eating(5, |game| {
-        // A mod's raw write puts a bow in; the command puts an apple back
-        // before the next tick: `useItem` is still the apple, so the use goes on.
-        *game.held_mut() = Some(ItemStack::new("minecraft:bow", 1));
-        assert!(game.run_command("item replace entity @s weapon.mainhand with golden_apple"));
-        game.tick_using_server();
-        assert_eq!(game.pl.using, Some((game.pl.selected, 6)));
+        game.with_turn(|game, lp| {
+            // A mod's raw write puts a bow in; the command puts an apple back
+            // before the next tick: `useItem` is still the apple, so the use goes on.
+            *game.held_mut(&lp.common) = Some(ItemStack::new("minecraft:bow", 1));
+            assert!(game.run_command(
+                lp,
+                "item replace entity @s weapon.mainhand with golden_apple"
+            ));
+            game.tick_using_server(lp);
+            assert_eq!(lp.common.pl.using, Some((lp.common.pl.selected, 6)));
+        });
     });
     assert!(lines.is_empty(), "{lines:?}");
 }

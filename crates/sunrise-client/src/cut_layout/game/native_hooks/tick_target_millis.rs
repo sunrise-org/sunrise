@@ -49,14 +49,18 @@ mod tick_target_millis_tests {
     #[ignore = "daily"]
     fn a_client_mod_sets_how_long_a_client_tick_lasts() {
         crate::game::native_entity_refs::tests::with_client_game(|game| {
-            assert_eq!(game.tick_target_millis(), 50.0);
+            game.with_here(|game, lp| {
+                assert_eq!(game.tick_target_millis(lp), 50.0);
+            });
         });
         let seen = with_timer(
             |millis| millis / 2.0,
             |game| {
-                assert_eq!(game.tick_target_millis(), 25.0);
-                game.clock.set_rate(10.0);
-                assert_eq!(game.tick_target_millis(), 50.0);
+                game.with_here(|game, lp| {
+                    assert_eq!(game.tick_target_millis(lp), 25.0);
+                    game.clock.set_rate(10.0);
+                    assert_eq!(game.tick_target_millis(lp), 50.0);
+                });
             },
         );
         assert_eq!(seen, [50.0, 100.0]);

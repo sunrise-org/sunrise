@@ -16,42 +16,51 @@ fn cauldron_game<'a>(
     held: ItemStack,
 ) -> sunrise_gameplay::game::game_tests::tests::TestServerGame<'a> {
     let mut fixture = server_game(resources);
-    let game = fixture.game_mut();
-    game.pl.creative = false;
-    game.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-        game.motion,
-        sunrise_core::geometry::Vec3::new(2.5, 4.0, 2.5),
-    )));
-    let block = game
-        .pack
-        .assets
-        .registry
-        .resolve(&sunrise_world::chunk::BlockState {
-            name: state.to_owned(),
-            properties: level
-                .map(|level| ("level".to_owned(), level.to_string()))
-                .into_iter()
-                .collect(),
-        })
-        .unwrap();
-    game.lv.world.set(POS[0], POS[1], POS[2], block).unwrap();
-    *game.held_mut() = Some(held);
-    game.server.forced_hit = Some(Hit {
-        pos: POS,
-        inside: false,
-        face: [0, 1, 0],
-        point: [
-            f64::from(POS[0]) + 0.5,
-            f64::from(POS[1]) + 1.0,
-            f64::from(POS[2]) + 0.5,
-        ],
-    });
-    fixture
+    let mut game = fixture.game_mut();
+    game.with_turn(|game, lp| {
+        lp.common.pl.creative = false;
+        lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+            game.motion,
+            sunrise_core::geometry::Vec3::new(2.5, 4.0, 2.5),
+        )));
+        let block = game
+            .pack
+            .assets
+            .registry
+            .resolve(&sunrise_world::chunk::BlockState {
+                name: state.to_owned(),
+                properties: level
+                    .map(|level| ("level".to_owned(), level.to_string()))
+                    .into_iter()
+                    .collect(),
+            })
+            .unwrap();
+        lp.common
+            .lv
+            .world
+            .set(POS[0], POS[1], POS[2], block)
+            .unwrap();
+        *game.held_mut(&lp.common) = Some(held);
+        game.server.forced_hit = Some(Hit {
+            pos: POS,
+            inside: false,
+            face: [0, 1, 0],
+            point: [
+                f64::from(POS[0]) + 0.5,
+                f64::from(POS[1]) + 1.0,
+                f64::from(POS[2]) + 0.5,
+            ],
+        });
+        fixture
+    })
 }
 
 /// The held item's id.
-fn hand<'a>(game: &'a sunrise_gameplay::game::ServerGame<'_>) -> &'a str {
-    game.held().map_or("", |stack| &stack.item)
+fn hand<'a>(
+    game: &'a sunrise_gameplay::game::ServerGame<'_>,
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+) -> &'a str {
+    game.held(&lp.common).map_or("", |stack| &stack.item)
 }
 
 /// `BucketItem.use`: pouring a water bucket onto a block empties it into the
@@ -66,22 +75,24 @@ fn emptying_a_filled_bucket_counts_as_used() {
         None,
         ItemStack::new("minecraft:water_bucket", 1),
     );
-    let game = fixture.game_mut();
-    let hit = game.server.forced_hit.unwrap();
-    assert!(game.use_hand(Some(&hit)).unwrap(), "the bucket empties");
-    let poured = game
-        .pack
-        .assets
-        .registry
-        .state(game.lv.world.block(POS[0], POS[1] + 1, POS[2]))
-        .map(|state| state.name.as_str());
-    assert_eq!(poured, Some("minecraft:water"), "the water went above");
-    assert_eq!(hand(&*game), "minecraft:bucket", "the bucket came back");
-    assert_eq!(game.pl.stats.get("used", "minecraft:water_bucket"), 1);
-    // A second pour is a second use.
-    *game.held_mut() = Some(ItemStack::new("minecraft:water_bucket", 1));
-    assert!(game.use_hand(Some(&hit)).unwrap());
-    assert_eq!(game.pl.stats.get("used", "minecraft:water_bucket"), 2);
+    let mut game = fixture.game_mut();
+    game.with_turn(|game, lp| {
+        let hit = game.server.forced_hit.unwrap();
+        assert!(game.use_hand(lp, Some(&hit)).unwrap(), "the bucket empties");
+        let poured = game
+            .pack
+            .assets
+            .registry
+            .state(lp.common.lv.world.block(POS[0], POS[1] + 1, POS[2]))
+            .map(|state| state.name.as_str());
+        assert_eq!(poured, Some("minecraft:water"), "the water went above");
+        assert_eq!(hand(&*game, lp), "minecraft:bucket", "the bucket came back");
+        assert_eq!(lp.common.pl.stats.get("used", "minecraft:water_bucket"), 1);
+        // A second pour is a second use.
+        *game.held_mut(&lp.common) = Some(ItemStack::new("minecraft:water_bucket", 1));
+        assert!(game.use_hand(lp, Some(&hit)).unwrap());
+        assert_eq!(lp.common.pl.stats.get("used", "minecraft:water_bucket"), 2);
+    });
 }
 
 /// `CauldronInteractions.emptyBucket`: pouring a bucket into an empty
@@ -96,12 +107,20 @@ fn pouring_a_bucket_into_a_cauldron_counts_both() {
         None,
         ItemStack::new("minecraft:water_bucket", 1),
     );
-    let game = fixture.game_mut();
-    let hit = game.server.forced_hit.unwrap();
-    assert!(game.use_hand(Some(&hit)).unwrap(), "the cauldron takes it");
-    assert_eq!(hand(&*game), "minecraft:bucket", "the bucket came back");
-    assert_eq!(game.pl.stats.get("custom", "minecraft:fill_cauldron"), 1);
-    assert_eq!(game.pl.stats.get("used", "minecraft:water_bucket"), 1);
+    let mut game = fixture.game_mut();
+    game.with_turn(|game, lp| {
+        let hit = game.server.forced_hit.unwrap();
+        assert!(
+            game.use_hand(lp, Some(&hit)).unwrap(),
+            "the cauldron takes it"
+        );
+        assert_eq!(hand(&*game, lp), "minecraft:bucket", "the bucket came back");
+        assert_eq!(
+            lp.common.pl.stats.get("custom", "minecraft:fill_cauldron"),
+            1
+        );
+        assert_eq!(lp.common.pl.stats.get("used", "minecraft:water_bucket"), 1);
+    });
 }
 
 /// `CauldronInteractions.fillBucket`: a bucket dipped into a full water
@@ -116,12 +135,24 @@ fn filling_a_bucket_from_a_cauldron_counts_both() {
         Some(3),
         ItemStack::new("minecraft:bucket", 1),
     );
-    let game = fixture.game_mut();
-    let hit = game.server.forced_hit.unwrap();
-    assert!(game.use_hand(Some(&hit)).unwrap(), "the cauldron takes it");
-    assert_eq!(hand(&*game), "minecraft:water_bucket", "the bucket filled");
-    assert_eq!(game.pl.stats.get("custom", "minecraft:use_cauldron"), 1);
-    assert_eq!(game.pl.stats.get("used", "minecraft:bucket"), 1);
+    let mut game = fixture.game_mut();
+    game.with_turn(|game, lp| {
+        let hit = game.server.forced_hit.unwrap();
+        assert!(
+            game.use_hand(lp, Some(&hit)).unwrap(),
+            "the cauldron takes it"
+        );
+        assert_eq!(
+            hand(&*game, lp),
+            "minecraft:water_bucket",
+            "the bucket filled"
+        );
+        assert_eq!(
+            lp.common.pl.stats.get("custom", "minecraft:use_cauldron"),
+            1
+        );
+        assert_eq!(lp.common.pl.stats.get("used", "minecraft:bucket"), 1);
+    });
 }
 
 /// `WATER.put(GLASS_BOTTLE, ...)`: the bottle counts as used too.
@@ -135,12 +166,20 @@ fn a_glass_bottle_used_on_a_cauldron_counts_as_used() {
         Some(3),
         ItemStack::new("minecraft:glass_bottle", 1),
     );
-    let game = fixture.game_mut();
-    let hit = game.server.forced_hit.unwrap();
-    assert!(game.use_hand(Some(&hit)).unwrap(), "the cauldron takes it");
-    assert_eq!(hand(&*game), "minecraft:potion", "the bottle filled");
-    assert_eq!(game.pl.stats.get("custom", "minecraft:use_cauldron"), 1);
-    assert_eq!(game.pl.stats.get("used", "minecraft:glass_bottle"), 1);
+    let mut game = fixture.game_mut();
+    game.with_turn(|game, lp| {
+        let hit = game.server.forced_hit.unwrap();
+        assert!(
+            game.use_hand(lp, Some(&hit)).unwrap(),
+            "the cauldron takes it"
+        );
+        assert_eq!(hand(&*game, lp), "minecraft:potion", "the bottle filled");
+        assert_eq!(
+            lp.common.pl.stats.get("custom", "minecraft:use_cauldron"),
+            1
+        );
+        assert_eq!(lp.common.pl.stats.get("used", "minecraft:glass_bottle"), 1);
+    });
 }
 
 /// `EMPTY.put(POTION, ...)`: a water potion counts as used too.
@@ -154,12 +193,24 @@ fn a_water_potion_used_on_a_cauldron_counts_as_used() {
         None,
         ItemStack::new("minecraft:potion", 1).with_potion("minecraft:water"),
     );
-    let game = fixture.game_mut();
-    let hit = game.server.forced_hit.unwrap();
-    assert!(game.use_hand(Some(&hit)).unwrap(), "the cauldron takes it");
-    assert_eq!(hand(&*game), "minecraft:glass_bottle", "the potion emptied");
-    assert_eq!(game.pl.stats.get("custom", "minecraft:use_cauldron"), 1);
-    assert_eq!(game.pl.stats.get("used", "minecraft:potion"), 1);
+    let mut game = fixture.game_mut();
+    game.with_turn(|game, lp| {
+        let hit = game.server.forced_hit.unwrap();
+        assert!(
+            game.use_hand(lp, Some(&hit)).unwrap(),
+            "the cauldron takes it"
+        );
+        assert_eq!(
+            hand(&*game, lp),
+            "minecraft:glass_bottle",
+            "the potion emptied"
+        );
+        assert_eq!(
+            lp.common.pl.stats.get("custom", "minecraft:use_cauldron"),
+            1
+        );
+        assert_eq!(lp.common.pl.stats.get("used", "minecraft:potion"), 1);
+    });
 }
 
 /// `shulkerBoxInteraction`: washing one earns `clean_shulker_box` alone.
@@ -173,13 +224,27 @@ fn washing_a_shulker_box_is_not_an_item_used() {
         Some(3),
         ItemStack::new("minecraft:white_shulker_box", 1),
     );
-    let game = fixture.game_mut();
-    let hit = game.server.forced_hit.unwrap();
-    assert!(game.use_hand(Some(&hit)).unwrap(), "the cauldron takes it");
-    assert_eq!(hand(&*game), "minecraft:shulker_box", "the box washed");
-    assert_eq!(
-        game.pl.stats.get("custom", "minecraft:clean_shulker_box"),
-        1
-    );
-    assert_eq!(game.pl.stats.get("used", "minecraft:white_shulker_box"), 0);
+    let mut game = fixture.game_mut();
+    game.with_turn(|game, lp| {
+        let hit = game.server.forced_hit.unwrap();
+        assert!(
+            game.use_hand(lp, Some(&hit)).unwrap(),
+            "the cauldron takes it"
+        );
+        assert_eq!(hand(&*game, lp), "minecraft:shulker_box", "the box washed");
+        assert_eq!(
+            lp.common
+                .pl
+                .stats
+                .get("custom", "minecraft:clean_shulker_box"),
+            1
+        );
+        assert_eq!(
+            lp.common
+                .pl
+                .stats
+                .get("used", "minecraft:white_shulker_box"),
+            0
+        );
+    });
 }

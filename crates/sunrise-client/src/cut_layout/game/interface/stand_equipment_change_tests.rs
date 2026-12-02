@@ -47,53 +47,56 @@ fn a_stands_body_and_saddle_writes_are_told_once_each() {
     .into();
     mod_platform::testing::with_mods(mods, || {
         with_game(|game| {
-            fixture_resident_column(&mut game.lv.world, (0, 0));
-            game.lv
-                .entities
-                .armor_stands
-                .push(ArmorStand::new(16, Vec3::ZERO, 0.0));
-            let body = ItemStack::new("minecraft:diamond_horse_armor", 1);
-            let saddle = ItemStack::new("minecraft:saddle", 1);
-            let helmet = ItemStack::new("minecraft:iron_helmet", 1);
-            let stand = &mut game.lv.entities.armor_stands[0];
-            stand.equipment[BODY] = Some(body.clone());
-            stand.equipment[SADDLE] = Some(saddle.clone());
-            stand.equipment[HEAD] = Some(helmet.clone());
-            game.armor_stand_location_effects(0, false);
-            // Moving or landing later copies nothing unreported.
-            game.armor_stand_location_effects(0, true);
-            game.lv.entities.armor_stands[0].equipment[BODY] = None;
-            game.armor_stand_location_effects(0, false);
-            let heard = heard.lock().unwrap();
-            assert_eq!(
-                *heard,
-                vec![
-                    (
-                        16,
-                        EquipmentSlot::Head,
-                        None,
-                        Some(helmet.try_into_api().unwrap())
-                    ),
-                    (
-                        16,
-                        EquipmentSlot::Body,
-                        None,
-                        Some(body.try_into_api().unwrap())
-                    ),
-                    (
-                        16,
-                        EquipmentSlot::Saddle,
-                        None,
-                        Some(saddle.try_into_api().unwrap())
-                    ),
-                    (
-                        16,
-                        EquipmentSlot::Body,
-                        Some(body.try_into_api().unwrap()),
-                        None
-                    ),
-                ]
-            );
+            game.with_turn(|game, lp| {
+                fixture_resident_column(&mut lp.common.lv.world, (0, 0));
+                lp.common
+                    .lv
+                    .entities
+                    .armor_stands
+                    .push(ArmorStand::new(16, Vec3::ZERO, 0.0));
+                let body = ItemStack::new("minecraft:diamond_horse_armor", 1);
+                let saddle = ItemStack::new("minecraft:saddle", 1);
+                let helmet = ItemStack::new("minecraft:iron_helmet", 1);
+                let stand = &mut lp.common.lv.entities.armor_stands[0];
+                stand.equipment[BODY] = Some(body.clone());
+                stand.equipment[SADDLE] = Some(saddle.clone());
+                stand.equipment[HEAD] = Some(helmet.clone());
+                game.armor_stand_location_effects(lp, 0, false);
+                // Moving or landing later copies nothing unreported.
+                game.armor_stand_location_effects(lp, 0, true);
+                lp.common.lv.entities.armor_stands[0].equipment[BODY] = None;
+                game.armor_stand_location_effects(lp, 0, false);
+                let heard = heard.lock().unwrap();
+                assert_eq!(
+                    *heard,
+                    vec![
+                        (
+                            16,
+                            EquipmentSlot::Head,
+                            None,
+                            Some(helmet.try_into_api().unwrap())
+                        ),
+                        (
+                            16,
+                            EquipmentSlot::Body,
+                            None,
+                            Some(body.try_into_api().unwrap())
+                        ),
+                        (
+                            16,
+                            EquipmentSlot::Saddle,
+                            None,
+                            Some(saddle.try_into_api().unwrap())
+                        ),
+                        (
+                            16,
+                            EquipmentSlot::Body,
+                            Some(body.try_into_api().unwrap()),
+                            None
+                        ),
+                    ]
+                );
+            });
         })
     });
 }
@@ -150,47 +153,50 @@ fn listener_edits_to_later_slots_take_effect_in_the_same_pass() {
     let mods: mod_api::Mods = vec![mod_api::ModEntry::new("rewriter", Box::new(rewriter))].into();
     mod_platform::testing::with_mods(mods, || {
         with_game(|game| {
-            fixture_resident_column(&mut game.lv.world, (0, 0));
-            game.lv
-                .entities
-                .armor_stands
-                .push(ArmorStand::new(17, Vec3::ZERO, 0.0));
-            game.lv.entities.armor_stands[0].equipment[HEAD] = Some(old_helmet.clone());
-            game.armor_stand_location_effects(0, false);
-            heard.lock().unwrap().clear();
+            game.with_turn(|game, lp| {
+                fixture_resident_column(&mut lp.common.lv.world, (0, 0));
+                lp.common
+                    .lv
+                    .entities
+                    .armor_stands
+                    .push(ArmorStand::new(17, Vec3::ZERO, 0.0));
+                lp.common.lv.entities.armor_stands[0].equipment[HEAD] = Some(old_helmet.clone());
+                game.armor_stand_location_effects(lp, 0, false);
+                heard.lock().unwrap().clear();
 
-            // Change MainHand and Head, leaving Chest untouched. When MainHand
-            // fires, Rewriter restores Head back to `old_helmet` and equips
-            // `chestplate` in Chest.
-            let stand = &mut game.lv.entities.armor_stands[0];
-            stand.equipment[MAINHAND] = Some(sword.clone());
-            stand.equipment[HEAD] = Some(new_helmet.clone());
-            game.armor_stand_location_effects(0, false);
+                // Change MainHand and Head, leaving Chest untouched. When MainHand
+                // fires, Rewriter restores Head back to `old_helmet` and equips
+                // `chestplate` in Chest.
+                let stand = &mut lp.common.lv.entities.armor_stands[0];
+                stand.equipment[MAINHAND] = Some(sword.clone());
+                stand.equipment[HEAD] = Some(new_helmet.clone());
+                game.armor_stand_location_effects(lp, 0, false);
 
-            // Only MainHand and Chest fire; Head is skipped instead of firing
-            // a bogus identical `(old_helmet, old_helmet)` transition.
-            assert_eq!(
-                *heard.lock().unwrap(),
-                vec![
-                    (
-                        17,
-                        EquipmentSlot::MainHand,
-                        None,
-                        Some(sword.try_into_api().unwrap())
-                    ),
-                    (
-                        17,
-                        EquipmentSlot::Chest,
-                        None,
-                        Some(chestplate.try_into_api().unwrap())
-                    ),
-                ]
-            );
+                // Only MainHand and Chest fire; Head is skipped instead of firing
+                // a bogus identical `(old_helmet, old_helmet)` transition.
+                assert_eq!(
+                    *heard.lock().unwrap(),
+                    vec![
+                        (
+                            17,
+                            EquipmentSlot::MainHand,
+                            None,
+                            Some(sword.try_into_api().unwrap())
+                        ),
+                        (
+                            17,
+                            EquipmentSlot::Chest,
+                            None,
+                            Some(chestplate.try_into_api().unwrap())
+                        ),
+                    ]
+                );
 
-            // A follow-up pass sees everything synchronized and emits nothing.
-            heard.lock().unwrap().clear();
-            game.armor_stand_location_effects(0, false);
-            assert!(heard.lock().unwrap().is_empty());
+                // A follow-up pass sees everything synchronized and emits nothing.
+                heard.lock().unwrap().clear();
+                game.armor_stand_location_effects(lp, 0, false);
+                assert!(heard.lock().unwrap().is_empty());
+            });
         })
     });
 }

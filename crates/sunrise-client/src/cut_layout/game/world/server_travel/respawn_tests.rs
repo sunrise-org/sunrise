@@ -23,18 +23,20 @@ use {
     sunrise_gameplay_common::game::server_side::server_travel::credits_respawn_tests::received_packets,
 };
 
-fn put_guest_in_end_exit(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
+fn put_guest_in_end_exit(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+) {
     game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
         g.dimension = Dim::End.id().into();
         g.seen_credits = true;
     });
-    game.enter_level(Dim::End).unwrap();
-    game.server
-        .lv
+    game.enter_level(lp, Dim::End).unwrap();
+    lp.lv
         .streaming
-        .insert_remote(&mut game.common.lv.world, Chunk::empty(0, 0));
+        .insert_remote(&mut lp.common.lv.world, Chunk::empty(0, 0));
     assert!(
-        game.set_state_named([0, 100, 0], "minecraft:end_portal", &[])
+        game.set_state_named(lp, [0, 100, 0], "minecraft:end_portal", &[])
             .unwrap()
     );
 }
@@ -161,145 +163,151 @@ fn with_end_travel(
 #[ignore = "daily"]
 fn credits_respawn_is_not_subject_to_the_end_travel_veto() {
     with_end_travel(Some(Dim::Nether), |game, rx, heard| {
-        game.enter_level(Dim::Nether).unwrap();
-        light_spawn_chunks(game);
-        charge_anchor(game);
-        put_guest_in_end_exit(game);
+        game.with_turn(|game, lp| {
+            game.enter_level(lp, Dim::Nether).unwrap();
+            light_spawn_chunks(game, lp);
+            charge_anchor(game, lp);
+            put_guest_in_end_exit(game, lp);
 
-        // As a control, the same listener can veto an ordinary teleport through this portal.
-        game.handle_server_portal(2);
-        assert_eq!(
-            std::mem::take(&mut *heard.lock().unwrap()),
-            [EndHook::Travel(
-                "end_portal".into(),
-                Dim::Nether.id().into()
-            )]
-        );
-        assert!(!game.on_server_trip(2));
+            // As a control, the same listener can veto an ordinary teleport through this portal.
+            game.handle_server_portal(lp, 2);
+            assert_eq!(
+                std::mem::take(&mut *heard.lock().unwrap()),
+                [EndHook::Travel(
+                    "end_portal".into(),
+                    Dim::Nether.id().into()
+                )]
+            );
+            assert!(!game.on_server_trip(2));
 
-        game.server
-            .lan
-            .as_mut()
-            .unwrap()
-            .hub
-            .guests
-            .update(0, |g| g.seen_credits = false);
-        game.handle_server_portal(2);
-        let host = game.server.lan.as_mut().unwrap();
-        assert!(host.hub.guests[0].won_game);
-        assert!(!host.hub.guests[0].placed);
-        assert!(
-            received_packets(rx)
-                .any(|packet| matches!(packet, C::GameEvent(event) if event.event == 4))
-        );
-        host.hub.guests.update(0, |g| {
-            g.inbox.push_back(InboxItem::Packet(
-                S::ClientCommand(play::ClientCommand { action: 0 }),
-                None,
-            ));
+            game.server
+                .lan
+                .as_mut()
+                .unwrap()
+                .hub
+                .guests
+                .update(0, |g| g.seen_credits = false);
+            game.handle_server_portal(lp, 2);
+            let host = game.server.lan.as_mut().unwrap();
+            assert!(host.hub.guests[0].won_game);
+            assert!(!host.hub.guests[0].placed);
+            assert!(
+                received_packets(rx)
+                    .any(|packet| matches!(packet, C::GameEvent(event) if event.event == 4))
+            );
+            host.hub.guests.update(0, |g| {
+                g.inbox.push_back(InboxItem::Packet(
+                    S::ClientCommand(play::ClientCommand { action: 0 }),
+                    None,
+                ));
+            });
+            game.tick_lan_packets(lp);
+            let host = game.server.lan.as_ref().unwrap();
+            let player = &host.hub.guests[0];
+            assert!(!player.won_game);
+            assert!(player.placed);
+            assert_eq!(player.dimension, Dim::Nether.id());
+            assert_eq!(player.position, [4.5, 98.0, 4.5]);
+            assert_eq!(
+                *heard.lock().unwrap(),
+                [
+                    EndHook::Position(true),
+                    EndHook::Clone(false),
+                    EndHook::Completed(true)
+                ]
+            );
         });
-        game.tick_lan_packets();
-        let host = game.server.lan.as_ref().unwrap();
-        let player = &host.hub.guests[0];
-        assert!(!player.won_game);
-        assert!(player.placed);
-        assert_eq!(player.dimension, Dim::Nether.id());
-        assert_eq!(player.position, [4.5, 98.0, 4.5]);
-        assert_eq!(
-            *heard.lock().unwrap(),
-            [
-                EndHook::Position(true),
-                EndHook::Clone(false),
-                EndHook::Completed(true)
-            ]
-        );
     });
 }
 
 fn ordinary_end_exit(available: bool, veto: Option<Dim>, spectator: bool) {
     with_end_travel(veto, move |game, rx, heard| {
-        light_spawn_chunks(game);
-        assert!(game.ui.rules.set_string("respawn_radius", "0"));
-        assert!(
-            game.set_state_named([0, 99, 0], "minecraft:stone", &[])
-                .unwrap()
-        );
-        put_guest_in_end_exit(game);
-        if spectator {
-            game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                g.game_mode = sunrise_sim::lan::guest::SPECTATOR;
-            });
-            assert!(game.spectator_use_portal(2, 0, [0, 100, 0]));
-        } else {
-            game.handle_server_portal(2);
-        }
-        // The saved-point chunks aren't ready yet. The level being searched is not a move.
-        assert_eq!(game.command_guest(2).unwrap().dimension, Dim::End.id());
-        assert!(heard.lock().unwrap().is_empty());
-        assert!(!received_packets(rx).any(|packet| matches!(packet, C::Respawn(_))));
-
-        game.enter_level(Dim::Nether).unwrap();
-        light_spawn_chunks(game);
-        let charged = available.then(|| charge_anchor(game));
-        game.tick_server_travel();
-        if let Some(charged) = charged {
-            let [x, y, z] = ANCHOR;
-            assert_eq!(
-                game.lv.world.block(x, y, z),
-                charged,
-                "teleporting does not consume a charge"
+        game.with_turn(|game, lp| {
+            light_spawn_chunks(game, lp);
+            assert!(game.ui.rules.set_string("respawn_radius", "0"));
+            assert!(
+                game.set_state_named(lp, [0, 99, 0], "minecraft:stone", &[])
+                    .unwrap()
             );
-        }
-        assert!(!game.on_server_trip(2));
-        let player = game.command_guest(2).unwrap();
-        let (dim, at) = if available {
-            (Dim::Nether, [10.5, 101.0, 10.5])
-        } else {
-            (Dim::Overworld, [0.5, 100.0, 0.5])
-        };
-        assert_eq!(
-            player
-                .respawn_elsewhere
-                .as_ref()
-                .map(|point| (point.0.as_str(), point.1)),
-            Some((Dim::Nether.id(), ANCHOR)),
-            "even a missing point still belongs to the same player after a teleport",
-        );
-        let mut transitions = Vec::new();
-        let (mut unavailable, mut positions, mut portal_sounds) = (0, 0, 0);
-        for packet in received_packets(rx) {
-            match packet {
-                C::Respawn(packet) => transitions.push((packet.spawn.dimension, packet.keep)),
-                C::PlayerPosition(_) => positions += 1,
-                C::GameEvent(event) if event.event == game_event::NO_RESPAWN_BLOCK_AVAILABLE => {
-                    unavailable += 1;
-                }
-                C::LevelEvent(event) if event.kind == 1032 => portal_sounds += 1,
-                _ => {}
+            put_guest_in_end_exit(game, lp);
+            if spectator {
+                game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
+                    g.game_mode = sunrise_sim::lan::guest::SPECTATOR;
+                });
+                assert!(game.spectator_use_portal(lp, 2, 0, [0, 100, 0]));
+            } else {
+                game.handle_server_portal(lp, 2);
             }
-        }
-        assert_eq!(
-            portal_sounds, 0,
-            "outbound player transitions use DO_NOTHING"
-        );
-        let mut expected = vec![EndHook::Travel("end_portal".into(), dim.id().into())];
-        if veto == Some(dim) {
-            assert_eq!(player.dimension, Dim::End.id());
-            assert_eq!(player.position, [0.5, 100.0, 0.5]);
-            assert!(transitions.is_empty());
-            assert_eq!((positions, unavailable), (0, 0));
-        } else {
-            assert_eq!(player.dimension, dim.id());
-            assert_eq!(player.position, at);
+            // The saved-point chunks aren't ready yet. The level being searched is not a move.
+            assert_eq!(game.command_guest(2).unwrap().dimension, Dim::End.id());
+            assert!(heard.lock().unwrap().is_empty());
+            assert!(!received_packets(rx).any(|packet| matches!(packet, C::Respawn(_))));
+
+            game.enter_level(lp, Dim::Nether).unwrap();
+            light_spawn_chunks(game, lp);
+            let charged = available.then(|| charge_anchor(game, lp));
+            game.tick_server_travel(lp);
+            if let Some(charged) = charged {
+                let [x, y, z] = ANCHOR;
+                assert_eq!(
+                    lp.common.lv.world.block(x, y, z),
+                    charged,
+                    "teleporting does not consume a charge"
+                );
+            }
+            assert!(!game.on_server_trip(2));
+            let player = game.command_guest(2).unwrap();
+            let (dim, at) = if available {
+                (Dim::Nether, [10.5, 101.0, 10.5])
+            } else {
+                (Dim::Overworld, [0.5, 100.0, 0.5])
+            };
             assert_eq!(
-                transitions,
-                [(dim.id().to_owned(), 3)],
-                "one move, keeping player data"
+                player
+                    .respawn_elsewhere
+                    .as_ref()
+                    .map(|point| (point.0.as_str(), point.1)),
+                Some((Dim::Nether.id(), ANCHOR)),
+                "even a missing point still belongs to the same player after a teleport",
             );
-            assert_eq!((positions, unavailable), (1, usize::from(!available)));
-            expected.push(EndHook::Changed(Dim::End.id().into(), dim.id().into()));
-        }
-        assert_eq!(*heard.lock().unwrap(), expected);
+            let mut transitions = Vec::new();
+            let (mut unavailable, mut positions, mut portal_sounds) = (0, 0, 0);
+            for packet in received_packets(rx) {
+                match packet {
+                    C::Respawn(packet) => transitions.push((packet.spawn.dimension, packet.keep)),
+                    C::PlayerPosition(_) => positions += 1,
+                    C::GameEvent(event)
+                        if event.event == game_event::NO_RESPAWN_BLOCK_AVAILABLE =>
+                    {
+                        unavailable += 1;
+                    }
+                    C::LevelEvent(event) if event.kind == 1032 => portal_sounds += 1,
+                    _ => {}
+                }
+            }
+            assert_eq!(
+                portal_sounds, 0,
+                "outbound player transitions use DO_NOTHING"
+            );
+            let mut expected = vec![EndHook::Travel("end_portal".into(), dim.id().into())];
+            if veto == Some(dim) {
+                assert_eq!(player.dimension, Dim::End.id());
+                assert_eq!(player.position, [0.5, 100.0, 0.5]);
+                assert!(transitions.is_empty());
+                assert_eq!((positions, unavailable), (0, 0));
+            } else {
+                assert_eq!(player.dimension, dim.id());
+                assert_eq!(player.position, at);
+                assert_eq!(
+                    transitions,
+                    [(dim.id().to_owned(), 3)],
+                    "one move, keeping player data"
+                );
+                assert_eq!((positions, unavailable), (1, usize::from(!available)));
+                expected.push(EndHook::Changed(Dim::End.id().into(), dim.id().into()));
+            }
+            assert_eq!(*heard.lock().unwrap(), expected);
+        });
     });
 }
 
@@ -325,122 +333,132 @@ fn a_travel_veto_can_refuse_a_spectators_resolved_end_exit() {
 #[ignore = "daily"]
 fn a_cold_end_exit_keeps_ticking_the_source_player_before_the_fallback_veto() {
     with_end_travel(Some(Dim::Overworld), |game, rx, heard| {
-        // The saved Nether point is missing, and the fallback Overworld column is cold.
-        assert!(!game.server.lv.streaming.is_lit(0, 0));
-        game.enter_level(Dim::Nether).unwrap();
-        light_spawn_chunks(game);
-        put_guest_in_end_exit(game);
-        let slot = game
-            .as_guest(2, |g| {
-                let slot = g.held_slot();
-                *g.stack_in_mut(slot) =
-                    Some(sunrise_items::items::ItemStack::new("minecraft:bow", 1));
-                assert!(g.start_using_item());
-                g.add_cooldown(Arc::from("minecraft:ender_pearl"), 1);
-                g.server.pl.destroy_delay = 2;
-                g.pl.player.as_mut().unwrap().health.tick_count = 10;
-                slot
-            })
-            .unwrap();
-
-        game.handle_server_portal(2);
-        assert!(heard.lock().unwrap().is_empty());
-        game.tick_guests();
-        assert_eq!(
-            game.as_guest(2, |g| {
-                (
-                    g.pl.player.as_ref().unwrap().health.tick_count,
-                    g.server.pl.destroy_delay,
-                    g.pl.using,
-                    g.pl.cooldowns.is_on_cooldown("minecraft:ender_pearl"),
-                )
-            }),
-            Some((11, 1, Some((slot, 1)), false))
-        );
-
-        game.enter_level(Dim::Overworld).unwrap();
-        light_spawn_chunks(game);
-        assert!(game.ui.rules.set_string("respawn_radius", "0"));
-        assert!(
-            game.set_state_named([0, 99, 0], "minecraft:stone", &[])
-                .unwrap()
-        );
-        game.tick_server_travel();
-        assert_eq!(
-            *heard.lock().unwrap(),
-            [EndHook::Travel(
-                "end_portal".into(),
-                Dim::Overworld.id().into()
-            )]
-        );
-        let player = game.command_guest(2).unwrap();
-        assert_eq!(player.dimension, Dim::End.id());
-        assert_eq!(player.position, [0.5, 100.0, 0.5]);
-        assert!(!received_packets(rx).any(|packet| matches!(
-            packet,
-            C::Respawn(_)
-                | C::PlayerPosition(_)
-                | C::GameEvent(play::GameEvent {
-                    event: game_event::NO_RESPAWN_BLOCK_AVAILABLE,
-                    ..
+        game.with_turn(|game, lp| {
+            // The saved Nether point is missing, and the fallback Overworld column is cold.
+            assert!(!lp.lv.streaming.is_lit(0, 0));
+            game.enter_level(lp, Dim::Nether).unwrap();
+            light_spawn_chunks(game, lp);
+            put_guest_in_end_exit(game, lp);
+            let slot = game
+                .as_guest(lp, 2, |g, lp| {
+                    let slot = g.held_slot(&lp.common);
+                    *g.stack_in_mut(&lp.common, slot) =
+                        Some(sunrise_items::items::ItemStack::new("minecraft:bow", 1));
+                    assert!(g.start_using_item(lp));
+                    g.add_cooldown(lp, Arc::from("minecraft:ender_pearl"), 1);
+                    lp.pl.destroy_delay = 2;
+                    lp.common.pl.player.as_mut().unwrap().health.tick_count = 10;
+                    slot
                 })
-        )));
+                .unwrap();
+
+            game.handle_server_portal(lp, 2);
+            assert!(heard.lock().unwrap().is_empty());
+            game.tick_guests(lp);
+            assert_eq!(
+                game.as_guest(lp, 2, |g, lp| {
+                    (
+                        lp.common.pl.player.as_ref().unwrap().health.tick_count,
+                        lp.pl.destroy_delay,
+                        lp.common.pl.using,
+                        lp.common
+                            .pl
+                            .cooldowns
+                            .is_on_cooldown("minecraft:ender_pearl"),
+                    )
+                }),
+                Some((11, 1, Some((slot, 1)), false))
+            );
+
+            game.enter_level(lp, Dim::Overworld).unwrap();
+            light_spawn_chunks(game, lp);
+            assert!(game.ui.rules.set_string("respawn_radius", "0"));
+            assert!(
+                game.set_state_named(lp, [0, 99, 0], "minecraft:stone", &[])
+                    .unwrap()
+            );
+            game.tick_server_travel(lp);
+            assert_eq!(
+                *heard.lock().unwrap(),
+                [EndHook::Travel(
+                    "end_portal".into(),
+                    Dim::Overworld.id().into()
+                )]
+            );
+            let player = game.command_guest(2).unwrap();
+            assert_eq!(player.dimension, Dim::End.id());
+            assert_eq!(player.position, [0.5, 100.0, 0.5]);
+            assert!(!received_packets(rx).any(|packet| matches!(
+                packet,
+                C::Respawn(_)
+                    | C::PlayerPosition(_)
+                    | C::GameEvent(play::GameEvent {
+                        event: game_event::NO_RESPAWN_BLOCK_AVAILABLE,
+                        ..
+                    })
+            )));
+        });
     });
 }
 
 fn cold_legacy_end_exit(point: [f64; 3], floor: [i32; 3], landing: [f64; 3]) {
     with_end_travel(None, move |game, rx, heard| {
-        game.level.world_spawn_angle = [20.0, 5.0];
-        assert!(!game.server.lv.streaming.is_lit(0, 0));
-        put_guest_in_end_exit(game);
-        game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-            g.respawn_elsewhere = None;
-            g.spawn = Some(point);
-            (g.yaw, g.pitch) = (-67.0, 27.0);
-        });
+        game.with_turn(|game, lp| {
+            game.level.world_spawn_angle = [20.0, 5.0];
+            assert!(!lp.lv.streaming.is_lit(0, 0));
+            put_guest_in_end_exit(game, lp);
+            game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
+                g.respawn_elsewhere = None;
+                g.spawn = Some(point);
+                (g.yaw, g.pitch) = (-67.0, 27.0);
+            });
 
-        game.handle_server_portal(2);
-        assert_eq!(game.command_guest(2).unwrap().dimension, Dim::End.id());
-        assert!(heard.lock().unwrap().is_empty());
-        assert!(
-            !received_packets(rx)
-                .any(|packet| matches!(packet, C::Respawn(_) | C::PlayerPosition(_)))
-        );
+            game.handle_server_portal(lp, 2);
+            assert_eq!(game.command_guest(2).unwrap().dimension, Dim::End.id());
+            assert!(heard.lock().unwrap().is_empty());
+            assert!(
+                !received_packets(rx)
+                    .any(|packet| matches!(packet, C::Respawn(_) | C::PlayerPosition(_)))
+            );
 
-        game.enter_level(Dim::Overworld).unwrap();
-        light_spawn_chunks(game);
-        assert!(game.ui.rules.set_string("respawn_radius", "1"));
-        assert!(game.set_state_named(floor, "minecraft:stone", &[]).unwrap());
-        game.tick_server_travel();
-        game.tick_server_travel();
+            game.enter_level(lp, Dim::Overworld).unwrap();
+            light_spawn_chunks(game, lp);
+            assert!(game.ui.rules.set_string("respawn_radius", "1"));
+            assert!(
+                game.set_state_named(lp, floor, "minecraft:stone", &[])
+                    .unwrap()
+            );
+            game.tick_server_travel(lp);
+            game.tick_server_travel(lp);
 
-        let player = game.command_guest(2).unwrap();
-        assert_eq!(player.dimension, Dim::Overworld.id());
-        assert_eq!(player.position, landing);
-        assert_eq!([player.yaw, player.pitch], [-67.0, 27.0]);
-        let packets: Vec<_> = received_packets(rx).collect();
-        assert_eq!(
-            packets
+            let player = game.command_guest(2).unwrap();
+            assert_eq!(player.dimension, Dim::Overworld.id());
+            assert_eq!(player.position, landing);
+            assert_eq!([player.yaw, player.pitch], [-67.0, 27.0]);
+            let packets: Vec<_> = received_packets(rx).collect();
+            assert_eq!(
+                packets
+                    .iter()
+                    .filter(|p| matches!(p, C::Respawn(_)))
+                    .count(),
+                1
+            );
+            let positions: Vec<_> = packets
                 .iter()
-                .filter(|p| matches!(p, C::Respawn(_)))
-                .count(),
-            1
-        );
-        let positions: Vec<_> = packets
-            .iter()
-            .filter_map(|p| match p {
-                C::PlayerPosition(p) => Some((p.position, p.yaw, p.pitch)),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(positions, [(landing, -67.0, 27.0)]);
-        assert_eq!(
-            *heard.lock().unwrap(),
-            [
-                EndHook::Travel("end_portal".into(), Dim::Overworld.id().into()),
-                EndHook::Changed(Dim::End.id().into(), Dim::Overworld.id().into()),
-            ]
-        );
+                .filter_map(|p| match p {
+                    C::PlayerPosition(p) => Some((p.position, p.yaw, p.pitch)),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(positions, [(landing, -67.0, 27.0)]);
+            assert_eq!(
+                *heard.lock().unwrap(),
+                [
+                    EndHook::Travel("end_portal".into(), Dim::Overworld.id().into()),
+                    EndHook::Changed(Dim::End.id().into(), Dim::Overworld.id().into()),
+                ]
+            );
+        });
     });
 }
 
@@ -461,37 +479,40 @@ fn an_end_exit_searches_around_a_cold_legacy_point_on_the_shared_spawn_column() 
 #[ignore = "daily"]
 fn an_end_exit_to_a_point_in_the_end_sends_no_respawn_packet() {
     with_end_travel(None, |game, rx, heard| {
-        game.resolve_parts().unwrap();
-        game.enter_level(Dim::End).unwrap();
-        light_spawn_chunks(game);
-        put_guest_in_end_exit(game);
-        assert!(
-            game.set_state_named([9, 100, 9], "minecraft:glass", &[])
-                .unwrap()
-        );
-        game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-            g.respawn_elsewhere = Some((Dim::End.id().to_owned(), [9, 100, 9], 0.0, 0.0, false));
-        });
-        game.handle_server_portal(2);
-        assert!(!game.on_server_trip(2));
-        let player = game.command_guest(2).unwrap();
-        assert_eq!(player.position, [9.5, 102.0, 9.5]);
-        assert_eq!(
-            *heard.lock().unwrap(),
-            [EndHook::Travel("end_portal".into(), Dim::End.id().into())]
-        );
-        let mut positions = Vec::new();
-        for packet in received_packets(rx) {
-            match packet {
-                C::PlayerPosition(p) => positions.push((p.position, p.yaw, p.pitch)),
-                C::Respawn(_) | C::LevelEvent(play::LevelEvent { kind: 1032, .. }) => {
-                    panic!("same-level End exit sends only a position transition");
+        game.with_turn(|game, lp| {
+            game.resolve_parts(lp).unwrap();
+            game.enter_level(lp, Dim::End).unwrap();
+            light_spawn_chunks(game, lp);
+            put_guest_in_end_exit(game, lp);
+            assert!(
+                game.set_state_named(lp, [9, 100, 9], "minecraft:glass", &[])
+                    .unwrap()
+            );
+            game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
+                g.respawn_elsewhere =
+                    Some((Dim::End.id().to_owned(), [9, 100, 9], 0.0, 0.0, false));
+            });
+            game.handle_server_portal(lp, 2);
+            assert!(!game.on_server_trip(2));
+            let player = game.command_guest(2).unwrap();
+            assert_eq!(player.position, [9.5, 102.0, 9.5]);
+            assert_eq!(
+                *heard.lock().unwrap(),
+                [EndHook::Travel("end_portal".into(), Dim::End.id().into())]
+            );
+            let mut positions = Vec::new();
+            for packet in received_packets(rx) {
+                match packet {
+                    C::PlayerPosition(p) => positions.push((p.position, p.yaw, p.pitch)),
+                    C::Respawn(_) | C::LevelEvent(play::LevelEvent { kind: 1032, .. }) => {
+                        panic!("same-level End exit sends only a position transition");
+                    }
+                    _ => {}
                 }
-                _ => {}
             }
-        }
-        assert_eq!(positions, [([9.5, 102.0, 9.5], 30.0, 90.0)]);
-        assert_eq!(player.pitch, 90.0);
+            assert_eq!(positions, [([9.5, 102.0, 9.5], 30.0, 90.0)]);
+            assert_eq!(player.pitch, 90.0);
+        });
     });
 }
 
@@ -583,47 +604,51 @@ fn with_anchor_death(
         mod_platform::testing::with_mods(mods, || {
             let mut resources = None;
             let (_scratch, mut fixture, rx) = server_with_a_nether_anchor(&mut resources);
-            let game = fixture.game_mut();
-            light_spawn_chunks(game);
-            *game.lv.world.random = LegacyRandom::new(12345);
-            if matches!(rules, AnchorRules::SetInCompletion) {
-                game.enter_level(Dim::End).unwrap();
-                let [x, y, z] = LATE_ANCHOR;
-                let registry = game.pack.assets.registry;
-                let anchor = registry.default_state("minecraft:respawn_anchor").unwrap();
-                let mut chunk = Chunk::with_layout(x >> 4, z >> 4, game.lv.world.layout());
-                chunk.set(x & 15, y, z & 15, anchor.0);
-                game.server
-                    .lv
-                    .save
-                    .0
-                    .save(&[Arc::new(chunk)], registry, world_biomes!(game))
-                    .unwrap();
-                assert!(
-                    !game.lv.world.loaded(x, z),
-                    "writing the fixture does not load its chunk"
-                );
-            }
-            game.enter_level(Dim::Nether).unwrap();
-            light_spawn_chunks(game);
-            charge_anchor(game);
-            let (bystander, other) = placed_guest(3, Dim::Nether, [11.5, 101.0, 10.5]);
-            game.server.lan.as_mut().unwrap().hub.guests.push(bystander);
-            game.enter_level(Dim::Overworld).unwrap();
-            game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                g.dead = true;
-                g.health = 0.0;
+            let mut game = fixture.game_mut();
+            game.with_turn(|game, lp| {
+                light_spawn_chunks(game, lp);
+                *lp.common.lv.world.random = LegacyRandom::new(12345);
+                if matches!(rules, AnchorRules::SetInCompletion) {
+                    game.enter_level(lp, Dim::End).unwrap();
+                    let [x, y, z] = LATE_ANCHOR;
+                    let registry = game.pack.assets.registry;
+                    let anchor = registry.default_state("minecraft:respawn_anchor").unwrap();
+                    let mut chunk = Chunk::with_layout(x >> 4, z >> 4, lp.common.lv.world.layout());
+                    chunk.set(x & 15, y, z & 15, anchor.0);
+                    lp.lv
+                        .save
+                        .0
+                        .save(&[Arc::new(chunk)], registry, world_biomes!(game))
+                        .unwrap();
+                    assert!(
+                        !lp.common.lv.world.loaded(x, z),
+                        "writing the fixture does not load its chunk"
+                    );
+                }
+                game.enter_level(lp, Dim::Nether).unwrap();
+                light_spawn_chunks(game, lp);
+                charge_anchor(game, lp);
+                let (bystander, other) = placed_guest(3, Dim::Nether, [11.5, 101.0, 10.5]);
+                game.server.lan.as_mut().unwrap().hub.guests.push(bystander);
+                game.enter_level(lp, Dim::Overworld).unwrap();
+                game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
+                    g.dead = true;
+                    g.health = 0.0;
+                });
+                if matches!(rules, AnchorRules::EditOriginal) {
+                    let player = game
+                        .player(lp, game.command_guest(2).unwrap().uuid)
+                        .unwrap();
+                    assert!(!game.player_set_respawn_config(
+                        lp,
+                        player,
+                        Some(forced_point(Dim::Overworld, CLONE_POINT))
+                    ));
+                }
+                game.guest_respawn(lp, 2);
+                assert!(!game.on_server_trip(2));
+                assert!(game.server.lan.as_ref().unwrap().hub.guests[0].placed);
             });
-            if matches!(rules, AnchorRules::EditOriginal) {
-                let player = game.player(game.command_guest(2).unwrap().uuid).unwrap();
-                assert!(!game.player_set_respawn_config(
-                    player,
-                    Some(forced_point(Dim::Overworld, CLONE_POINT))
-                ));
-            }
-            game.guest_respawn(2);
-            assert!(!game.on_server_trip(2));
-            assert!(game.server.lan.as_ref().unwrap().hub.guests[0].placed);
             test(&*game, &rx, &other);
         });
     });
@@ -659,33 +684,35 @@ fn a_forced_spawnpoint_on_a_respawn_anchor_still_depletes_with_its_sound() {
         // PlayerList plays the sound even for a forced point. The anchor itself keeps its charge.
         let mut resources = None;
         let (_scratch, mut fixture, rx) = server_with_a_nether_anchor(&mut resources);
-        let game = fixture.game_mut();
-        game.enter_level(Dim::Nether).unwrap();
-        light_spawn_chunks(game);
-        let charged = charge_anchor(game);
-        game.build_registries();
-        assert!(game.as_console(|g| g.run_command("spawnpoint Guest2 10 100 10")));
-        let expected = (Dim::Nether.id().to_owned(), ANCHOR, 0.0, 0.0, true);
-        let hub = &mut game.server.lan.as_mut().unwrap().hub;
-        assert_eq!(hub.guests[0].respawn_elsewhere.as_ref(), Some(&expected));
-        hub.update_guest(2, |g| {
-            g.dead = true;
-            g.health = 0.0;
+        let mut game = fixture.game_mut();
+        game.with_turn(|game, lp| {
+            game.enter_level(lp, Dim::Nether).unwrap();
+            light_spawn_chunks(game, lp);
+            let charged = charge_anchor(game, lp);
+            game.build_registries();
+            assert!(game.as_console(|g| g.run_command("spawnpoint Guest2 10 100 10")));
+            let expected = (Dim::Nether.id().to_owned(), ANCHOR, 0.0, 0.0, true);
+            let hub = &mut game.server.lan.as_mut().unwrap().hub;
+            assert_eq!(hub.guests[0].respawn_elsewhere.as_ref(), Some(&expected));
+            hub.update_guest(2, |g| {
+                g.dead = true;
+                g.health = 0.0;
+            });
+            game.guest_respawn(lp, 2);
+            let guest = game.command_guest(2).unwrap();
+            assert!(!guest.dead);
+            assert_eq!(guest.dimension, Dim::Nether.id());
+            assert_eq!(guest.respawn_elsewhere.as_ref(), Some(&expected));
+            let sounds = anchor_sounds(&*game, &rx);
+            assert_eq!(sounds.len(), 1);
+            let sound = &sounds[0];
+            assert_eq!([sound.x, sound.y, sound.z], ANCHOR.map(|c| c * 8));
+            assert_eq!((sound.source, sound.volume, sound.pitch), (4, 1.0, 1.0));
+            assert_eq!(
+                lp.common.lv.world.block(ANCHOR[0], ANCHOR[1], ANCHOR[2]),
+                charged
+            );
         });
-        game.guest_respawn(2);
-        let guest = game.command_guest(2).unwrap();
-        assert!(!guest.dead);
-        assert_eq!(guest.dimension, Dim::Nether.id());
-        assert_eq!(guest.respawn_elsewhere.as_ref(), Some(&expected));
-        let sounds = anchor_sounds(&*game, &rx);
-        assert_eq!(sounds.len(), 1);
-        let sound = &sounds[0];
-        assert_eq!([sound.x, sound.y, sound.z], ANCHOR.map(|c| c * 8));
-        assert_eq!((sound.source, sound.volume, sound.pitch), (4, 1.0, 1.0));
-        assert_eq!(
-            game.lv.world.block(ANCHOR[0], ANCHOR[1], ANCHOR[2]),
-            charged
-        );
     });
 }
 

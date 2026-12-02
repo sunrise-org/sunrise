@@ -48,64 +48,74 @@ mod tests {
         )
         .unwrap();
         let (client, _server) = sunrise_protocol::connection::Pipe::pair();
-        game.connect_local(client, "PassengerRemovalTest").unwrap();
-        for (id, name) in [
-            (40, "minecart"),
-            (41, "minecart"),
-            (42, "armor_stand"),
-            (43, "zombie"),
-            (44, "falling_block"),
-            (45, "falling_block"),
-            (46, "falling_block"),
-        ] {
-            let kind = game
-                .client
-                .remote
-                .as_ref()
-                .unwrap()
-                .builtin
-                .get("minecraft:entity_type")
-                .unwrap()
-                .id(&format!("minecraft:{name}"))
+        game.with_here(|game, lp| {
+            game.connect_local(lp, client, "PassengerRemovalTest")
                 .unwrap();
-            game.handle_packet(C::AddEntity(play::AddEntity {
-                id,
-                uuid: id as u128,
-                kind,
-                position: [0.0, 64.0, 0.0],
-                velocity: [0.0; 3],
-                pitch: 0,
-                yaw: 0,
-                head_yaw: 0,
-                data: 0,
-            }))
+            for (id, name) in [
+                (40, "minecart"),
+                (41, "minecart"),
+                (42, "armor_stand"),
+                (43, "zombie"),
+                (44, "falling_block"),
+                (45, "falling_block"),
+                (46, "falling_block"),
+            ] {
+                let kind = game
+                    .client
+                    .remote
+                    .as_ref()
+                    .unwrap()
+                    .builtin
+                    .get("minecraft:entity_type")
+                    .unwrap()
+                    .id(&format!("minecraft:{name}"))
+                    .unwrap();
+                game.handle_packet(
+                    lp,
+                    C::AddEntity(play::AddEntity {
+                        id,
+                        uuid: id as u128,
+                        kind,
+                        position: [0.0, 64.0, 0.0],
+                        velocity: [0.0; 3],
+                        pitch: 0,
+                        yaw: 0,
+                        head_yaw: 0,
+                        data: 0,
+                    }),
+                )
+                .unwrap();
+            }
+            game.remote_set_passengers(lp, 40, vec![42]);
+            game.remote_set_passengers(lp, 41, vec![43]);
+            assert_eq!(lp.common.lv.entities.armor_stands[0].vehicle, Some(40));
+            assert_eq!(lp.common.lv.entities.mobs[0].extra.mount, Some(41));
+            game.handle_packet(
+                lp,
+                C::RemoveEntities(play::RemoveEntities {
+                    ids: vec![44, 40, 46],
+                }),
+            )
             .unwrap();
-        }
-        game.remote_set_passengers(40, vec![42]);
-        game.remote_set_passengers(41, vec![43]);
-        assert_eq!(game.lv.entities.armor_stands[0].vehicle, Some(40));
-        assert_eq!(game.lv.entities.mobs[0].extra.mount, Some(41));
-        game.handle_packet(C::RemoveEntities(play::RemoveEntities {
-            ids: vec![44, 40, 46],
-        }))
-        .unwrap();
-        let r = game.client.remote.as_ref().unwrap();
-        assert_eq!(r.entities[&42].vehicle, None);
-        assert_eq!(game.lv.entities.armor_stands[0].vehicle, None);
-        assert_eq!(r.entities[&43].vehicle, Some(41));
-        assert_eq!(game.lv.entities.mobs[0].extra.mount, Some(41));
-        assert!(game.lv.entities.mobs[0].extra.passenger);
-        assert_eq!(r.passenger_vehicle(42), None);
-        assert_eq!(r.passenger_vehicle(43), Some(41));
-        assert_eq!(
-            game.lv
-                .entities
-                .falling
-                .iter()
-                .map(|e| e.core.id)
-                .collect::<Vec<_>>(),
-            [45]
-        );
+            let r = game.client.remote.as_ref().unwrap();
+            assert_eq!(r.entities[&42].vehicle, None);
+            assert_eq!(lp.common.lv.entities.armor_stands[0].vehicle, None);
+            assert_eq!(r.entities[&43].vehicle, Some(41));
+            assert_eq!(lp.common.lv.entities.mobs[0].extra.mount, Some(41));
+            assert!(lp.common.lv.entities.mobs[0].extra.passenger);
+            assert_eq!(r.passenger_vehicle(42), None);
+            assert_eq!(r.passenger_vehicle(43), Some(41));
+            assert_eq!(
+                lp.common
+                    .lv
+                    .entities
+                    .falling
+                    .iter()
+                    .map(|e| e.core.id)
+                    .collect::<Vec<_>>(),
+                [45]
+            );
+        });
     }
 
     #[test]
@@ -156,81 +166,89 @@ mod tests {
         )
         .unwrap();
         let (client, _server) = sunrise_protocol::connection::Pipe::pair();
-        game.connect_local(client, "SpawnTest").unwrap();
-        let kind = game
-            .client
-            .remote
-            .as_ref()
-            .unwrap()
-            .builtin
-            .get("minecraft:entity_type")
-            .unwrap()
-            .id("minecraft:falling_block")
-            .unwrap();
-        for (id, position) in [
-            (40, [1.0, 64.0, 2.0]),
-            (41, [3.0, 65.0, 4.0]),
-            (40, [5.0, 66.0, 6.0]),
-            (42, [7.0, 67.0, 8.0]),
-        ] {
-            game.handle_packet(C::AddEntity(play::AddEntity {
-                id,
-                uuid: id as u128,
-                kind,
-                position,
-                velocity: [0.0, -0.1, 0.0],
-                pitch: 0,
-                yaw: 0,
-                head_yaw: 0,
-                data: 0,
-            }))
-            .unwrap();
-            assert_eq!(
-                game.lv
+        game.with_here(|game, lp| {
+            game.connect_local(lp, client, "SpawnTest").unwrap();
+            let kind = game
+                .client
+                .remote
+                .as_ref()
+                .unwrap()
+                .builtin
+                .get("minecraft:entity_type")
+                .unwrap()
+                .id("minecraft:falling_block")
+                .unwrap();
+            for (id, position) in [
+                (40, [1.0, 64.0, 2.0]),
+                (41, [3.0, 65.0, 4.0]),
+                (40, [5.0, 66.0, 6.0]),
+                (42, [7.0, 67.0, 8.0]),
+            ] {
+                game.handle_packet(
+                    lp,
+                    C::AddEntity(play::AddEntity {
+                        id,
+                        uuid: id as u128,
+                        kind,
+                        position,
+                        velocity: [0.0, -0.1, 0.0],
+                        pitch: 0,
+                        yaw: 0,
+                        head_yaw: 0,
+                        data: 0,
+                    }),
+                )
+                .unwrap();
+                assert_eq!(
+                    lp.common
+                        .lv
+                        .entities
+                        .falling
+                        .iter()
+                        .filter(|f| f.core.id == id as u32)
+                        .count(),
+                    1
+                );
+                let block = lp
+                    .common
+                    .lv
                     .entities
                     .falling
                     .iter()
-                    .filter(|f| f.core.id == id as u32)
-                    .count(),
-                1
-            );
-            let block = game
+                    .find(|f| f.core.id == id as u32)
+                    .unwrap();
+                assert_eq!(
+                    [
+                        block.core.position.x,
+                        block.core.position.y,
+                        block.core.position.z
+                    ],
+                    position
+                );
+                assert_eq!(block.core.velocity.y, -0.1);
+            }
+            let blocks: Vec<_> = lp
+                .common
                 .lv
                 .entities
                 .falling
                 .iter()
-                .find(|f| f.core.id == id as u32)
-                .unwrap();
+                .map(|f| {
+                    (
+                        f.core.id,
+                        [f.core.position.x, f.core.position.y, f.core.position.z],
+                    )
+                })
+                .collect();
             assert_eq!(
+                blocks,
                 [
-                    block.core.position.x,
-                    block.core.position.y,
-                    block.core.position.z
-                ],
-                position
+                    (41, [3.0, 65.0, 4.0]),
+                    (40, [5.0, 66.0, 6.0]),
+                    (42, [7.0, 67.0, 8.0]),
+                ]
             );
-            assert_eq!(block.core.velocity.y, -0.1);
-        }
-        let blocks: Vec<_> = game
-            .lv
-            .entities
-            .falling
-            .iter()
-            .map(|f| {
-                (
-                    f.core.id,
-                    [f.core.position.x, f.core.position.y, f.core.position.z],
-                )
-            })
-            .collect();
-        assert_eq!(
-            blocks,
-            [
-                (41, [3.0, 65.0, 4.0]),
-                (40, [5.0, 66.0, 6.0]),
-                (42, [7.0, 67.0, 8.0]),
-            ]
-        );
+        });
     }
 
     #[test]
@@ -281,98 +299,110 @@ mod tests {
         )
         .unwrap();
         let (client, _server) = sunrise_protocol::connection::Pipe::pair();
-        game.connect_local(client, "RemovalTest").unwrap();
-        for (id, kind) in [
-            (40, "minecraft:falling_block"),
-            (41, "minecraft:falling_block"),
-            (42, "minecraft:falling_block"),
-            (43, "minecraft:tnt"),
-            (44, "minecraft:tnt"),
-            (45, "minecraft:experience_orb"),
-            (46, "minecraft:experience_orb"),
-            (47, "minecraft:zombie"),
-            (48, "minecraft:zombie"),
-        ] {
-            if matches!(kind, "minecraft:falling_block" | "minecraft:tnt") {
-                assert!(game.spawn_remote_projectile(
-                    kind,
-                    &sunrise_protocol::packets::play::AddEntity {
-                        id,
-                        uuid: id as u128,
-                        kind: 0,
-                        position: [0.0, 64.0, 0.0],
-                        velocity: [0.0; 3],
-                        pitch: 0,
-                        yaw: 0,
-                        head_yaw: 0,
-                        data: 0,
-                    },
-                    (0.0, 0.0),
-                ));
-            } else {
-                game.spawn_entity(id, kind, [0.0, 64.0, 0.0], [0.0; 3]);
+        game.with_here(|game, lp| {
+            game.connect_local(lp, client, "RemovalTest").unwrap();
+            for (id, kind) in [
+                (40, "minecraft:falling_block"),
+                (41, "minecraft:falling_block"),
+                (42, "minecraft:falling_block"),
+                (43, "minecraft:tnt"),
+                (44, "minecraft:tnt"),
+                (45, "minecraft:experience_orb"),
+                (46, "minecraft:experience_orb"),
+                (47, "minecraft:zombie"),
+                (48, "minecraft:zombie"),
+            ] {
+                if matches!(kind, "minecraft:falling_block" | "minecraft:tnt") {
+                    assert!(game.spawn_remote_projectile(
+                        lp,
+                        kind,
+                        &sunrise_protocol::packets::play::AddEntity {
+                            id,
+                            uuid: id as u128,
+                            kind: 0,
+                            position: [0.0, 64.0, 0.0],
+                            velocity: [0.0; 3],
+                            pitch: 0,
+                            yaw: 0,
+                            head_yaw: 0,
+                            data: 0,
+                        },
+                        (0.0, 0.0),
+                    ));
+                } else {
+                    game.spawn_entity(lp, id, kind, [0.0, 64.0, 0.0], [0.0; 3]);
+                }
             }
-        }
-        for id in [49, 50] {
-            game.lv
-                .entities
-                .dropped
-                .push(sunrise_sim::entities::ItemEntity::new(
-                    id,
-                    sunrise_items::items::ItemStack::new("minecraft:sand", 1),
-                    sunrise_core::geometry::Vec3::new(0.0, 64.0, 0.0),
-                    sunrise_core::geometry::Vec3::ZERO,
-                    0.0,
-                ));
-        }
-        game.handle_packet(C::RemoveEntities(play::RemoveEntities {
-            ids: vec![40, 42, 43, 45, 47, 49],
-        }))
-        .unwrap();
-        assert_eq!(
-            game.lv
-                .entities
-                .falling
-                .iter()
-                .map(|e| e.core.id)
-                .collect::<Vec<_>>(),
-            [41]
-        );
-        assert_eq!(
-            game.lv
-                .entities
-                .tnts
-                .iter()
-                .map(|e| e.core.id)
-                .collect::<Vec<_>>(),
-            [44]
-        );
-        assert_eq!(
-            game.lv
-                .entities
-                .orbs
-                .iter()
-                .map(|e| e.core.id)
-                .collect::<Vec<_>>(),
-            [46]
-        );
-        assert_eq!(
-            game.lv
-                .entities
-                .mobs
-                .iter()
-                .map(|e| e.core.id)
-                .collect::<Vec<_>>(),
-            [48]
-        );
-        assert_eq!(
-            game.lv
-                .entities
-                .dropped
-                .iter()
-                .map(|e| e.core.id)
-                .collect::<Vec<_>>(),
-            [50]
-        );
+            for id in [49, 50] {
+                lp.common
+                    .lv
+                    .entities
+                    .dropped
+                    .push(sunrise_sim::entities::ItemEntity::new(
+                        id,
+                        sunrise_items::items::ItemStack::new("minecraft:sand", 1),
+                        sunrise_core::geometry::Vec3::new(0.0, 64.0, 0.0),
+                        sunrise_core::geometry::Vec3::ZERO,
+                        0.0,
+                    ));
+            }
+            game.handle_packet(
+                lp,
+                C::RemoveEntities(play::RemoveEntities {
+                    ids: vec![40, 42, 43, 45, 47, 49],
+                }),
+            )
+            .unwrap();
+            assert_eq!(
+                lp.common
+                    .lv
+                    .entities
+                    .falling
+                    .iter()
+                    .map(|e| e.core.id)
+                    .collect::<Vec<_>>(),
+                [41]
+            );
+            assert_eq!(
+                lp.common
+                    .lv
+                    .entities
+                    .tnts
+                    .iter()
+                    .map(|e| e.core.id)
+                    .collect::<Vec<_>>(),
+                [44]
+            );
+            assert_eq!(
+                lp.common
+                    .lv
+                    .entities
+                    .orbs
+                    .iter()
+                    .map(|e| e.core.id)
+                    .collect::<Vec<_>>(),
+                [46]
+            );
+            assert_eq!(
+                lp.common
+                    .lv
+                    .entities
+                    .mobs
+                    .iter()
+                    .map(|e| e.core.id)
+                    .collect::<Vec<_>>(),
+                [48]
+            );
+            assert_eq!(
+                lp.common
+                    .lv
+                    .entities
+                    .dropped
+                    .iter()
+                    .map(|e| e.core.id)
+                    .collect::<Vec<_>>(),
+                [50]
+            );
+        });
     }
 }

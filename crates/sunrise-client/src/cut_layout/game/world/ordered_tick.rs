@@ -39,31 +39,32 @@ pub(crate) mod tests {
     #[ignore = "daily"]
     fn dispatch_ticks_both_owners_of_each_located_kind() {
         super::super::native_entity_refs::tests::with_game(|game| {
+            game.with_turn(|game, lp| {
             game.build_registries();
             game.set_allow_commands(true);
-            game.lv
+            lp.common.lv
                 .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            game.lv
+            lp.common.lv
                 .block_ticks
                 .add_empty_chunk(ChunkPos::new(0, 0))
                 .unwrap();
             for x in [4, 12] {
-                assert!(game.run_command(&format!("summon tnt {x} 70 4 {{fuse:80}}")));
-                assert!(game.run_command(&format!(
+                assert!(game.run_command(lp, &format!("summon tnt {x} 70 4 {{fuse:80}}")));
+                assert!(game.run_command(lp, &format!(
                     "summon falling_block {x} 70 8 {{BlockState:{{Name:\"minecraft:sand\"}},Time:1}}"
                 )));
-                assert!(game.run_command(&format!("summon experience_orb {x} 70 12 {{Value:1}}")));
+                assert!(game.run_command(lp, &format!("summon experience_orb {x} 70 12 {{Value:1}}")));
             }
             // Existing residents whose spawn packets were already announced.
             game.server.ordered.announced = sunrise_sim::join_seq::JoinSeq::MAX;
-            game.server.lv.chunk_ticking.tickets.update(None);
-            game.begin_ordered_ticks();
-            game.run_ordered_ticks(sunrise_sim::join_seq::JoinSeq::MAX, false)
+            lp.lv.chunk_ticking.tickets.update(None);
+            game.begin_ordered_ticks(lp);
+            game.run_ordered_ticks(lp, sunrise_sim::join_seq::JoinSeq::MAX, false)
                 .unwrap();
             assert_eq!(
-                game.lv
+                lp.common.lv
                     .entities
                     .tnts
                     .iter()
@@ -72,7 +73,7 @@ pub(crate) mod tests {
                 [79, 79]
             );
             assert_eq!(
-                game.lv
+                lp.common.lv
                     .entities
                     .falling
                     .iter()
@@ -81,7 +82,7 @@ pub(crate) mod tests {
                 [2, 2]
             );
             assert_eq!(
-                game.lv
+                lp.common.lv
                     .entities
                     .orbs
                     .iter()
@@ -89,6 +90,7 @@ pub(crate) mod tests {
                     .collect::<Vec<_>>(),
                 [1, 1]
             );
+        });
         });
     }
     /// Two text displays, which the server keeps without simulating them, through a level's
@@ -105,26 +107,31 @@ pub(crate) mod tests {
         let mut ids = Vec::new();
         mod_platform::testing::with_mods(mods, || {
             super::super::native_entity_refs::tests::with_game(|game| {
-                game.build_registries();
-                game.set_allow_commands(true);
-                game.lv
-                    .world
-                    .chunks
-                    .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                game.lv
-                    .block_ticks
-                    .add_empty_chunk(ChunkPos::new(0, 0))
-                    .unwrap();
-                for x in [4, 12] {
-                    assert!(
-                        game.run_command(&format!("summon text_display {x} 70 4 {{text:\"x\"}}"))
-                    );
-                }
-                ids = game.server.lv.others.0.iter().map(|o| o.id).collect();
-                game.server.lv.chunk_ticking.tickets.update(None);
-                game.begin_ordered_ticks();
-                game.run_ordered_ticks(sunrise_sim::join_seq::JoinSeq::MAX, false)
-                    .unwrap();
+                game.with_turn(|game, lp| {
+                    game.build_registries();
+                    game.set_allow_commands(true);
+                    lp.common
+                        .lv
+                        .world
+                        .chunks
+                        .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+                    lp.common
+                        .lv
+                        .block_ticks
+                        .add_empty_chunk(ChunkPos::new(0, 0))
+                        .unwrap();
+                    for x in [4, 12] {
+                        assert!(game.run_command(
+                            lp,
+                            &format!("summon text_display {x} 70 4 {{text:\"x\"}}")
+                        ));
+                    }
+                    ids = lp.lv.others.0.iter().map(|o| o.id).collect();
+                    lp.lv.chunk_ticking.tickets.update(None);
+                    game.begin_ordered_ticks(lp);
+                    game.run_ordered_ticks(lp, sunrise_sim::join_seq::JoinSeq::MAX, false)
+                        .unwrap();
+                });
             });
         });
         let heard = std::mem::take(&mut *heard.lock().unwrap());

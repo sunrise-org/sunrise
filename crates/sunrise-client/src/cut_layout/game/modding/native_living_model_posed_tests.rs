@@ -70,7 +70,11 @@ impl Hooks for Posed {
 }
 
 /// Draws `mob` once and returns what the frame model holds for its right arm.
-fn right_arm_drawn(game: &ClientGame<'_>, mob: &Mob) -> PartPose {
+fn right_arm_drawn(
+    game: &ClientGame<'_>,
+    lp: &sunrise_client_gameplay::game::ClientTurn,
+    mob: &Mob,
+) -> PartPose {
     let lookup = |_: &str| Some([0.0, 0.0, 1.0, 1.0]);
     let mut draw = render::FrameDraw::new(true);
     render::render_with_frame(
@@ -79,7 +83,7 @@ fn right_arm_drawn(game: &ClientGame<'_>, mob: &Mob) -> PartPose {
         glam::DVec3::ZERO,
         &lookup,
         0xf0f0,
-        game,
+        &sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp: &*lp },
         &[],
         &mut draw,
         &mut Vec::new(),
@@ -120,19 +124,21 @@ fn player(game: &ClientGame<'_>) -> Mob {
 #[ignore = "daily"]
 fn an_edit_after_an_attack_swing_sees_the_swing_and_is_drawn() {
     with_client_game(|game| {
-        let mob = player(game);
-        let swung = right_arm_drawn(game, &mob);
-        let mut idle = Mob::new(74, mob.kind.clone(), Vec3::ZERO, 0.0);
-        idle.anim.attack_anim = 0.0;
-        assert_ne!(right_arm_drawn(game, &idle).x_rot, swung.x_rot);
-        with_posed(Action::Write(1.25), |calls| {
-            let drawn = right_arm_drawn(game, &mob);
-            let calls = calls.lock().unwrap();
-            assert_eq!(calls[0].layer, "minecraft:player#main");
-            // The swing was already applied when the listener read the arm.
-            assert_eq!(calls[0].before, swung);
-            assert_eq!(calls[0].accepted, Some(true));
-            assert_eq!(drawn.x_rot, 1.25);
+        game.with_here(|game, lp| {
+            let mob = player(game);
+            let swung = right_arm_drawn(game, lp, &mob);
+            let mut idle = Mob::new(74, mob.kind.clone(), Vec3::ZERO, 0.0);
+            idle.anim.attack_anim = 0.0;
+            assert_ne!(right_arm_drawn(game, lp, &idle).x_rot, swung.x_rot);
+            with_posed(Action::Write(1.25), |calls| {
+                let drawn = right_arm_drawn(game, lp, &mob);
+                let calls = calls.lock().unwrap();
+                assert_eq!(calls[0].layer, "minecraft:player#main");
+                // The swing was already applied when the listener read the arm.
+                assert_eq!(calls[0].before, swung);
+                assert_eq!(calls[0].accepted, Some(true));
+                assert_eq!(drawn.x_rot, 1.25);
+            });
         });
     });
 }
@@ -141,31 +147,33 @@ fn an_edit_after_an_attack_swing_sees_the_swing_and_is_drawn() {
 #[ignore = "daily"]
 fn a_worn_chestplate_model_gets_a_call_of_its_own() {
     with_client_game(|game| {
-        let mut mob = Mob::new(
-            75,
-            game.res
-                .mob_types()
-                .get("minecraft:zombie")
-                .unwrap()
-                .clone(),
-            Vec3::ZERO,
-            0.0,
-        );
-        mob.extra
-            .set_slot_stack(CHEST, Some(ItemStack::new("minecraft:iron_chestplate", 1)));
-        with_posed(Action::Observe, |calls| {
-            right_arm_drawn(game, &mob);
-            let layers: Vec<_> = calls
-                .lock()
-                .unwrap()
-                .iter()
-                .map(|c| c.layer.clone())
-                .collect();
-            assert_eq!(layers[0], "minecraft:zombie#main");
-            assert!(
-                layers[1..].contains(&"minecraft:zombie#chestplate".to_string()),
-                "{layers:?}"
+        game.with_here(|game, lp| {
+            let mut mob = Mob::new(
+                75,
+                game.res
+                    .mob_types()
+                    .get("minecraft:zombie")
+                    .unwrap()
+                    .clone(),
+                Vec3::ZERO,
+                0.0,
             );
+            mob.extra
+                .set_slot_stack(CHEST, Some(ItemStack::new("minecraft:iron_chestplate", 1)));
+            with_posed(Action::Observe, |calls| {
+                right_arm_drawn(game, lp, &mob);
+                let layers: Vec<_> = calls
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .map(|c| c.layer.clone())
+                    .collect();
+                assert_eq!(layers[0], "minecraft:zombie#main");
+                assert!(
+                    layers[1..].contains(&"minecraft:zombie#chestplate".to_string()),
+                    "{layers:?}"
+                );
+            });
         });
     });
 }
@@ -174,33 +182,35 @@ fn a_worn_chestplate_model_gets_a_call_of_its_own() {
 #[ignore = "daily"]
 fn reset_pose_returns_the_bind_pose() {
     with_client_game(|game| {
-        let mob = player(game);
-        let bind = {
-            let model = game
-                .client_res()
-                .client_mob_models()
-                .model(&mob.kind.id)
-                .unwrap();
-            let mut poses = Poses::new(model.as_ref());
-            *poses.get("right_arm")
-        };
-        with_posed(Action::WriteThenReset, |calls| {
-            let drawn = right_arm_drawn(game, &mob);
-            let calls = calls.lock().unwrap();
-            assert_eq!(calls[0].accepted, Some(true));
-            let after = [
-                calls[0].after.x,
-                calls[0].after.y,
-                calls[0].after.z,
-                calls[0].after.x_rot,
-                calls[0].after.y_rot,
-                calls[0].after.z_rot,
-                calls[0].after.x_scale,
-                calls[0].after.y_scale,
-                calls[0].after.z_scale,
-            ];
-            assert_eq!(after, bind);
-            assert_eq!(drawn.x_rot, bind[3]);
+        game.with_here(|game, lp| {
+            let mob = player(game);
+            let bind = {
+                let model = game
+                    .client_res()
+                    .client_mob_models()
+                    .model(&mob.kind.id)
+                    .unwrap();
+                let mut poses = Poses::new(model.as_ref());
+                *poses.get("right_arm")
+            };
+            with_posed(Action::WriteThenReset, |calls| {
+                let drawn = right_arm_drawn(game, lp, &mob);
+                let calls = calls.lock().unwrap();
+                assert_eq!(calls[0].accepted, Some(true));
+                let after = [
+                    calls[0].after.x,
+                    calls[0].after.y,
+                    calls[0].after.z,
+                    calls[0].after.x_rot,
+                    calls[0].after.y_rot,
+                    calls[0].after.z_rot,
+                    calls[0].after.x_scale,
+                    calls[0].after.y_scale,
+                    calls[0].after.z_scale,
+                ];
+                assert_eq!(after, bind);
+                assert_eq!(drawn.x_rot, bind[3]);
+            });
         });
     });
 }
@@ -209,14 +219,16 @@ fn reset_pose_returns_the_bind_pose() {
 #[ignore = "daily"]
 fn a_non_finite_write_is_refused_and_the_part_keeps_its_pose() {
     with_client_game(|game| {
-        let mob = player(game);
-        let swung = right_arm_drawn(game, &mob);
-        with_posed(Action::WriteNonFinite, |calls| {
-            let drawn = right_arm_drawn(game, &mob);
-            let calls = calls.lock().unwrap();
-            assert_eq!(calls[0].accepted, Some(false));
-            assert_eq!(calls[0].after, calls[0].before);
-            assert_eq!(drawn, swung);
+        game.with_here(|game, lp| {
+            let mob = player(game);
+            let swung = right_arm_drawn(game, lp, &mob);
+            with_posed(Action::WriteNonFinite, |calls| {
+                let drawn = right_arm_drawn(game, lp, &mob);
+                let calls = calls.lock().unwrap();
+                assert_eq!(calls[0].accepted, Some(false));
+                assert_eq!(calls[0].after, calls[0].before);
+                assert_eq!(drawn, swung);
+            });
         });
     });
 }
@@ -237,10 +249,28 @@ fn no_listener_means_no_call() {
         }
     }
     with_client_game(|game| {
-        assert!(render::RenderDataSource::model_posed(&*game).is_none());
-        let mods = vec![mod_api::ModEntry::new("other", Box::new(Other))].into();
-        mod_platform::testing::with_mods(mods, || {
-            assert!(render::RenderDataSource::model_posed(&*game).is_none());
+        game.with_here(|game, lp| {
+            assert!(
+                render::RenderDataSource::model_posed(
+                    &sunrise_client_gameplay::game::client_side::ClientAtRef {
+                        g: &*game,
+                        lp: &*lp
+                    }
+                )
+                .is_none()
+            );
+            let mods = vec![mod_api::ModEntry::new("other", Box::new(Other))].into();
+            mod_platform::testing::with_mods(mods, || {
+                assert!(
+                    render::RenderDataSource::model_posed(
+                        &sunrise_client_gameplay::game::client_side::ClientAtRef {
+                            g: &*game,
+                            lp: &*lp
+                        }
+                    )
+                    .is_none()
+                );
+            });
         });
     });
 }

@@ -78,21 +78,23 @@ fn a_player_who_won_the_game_is_respawned_alive_as_the_button_does() {
     .into();
     mod_platform::testing::with_mods(mods, || {
         with_guests(|game| {
-            let b = game.players().server_players()[1];
-            game.server.lan.as_mut().unwrap().hub.update_guest(13, |g| {
-                g.spawn = Some([3.5, 64.0, 5.5]);
+            game.with_turn(|game, lp| {
+                let b = game.players().server_players()[1];
+                game.server.lan.as_mut().unwrap().hub.update_guest(13, |g| {
+                    g.spawn = Some([3.5, 64.0, 5.5]);
+                });
+                game.remove_old_player_for_clone(lp, 13, false);
+                game.server
+                    .lan
+                    .as_mut()
+                    .unwrap()
+                    .hub
+                    .update_guest(13, |guest| guest.won_game = true);
+                assert!(!is_dead(game, 13));
+                assert_eq!(b.respawn(game), Ok(()));
+                assert_eq!(*heard.lock().unwrap(), [(13, "guest13".to_owned(), true)]);
+                assert_eq!(b.respawn(game), Err(RespawnRefusal::Alive));
             });
-            game.remove_old_player_for_clone(13, false);
-            game.server
-                .lan
-                .as_mut()
-                .unwrap()
-                .hub
-                .update_guest(13, |guest| guest.won_game = true);
-            assert!(!is_dead(game, 13));
-            assert_eq!(b.respawn(game), Ok(()));
-            assert_eq!(*heard.lock().unwrap(), [(13, "guest13".to_owned(), true)]);
-            assert_eq!(b.respawn(game), Err(RespawnRefusal::Alive));
         });
     });
 }
@@ -106,54 +108,70 @@ fn each_respawn_refusal_has_its_own_name_and_changes_nothing() {
     use sunrise_core::geometry::Vec3;
     use sunrise_sim::motion::PlayerMotion;
     with_guests(|game| {
-        let b = game.players().server_players()[1];
-        // Alive.
-        assert_eq!(b.respawn(game), Err(RespawnRefusal::Alive));
-        assert!(!is_dead(game, 13));
+        game.with_turn(|game, lp| {
+            let b = game.players().server_players()[1];
+            // Alive.
+            assert_eq!(b.respawn(game), Err(RespawnRefusal::Alive));
+            assert!(!is_dead(game, 13));
 
-        // Inside another player's hook (their state swapped in), though b is dead.
-        set_dead(game, 13, true);
-        game.as_guest(12, |game| {
-            assert_eq!(b.respawn(game), Err(RespawnRefusal::InPlayerHook));
-        })
-        .unwrap();
-        assert!(is_dead(game, 13), "still dead");
+            // Inside another player's hook (their state swapped in), though b is dead.
+            set_dead(game, 13, true);
+            game.as_guest(lp, 12, |game, lp| {
+                assert_eq!(b.respawn(game), Err(RespawnRefusal::InPlayerHook));
+            })
+            .unwrap();
+            assert!(is_dead(game, 13), "still dead");
 
-        // A fake player has no connection.
-        let level = NativeEntityRefsCommonGameExt1::level(game, "minecraft:overworld").unwrap();
-        let fake = game.fake_player(level, 100, "robot").unwrap();
-        assert_eq!(fake.respawn(game), Err(RespawnRefusal::NoConnection));
-
-        // The world's own player has none either.
-        {
-            let _serving = sunrise_gameplay::game::server_side::integrated::tests::install_serving(
-                game, false,
+            // A fake player has no connection.
+            let level =
+                NativeEntityRefsCommonGameExt1::level(game, lp, "minecraft:overworld").unwrap();
+            let fake = game.fake_player(lp, level, 100, "robot").unwrap();
+            assert_eq!(
+                fake.respawn(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }),
+                Err(RespawnRefusal::NoConnection)
             );
-            game.level.player_uuid = Some([0, 0, 0, 99]);
-            let mut body = PlayerMotion::new(game.motion, Vec3::new(0.0, 64.0, 0.0));
-            body.entity_id = 99;
-            game.pl.player = Some(Box::new(body));
-            let owner = NativeServerGameExt1::player(game, 99).unwrap();
-            assert_eq!(owner.respawn(game), Err(RespawnRefusal::NoConnection));
-            game.pl.player = None;
-            game.level.player_uuid = None;
-        }
 
-        // A handle of another world epoch, and one whose player has left.
-        let stale = mod_api::__private::game::player_ref(
-            mod_api::EntityRef::new(
-                mod_api::WorldEpoch::new(b.entity().epoch().get() + 1),
-                b.entity().id(),
-            ),
-            b.uuid(),
-        );
-        assert_eq!(stale.respawn(game), Err(RespawnRefusal::Stale));
-        let hub = &mut game.server.lan.as_mut().unwrap().hub;
-        let index = hub.guests.connection_index(13).unwrap();
-        hub.guests.remove(index);
-        assert_eq!(b.respawn(game), Err(RespawnRefusal::Stale));
+            // The world's own player has none either.
+            {
+                let _serving =
+                    sunrise_gameplay::game::server_side::integrated::tests::install_serving(
+                        game, false,
+                    );
+                game.level.player_uuid = Some([0, 0, 0, 99]);
+                let mut body = PlayerMotion::new(game.motion, Vec3::new(0.0, 64.0, 0.0));
+                body.entity_id = 99;
+                lp.common.pl.player = Some(Box::new(body));
+                let owner = NativeServerGameExt1::player(game, lp, 99).unwrap();
+                assert_eq!(
+                    owner.respawn(&mut sunrise_gameplay::game::server_side::ServerAt {
+                        g: game,
+                        lp
+                    }),
+                    Err(RespawnRefusal::NoConnection)
+                );
+                lp.common.pl.player = None;
+                game.level.player_uuid = None;
+            }
 
-        // Client refusal is enforced at compile time (`ClientGame` is not a `ServerHost`).
+            // A handle of another world epoch, and one whose player has left.
+            let stale = mod_api::__private::game::player_ref(
+                mod_api::EntityRef::new(
+                    mod_api::WorldEpoch::new(b.entity().epoch().get() + 1),
+                    b.entity().id(),
+                ),
+                b.uuid(),
+            );
+            assert_eq!(
+                stale.respawn(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }),
+                Err(RespawnRefusal::Stale)
+            );
+            let hub = &mut game.server.lan.as_mut().unwrap().hub;
+            let index = hub.guests.connection_index(13).unwrap();
+            hub.guests.remove(index);
+            assert_eq!(b.respawn(game), Err(RespawnRefusal::Stale));
+
+            // Client refusal is enforced at compile time (`ClientGame` is not a `ServerHost`).
+        });
     });
 }
 

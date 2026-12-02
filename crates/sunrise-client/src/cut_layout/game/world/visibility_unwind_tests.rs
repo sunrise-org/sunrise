@@ -23,41 +23,44 @@ pub(crate) fn with_save_game(
     test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>),
 ) {
     native_guest_turn_tests::with_guests(|game| {
-        game.server.world_root = root.to_path_buf();
-        game.server.lv.save.0 = Arc::new(SaveDir::new(
-            root.to_path_buf(),
-            LevelShape::OVERWORLD,
-            Some(Default::default()),
-        ));
-        game.options.dedicated = Some(Vec::new());
-        game.options.execution_role = execution_role::ExecutionRole::DedicatedServer;
-        game.server.server_lists.0 = Some(Arc::new(Mutex::new(dedicated::Lists {
-            ops: OpList::new(root.join("ops.json")),
-            white: WhiteList::new(root.join("whitelist.json")),
-            bans: BanList::new(root.join("bans.json")),
-            ip_bans: IpBanList::new(root.join("ip-bans.json")),
-            use_whitelist: false,
-            enforce_whitelist: false,
-            op_level: 4,
-            player_idle_timeout: 0,
-            stop: false,
-            autosave: true,
-        })));
-        game.build_registries();
-        game.ui.dispatcher = chat_common::SessionDispatcher(Arc::new(
-            sunrise_command::vanilla::build_for(false, true),
-        ));
-        game.lv
-            .world
-            .chunks
-            .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        game.lv.world.modified.insert((0, 0));
-        game.pl.player = Some(Box::new(PlayerMotion::new(
-            game.motion,
-            Vec3::new(2.0, 64.0, 2.0),
-        )));
-        game.level.player_uuid = Some([0, 0, 0, 99]);
-        test(game);
+        game.with_turn(|game, lp| {
+            game.server.world_root = root.to_path_buf();
+            lp.lv.save.0 = Arc::new(SaveDir::new(
+                root.to_path_buf(),
+                LevelShape::OVERWORLD,
+                Some(Default::default()),
+            ));
+            game.options.dedicated = Some(Vec::new());
+            game.options.execution_role = execution_role::ExecutionRole::DedicatedServer;
+            game.server.server_lists.0 = Some(Arc::new(Mutex::new(dedicated::Lists {
+                ops: OpList::new(root.join("ops.json")),
+                white: WhiteList::new(root.join("whitelist.json")),
+                bans: BanList::new(root.join("bans.json")),
+                ip_bans: IpBanList::new(root.join("ip-bans.json")),
+                use_whitelist: false,
+                enforce_whitelist: false,
+                op_level: 4,
+                player_idle_timeout: 0,
+                stop: false,
+                autosave: true,
+            })));
+            game.build_registries();
+            game.ui.dispatcher = chat_common::SessionDispatcher(Arc::new(
+                sunrise_command::vanilla::build_for(false, true),
+            ));
+            lp.common
+                .lv
+                .world
+                .chunks
+                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+            lp.common.lv.world.modified.insert((0, 0));
+            lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+                game.motion,
+                Vec3::new(2.0, 64.0, 2.0),
+            )));
+            game.level.player_uuid = Some([0, 0, 0, 99]);
+            test(game);
+        });
     });
 }
 
@@ -99,61 +102,68 @@ fn visibility_unwind_save() {
     let visibility = sunrise_sim::join_seq::visibility::Visibility::default();
     let calls = Arc::new(AtomicUsize::new(0));
     with_save_game(&root, |game| {
-        game.lv.entities.dropped.bind_visibility(&visibility);
-        game.spawn_item(
-            ItemStack::new("minecraft:diamond", 7),
-            [2.0, 64.0, 2.0],
-            [0.0; 3],
-            0,
-        );
-        let mods: mod_api::Mods = vec![mod_api::ModEntry::new(
-            "visibility-unwind",
-            Box::new(PanicPickup {
-                visibility: visibility.clone(),
-                calls: calls.clone(),
-            }),
-        )]
-        .into();
-        mod_platform::testing::with_mods(mods, || {
-            mod_api::__private::mark_game_thread();
-            game.tick_items();
-            assert_eq!(
-                mod_api::__private::take_hook_panics(),
-                [mod_api::__private::HookPanicReport {
-                    mod_id: "visibility-unwind",
-                    hook: "item_picked_up",
-                }],
-            );
-            assert!(
-                visibility.settled(),
-                "the item pass must finish and release its lease after a listener panic"
-            );
-            assert_eq!(calls.load(Ordering::SeqCst), 1);
+        game.with_turn(|game, lp| {
+            lp.common.lv.entities.dropped.bind_visibility(&visibility);
             game.spawn_item(
-                ItemStack::new("minecraft:emerald", 3),
+                lp,
+                ItemStack::new("minecraft:diamond", 7),
                 [2.0, 64.0, 2.0],
                 [0.0; 3],
                 0,
             );
-            game.tick_items();
-            assert_eq!(
-                calls.load(Ordering::SeqCst),
-                1,
-                "the listener stays disabled"
+            let mods: mod_api::Mods = vec![mod_api::ModEntry::new(
+                "visibility-unwind",
+                Box::new(PanicPickup {
+                    visibility: visibility.clone(),
+                    calls: calls.clone(),
+                }),
+            )]
+            .into();
+            mod_platform::testing::with_mods(mods, || {
+                mod_api::__private::mark_game_thread();
+                game.tick_items(lp);
+                assert_eq!(
+                    mod_api::__private::take_hook_panics(),
+                    [mod_api::__private::HookPanicReport {
+                        mod_id: "visibility-unwind",
+                        hook: "item_picked_up",
+                    }],
+                );
+                assert!(
+                    visibility.settled(),
+                    "the item pass must finish and release its lease after a listener panic"
+                );
+                assert_eq!(calls.load(Ordering::SeqCst), 1);
+                game.spawn_item(
+                    lp,
+                    ItemStack::new("minecraft:emerald", 3),
+                    [2.0, 64.0, 2.0],
+                    [0.0; 3],
+                    0,
+                );
+                game.tick_items(lp);
+                assert_eq!(
+                    calls.load(Ordering::SeqCst),
+                    1,
+                    "the listener stays disabled"
+                );
+                assert!(mod_api::__private::take_hook_panics().is_empty());
+                assert!(visibility.settled());
+                assert!(
+                    lp.common.lv.entities.dropped.is_empty(),
+                    "both pickups complete"
+                );
+            });
+            assert!(
+                !root.join("level.dat").exists(),
+                "no stale metadata can satisfy this proof"
             );
-            assert!(mod_api::__private::take_hook_panics().is_empty());
-            assert!(visibility.settled());
-            assert!(game.lv.entities.dropped.is_empty(), "both pickups complete");
+            assert!(game.native_run_command(lp, "save-all flush"));
+            assert!(
+                root.join("level.dat").exists(),
+                "actual outside save must complete"
+            );
         });
-        assert!(
-            !root.join("level.dat").exists(),
-            "no stale metadata can satisfy this proof"
-        );
-        assert!(game.native_run_command("save-all flush"));
-        assert!(
-            root.join("level.dat").exists(),
-            "actual outside save must complete"
-        );
     });
 }
 

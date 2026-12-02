@@ -47,59 +47,62 @@ fn the_golems_preserved_equipment_and_a_broken_stand_reach_living_drops() {
     )]);
     mod_platform::testing::with_mods(mods, || {
         super::super::native_entity_refs::tests::with_game(|game| {
-            game.load_server_loot();
-            let golem_type = game
-                .res
-                .mob_types()
-                .get("minecraft:copper_golem")
-                .unwrap()
-                .clone();
-            let spawn_golem = |game: &mut sunrise_gameplay::game::ServerGame<'_>| {
-                game.server.next_entity += 1;
-                let mut golem = Mob::new(
-                    game.server.next_entity,
-                    golem_type.clone(),
-                    Vec3::new(0.5, 64.0, 0.5),
-                    0.0,
+            game.with_turn(|game, lp| {
+                game.load_server_loot();
+                let golem_type = game
+                    .res
+                    .mob_types()
+                    .get("minecraft:copper_golem")
+                    .unwrap()
+                    .clone();
+                let spawn_golem = |game: &mut sunrise_gameplay::game::ServerGame<'_>| {
+                    game.server.next_entity += 1;
+                    let mut golem = Mob::new(
+                        game.server.next_entity,
+                        golem_type.clone(),
+                        Vec3::new(0.5, 64.0, 0.5),
+                        0.0,
+                    );
+                    sunrise_sim::mobs::transport_items::set_held(
+                        &mut golem,
+                        Some(ItemStack::new("minecraft:diamond", 1)),
+                    );
+                    golem.health = 0.0;
+                    golem
+                };
+                let golem = spawn_golem(game);
+                lp.common.lv.entities.mobs.push(golem.clone());
+                game.mob_die(lp, &golem);
+                // The preserved stack comes last in the list the mods hear.
+                assert!(
+                    seen.lock().unwrap()[0].starts_with("minecraft:copper_golem [")
+                        && seen.lock().unwrap()[0]
+                            .ends_with("\"minecraft:diamond\"] minecraft:generic false")
                 );
-                sunrise_sim::mobs::transport_items::set_held(
-                    &mut golem,
-                    Some(ItemStack::new("minecraft:diamond", 1)),
+                let dropped = lp.common.lv.entities.dropped.len();
+                assert!(dropped >= 1);
+                // A canceled list drops nothing, the preserved stack included.
+                cancel.store(true, Ordering::SeqCst);
+                let golem = spawn_golem(game);
+                game.mob_die(lp, &golem);
+                assert_eq!(lp.common.lv.entities.dropped.len(), dropped);
+                // An armor stand that breaks fires it with nothing in the list.
+                lp.common
+                    .lv
+                    .entities
+                    .armor_stands
+                    .push(sunrise_sim::entities::ArmorStand::new(
+                        9000,
+                        Vec3::new(4.5, 64.0, 4.5),
+                        0.0,
+                    ));
+                game.break_armor_stand_by_anything(lp, 0, "minecraft:player_explosion", 12);
+                let seen = seen.lock().unwrap();
+                assert_eq!(
+                    seen.last().unwrap(),
+                    "minecraft:armor_stand [] minecraft:player_explosion false"
                 );
-                golem.health = 0.0;
-                golem
-            };
-            let golem = spawn_golem(game);
-            game.lv.entities.mobs.push(golem.clone());
-            game.mob_die(&golem);
-            // The preserved stack comes last in the list the mods hear.
-            assert!(
-                seen.lock().unwrap()[0].starts_with("minecraft:copper_golem [")
-                    && seen.lock().unwrap()[0]
-                        .ends_with("\"minecraft:diamond\"] minecraft:generic false")
-            );
-            let dropped = game.lv.entities.dropped.len();
-            assert!(dropped >= 1);
-            // A canceled list drops nothing, the preserved stack included.
-            cancel.store(true, Ordering::SeqCst);
-            let golem = spawn_golem(game);
-            game.mob_die(&golem);
-            assert_eq!(game.lv.entities.dropped.len(), dropped);
-            // An armor stand that breaks fires it with nothing in the list.
-            game.lv
-                .entities
-                .armor_stands
-                .push(sunrise_sim::entities::ArmorStand::new(
-                    9000,
-                    Vec3::new(4.5, 64.0, 4.5),
-                    0.0,
-                ));
-            game.break_armor_stand_by_anything(0, "minecraft:player_explosion", 12);
-            let seen = seen.lock().unwrap();
-            assert_eq!(
-                seen.last().unwrap(),
-                "minecraft:armor_stand [] minecraft:player_explosion false"
-            );
+            });
         });
     });
 }

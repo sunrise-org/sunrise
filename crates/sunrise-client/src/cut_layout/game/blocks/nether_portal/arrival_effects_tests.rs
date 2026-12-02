@@ -9,12 +9,16 @@ use sunrise_items::items::ItemStack;
 use sunrise_level::chunk::Chunk;
 use sunrise_sim::nether_portal::PortalState;
 
-fn prepare(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
+fn prepare(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+) {
     game.build_registries();
     game.set_allow_commands(true);
     game.options.dedicated = Some(Vec::new());
     game.native_lifecycle.world_open_ready().unwrap();
-    game.lv
+    lp.common
+        .lv
         .world
         .chunks
         .insert((0, 0), std::sync::Arc::new(Chunk::empty(0, 0)));
@@ -24,6 +28,7 @@ fn prepare(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
 /// area. A restarted waiting arrival has only its saved payload, not a live token.
 fn depart(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     id: u32,
     restart_waiting: bool,
 ) -> Vec3 {
@@ -34,30 +39,32 @@ fn depart(
         .registry
         .default_state("minecraft:nether_portal")
         .unwrap();
-    game.lv
+    lp.common
+        .lv
         .world
         .set(entry.x, entry.y, entry.z, portal)
         .unwrap();
-    game.send_through_portal(id, entry);
+    game.send_through_portal(lp, id, entry);
     assert_eq!(game.server.portals.arrivals.len(), 1);
     if restart_waiting {
         let saved = arrival_tag(&game.server.portals.arrivals[0]);
         game.server.portals.arrivals[0] = arrival_from_tag(&saved).unwrap();
     }
-    game.enter_level(Dim::Nether).unwrap();
+    game.enter_level(lp, Dim::Nether).unwrap();
     let plan = game.server.portals.arrivals[0].plan;
     assert_eq!(plan.dim, Dim::Nether);
     let (cx, cz) = (plan.approximate.x >> 4, plan.approximate.z >> 4);
     for z in cz - 1..=cz + 1 {
         for x in cx - 1..=cx + 1 {
-            game.server
-                .lv
+            lp.lv
                 .streaming
-                .insert_remote(&mut game.common.lv.world, Chunk::empty(x, z));
+                .insert_remote(&mut lp.common.lv.world, Chunk::empty(x, z));
         }
     }
-    let exit = game.nether_exit_portal(&plan).expect("exit portal built");
-    game.arrival(&plan, exit).0
+    let exit = game
+        .nether_exit_portal(lp, &plan)
+        .expect("exit portal built");
+    game.arrival(lp, &plan, exit).0
 }
 
 #[test]
@@ -74,44 +81,52 @@ pub(crate) fn run_portal_arrival_effects_merge_items_before_their_first_tick() {
         (3, 5, 6000, 41, true),
     ] {
         with_game(|game| {
-            prepare(game);
-            game.spawn_item_own(
-                ItemStack::new("minecraft:stick", incoming),
-                [8.5, 70.0, 8.5],
-                0,
-            );
-            game.lv.entities.dropped[0].age = incoming_age;
-            let id = game.lv.entities.dropped[0].core.id;
-            let at = depart(game, id, restart);
-            assert!(game.lv.entities.dropped.is_empty());
-            game.spawn_item_own(
-                ItemStack::new("minecraft:stick", waiting),
-                [at.x, at.y, at.z],
-                0,
-            );
-            game.lv.entities.dropped[0].age = waiting_age;
-            game.resolve_arrivals();
-            assert!(game.server.portals.arrivals.is_empty());
-            let mergeable = incoming_age != -32768 && incoming_age < 6000;
-            assert_eq!(
-                game.lv.entities.dropped.len(),
-                if mergeable { 1 } else { 2 }
-            );
-            if mergeable {
-                let item = &game.lv.entities.dropped[0];
-                assert_eq!(item.stack.count, incoming + waiting);
-                assert_eq!(item.age, incoming_age.min(waiting_age));
-                assert_eq!(item.ticks, 0, "merge must not wait for ItemEntity.tick");
-            }
+            game.with_turn(|game, lp| {
+                prepare(game, lp);
+                game.spawn_item_own(
+                    lp,
+                    ItemStack::new("minecraft:stick", incoming),
+                    [8.5, 70.0, 8.5],
+                    0,
+                );
+                lp.common.lv.entities.dropped[0].age = incoming_age;
+                let id = lp.common.lv.entities.dropped[0].core.id;
+                let at = depart(game, lp, id, restart);
+                assert!(lp.common.lv.entities.dropped.is_empty());
+                game.spawn_item_own(
+                    lp,
+                    ItemStack::new("minecraft:stick", waiting),
+                    [at.x, at.y, at.z],
+                    0,
+                );
+                lp.common.lv.entities.dropped[0].age = waiting_age;
+                game.resolve_arrivals(lp);
+                assert!(game.server.portals.arrivals.is_empty());
+                let mergeable = incoming_age != -32768 && incoming_age < 6000;
+                assert_eq!(
+                    lp.common.lv.entities.dropped.len(),
+                    if mergeable { 1 } else { 2 }
+                );
+                if mergeable {
+                    let item = &lp.common.lv.entities.dropped[0];
+                    assert_eq!(item.stack.count, incoming + waiting);
+                    assert_eq!(item.age, incoming_age.min(waiting_age));
+                    assert_eq!(item.ticks, 0, "merge must not wait for ItemEntity.tick");
+                }
+            })
         });
     }
 }
 
 /// Expire an actual primed TNT beside a portal and an ordinary block. A valid
 /// frame keeps neighbour updates from removing a protected portal indirectly.
-pub(crate) fn assert_tnt_blast(game: &mut sunrise_gameplay::game::ServerGame<'_>, protected: bool) {
-    assert_eq!(game.lv.entities.tnts.len(), 1);
-    let at = game.lv.entities.tnts[0].core.position;
+pub(crate) fn assert_tnt_blast(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    protected: bool,
+) {
+    assert_eq!(lp.common.lv.entities.tnts.len(), 1);
+    let at = lp.common.lv.entities.tnts[0].core.position;
     let (x, y, z) = (
         at.x.floor() as i32,
         at.y.floor() as i32,
@@ -124,8 +139,9 @@ pub(crate) fn assert_tnt_blast(game: &mut sunrise_gameplay::game::ServerGame<'_>
     for dz in -1..=1 {
         for dx in -1..=1 {
             let (cx, cz) = ((x >> 4) + dx, (z >> 4) + dz);
-            if !game.lv.world.chunks.contains_key(&(cx, cz)) {
-                game.lv
+            if !lp.common.lv.world.chunks.contains_key(&(cx, cz)) {
+                lp.common
+                    .lv
                     .world
                     .chunks
                     .insert((cx, cz), std::sync::Arc::new(Chunk::empty(cx, cz)));
@@ -139,30 +155,30 @@ pub(crate) fn assert_tnt_blast(game: &mut sunrise_gameplay::game::ServerGame<'_>
             } else {
                 portal
             };
-            game.lv.world.set(xx, yy, z, state).unwrap();
+            lp.common.lv.world.set(xx, yy, z, state).unwrap();
         }
     }
-    game.lv.world.set(x, y, z + 1, dirt).unwrap();
-    let id = game.lv.entities.tnts[0].core.id;
-    game.server.lv.portal_states.entities.insert(
+    lp.common.lv.world.set(x, y, z + 1, dirt).unwrap();
+    let id = lp.common.lv.entities.tnts[0].core.id;
+    lp.lv.portal_states.entities.insert(
         id,
         PortalState {
             cooldown: if protected { 0 } else { 300 },
             process: None,
         },
     );
-    game.lv.entities.tnts[0].core.velocity = Vec3::ZERO;
-    game.lv.entities.tnts[0].no_gravity = true;
-    game.lv.entities.tnts[0].fuse = 1;
-    game.tick_one_tnt(0, &[]).unwrap();
-    assert!(game.lv.entities.tnts.is_empty());
-    assert_eq!(game.lv.world.block(x, y, z) == portal, protected);
+    lp.common.lv.entities.tnts[0].core.velocity = Vec3::ZERO;
+    lp.common.lv.entities.tnts[0].no_gravity = true;
+    lp.common.lv.entities.tnts[0].fuse = 1;
+    game.tick_one_tnt(lp, 0, &[]).unwrap();
+    assert!(lp.common.lv.entities.tnts.is_empty());
+    assert_eq!(lp.common.lv.world.block(x, y, z) == portal, protected);
     assert_ne!(
-        game.lv.world.block(x, y, z + 1),
+        lp.common.lv.world.block(x, y, z + 1),
         dirt,
         "ordinary blocks still explode"
     );
-    assert_eq!(game.lv.world.block(x - 1, y, z), obsidian);
+    assert_eq!(lp.common.lv.world.block(x - 1, y, z), obsidian);
 }
 
 #[test]
@@ -174,52 +190,57 @@ fn portal_arrival_effects_tnt_protection_is_live_but_not_saved() {
 pub(crate) fn run_portal_arrival_effects_tnt_protection_is_live_but_not_saved() {
     for restart_waiting in [false, true] {
         with_game(|game| {
-            prepare(game);
-            game.summon_with_nbt(
-                "minecraft:tnt",
-                [8.5, 70.0, 8.5],
-                "{fuse:200s,NoGravity:1b}",
-            )
-            .unwrap();
-            let old = game.lv.entities.tnts[0].core.id;
-            assert!(!game.lv.entities.tnts[0].used_portal);
-            depart(game, old, restart_waiting);
-            game.resolve_arrivals();
-            assert!(game.server.portals.arrivals.is_empty());
-            assert_eq!(game.lv.entities.tnts.len(), 1);
-            assert_ne!(game.lv.entities.tnts[0].core.id, old);
-            assert!(game.lv.entities.tnts[0].used_portal);
-            let saved = game.tnt_nbt(0);
-            for key in ["usedPortal", "used_portal", "UsedPortal"] {
-                assert!(saved.get(key).is_none());
-            }
-            let id = game.lv.entities.tnts[0].core.id;
-            game.apply_entity_nbt(
-                sunrise_gameplay_common::game::commands_common::Target::Tnt(id),
-                saved.clone(),
-            )
-            .unwrap();
-            assert!(
-                game.lv.entities.tnts[0].used_portal,
-                "loading data into the live instance does not reset it"
-            );
-            assert_tnt_blast(game, true);
-            game.forget_entity(id);
-            let uuid = sunrise_sim::entity_nbt::uuid(&saved);
-            game.load_tnt(saved, uuid);
-            assert!(
-                !game.lv.entities.tnts[0].used_portal,
-                "a disk recreation starts with the constructor default"
-            );
-            assert_tnt_blast(game, false);
-            game.summon_with_nbt(
-                "minecraft:tnt",
-                [8.5, 70.0, 8.5],
-                "{fuse:200s,NoGravity:1b}",
-            )
-            .unwrap();
-            assert!(!game.lv.entities.tnts[0].used_portal);
-            assert_tnt_blast(game, false);
+            game.with_turn(|game, lp| {
+                prepare(game, lp);
+                game.summon_with_nbt(
+                    lp,
+                    "minecraft:tnt",
+                    [8.5, 70.0, 8.5],
+                    "{fuse:200s,NoGravity:1b}",
+                )
+                .unwrap();
+                let old = lp.common.lv.entities.tnts[0].core.id;
+                assert!(!lp.common.lv.entities.tnts[0].used_portal);
+                depart(game, lp, old, restart_waiting);
+                game.resolve_arrivals(lp);
+                assert!(game.server.portals.arrivals.is_empty());
+                assert_eq!(lp.common.lv.entities.tnts.len(), 1);
+                assert_ne!(lp.common.lv.entities.tnts[0].core.id, old);
+                assert!(lp.common.lv.entities.tnts[0].used_portal);
+                let saved = game.tnt_nbt(lp, 0);
+                for key in ["usedPortal", "used_portal", "UsedPortal"] {
+                    assert!(saved.get(key).is_none());
+                }
+                let id = lp.common.lv.entities.tnts[0].core.id;
+                game.apply_entity_nbt(
+                    lp,
+                    sunrise_gameplay_common::game::commands_common::Target::Tnt(id),
+                    saved.clone(),
+                )
+                .unwrap();
+                assert!(
+                    lp.common.lv.entities.tnts[0].used_portal,
+                    "loading data into the live instance does not reset it"
+                );
+                assert_tnt_blast(game, lp, true);
+                game.forget_entity(lp, id);
+                let uuid = sunrise_sim::entity_nbt::uuid(&saved);
+                game.load_tnt(lp, saved, uuid);
+                assert!(
+                    !lp.common.lv.entities.tnts[0].used_portal,
+                    "a disk recreation starts with the constructor default"
+                );
+                assert_tnt_blast(game, lp, false);
+                game.summon_with_nbt(
+                    lp,
+                    "minecraft:tnt",
+                    [8.5, 70.0, 8.5],
+                    "{fuse:200s,NoGravity:1b}",
+                )
+                .unwrap();
+                assert!(!lp.common.lv.entities.tnts[0].used_portal);
+                assert_tnt_blast(game, lp, false);
+            });
         });
     }
 }
@@ -259,15 +280,17 @@ impl Hooks for RemoveOnArrival {
 
 fn callback_destination(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     id: u32,
     portal: bool,
     restart: bool,
 ) -> Vec3 {
     if portal {
-        depart(game, id, restart)
+        depart(game, lp, id, restart)
     } else {
-        game.enter_level(Dim::Nether).unwrap();
-        game.lv
+        game.enter_level(lp, Dim::Nether).unwrap();
+        lp.common
+            .lv
             .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
@@ -277,23 +300,25 @@ fn callback_destination(
 
 fn complete_callback_arrival(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     id: u32,
     portal: bool,
     at: Vec3,
 ) {
     if portal {
-        game.resolve_arrivals();
+        game.resolve_arrivals(lp);
         assert!(game.server.portals.arrivals.is_empty());
     } else {
-        game.enter_level(Dim::Overworld).unwrap();
-        let entity = game.entity(id).unwrap();
+        game.enter_level(lp, Dim::Overworld).unwrap();
+        let entity = game.entity(lp, id).unwrap();
         assert!(game.entity_teleport_to_level(
+            lp,
             entity,
             "minecraft:the_nether",
             [at.x, at.y, at.z],
             None,
         ));
-        game.enter_level(Dim::Nether).unwrap();
+        game.enter_level(lp, Dim::Nether).unwrap();
     }
 }
 
@@ -319,36 +344,44 @@ pub(crate) fn run_portal_arrival_effects_join_removals_cannot_consume_live_stack
             )];
             mod_api::testing::engine_platform::with_mods(mods.into(), || {
                 with_game(|game| {
-                    prepare(game);
-                    game.spawn_item_own(ItemStack::new("minecraft:stick", 3), [8.5, 70.0, 8.5], 0);
-                    let id = game.lv.entities.dropped[0].core.id;
-                    let incoming_uuid = game.uuid_for(id);
-                    let at = callback_destination(game, id, portal, false);
-                    game.spawn_item_own(
-                        ItemStack::new("minecraft:stick", 5),
-                        [at.x, at.y, at.z],
-                        0,
-                    );
-                    let waiting = game.lv.entities.dropped[0].core.id;
-                    let waiting_uuid = game.uuid_for(waiting);
-                    game.native_joins_flush(false, 0);
-                    victim.store(if remove_incoming { 0 } else { waiting }, Ordering::SeqCst);
-                    armed.store(true, Ordering::SeqCst);
-                    complete_callback_arrival(game, id, portal, at);
-                    assert_eq!(calls.load(Ordering::SeqCst), 1);
-                    game.native_removals_flush();
-                    assert_eq!(game.lv.entities.dropped.len(), 1);
-                    let survivor = &game.lv.entities.dropped[0];
-                    assert_eq!(survivor.stack.count, if remove_incoming { 5 } else { 3 });
-                    assert_eq!(
-                        game.lv.persist.uuids.get(&survivor.core.id),
-                        Some(&if remove_incoming {
-                            waiting_uuid
-                        } else {
-                            incoming_uuid
-                        }),
-                    );
-                    assert_eq!(survivor.ticks, 0);
+                    game.with_turn(|game, lp| {
+                        prepare(game, lp);
+                        game.spawn_item_own(
+                            lp,
+                            ItemStack::new("minecraft:stick", 3),
+                            [8.5, 70.0, 8.5],
+                            0,
+                        );
+                        let id = lp.common.lv.entities.dropped[0].core.id;
+                        let incoming_uuid = game.uuid_for(lp, id);
+                        let at = callback_destination(game, lp, id, portal, false);
+                        game.spawn_item_own(
+                            lp,
+                            ItemStack::new("minecraft:stick", 5),
+                            [at.x, at.y, at.z],
+                            0,
+                        );
+                        let waiting = lp.common.lv.entities.dropped[0].core.id;
+                        let waiting_uuid = game.uuid_for(lp, waiting);
+                        game.native_joins_flush(lp, false, 0);
+                        victim.store(if remove_incoming { 0 } else { waiting }, Ordering::SeqCst);
+                        armed.store(true, Ordering::SeqCst);
+                        complete_callback_arrival(game, lp, id, portal, at);
+                        assert_eq!(calls.load(Ordering::SeqCst), 1);
+                        game.native_removals_flush(lp);
+                        assert_eq!(lp.common.lv.entities.dropped.len(), 1);
+                        let survivor = &lp.common.lv.entities.dropped[0];
+                        assert_eq!(survivor.stack.count, if remove_incoming { 5 } else { 3 });
+                        assert_eq!(
+                            lp.common.lv.persist.uuids.get(&survivor.core.id),
+                            Some(&if remove_incoming {
+                                waiting_uuid
+                            } else {
+                                incoming_uuid
+                            }),
+                        );
+                        assert_eq!(survivor.ticks, 0);
+                    });
                 });
             });
         }
@@ -433,35 +466,49 @@ pub(crate) fn run_portal_arrival_effects_nested_spawns_do_not_hide_the_real_arri
         )];
         mod_api::testing::engine_platform::with_mods(mods.into(), || {
             with_game(|game| {
-                prepare(game);
-                game.spawn_item_own(ItemStack::new("minecraft:stick", 3), [8.5, 70.0, 8.5], 0);
-                let id = game.lv.entities.dropped[0].core.id;
-                let at = callback_destination(game, id, portal, true);
-                game.spawn_item_own(ItemStack::new("minecraft:stick", 5), [at.x, at.y, at.z], 0);
-                let waiting = game.lv.entities.dropped[0].core.id;
-                game.native_joins_flush(false, 0);
-                *nested_at.lock().unwrap() = [at.x, at.y, at.z];
-                armed.store(true, Ordering::SeqCst);
-                complete_callback_arrival(game, id, portal, at);
-                assert_eq!(calls.load(Ordering::SeqCst), 1);
-                assert_eq!(game.lv.entities.dropped.len(), 2);
-                let survivor = game
-                    .lv
-                    .entities
-                    .dropped
-                    .iter()
-                    .find(|item| item.core.id == waiting)
-                    .unwrap();
-                assert_eq!(survivor.stack.count, 8);
-                assert_eq!(survivor.ticks, 0);
-                let nested = game
-                    .lv
-                    .entities
-                    .dropped
-                    .iter()
-                    .find(|item| &*item.stack.item == "minecraft:dirt")
-                    .unwrap();
-                assert_eq!(nested.stack.count, 1);
+                game.with_turn(|game, lp| {
+                    prepare(game, lp);
+                    game.spawn_item_own(
+                        lp,
+                        ItemStack::new("minecraft:stick", 3),
+                        [8.5, 70.0, 8.5],
+                        0,
+                    );
+                    let id = lp.common.lv.entities.dropped[0].core.id;
+                    let at = callback_destination(game, lp, id, portal, true);
+                    game.spawn_item_own(
+                        lp,
+                        ItemStack::new("minecraft:stick", 5),
+                        [at.x, at.y, at.z],
+                        0,
+                    );
+                    let waiting = lp.common.lv.entities.dropped[0].core.id;
+                    game.native_joins_flush(lp, false, 0);
+                    *nested_at.lock().unwrap() = [at.x, at.y, at.z];
+                    armed.store(true, Ordering::SeqCst);
+                    complete_callback_arrival(game, lp, id, portal, at);
+                    assert_eq!(calls.load(Ordering::SeqCst), 1);
+                    assert_eq!(lp.common.lv.entities.dropped.len(), 2);
+                    let survivor = lp
+                        .common
+                        .lv
+                        .entities
+                        .dropped
+                        .iter()
+                        .find(|item| item.core.id == waiting)
+                        .unwrap();
+                    assert_eq!(survivor.stack.count, 8);
+                    assert_eq!(survivor.ticks, 0);
+                    let nested = lp
+                        .common
+                        .lv
+                        .entities
+                        .dropped
+                        .iter()
+                        .find(|item| &*item.stack.item == "minecraft:dirt")
+                        .unwrap();
+                    assert_eq!(nested.stack.count, 1);
+                });
             });
         });
     }

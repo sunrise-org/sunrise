@@ -141,7 +141,11 @@ fn with_marker(test: impl FnOnce(&Arc<AtomicU8>)) {
 }
 
 /// A copper golem holding a diamond dies at `at`: the item entities its death added.
-fn golem_dies(game: &mut sunrise_gameplay::game::ServerGame<'_>, at: [f64; 3]) -> Vec<ItemEntity> {
+fn golem_dies(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    at: [f64; 3],
+) -> Vec<ItemEntity> {
     let kind = game
         .res
         .mob_types()
@@ -156,18 +160,23 @@ fn golem_dies(game: &mut sunrise_gameplay::game::ServerGame<'_>, at: [f64; 3]) -
         Some(ItemStack::new("minecraft:diamond", 1)),
     );
     golem.health = 0.0;
-    game.lv.entities.mobs.push(golem.clone());
-    let before = game.lv.entities.dropped.len();
-    game.mob_die(&golem);
-    game.lv.entities.dropped[before..].to_vec()
+    lp.common.lv.entities.mobs.push(golem.clone());
+    let before = lp.common.lv.entities.dropped.len();
+    game.mob_die(lp, &golem);
+    lp.common.lv.entities.dropped[before..].to_vec()
 }
 
 fn ids(items: &[ItemEntity]) -> Vec<u32> {
     items.iter().map(|d| d.core.id).collect()
 }
 
-fn on_ground(game: &sunrise_gameplay::game::ServerGame<'_>, ids: &[u32]) -> usize {
-    game.lv
+fn on_ground(
+    game: &sunrise_gameplay::game::ServerGame<'_>,
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    ids: &[u32],
+) -> usize {
+    lp.common
+        .lv
         .entities
         .dropped
         .iter()
@@ -184,24 +193,26 @@ fn living_drops_state_reaches_the_dropped_item_entities() {
     assert_eq!(ItemDrop::UNLIMITED_LIFETIME, -32768);
     with_marker(|mode| {
         super::native_entity_refs::tests::with_game(|game| {
-            game.load_server_loot();
-            mode.store(MARK, Ordering::SeqCst);
-            let marked = golem_dies(game, [0.5, 64.0, 0.5]);
-            assert!(!marked.is_empty());
-            for item in &marked {
-                assert_eq!(item.thrower, Some(uuid_ints(0x5678)));
-                assert_eq!(item.target, Some(uuid_ints(0x1234)));
-                assert!(item.no_gravity);
-                assert_eq!(item.age, -32768);
-            }
-            mode.store(LEAVE, Ordering::SeqCst);
-            let plain = golem_dies(game, [0.5, 64.0, 0.5]);
-            assert!(!plain.is_empty());
-            for item in &plain {
-                assert_eq!((item.thrower, item.target), (None, None));
-                assert!(!item.no_gravity);
-                assert_eq!(item.age, 0);
-            }
+            game.with_turn(|game, lp| {
+                game.load_server_loot();
+                mode.store(MARK, Ordering::SeqCst);
+                let marked = golem_dies(game, lp, [0.5, 64.0, 0.5]);
+                assert!(!marked.is_empty());
+                for item in &marked {
+                    assert_eq!(item.thrower, Some(uuid_ints(0x5678)));
+                    assert_eq!(item.target, Some(uuid_ints(0x1234)));
+                    assert!(item.no_gravity);
+                    assert_eq!(item.age, -32768);
+                }
+                mode.store(LEAVE, Ordering::SeqCst);
+                let plain = golem_dies(game, lp, [0.5, 64.0, 0.5]);
+                assert!(!plain.is_empty());
+                for item in &plain {
+                    assert_eq!((item.thrower, item.target), (None, None));
+                    assert!(!item.no_gravity);
+                    assert_eq!(item.age, 0);
+                }
+            })
         });
     });
 }
@@ -213,29 +224,38 @@ fn living_drops_state_reaches_the_dropped_item_entities() {
 fn a_targeted_drop_is_picked_up_only_by_its_target() {
     with_marker(|mode| {
         super::native_guest_turn_tests::with_guests(|game| {
-            game.load_server_loot();
-            mode.store(TARGET_GUEST, Ordering::SeqCst);
-            // Both guests stand at (3, 64, 5).
-            let drops = ids(&golem_dies(game, [3.0, 64.0, 5.0]));
-            assert!(!drops.is_empty());
-            let other = game.guest_index(13).unwrap();
-            game.guest_pickups(other);
-            assert_eq!(on_ground(game, &drops), drops.len(), "guest 13 takes none");
-            let target = game.guest_index(12).unwrap();
-            game.guest_pickups(target);
-            assert_eq!(on_ground(game, &drops), 0, "guest 12 takes them all");
+            game.with_turn(|game, lp| {
+                game.load_server_loot();
+                mode.store(TARGET_GUEST, Ordering::SeqCst);
+                // Both guests stand at (3, 64, 5).
+                let drops = ids(&golem_dies(game, lp, [3.0, 64.0, 5.0]));
+                assert!(!drops.is_empty());
+                let other = game.guest_index(13).unwrap();
+                game.guest_pickups(lp, other);
+                assert_eq!(
+                    on_ground(game, lp, &drops),
+                    drops.len(),
+                    "guest 13 takes none"
+                );
+                let target = game.guest_index(12).unwrap();
+                game.guest_pickups(lp, target);
+                assert_eq!(on_ground(game, lp, &drops), 0, "guest 12 takes them all");
+            });
         });
     });
 }
 
 /// A world of one empty column (0, 0) for item ticks.
-fn item_world(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
+fn item_world(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+) {
     game.load_server_loot();
     game.native_lifecycle
         .begin_open(Some(mod_api::Authority::IntegratedServer));
-    game.lv.world = sunrise_level::world::World::new(game.res.facts().air, 1);
+    lp.common.lv.world = sunrise_level::world::World::new(game.res.facts().air, 1);
     let column = Arc::new(sunrise_level::chunk::Chunk::empty(0, 0));
-    game.lv.world.chunks.insert((0, 0), column);
+    lp.common.lv.world.chunks.insert((0, 0), column);
 }
 
 const CENTRE: [f64; 3] = [8.5, 64.0, 8.5];
@@ -247,34 +267,37 @@ const CENTRE: [f64; 3] = [8.5, 64.0, 8.5];
 fn an_unlimited_lifetime_drop_outlives_an_ordinary_one() {
     with_marker(|mode| {
         super::native_entity_refs::tests::with_game(|game| {
-            item_world(game);
-            mode.store(FLOAT, Ordering::SeqCst);
-            let ordinary = ids(&golem_dies(game, CENTRE));
-            mode.store(FLOAT_FOREVER, Ordering::SeqCst);
-            let forever = ids(&golem_dies(game, CENTRE));
-            assert!(!ordinary.is_empty() && !forever.is_empty());
-            game.server.ticked_entities_through = game.server.next_entity;
-            for _ in 0..5999 {
-                game.tick_items();
-            }
-            // Ordinary drops of one kind may merge (`mergeWithNeighbours`), so count what is left.
-            assert!(on_ground(game, &ordinary) > 0, "still there at 5999");
-            game.tick_items();
-            assert_eq!(on_ground(game, &ordinary), 0, "despawned at 6000");
-            assert_eq!(
-                on_ground(game, &forever),
-                forever.len(),
-                "unlimited: still there"
-            );
-            for item in game
-                .lv
-                .entities
-                .dropped
-                .iter()
-                .filter(|d| forever.contains(&d.core.id))
-            {
-                assert_eq!(item.age, -32768);
-            }
+            game.with_turn(|game, lp| {
+                item_world(game, lp);
+                mode.store(FLOAT, Ordering::SeqCst);
+                let ordinary = ids(&golem_dies(game, lp, CENTRE));
+                mode.store(FLOAT_FOREVER, Ordering::SeqCst);
+                let forever = ids(&golem_dies(game, lp, CENTRE));
+                assert!(!ordinary.is_empty() && !forever.is_empty());
+                game.server.ticked_entities_through = game.server.next_entity;
+                for _ in 0..5999 {
+                    game.tick_items(lp);
+                }
+                // Ordinary drops of one kind may merge (`mergeWithNeighbours`), so count what is left.
+                assert!(on_ground(game, lp, &ordinary) > 0, "still there at 5999");
+                game.tick_items(lp);
+                assert_eq!(on_ground(game, lp, &ordinary), 0, "despawned at 6000");
+                assert_eq!(
+                    on_ground(game, lp, &forever),
+                    forever.len(),
+                    "unlimited: still there"
+                );
+                for item in lp
+                    .common
+                    .lv
+                    .entities
+                    .dropped
+                    .iter()
+                    .filter(|d| forever.contains(&d.core.id))
+                {
+                    assert_eq!(item.age, -32768);
+                }
+            })
         });
     });
 }
@@ -286,22 +309,25 @@ fn an_unlimited_lifetime_drop_outlives_an_ordinary_one() {
 fn the_largest_age_wraps_on_its_first_tick() {
     with_marker(|mode| {
         super::native_entity_refs::tests::with_game(|game| {
-            item_world(game);
-            mode.store(FLOAT_OLDEST, Ordering::SeqCst);
-            let oldest = ids(&golem_dies(game, CENTRE));
-            assert!(!oldest.is_empty());
-            game.server.ticked_entities_through = game.server.next_entity;
-            game.tick_items();
-            let ages: Vec<i32> = game
-                .lv
-                .entities
-                .dropped
-                .iter()
-                .filter(|d| oldest.contains(&d.core.id))
-                .map(|d| d.age)
-                .collect();
-            assert!(!ages.is_empty());
-            assert!(ages.iter().all(|&age| age == i32::MIN), "{ages:?}");
+            game.with_turn(|game, lp| {
+                item_world(game, lp);
+                mode.store(FLOAT_OLDEST, Ordering::SeqCst);
+                let oldest = ids(&golem_dies(game, lp, CENTRE));
+                assert!(!oldest.is_empty());
+                game.server.ticked_entities_through = game.server.next_entity;
+                game.tick_items(lp);
+                let ages: Vec<i32> = lp
+                    .common
+                    .lv
+                    .entities
+                    .dropped
+                    .iter()
+                    .filter(|d| oldest.contains(&d.core.id))
+                    .map(|d| d.age)
+                    .collect();
+                assert!(!ages.is_empty());
+                assert!(ages.iter().all(|&age| age == i32::MIN), "{ages:?}");
+            });
         });
     });
 }

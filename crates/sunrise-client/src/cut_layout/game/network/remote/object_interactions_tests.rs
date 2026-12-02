@@ -52,6 +52,7 @@ fn transactional_bucket_hands_reach_the_owning_client() {
     };
 
     with_guests(|server| {
+        server.with_turn(|server, lp| {
         let (tx, rx) = std::sync::mpsc::channel();
         server
             .server
@@ -74,12 +75,12 @@ fn transactional_bucket_hands_reach_the_owning_client() {
             player: 12,
             hand: sunrise_sim::first_person_sim::Hand::Off,
         };
-        with_client_game(|client| {
-            let (_reader, _writer) = connect_menu_test(client);
-            spawn_menu_test(client);
-            client.pl.selected = 2;
+        with_client_game(|client| { client.with_here(|client, lp2| {
+            let (_reader, _writer) = connect_menu_test(client, lp2);
+            spawn_menu_test(client, lp2);
+            lp2.common.pl.selected = 2;
             // Consume actual server packets through the client's ordinary handler.
-            let deliver = |client: &mut sunrise_client_gameplay::game::ClientGame<'_>| {
+            let deliver = |client: &mut sunrise_client_gameplay::game::ClientGame<'_>, lp: &mut sunrise_client_gameplay::game::ClientTurn| {
                 let mut slots = Vec::new();
                 for out in rx.try_iter() {
                     let bodies = match out {
@@ -94,25 +95,25 @@ fn transactional_bucket_hands_reach_the_owning_client() {
                         // Other tick packets concern entity/chunk state, not this contract.
                         if let C::ContainerSetSlot(ref slot) = packet {
                             slots.push(slot.slot);
-                            client.handle_packet(packet).unwrap();
+                            client.handle_packet(lp, packet).unwrap();
                         }
                     }
                 }
                 slots
             };
-            server.tick_lan(true);
-            deliver(client);
+            server.tick_lan(lp, true);
+            deliver(client, lp2);
             assert_eq!(
-                client.pl.inventory[2],
+                lp2.common.pl.inventory[2],
                 Some(ItemStack::new("minecraft:bucket", 1))
             );
             assert_eq!(
-                client.pl.offhand,
+                lp2.common.pl.offhand,
                 Some(ItemStack::new("minecraft:water_bucket", 1))
             );
 
             for commit in [false, true] {
-                let host: &mut dyn ServerHost = server;
+                let host: &mut dyn ServerHost = &mut sunrise_gameplay::game::server_side::ServerAt { g: server, lp };
                 let result = host.transaction(|host, tx| {
                     let source = off.capability(host, &ITEM_FLUIDS).unwrap();
                     let target = main.capability(host, &ITEM_FLUIDS).unwrap();
@@ -123,8 +124,8 @@ fn transactional_bucket_hands_reach_the_owning_client() {
                     if commit { Ok(()) } else { Err(()) }
                 });
                 assert_eq!(result.is_ok(), commit);
-                server.tick_lan(true);
-                let slots = deliver(client);
+                server.tick_lan(lp, true);
+                let slots = deliver(client, lp2);
                 if commit {
                     assert!(slots.contains(&38), "selected hotbar slot published");
                     assert!(slots.contains(&45), "offhand published");
@@ -137,19 +138,20 @@ fn transactional_bucket_hands_reach_the_owning_client() {
                     ("minecraft:bucket", "minecraft:water_bucket")
                 };
                 assert_eq!(
-                    client.pl.inventory[client.pl.selected],
+                    lp2.common.pl.inventory[lp2.common.pl.selected],
                     Some(ItemStack::new(held, 1))
                 );
-                assert_eq!(client.pl.offhand, Some(ItemStack::new(other, 1)));
+                assert_eq!(lp2.common.pl.offhand, Some(ItemStack::new(other, 1)));
                 let guest = &server.server.lan.as_ref().unwrap().hub.guests[0];
-                assert_eq!(guest.inventory[2], client.pl.inventory[2]);
-                assert_eq!(guest.offhand, client.pl.offhand);
+                assert_eq!(guest.inventory[2], lp2.common.pl.inventory[2]);
+                assert_eq!(guest.offhand, lp2.common.pl.offhand);
             }
-            server.tick_lan(true);
+            server.tick_lan(lp, true);
             assert!(
-                deliver(client).is_empty(),
+                deliver(client, lp2).is_empty(),
                 "settled slots are not sent twice"
             );
-        });
+        });});
+    });
     });
 }

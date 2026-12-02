@@ -128,96 +128,101 @@ pub(crate) mod arrow_hit_sound_tests {
         };
         let mut outcome = None;
         sunrise_gameplay::game::native_guest_turn_tests::with_guests(|game| {
-            let mut receivers = Vec::new();
-            for conn in [12, 13] {
-                let (tx, rx) = mpsc::channel();
+            game.with_turn(|game, lp| {
+                let mut receivers = Vec::new();
+                for conn in [12, 13] {
+                    let (tx, rx) = mpsc::channel();
+                    game.server
+                        .lan
+                        .as_mut()
+                        .unwrap()
+                        .hub
+                        .update_guest(conn, |g| {
+                            g.sender = PlayerSender::new(tx, Arc::new(AtomicUsize::new(0)));
+                        })
+                        .unwrap();
+                    receivers.push(rx);
+                }
+                let mut body = PlayerMotion::new(game.motion, Vec3::new(3.0, 64.0, 5.0));
+                body.entity_id = victim as i32;
                 game.server
                     .lan
                     .as_mut()
                     .unwrap()
                     .hub
-                    .update_guest(conn, |g| {
-                        g.sender = PlayerSender::new(tx, Arc::new(AtomicUsize::new(0)));
+                    .update_guest(victim, |g| {
+                        g.motion = Some(Box::new(body));
+                        g.load_timeout = 0;
                     })
                     .unwrap();
-                receivers.push(rx);
-            }
-            let mut body = PlayerMotion::new(game.motion, Vec3::new(3.0, 64.0, 5.0));
-            body.entity_id = victim as i32;
-            game.server
-                .lan
-                .as_mut()
-                .unwrap()
-                .hub
-                .update_guest(victim, |g| {
-                    g.motion = Some(Box::new(body));
-                    g.load_timeout = 0;
+                assert!(game.ui.rules.set("pvp", Value::Bool(case.pvp)));
+                game.as_guest(lp, victim, |g, lp| {
+                    g.set_game_mode(lp, GameMode::Creative);
+                    if victim_mode != GameMode::Creative {
+                        g.set_game_mode(lp, victim_mode);
+                    }
                 })
                 .unwrap();
-            assert!(game.ui.rules.set("pvp", Value::Bool(case.pvp)));
-            game.as_guest(victim, |g| {
-                g.set_game_mode(GameMode::Creative);
-                if victim_mode != GameMode::Creative {
-                    g.set_game_mode(victim_mode);
+                for g in &game.server.lan.as_ref().unwrap().hub.guests {
+                    g.sender.flush();
                 }
-            })
-            .unwrap();
-            for g in &game.server.lan.as_ref().unwrap().hub.guests {
-                g.sender.flush();
-            }
-            for rx in &receivers {
-                while rx.try_recv().is_ok() {}
-            }
-            let health_before = game
-                .server
-                .lan
-                .as_ref()
-                .unwrap()
-                .hub
-                .guest(victim)
-                .unwrap()
-                .health;
-            let mut arrow = Projectile::new(
-                ProjectileKind::Arrow {
-                    base_damage: 2.0,
-                    critical: false,
-                    effect: None,
-                },
-                Vec3::new(1.0, 65.0, 5.0),
-                Some(Who::Player),
-            );
-            arrow.guest = Some(shooter);
-            arrow.core.velocity = Vec3::new(0.0, -1.0, 0.0);
-            if case.silent {
-                game.lv.persist.raw.insert(
-                    arrow.core.id,
-                    sunrise_core::nbt::Tag::compound([("Silent", sunrise_core::nbt::Tag::Byte(1))]),
+                for rx in &receivers {
+                    while rx.try_recv().is_ok() {}
+                }
+                let health_before = game
+                    .server
+                    .lan
+                    .as_ref()
+                    .unwrap()
+                    .hub
+                    .guest(victim)
+                    .unwrap()
+                    .health;
+                let mut arrow = Projectile::new(
+                    ProjectileKind::Arrow {
+                        base_damage: 2.0,
+                        critical: false,
+                        effect: None,
+                    },
+                    Vec3::new(1.0, 65.0, 5.0),
+                    Some(Who::Player),
                 );
-            }
-            let hit = Hit::Entity {
-                who: Who::Player,
-                at: Vec3::new(2.7, 65.0, 5.0),
-            };
-            game.projectile_hits_player(&arrow, hit, Victim::Guest(victim))
-                .unwrap();
-            let health_after = game
-                .server
-                .lan
-                .as_ref()
-                .unwrap()
-                .hub
-                .guest(victim)
-                .unwrap()
-                .health;
-            for g in &game.server.lan.as_ref().unwrap().hub.guests {
-                g.sender.flush();
-            }
-            outcome = Some(CaseOutcome {
-                victim_hurt: health_after < health_before,
-                victim_health_before_bits: float_bits_hex(health_before),
-                victim_health_after_bits: float_bits_hex(health_after),
-                alice_game_events: game_events(&receivers[0]),
-                bob_game_events: game_events(&receivers[1]),
+                arrow.guest = Some(shooter);
+                arrow.core.velocity = Vec3::new(0.0, -1.0, 0.0);
+                if case.silent {
+                    lp.common.lv.persist.raw.insert(
+                        arrow.core.id,
+                        sunrise_core::nbt::Tag::compound([(
+                            "Silent",
+                            sunrise_core::nbt::Tag::Byte(1),
+                        )]),
+                    );
+                }
+                let hit = Hit::Entity {
+                    who: Who::Player,
+                    at: Vec3::new(2.7, 65.0, 5.0),
+                };
+                game.projectile_hits_player(lp, &arrow, hit, Victim::Guest(victim))
+                    .unwrap();
+                let health_after = game
+                    .server
+                    .lan
+                    .as_ref()
+                    .unwrap()
+                    .hub
+                    .guest(victim)
+                    .unwrap()
+                    .health;
+                for g in &game.server.lan.as_ref().unwrap().hub.guests {
+                    g.sender.flush();
+                }
+                outcome = Some(CaseOutcome {
+                    victim_hurt: health_after < health_before,
+                    victim_health_before_bits: float_bits_hex(health_before),
+                    victim_health_after_bits: float_bits_hex(health_after),
+                    alice_game_events: game_events(&receivers[0]),
+                    bob_game_events: game_events(&receivers[1]),
+                });
             });
         });
         outcome.unwrap()
@@ -267,7 +272,11 @@ mod tests {
         projectiles::{Hit, Projectile, ProjectileKind},
     };
 
-    fn ready_victim(game: &mut sunrise_gameplay::game::ServerGame<'_>, with_full_armor: bool) {
+    fn ready_victim(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+        with_full_armor: bool,
+    ) {
         game.server
             .lan
             .as_mut()
@@ -278,23 +287,27 @@ mod tests {
                 guest.load_timeout = 0;
             })
             .unwrap();
-        game.as_guest(13, |game| {
-            game.set_mode(GameMode::Survival);
+        game.as_guest(lp, 13, |game, lp| {
+            game.set_mode(lp, GameMode::Survival);
             let mut chest = ItemStack::new("minecraft:diamond_chestplate", 1);
             chest.set_crafting_enchantments(vec![("minecraft:thorns".into(), 255)]);
-            game.pl.armor[1] = Some(chest);
+            lp.common.pl.armor[1] = Some(chest);
             if with_full_armor {
-                game.pl.armor[0] = Some(ItemStack::new("minecraft:diamond_helmet", 1));
-                game.pl.armor[2] = Some(ItemStack::new("minecraft:diamond_leggings", 1));
-                game.pl.armor[3] = Some(ItemStack::new("minecraft:diamond_boots", 1));
+                lp.common.pl.armor[0] = Some(ItemStack::new("minecraft:diamond_helmet", 1));
+                lp.common.pl.armor[2] = Some(ItemStack::new("minecraft:diamond_leggings", 1));
+                lp.common.pl.armor[3] = Some(ItemStack::new("minecraft:diamond_boots", 1));
             }
-            game.put_equipment_modifiers();
+            game.put_equipment_modifiers(lp);
         })
         .unwrap();
     }
 
     /// A fresh survival body for guest `conn` (entity `conn`), where `with_guests` stands it.
-    fn fresh_body(game: &mut sunrise_gameplay::game::ServerGame<'_>, conn: u32) {
+    fn fresh_body(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+        conn: u32,
+    ) {
         let mut body =
             sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::new(3.0, 64.0, 5.0));
         body.entity_id = conn as i32;
@@ -309,9 +322,9 @@ mod tests {
                 g.loaded = true;
             })
             .unwrap();
-        game.as_guest(conn, |g| {
-            g.set_game_mode(GameMode::Creative);
-            g.set_game_mode(GameMode::Survival);
+        game.as_guest(lp, conn, |g, lp| {
+            g.set_game_mode(lp, GameMode::Creative);
+            g.set_game_mode(lp, GameMode::Survival);
         })
         .unwrap();
     }
@@ -328,35 +341,40 @@ mod tests {
         }
         run_with_game_stack(|| {
             with_guests(|game| {
-                fixture_resident_column(&mut game.lv.world, (0, 0));
-                ready_victim(game, true);
-                game.lv.world.health_rules.difficulty = sunrise_world::food::Difficulty::Hard;
-                let mut mace = ItemStack::new("minecraft:mace", 1);
-                mace.enchant("minecraft:breach", 4);
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .update_guest(12, |guest| {
-                        guest.inventory[guest.selected] = Some(mace);
-                    })
-                    .unwrap();
-                let mut strike = Strike::test_blow(12);
-                strike.amount = 5.0;
-                strike.damage_type = "minecraft:mace_smash".into();
-                let cow = game.res.mob_types().get("minecraft:cow").unwrap().clone();
-                game.lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(41, cow, Vec3::new(3.0, 64.0, 5.0), 0.0));
-                let bystander_health = game.lv.entities.mobs[0].health;
-                assert!(game.pvp_land(Victim::Guest(13), &strike).is_some());
-                let victim = game.server.lan.as_ref().unwrap().hub.guest(13).unwrap();
-                // CombatRules.getDamageAfterAbsorb: full diamond blocks 0.75 of a 5-point
-                // hit; Breach IV subtracts 0.60 from that fraction, leaving 4.25 damage.
-                assert_eq!(victim.health, 15.75);
-                assert_eq!(game.lv.entities.mobs[0].health, bystander_health);
+                game.with_turn(|game, lp| {
+                    fixture_resident_column(&mut lp.common.lv.world, (0, 0));
+                    ready_victim(game, lp, true);
+                    lp.common.lv.world.health_rules.difficulty =
+                        sunrise_world::food::Difficulty::Hard;
+                    let mut mace = ItemStack::new("minecraft:mace", 1);
+                    mace.enchant("minecraft:breach", 4);
+                    game.server
+                        .lan
+                        .as_mut()
+                        .unwrap()
+                        .hub
+                        .update_guest(12, |guest| {
+                            guest.inventory[guest.selected] = Some(mace);
+                        })
+                        .unwrap();
+                    let mut strike = Strike::test_blow(12);
+                    strike.amount = 5.0;
+                    strike.damage_type = "minecraft:mace_smash".into();
+                    let cow = game.res.mob_types().get("minecraft:cow").unwrap().clone();
+                    lp.common.lv.entities.mobs.push(Mob::new(
+                        41,
+                        cow,
+                        Vec3::new(3.0, 64.0, 5.0),
+                        0.0,
+                    ));
+                    let bystander_health = lp.common.lv.entities.mobs[0].health;
+                    assert!(game.pvp_land(lp, Victim::Guest(13), &strike).is_some());
+                    let victim = game.server.lan.as_ref().unwrap().hub.guest(13).unwrap();
+                    // CombatRules.getDamageAfterAbsorb: full diamond blocks 0.75 of a 5-point
+                    // hit; Breach IV subtracts 0.60 from that fraction, leaving 4.25 damage.
+                    assert_eq!(victim.health, 15.75);
+                    assert_eq!(lp.common.lv.entities.mobs[0].health, bystander_health);
+                });
             });
         });
     }
@@ -373,43 +391,46 @@ mod tests {
         }
         run_with_game_stack(|| {
             with_guests(|game| {
-                fixture_resident_column(&mut game.lv.world, (0, 0));
-                ready_victim(game, false);
-                let start = Vec3::new(1.0, 65.0, 5.0);
-                game.pl.player = Some(Box::new(PlayerMotion::new(game.motion, start)));
-                bind_local_player(game, 77, 77);
-                game.set_mode(GameMode::Survival);
-                let before = game.pl.player.as_ref().unwrap().health.health();
-                let at = Vec3::new(3.0, 65.0, 5.0);
-                let mut arrow = Projectile::new(
-                    ProjectileKind::Arrow {
-                        base_damage: 2.0,
-                        critical: false,
-                        effect: None,
-                    },
-                    at,
-                    Some(Who::Player),
-                );
-                arrow.core.id = 90;
-                arrow.previous = start;
-                arrow.core.velocity = Vec3::new(2.0, 0.0, 0.0);
-                game.projectile_hits_player(
-                    &arrow,
-                    Hit::Entity {
-                        who: Who::Mob(13),
+                game.with_turn(|game, lp| {
+                    fixture_resident_column(&mut lp.common.lv.world, (0, 0));
+                    ready_victim(game, lp, false);
+                    let start = Vec3::new(1.0, 65.0, 5.0);
+                    lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, start)));
+                    bind_local_player(game, lp, 77, 77);
+                    game.set_mode(lp, GameMode::Survival);
+                    let before = lp.common.pl.player.as_ref().unwrap().health.health();
+                    let at = Vec3::new(3.0, 65.0, 5.0);
+                    let mut arrow = Projectile::new(
+                        ProjectileKind::Arrow {
+                            base_damage: 2.0,
+                            critical: false,
+                            effect: None,
+                        },
                         at,
-                    },
-                    Victim::Guest(13),
-                )
-                .unwrap();
-                let victim = game.server.lan.as_ref().unwrap().hub.guest(13).unwrap();
-                assert!(victim.health < 20.0, "the arrow did not hurt the guest");
-                let host = game.pl.player.as_ref().unwrap();
-                assert_eq!(host.entity_id, 77);
-                assert!(
-                    host.health.health() < before,
-                    "Thorns did not hurt the shooter"
-                );
+                        Some(Who::Player),
+                    );
+                    arrow.core.id = 90;
+                    arrow.previous = start;
+                    arrow.core.velocity = Vec3::new(2.0, 0.0, 0.0);
+                    game.projectile_hits_player(
+                        lp,
+                        &arrow,
+                        Hit::Entity {
+                            who: Who::Mob(13),
+                            at,
+                        },
+                        Victim::Guest(13),
+                    )
+                    .unwrap();
+                    let victim = game.server.lan.as_ref().unwrap().hub.guest(13).unwrap();
+                    assert!(victim.health < 20.0, "the arrow did not hurt the guest");
+                    let host = lp.common.pl.player.as_ref().unwrap();
+                    assert_eq!(host.entity_id, 77);
+                    assert!(
+                        host.health.health() < before,
+                        "Thorns did not hurt the shooter"
+                    );
+                });
             });
         });
     }
@@ -431,19 +452,28 @@ mod tests {
     /// projectile or a trident (the victim's hurt), a spear's stab, a melee blow, its sweep
     /// (which also spares allies, `doSweepAttack`'s `isAlliedTo`) and a blast of guest 12's
     /// primed TNT.
-    fn every_site(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> [bool; 7] {
-        let (a, b) = (game.player(12).unwrap(), game.player(13).unwrap());
-        fresh_body(game, 13);
-        let read = a.can_harm(&*game, b) == Some(true);
-        let arrow = game.can_arrow_harm_player(Who::Mob(12), None, Who::Mob(13));
-        let projectile = game.guest_may_harm(Some(12), 13);
+    fn every_site(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    ) -> [bool; 7] {
+        let (a, b) = (game.player(lp, 12).unwrap(), game.player(lp, 13).unwrap());
+        fresh_body(game, lp, 13);
+        let read = a.can_harm(
+            &sunrise_gameplay::game::server_side::ServerAtRef {
+                g: &*game,
+                lp: &*lp,
+            },
+            b,
+        ) == Some(true);
+        let arrow = game.can_arrow_harm_player(lp, Who::Mob(12), None, Who::Mob(13));
+        let projectile = game.guest_may_harm(lp, Some(12), 13);
         let spear = game.stab_players_for(12).iter().any(|p| p.conn == 13);
         let attacker_team = game.score.board.players_team("guest12").cloned();
         let mut blow = Strike::test_blow(12);
         blow.team = attacker_team.clone();
-        let melee = game.pvp_land(Victim::Guest(13), &blow).is_some();
+        let melee = game.pvp_land(lp, Victim::Guest(13), &blow).is_some();
 
-        fresh_body(game, 13);
+        fresh_body(game, lp, 13);
         let sweep = Sweep {
             attacker: Some(12),
             creative: false,
@@ -456,16 +486,16 @@ mod tests {
             skip: None,
         };
         let before = health(game, 13);
-        game.sweep_players(&sweep);
+        game.sweep_players(lp, &sweep);
         let swept = health(game, 13) < before;
 
-        fresh_body(game, 13);
-        game.server.pl.combat.0.blast_owner =
-            Some((12, sunrise_game_data::text::Text::literal("guest12")));
-        game.server.pl.combat.0.blast_owner_player = true;
-        game.server.pl.combat.0.blast_guest = Some(12);
+        fresh_body(game, lp, 13);
+        lp.pl.combat.0.blast_owner = Some((12, sunrise_game_data::text::Text::literal("guest12")));
+        lp.pl.combat.0.blast_owner_player = true;
+        lp.pl.combat.0.blast_guest = Some(12);
         let before = health(game, 13);
         game.server_explode(
+            lp,
             [3.0, 64.0, 8.0],
             2.0,
             sunrise_gameplay::game::server_side::explosion::BlockInteraction::Keep,
@@ -473,20 +503,22 @@ mod tests {
         )
         .unwrap();
         let blasted = health(game, 13) < before;
-        game.server.pl.combat.0.blast_owner = None;
-        game.server.pl.combat.0.blast_owner_player = false;
-        game.server.pl.combat.0.blast_guest = None;
+        lp.pl.combat.0.blast_owner = None;
+        lp.pl.combat.0.blast_owner_player = false;
+        lp.pl.combat.0.blast_guest = None;
         [read, arrow, projectile, spear, melee, swept, blasted]
     }
 
     /// The guests of `with_guests`, in an empty chunk the blasts see through.
     fn with_two_guests(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>)) {
         super::super::native_guest_turn_tests::with_guests(|game| {
-            game.lv.world.chunks.insert(
-                (0, 0),
-                std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
-            );
-            test(game);
+            game.with_turn(|game, lp| {
+                lp.common.lv.world.chunks.insert(
+                    (0, 0),
+                    std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
+                );
+                test(game);
+            });
         });
     }
 
@@ -498,30 +530,33 @@ mod tests {
     #[ignore = "daily"]
     fn every_player_on_player_rule_takes_can_harm_player() {
         with_two_guests(|game| {
-            let mut answers = Vec::new();
-            for (pvp, team) in [
-                (true, None),
-                (false, None),
-                (true, Some(false)),
-                (true, Some(true)),
-            ] {
-                game.ui.rules.set("pvp", Value::Bool(pvp));
-                if let Some(friendly_fire) = team {
-                    let board = &mut game.score.board;
-                    board.add_team("red").allow_friendly_fire = friendly_fire;
-                    board.add_to_team("guest12", "red");
-                    board.add_to_team("guest13", "red");
+            game.with_turn(|game, lp| {
+                let mut answers = Vec::new();
+                for (pvp, team) in [
+                    (true, None),
+                    (false, None),
+                    (true, Some(false)),
+                    (true, Some(true)),
+                ] {
+                    game.ui.rules.set("pvp", Value::Bool(pvp));
+                    if let Some(friendly_fire) = team {
+                        let board = &mut game.score.board;
+                        board.add_team("red").allow_friendly_fire = friendly_fire;
+                        board.add_to_team("guest12", "red");
+                        board.add_to_team("guest13", "red");
+                    }
+                    let board = &game.score.board;
+                    let (own, other) =
+                        (board.players_team("guest12"), board.players_team("guest13"));
+                    let allied = sunrise_game_data::scoreboard::teams_allied(own, other);
+                    let expected = sunrise_sim::health::can_harm_player(12, 13, pvp, own, other);
+                    answers.push(expected);
+                    let mut wanted = [expected; 7];
+                    wanted[5] = expected && !allied;
+                    assert_eq!(every_site(game, lp), wanted, "pvp {pvp}, team {team:?}");
                 }
-                let board = &game.score.board;
-                let (own, other) = (board.players_team("guest12"), board.players_team("guest13"));
-                let allied = sunrise_game_data::scoreboard::teams_allied(own, other);
-                let expected = sunrise_sim::health::can_harm_player(12, 13, pvp, own, other);
-                answers.push(expected);
-                let mut wanted = [expected; 7];
-                wanted[5] = expected && !allied;
-                assert_eq!(every_site(game), wanted, "pvp {pvp}, team {team:?}");
-            }
-            assert_eq!(answers, [true, false, false, true]);
+                assert_eq!(answers, [true, false, false, true]);
+            });
         });
     }
 
@@ -533,12 +568,14 @@ mod tests {
     fn a_replaced_can_harm_player_answer_reaches_every_site() {
         use sunrise_gameplay_common::game::rule_replacements::{HARM, replaced};
         with_two_guests(|game| {
-            game.ui.rules.set("pvp", Value::Bool(false));
-            let sites = replaced(&HARM, |_, _| true, || every_site(game));
-            assert_eq!(sites, [true; 7], "pvp off, answered true");
-            game.ui.rules.set("pvp", Value::Bool(true));
-            let sites = replaced(&HARM, |_, _| false, || every_site(game));
-            assert_eq!(sites, [false; 7], "pvp on, answered false");
+            game.with_turn(|game, lp| {
+                game.ui.rules.set("pvp", Value::Bool(false));
+                let sites = replaced(&HARM, |_, _| true, || every_site(game, lp));
+                assert_eq!(sites, [true; 7], "pvp off, answered true");
+                game.ui.rules.set("pvp", Value::Bool(true));
+                let sites = replaced(&HARM, |_, _| false, || every_site(game, lp));
+                assert_eq!(sites, [false; 7], "pvp on, answered false");
+            });
         });
     }
 }

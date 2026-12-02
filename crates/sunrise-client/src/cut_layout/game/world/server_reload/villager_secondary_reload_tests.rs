@@ -27,8 +27,16 @@ impl Hooks for Missing {
     }
 }
 
-fn memory(game: &sunrise_gameplay::game::ServerGame<'_>, mob: &mut Mob) -> Option<Vec<[i32; 3]>> {
-    let mut world = game.mob_world_base(&[]);
+fn memory(
+    game: &sunrise_gameplay::game::ServerGame<'_>,
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    mob: &mut Mob,
+) -> Option<Vec<[i32; 3]>> {
+    let mut world = sunrise_gameplay::game::server_side::ServerAtRef {
+        g: &*game,
+        lp: &*lp,
+    }
+    .mob_world_base(&[]);
     world.mob_griefing = false;
     let mut test_level = sunrise_sim::health::TestLevel::new(0);
     let mut level = test_level.level();
@@ -58,56 +66,63 @@ fn fixture(
         .into(),
         || {
             with_game(|game| {
-                let scratch = tempfile::tempdir().unwrap();
-                let root = scratch.path().to_owned();
-                game.load_world(request(&root)).unwrap();
-                // Explicitly erase the complete sensor box so generated terrain cannot affect the fixture.
-                let registry = game.pack.assets.registry;
-                for x in -4..=4 {
-                    for z in -4..=4 {
-                        let chunk = (x >> 4, z >> 4);
-                        if !game.lv.world.chunks.contains_key(&chunk) {
-                            game.lv.world.chunks.insert(
-                                chunk,
-                                Arc::new(sunrise_level::chunk::Chunk::empty(chunk.0, chunk.1)),
-                            );
-                        }
-                        for y in 62..=66 {
-                            game.lv
-                                .world
-                                .set(x, y, z, registry.default_state("minecraft:air").unwrap())
-                                .unwrap();
+                game.with_turn(|game, lp| {
+                    let scratch = tempfile::tempdir().unwrap();
+                    let root = scratch.path().to_owned();
+                    game.load_world(lp, request(&root)).unwrap();
+                    // Explicitly erase the complete sensor box so generated terrain cannot affect the fixture.
+                    let registry = game.pack.assets.registry;
+                    for x in -4..=4 {
+                        for z in -4..=4 {
+                            let chunk = (x >> 4, z >> 4);
+                            if !lp.common.lv.world.chunks.contains_key(&chunk) {
+                                lp.common.lv.world.chunks.insert(
+                                    chunk,
+                                    Arc::new(sunrise_level::chunk::Chunk::empty(chunk.0, chunk.1)),
+                                );
+                            }
+                            for y in 62..=66 {
+                                lp.common
+                                    .lv
+                                    .world
+                                    .set(x, y, z, registry.default_state("minecraft:air").unwrap())
+                                    .unwrap();
+                            }
                         }
                     }
-                }
-                for (p, id) in [
-                    ([1, 63, 0], "minecraft:farmland"),
-                    ([0, 63, 1], "minecraft:soul_sand"),
-                ] {
-                    game.lv
-                        .world
-                        .set(p[0], p[1], p[2], registry.default_state(id).unwrap())
-                        .unwrap();
-                }
-                assert!(game.run_command("reload"));
-                assert!(game.items().block_tags[TAG].contains("minecraft:soul_sand"));
-                let kind = game
-                    .res
-                    .mob_types()
-                    .get("minecraft:villager")
-                    .unwrap()
-                    .clone();
-                let mut mob = Mob::new(901, kind, Vec3::new(0.0, 64.0, 0.0), 0.0);
-                mobs::villager::set_profession(
-                    &mut mob,
-                    sunrise_sim::mobs::villager::profession_table(),
-                    5,
-                );
-                // Keep the full brain from resetting an untraded farmer with no primary POI.
-                mob.extra.villager_level = 2;
-                assert_eq!(memory(game, &mut mob), Some(vec![[0, 63, 1], [1, 63, 0]]));
-                run(game, &enabled, &mut mob);
-                let _ = std::fs::remove_dir_all(root);
+                    for (p, id) in [
+                        ([1, 63, 0], "minecraft:farmland"),
+                        ([0, 63, 1], "minecraft:soul_sand"),
+                    ] {
+                        lp.common
+                            .lv
+                            .world
+                            .set(p[0], p[1], p[2], registry.default_state(id).unwrap())
+                            .unwrap();
+                    }
+                    assert!(game.run_command(lp, "reload"));
+                    assert!(game.items().block_tags[TAG].contains("minecraft:soul_sand"));
+                    let kind = game
+                        .res
+                        .mob_types()
+                        .get("minecraft:villager")
+                        .unwrap()
+                        .clone();
+                    let mut mob = Mob::new(901, kind, Vec3::new(0.0, 64.0, 0.0), 0.0);
+                    mobs::villager::set_profession(
+                        &mut mob,
+                        sunrise_sim::mobs::villager::profession_table(),
+                        5,
+                    );
+                    // Keep the full brain from resetting an untraded farmer with no primary POI.
+                    mob.extra.villager_level = 2;
+                    assert_eq!(
+                        memory(game, lp, &mut mob),
+                        Some(vec![[0, 63, 1], [1, 63, 0]])
+                    );
+                    run(game, &enabled, &mut mob);
+                    let _ = std::fs::remove_dir_all(root);
+                });
             });
         },
     );
@@ -117,10 +132,12 @@ fn fixture(
 #[ignore = "daily"]
 fn successful_reload_removes_secondary_tag_entries() {
     fixture(|game, enabled, mob| {
-        enabled.store(false, Ordering::SeqCst);
-        assert!(game.run_command("reload"));
-        assert!(game.items().block_tags[TAG].is_empty());
-        assert_eq!(memory(game, mob), Some(vec![[1, 63, 0]]));
+        game.with_turn(|game, lp| {
+            enabled.store(false, Ordering::SeqCst);
+            assert!(game.run_command(lp, "reload"));
+            assert!(game.items().block_tags[TAG].is_empty());
+            assert_eq!(memory(game, lp, mob), Some(vec![[1, 63, 0]]));
+        });
     });
 }
 
@@ -128,28 +145,30 @@ fn successful_reload_removes_secondary_tag_entries() {
 #[ignore = "daily"]
 fn failed_reload_preparation_keeps_secondary_tag_entries() {
     fixture(|game, enabled, mob| {
-        enabled.store(false, Ordering::SeqCst);
-        let old = game
-            .server
-            .world_tables
-            .0
-            .as_ref()
-            .map(|tables| tables as *const _);
-        sunrise_gameplay_common::game::api_values::install_parts(&[ModEntry::new(
-            "secondary_test",
-            Box::new(Missing),
-        )])
-        .unwrap();
-        assert!(!game.run_command("reload"));
-        assert_eq!(
-            old,
-            game.server
+        game.with_turn(|game, lp| {
+            enabled.store(false, Ordering::SeqCst);
+            let old = game
+                .server
                 .world_tables
                 .0
                 .as_ref()
-                .map(|tables| tables as *const _)
-        );
-        assert!(game.items().block_tags[TAG].contains("minecraft:soul_sand"));
-        assert_eq!(memory(game, mob), Some(vec![[0, 63, 1], [1, 63, 0]]));
+                .map(|tables| tables as *const _);
+            sunrise_gameplay_common::game::api_values::install_parts(&[ModEntry::new(
+                "secondary_test",
+                Box::new(Missing),
+            )])
+            .unwrap();
+            assert!(!game.run_command(lp, "reload"));
+            assert_eq!(
+                old,
+                game.server
+                    .world_tables
+                    .0
+                    .as_ref()
+                    .map(|tables| tables as *const _)
+            );
+            assert!(game.items().block_tags[TAG].contains("minecraft:soul_sand"));
+            assert_eq!(memory(game, lp, mob), Some(vec![[0, 63, 1], [1, 63, 0]]));
+        });
     });
 }

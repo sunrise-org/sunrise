@@ -85,19 +85,26 @@ fn with_jar(jar: &Jar, test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame
     sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
     mod_platform::testing::with_mods(mods, || {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-            game.options.dedicated = Some(Vec::new());
-            game.lv
-                .world
-                .chunks
-                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            let level = game.level("minecraft:overworld").unwrap();
-            test(game, level);
+            game.with_turn(|game, lp| {
+                game.options.dedicated = Some(Vec::new());
+                lp.common
+                    .lv
+                    .world
+                    .chunks
+                    .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+                let level = game.level(lp, "minecraft:overworld").unwrap();
+                test(game, level);
+            });
         });
     });
 }
 
-fn dispense(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> Option<ItemStack> {
+fn dispense(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+) -> Option<ItemStack> {
     game.dispense_item(
+        lp,
         (DISPENSER[0], DISPENSER[1], DISPENSER[2]),
         Direction::East,
         ItemStack::new("minecraft:stick", 1),
@@ -107,13 +114,16 @@ fn dispense(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> Option<ItemSta
     .unwrap()
 }
 
-fn honey_at_target(game: &sunrise_gameplay::game::ServerGame<'_>) -> bool {
+fn honey_at_target(
+    game: &sunrise_gameplay::game::ServerGame<'_>,
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+) -> bool {
     let honey = game
         .pack
         .assets
         .registry
         .default_state("minecraft:honey_block");
-    Some(game.lv.world.block(TARGET[0], TARGET[1], TARGET[2])) == honey
+    Some(lp.common.lv.world.block(TARGET[0], TARGET[1], TARGET[2])) == honey
 }
 
 /// A dispenser asks the Part of an item that is no bucket: `Some(true)` leaves an empty bucket in
@@ -123,18 +133,20 @@ fn honey_at_target(game: &sunrise_gameplay::game::ServerGame<'_>) -> bool {
 fn a_part_empties_its_item_from_a_dispenser() {
     let jar = Jar::default();
     with_jar(&jar, |game, _| {
-        jar.0.lock().unwrap().answer = Some(true);
-        let left = dispense(game).map(|stack| stack.item.to_string());
-        assert_eq!(left.as_deref(), Some("minecraft:bucket"));
-        assert!(game.lv.entities.dropped.is_empty());
+        game.with_turn(|game, lp| {
+            jar.0.lock().unwrap().answer = Some(true);
+            let left = dispense(game, lp).map(|stack| stack.item.to_string());
+            assert_eq!(left.as_deref(), Some("minecraft:bucket"));
+            assert!(lp.common.lv.entities.dropped.is_empty());
 
-        for answer in [Some(false), None] {
-            jar.0.lock().unwrap().answer = answer;
-            let dropped = game.lv.entities.dropped.len();
-            assert_eq!(dispense(game), None);
-            assert_eq!(game.lv.entities.dropped.len(), dropped + 1);
-        }
-        assert_eq!(jar.0.lock().unwrap().asks, [(false, false); 3]);
+            for answer in [Some(false), None] {
+                jar.0.lock().unwrap().answer = answer;
+                let dropped = lp.common.lv.entities.dropped.len();
+                assert_eq!(dispense(game, lp), None);
+                assert_eq!(lp.common.lv.entities.dropped.len(), dropped + 1);
+            }
+            assert_eq!(jar.0.lock().unwrap().asks, [(false, false); 3]);
+        });
     });
 }
 
@@ -145,14 +157,16 @@ fn a_part_empties_its_item_from_a_dispenser() {
 fn a_dispensed_part_places_its_contents_through_the_host() {
     let jar = Jar::default();
     with_jar(&jar, |game, level| {
-        *jar.0.lock().unwrap() = Plan {
-            answer: Some(true),
-            place: Some(level),
-            ..Plan::default()
-        };
-        let left = dispense(game).map(|stack| stack.item.to_string());
-        assert_eq!(left.as_deref(), Some("minecraft:bucket"));
-        assert!(honey_at_target(game));
+        game.with_turn(|game, lp| {
+            *jar.0.lock().unwrap() = Plan {
+                answer: Some(true),
+                place: Some(level),
+                ..Plan::default()
+            };
+            let left = dispense(game, lp).map(|stack| stack.item.to_string());
+            assert_eq!(left.as_deref(), Some("minecraft:bucket"));
+            assert!(honey_at_target(game, lp));
+        });
     });
 }
 
@@ -163,35 +177,45 @@ fn a_dispensed_part_places_its_contents_through_the_host() {
 fn a_part_that_changes_the_dispensers_slots_is_refused_and_undone() {
     let jar = Jar::default();
     with_jar(&jar, |game, level| {
-        let dispenser = game
-            .pack
-            .assets
-            .registry
-            .default_state("minecraft:dispenser");
-        let placed =
-            game.level_set_block(level, DISPENSER, dispenser.unwrap(), BlockUpdateFlags::NONE);
-        assert_eq!(placed, Ok(true));
-        let at = (DISPENSER[0], DISPENSER[1], DISPENSER[2]);
-        let slots = |game: &sunrise_gameplay::game::ServerGame<'_>| {
-            game.lv.world.block_entities[&at].slots().to_vec()
-        };
-        game.lv
-            .world
-            .block_entities
-            .get_mut(&at)
-            .unwrap()
-            .slots_mut()[0] = Some(ItemStack::new("minecraft:stick", 1));
-        let before = slots(game);
-        *jar.0.lock().unwrap() = Plan {
-            answer: Some(true),
-            place: Some(level),
-            meddle: true,
-            ..Plan::default()
-        };
-        let left = dispense(game);
-        assert_eq!(left, Some(ItemStack::new("minecraft:stick", 1)));
-        // A direct block write is not journaled (see the transactions page); only journaled writes are undone.
-        assert_eq!(slots(game), before);
+        game.with_turn(|game, lp| {
+            let dispenser = game
+                .pack
+                .assets
+                .registry
+                .default_state("minecraft:dispenser");
+            let placed = game.level_set_block(
+                lp,
+                level,
+                DISPENSER,
+                dispenser.unwrap(),
+                BlockUpdateFlags::NONE,
+            );
+            assert_eq!(placed, Ok(true));
+            let at = (DISPENSER[0], DISPENSER[1], DISPENSER[2]);
+            let slots =
+                |game: &sunrise_gameplay::game::ServerGame<'_>,
+                 lp: &sunrise_gameplay::game::server_side::ServerTurn| {
+                    lp.common.lv.world.block_entities[&at].slots().to_vec()
+                };
+            lp.common
+                .lv
+                .world
+                .block_entities
+                .get_mut(&at)
+                .unwrap()
+                .slots_mut()[0] = Some(ItemStack::new("minecraft:stick", 1));
+            let before = slots(game, lp);
+            *jar.0.lock().unwrap() = Plan {
+                answer: Some(true),
+                place: Some(level),
+                meddle: true,
+                ..Plan::default()
+            };
+            let left = dispense(game, lp);
+            assert_eq!(left, Some(ItemStack::new("minecraft:stick", 1)));
+            // A direct block write is not journaled (see the transactions page); only journaled writes are undone.
+            assert_eq!(slots(game, lp), before);
+        });
     });
 }
 
@@ -201,38 +225,36 @@ fn a_part_that_changes_the_dispensers_slots_is_refused_and_undone() {
 fn a_player_pour_with_a_changed_hand_is_refused() {
     let jar = Jar::default();
     with_jar(&jar, |game, level| {
-        *jar.0.lock().unwrap() = Plan {
-            answer: Some(true),
-            place: Some(level),
-            replace_hand: true,
-            ..Plan::default()
-        };
-        sunrise_gameplay::game::server_side::native_item_places::tests::open_to_lan(game);
-        game.server
-            .lan
-            .as_mut()
-            .unwrap()
-            .hub
-            .guests
-            .push(sunrise_gameplay_common::game::server_side::native_item_places::tests::guest(1));
-        game.as_guest(1, |game| {
-            game.pl.creative = false;
-            let stick = ItemStack::new("minecraft:stick", 1);
-            let slot = game.held_slot();
-            *game.held_mut() = Some(stick.clone());
-            let hit = sunrise_gameplay_common::game::Hit {
-                pos: [6, 63, 5],
-                face: [0, 1, 0],
-                point: [6.5, 64.0, 5.5],
-                inside: false,
+        game.with_turn(|game, lp| {
+            *jar.0.lock().unwrap() = Plan {
+                answer: Some(true),
+                place: Some(level),
+                replace_hand: true,
+                ..Plan::default()
             };
-            let used = game.player_empty_contents(&stick, TARGET, &hit);
-            assert!(matches!(
-                used,
-                Some(sunrise_sim::first_person_sim::UseResult::Fail)
-            ));
-            assert_eq!(game.pl.inventory[slot], Some(stick));
-            // The Part's equipment write is journaled and rolls back with the refused pour.
+            sunrise_gameplay::game::server_side::native_item_places::tests::open_to_lan(game, lp);
+            game.server.lan.as_mut().unwrap().hub.guests.push(
+                sunrise_gameplay_common::game::server_side::native_item_places::tests::guest(1),
+            );
+            game.as_guest(lp, 1, |game, lp| {
+                lp.common.pl.creative = false;
+                let stick = ItemStack::new("minecraft:stick", 1);
+                let slot = game.held_slot(&lp.common);
+                *game.held_mut(&lp.common) = Some(stick.clone());
+                let hit = sunrise_gameplay_common::game::Hit {
+                    pos: [6, 63, 5],
+                    face: [0, 1, 0],
+                    point: [6.5, 64.0, 5.5],
+                    inside: false,
+                };
+                let used = game.player_empty_contents(lp, &stick, TARGET, &hit);
+                assert!(matches!(
+                    used,
+                    Some(sunrise_sim::first_person_sim::UseResult::Fail)
+                ));
+                assert_eq!(lp.common.pl.inventory[slot], Some(stick));
+                // The Part's equipment write is journaled and rolls back with the refused pour.
+            });
         });
     });
 }
@@ -244,34 +266,36 @@ fn a_player_pour_with_a_changed_hand_is_refused() {
 fn a_player_pours_through_the_part_and_keeps_an_empty_bucket() {
     let jar = Jar::default();
     with_jar(&jar, |game, level| {
-        *jar.0.lock().unwrap() = Plan {
-            answer: Some(true),
-            place: Some(level),
-            ..Plan::default()
-        };
-        game.pl.creative = false;
-        let stick = ItemStack::new("minecraft:stick", 1);
-        let slot = game.held_slot();
-        *game.held_mut() = Some(stick.clone());
-        let hit = sunrise_gameplay_common::game::Hit {
-            pos: [6, 63, 5],
-            face: [0, 1, 0],
-            point: [6.5, 64.0, 5.5],
-            inside: false,
-        };
-        let used = game.player_empty_contents(&stick, TARGET, &hit);
-        assert!(matches!(
-            used,
-            Some(sunrise_sim::first_person_sim::UseResult::Success { swing: true })
-        ));
-        assert!(honey_at_target(game));
-        let held = game.pl.inventory[slot]
-            .as_ref()
-            .map(|stack| stack.item.to_string());
-        assert_eq!(held.as_deref(), Some("minecraft:bucket"));
-        let asks = &jar.0.lock().unwrap().asks;
-        assert_eq!(asks.len(), 1);
-        assert!(asks[0].1, "a player's pour names the clicked block");
+        game.with_turn(|game, lp| {
+            *jar.0.lock().unwrap() = Plan {
+                answer: Some(true),
+                place: Some(level),
+                ..Plan::default()
+            };
+            lp.common.pl.creative = false;
+            let stick = ItemStack::new("minecraft:stick", 1);
+            let slot = game.held_slot(&lp.common);
+            *game.held_mut(&lp.common) = Some(stick.clone());
+            let hit = sunrise_gameplay_common::game::Hit {
+                pos: [6, 63, 5],
+                face: [0, 1, 0],
+                point: [6.5, 64.0, 5.5],
+                inside: false,
+            };
+            let used = game.player_empty_contents(lp, &stick, TARGET, &hit);
+            assert!(matches!(
+                used,
+                Some(sunrise_sim::first_person_sim::UseResult::Success { swing: true })
+            ));
+            assert!(honey_at_target(game, lp));
+            let held = lp.common.pl.inventory[slot]
+                .as_ref()
+                .map(|stack| stack.item.to_string());
+            assert_eq!(held.as_deref(), Some("minecraft:bucket"));
+            let asks = &jar.0.lock().unwrap().asks;
+            assert_eq!(asks.len(), 1);
+            assert!(asks[0].1, "a player's pour names the clicked block");
+        });
     });
 }
 

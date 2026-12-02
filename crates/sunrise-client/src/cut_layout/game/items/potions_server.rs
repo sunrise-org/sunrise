@@ -92,43 +92,47 @@ pub(crate) mod tests {
 
     pub(crate) fn cloud_spawns_during_pass(potion_pass: bool) {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-            game.lv.entities.breath_clouds.clear();
-            for _ in 0..2 {
-                game.spawn_creeper_cloud([0.0, 80.0, 0.0], Vec::new());
-            }
-            if !potion_pass {
-                game.lv
-                    .entities
-                    .breath_clouds
-                    .for_each_mut(|c| c.potion = None);
-            }
-            let first = game.lv.entities.breath_clouds[0].id;
-            let second = game.lv.entities.breath_clouds[1].id;
-            let next = game.server.next_entity;
-            crate::game::server_side::entity_server::taken_pass_tests::with_spawn(
-                |game| {
-                    assert!(game.lv.entities.breath_clouds.is_empty());
-                    for _ in 0..2 {
-                        game.spawn_creeper_cloud([0.0, 80.0, 0.0], Vec::new());
-                    }
-                },
-                || {
-                    if potion_pass {
-                        game.tick_potion_clouds();
-                    } else {
-                        game.tick_breath();
-                    }
-                },
-            );
-            assert_eq!(
-                game.lv
-                    .entities
-                    .breath_clouds
-                    .iter()
-                    .map(|c| (c.id, c.age))
-                    .collect::<Vec<_>>(),
-                [(next + 1, 0), (next + 2, 0), (first, 1), (second, 1)]
-            );
+            game.with_turn(|game, lp| {
+                lp.common.lv.entities.breath_clouds.clear();
+                for _ in 0..2 {
+                    game.spawn_creeper_cloud(lp, [0.0, 80.0, 0.0], Vec::new());
+                }
+                if !potion_pass {
+                    lp.common
+                        .lv
+                        .entities
+                        .breath_clouds
+                        .for_each_mut(|c| c.potion = None);
+                }
+                let first = lp.common.lv.entities.breath_clouds[0].id;
+                let second = lp.common.lv.entities.breath_clouds[1].id;
+                let next = game.server.next_entity;
+                crate::game::server_side::entity_server::taken_pass_tests::with_spawn(
+                    |game| {
+                        assert!(game.lv.entities.breath_clouds.is_empty());
+                        for _ in 0..2 {
+                            game.spawn_creeper_cloud([0.0, 80.0, 0.0], Vec::new());
+                        }
+                    },
+                    || {
+                        if potion_pass {
+                            game.tick_potion_clouds(lp);
+                        } else {
+                            game.tick_breath(lp);
+                        }
+                    },
+                );
+                assert_eq!(
+                    lp.common
+                        .lv
+                        .entities
+                        .breath_clouds
+                        .iter()
+                        .map(|c| (c.id, c.age))
+                        .collect::<Vec<_>>(),
+                    [(next + 1, 0), (next + 2, 0), (first, 1), (second, 1)]
+                );
+            });
         });
     }
 
@@ -136,67 +140,72 @@ pub(crate) mod tests {
     #[ignore = "daily"]
     fn residency_cloud_load_expiry_bottling_and_late_ids() {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-            game.lv.entities.breath_clouds.clear();
-            game.lv.entities.ominous_spawners.clear();
-            let (tag, _) =
-                sunrise_core::nbt::parse_snbt("{Pos:[0d,80d,0d],Duration:2,WaitTime:0,Radius:3f}")
-                    .unwrap();
-            let potion = game.load_potion_cloud(&tag).unwrap();
-            for (age, duration) in [(20, 1), (0, 40)] {
-                game.lv.entities.breath_clouds.push(
-                    sunrise_gameplay_common::game::dragon_common::Breath {
-                        attachment_lifetime: Default::default(),
-                        join: Default::default(),
-                        id: 0,
-                        at: [0.0, 80.0, 0.0],
-                        motion: [0.0; 3],
-                        fall_distance: 0.0,
-                        fire_ticks: 0,
-                        first_tick: true,
-                        radius: 3.0,
-                        age,
-                        duration,
-                        from_dragon: false,
-                        victims: Vec::new(),
-                        potion: None,
-                    },
+            game.with_turn(|game, lp| {
+                lp.common.lv.entities.breath_clouds.clear();
+                lp.common.lv.entities.ominous_spawners.clear();
+                let (tag, _) = sunrise_core::nbt::parse_snbt(
+                    "{Pos:[0d,80d,0d],Duration:2,WaitTime:0,Radius:3f}",
+                )
+                .unwrap();
+                let potion = game.load_potion_cloud(lp, &tag).unwrap();
+                for (age, duration) in [(20, 1), (0, 40)] {
+                    lp.common.lv.entities.breath_clouds.push(
+                        sunrise_gameplay_common::game::dragon_common::Breath {
+                            attachment_lifetime: Default::default(),
+                            join: Default::default(),
+                            id: 0,
+                            at: [0.0, 80.0, 0.0],
+                            motion: [0.0; 3],
+                            fall_distance: 0.0,
+                            fire_ticks: 0,
+                            first_tick: true,
+                            radius: 3.0,
+                            age,
+                            duration,
+                            from_dragon: false,
+                            victims: Vec::new(),
+                            potion: None,
+                        },
+                    );
+                }
+                game.add_remote_ominous_item_spawner(&mut lp.common, 0, [0.0, 80.0, 0.0]);
+                let before = game.server.next_entity;
+                assert_eq!(lp.common.lv.entities.breath_clouds[1].id, 0);
+                game.lan_assign_ids(lp);
+                assert_eq!(lp.common.lv.entities.ominous_spawners[0].id, before + 1);
+                assert_eq!(lp.common.lv.entities.breath_clouds[1].id, before + 2);
+                assert_eq!(lp.common.lv.entities.breath_clouds[2].id, before + 3);
+                game.tick_breath(lp);
+                assert_eq!(
+                    lp.common
+                        .lv
+                        .entities
+                        .breath_clouds
+                        .iter()
+                        .map(|c| (c.id, c.age))
+                        .collect::<Vec<_>>(),
+                    [(potion, 0), (before + 3, 1)]
                 );
-            }
-            game.add_remote_ominous_item_spawner(0, [0.0, 80.0, 0.0]);
-            let before = game.server.next_entity;
-            assert_eq!(game.lv.entities.breath_clouds[1].id, 0);
-            game.lan_assign_ids();
-            assert_eq!(game.lv.entities.ominous_spawners[0].id, before + 1);
-            assert_eq!(game.lv.entities.breath_clouds[1].id, before + 2);
-            assert_eq!(game.lv.entities.breath_clouds[2].id, before + 3);
-            game.tick_breath();
-            assert_eq!(
-                game.lv
+                game.tick_potion_clouds(lp);
+                game.tick_potion_clouds(lp);
+                assert_eq!(lp.common.lv.entities.breath_clouds.len(), 1);
+                assert_eq!(lp.common.lv.entities.breath_clouds[0].age, 1);
+                lp.common
+                    .lv
                     .entities
                     .breath_clouds
-                    .iter()
-                    .map(|c| (c.id, c.age))
-                    .collect::<Vec<_>>(),
-                [(potion, 0), (before + 3, 1)]
-            );
-            game.tick_potion_clouds();
-            game.tick_potion_clouds();
-            assert_eq!(game.lv.entities.breath_clouds.len(), 1);
-            assert_eq!(game.lv.entities.breath_clouds[0].age, 1);
-            game.lv
-                .entities
-                .breath_clouds
-                .update(0, |c| c.from_dragon = true);
-            assert!(
-                collect_dragon_breath(
-                    Aabb::new(Vec3::new(-0.3, 80.0, -0.3), Vec3::new(0.3, 81.8, 0.3)),
-                    &mut game.lv.entities.breath_clouds
-                )
-                .is_some()
-            );
-            assert_eq!(game.lv.entities.breath_clouds[0].radius, 2.5);
-            game.lv.entities.breath_clouds.clear();
-            assert!(game.lv.entities.breath_clouds.is_empty());
+                    .update(0, |c| c.from_dragon = true);
+                assert!(
+                    collect_dragon_breath(
+                        Aabb::new(Vec3::new(-0.3, 80.0, -0.3), Vec3::new(0.3, 81.8, 0.3)),
+                        &mut lp.common.lv.entities.breath_clouds
+                    )
+                    .is_some()
+                );
+                assert_eq!(lp.common.lv.entities.breath_clouds[0].radius, 2.5);
+                lp.common.lv.entities.breath_clouds.clear();
+                assert!(lp.common.lv.entities.breath_clouds.is_empty());
+            });
         });
     }
 
@@ -260,6 +269,7 @@ pub(crate) mod tests {
         };
 
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
+            game.with_turn(|game, lp| {
             let entries = [mod_api::ModEntry::new("test", Box::new(MeasuredParticle))];
             mod_platform::__private::part_tests::install_parts_fixture(&entries).unwrap();
             sunrise_gameplay_common::game::mods::resolve_particle_providers(&Default::default())
@@ -274,12 +284,12 @@ pub(crate) mod tests {
             let (tag, _) = sunrise_core::nbt::parse_snbt(
                 r#"{Pos:[0d,80d,0d],Duration:200,WaitTime:0,Radius:3f,custom_particle:{type:"test:measured",measure:257,ignored:42}}"#,
             ).unwrap();
-            let id = game.load_potion_cloud(&tag).unwrap();
-            game.tick_potion_clouds();
-            assert_eq!(game.lv.entities.breath_clouds[0].age, 1);
+            let id = game.load_potion_cloud(lp, &tag).unwrap();
+            game.tick_potion_clouds(lp);
+            assert_eq!(lp.common.lv.entities.breath_clouds[0].age, 1);
 
             let mut states = sunrise_sim::lan::entity::States::default();
-            game.lan_object_states(&mut states, false, 0);
+            game.lan_object_states(lp, &mut states, false, 0);
             let cloud = states
                 .as_slice()
                 .iter()
@@ -301,7 +311,7 @@ pub(crate) mod tests {
             assert_eq!(options, &[1, 1, 0, 0]);
 
             let saved = area_effect_cloud_to_nbt(
-                &game.lv.entities.breath_clouds[0],
+                &lp.common.lv.entities.breath_clouds[0],
                 [1, 2, 3, 4],
                 Some(&tag),
             );
@@ -312,6 +322,7 @@ pub(crate) mod tests {
                 "save must use the map encoder, not the input tag"
             );
             assert_eq!(PARTICLE_MAP_READS.get(), 1);
+        });
         });
     }
 
@@ -349,171 +360,188 @@ pub(crate) mod tests {
                     ))
                 ));
                 super::super::native_entity_refs::tests::with_game(|game| {
-                    game.options.dedicated = Some(Vec::new());
-                    game.pl.player = Some(Box::new(PlayerMotion::new(
-                        game.motion,
-                        Vec3::new(0.5, 64.0, 0.5),
-                    )));
-                    game.pl
-                        .player
-                        .as_mut()
-                        .unwrap()
-                        .set_health(10.0, false)
-                        .unwrap();
-                    game.pl.player.as_mut().unwrap().health.food.saturation = 0.0;
-                    game.pl
-                        .potion_effects
-                        .add(EffectInstance::new("test:comfort", 80, 0));
-                    game.tick_mob_effects();
-                    assert_eq!(game.pl.player.as_ref().unwrap().health.health(), 11.0);
-                    game.tick_mob_effects();
-                    assert_eq!(
-                        game.pl.player.as_ref().unwrap().health.health(),
-                        11.0,
-                        "only each 80 ticks"
-                    );
-                    game.pl.potion_effects = PlayerEffects::default();
-                    game.pl
-                        .potion_effects
-                        .add(EffectInstance::new("regeneration", 100, 0));
-                    game.pl
-                        .potion_effects
-                        .add(EffectInstance::new("test:comfort", 80, 0));
-                    game.tick_mob_effects();
-                    assert_eq!(
-                        game.pl.player.as_ref().unwrap().health.health(),
-                        12.0,
-                        "regeneration alone healed"
-                    );
-                    game.pl.potion_effects = PlayerEffects::default();
-                    game.pl
-                        .potion_effects
-                        .add(EffectInstance::new("regeneration", 1, 0));
-                    game.pl
-                        .potion_effects
-                        .add(EffectInstance::new("test:comfort", 80, 0));
-                    game.tick_mob_effects();
-                    assert_eq!(
-                        game.pl.player.as_ref().unwrap().health.health(),
-                        13.0,
-                        "an earlier expired regeneration is no longer present"
-                    );
-                    game.pl.potion_effects = PlayerEffects::default();
-                    game.pl.player.as_mut().unwrap().health.food.saturation = 1.0;
-                    game.pl
-                        .potion_effects
-                        .add(EffectInstance::new("test:comfort", 80, 0));
-                    game.tick_mob_effects();
-                    assert_eq!(
-                        game.pl.player.as_ref().unwrap().health.health(),
-                        13.0,
-                        "saturated players skip comfort"
-                    );
+                    game.with_turn(|game, lp| {
+                        game.options.dedicated = Some(Vec::new());
+                        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+                            game.motion,
+                            Vec3::new(0.5, 64.0, 0.5),
+                        )));
+                        lp.common
+                            .pl
+                            .player
+                            .as_mut()
+                            .unwrap()
+                            .set_health(10.0, false)
+                            .unwrap();
+                        lp.common.pl.player.as_mut().unwrap().health.food.saturation = 0.0;
+                        lp.common
+                            .pl
+                            .potion_effects
+                            .add(EffectInstance::new("test:comfort", 80, 0));
+                        game.tick_mob_effects(lp);
+                        assert_eq!(lp.common.pl.player.as_ref().unwrap().health.health(), 11.0);
+                        game.tick_mob_effects(lp);
+                        assert_eq!(
+                            lp.common.pl.player.as_ref().unwrap().health.health(),
+                            11.0,
+                            "only each 80 ticks"
+                        );
+                        lp.common.pl.potion_effects = PlayerEffects::default();
+                        lp.common.pl.potion_effects.add(EffectInstance::new(
+                            "regeneration",
+                            100,
+                            0,
+                        ));
+                        lp.common
+                            .pl
+                            .potion_effects
+                            .add(EffectInstance::new("test:comfort", 80, 0));
+                        game.tick_mob_effects(lp);
+                        assert_eq!(
+                            lp.common.pl.player.as_ref().unwrap().health.health(),
+                            12.0,
+                            "regeneration alone healed"
+                        );
+                        lp.common.pl.potion_effects = PlayerEffects::default();
+                        lp.common
+                            .pl
+                            .potion_effects
+                            .add(EffectInstance::new("regeneration", 1, 0));
+                        lp.common
+                            .pl
+                            .potion_effects
+                            .add(EffectInstance::new("test:comfort", 80, 0));
+                        game.tick_mob_effects(lp);
+                        assert_eq!(
+                            lp.common.pl.player.as_ref().unwrap().health.health(),
+                            13.0,
+                            "an earlier expired regeneration is no longer present"
+                        );
+                        lp.common.pl.potion_effects = PlayerEffects::default();
+                        lp.common.pl.player.as_mut().unwrap().health.food.saturation = 1.0;
+                        lp.common
+                            .pl
+                            .potion_effects
+                            .add(EffectInstance::new("test:comfort", 80, 0));
+                        game.tick_mob_effects(lp);
+                        assert_eq!(
+                            lp.common.pl.player.as_ref().unwrap().health.health(),
+                            13.0,
+                            "saturated players skip comfort"
+                        );
 
-                    game.pl.potion_effects = PlayerEffects::default();
-                    game.pl
-                        .potion_effects
-                        .add(EffectInstance::new("test:nourishment", 20, 0));
-                    let food = &mut game.pl.player.as_mut().unwrap().health.food;
-                    food.food = 18;
-                    food.exhaustion = 6.0;
-                    game.tick_mob_effects();
-                    assert_eq!(
-                        game.pl.player.as_ref().unwrap().health.food.exhaustion,
-                        6.0,
-                        "natural regeneration keeps its exhaustion"
-                    );
-                    assert!(game.ui.rules.set(
-                        "natural_health_regeneration",
-                        sunrise_game_data::gamerules::Value::Bool(false)
-                    ));
-                    game.tick_mob_effects();
-                    assert_eq!(game.pl.player.as_ref().unwrap().health.food.exhaustion, 2.0);
-                    game.tick_mob_effects();
-                    assert_eq!(
-                        game.pl.player.as_ref().unwrap().health.food.exhaustion,
-                        0.0,
-                        "subtract up to four"
-                    );
-                    game.pl.potion_effects = PlayerEffects::default();
-                    game.pl
-                        .potion_effects
-                        .add(EffectInstance::new("test:nourishment", 20, 1));
-                    game.pl.player.as_mut().unwrap().health.food.exhaustion = 1.0;
-                    game.tick_mob_effects();
-                    assert_eq!(
-                        game.pl.player.as_ref().unwrap().health.food.exhaustion,
-                        -4.0,
-                        "no exhaustion floor"
-                    );
+                        lp.common.pl.potion_effects = PlayerEffects::default();
+                        lp.common.pl.potion_effects.add(EffectInstance::new(
+                            "test:nourishment",
+                            20,
+                            0,
+                        ));
+                        let food = &mut lp.common.pl.player.as_mut().unwrap().health.food;
+                        food.food = 18;
+                        food.exhaustion = 6.0;
+                        game.tick_mob_effects(lp);
+                        assert_eq!(
+                            lp.common.pl.player.as_ref().unwrap().health.food.exhaustion,
+                            6.0,
+                            "natural regeneration keeps its exhaustion"
+                        );
+                        assert!(game.ui.rules.set(
+                            "natural_health_regeneration",
+                            sunrise_game_data::gamerules::Value::Bool(false)
+                        ));
+                        game.tick_mob_effects(lp);
+                        assert_eq!(
+                            lp.common.pl.player.as_ref().unwrap().health.food.exhaustion,
+                            2.0
+                        );
+                        game.tick_mob_effects(lp);
+                        assert_eq!(
+                            lp.common.pl.player.as_ref().unwrap().health.food.exhaustion,
+                            0.0,
+                            "subtract up to four"
+                        );
+                        lp.common.pl.potion_effects = PlayerEffects::default();
+                        lp.common.pl.potion_effects.add(EffectInstance::new(
+                            "test:nourishment",
+                            20,
+                            1,
+                        ));
+                        lp.common.pl.player.as_mut().unwrap().health.food.exhaustion = 1.0;
+                        game.tick_mob_effects(lp);
+                        assert_eq!(
+                            lp.common.pl.player.as_ref().unwrap().health.food.exhaustion,
+                            -4.0,
+                            "no exhaustion floor"
+                        );
 
-                    game.lv.world.chunks.insert(
-                        (0, 0),
-                        std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
-                    );
-                    let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                    let mut mob = Mob::new(12, kind, Vec3::new(0.5, 64.0, 0.5), 0.0);
-                    mob.no_ai = true;
-                    mob.health = 5.0;
-                    mob.add_effect("test:comfort", 80, 0);
-                    mob.add_effect("test:nourishment", 20, 0);
-                    game.lv.entities.mobs.push(mob);
-                    game.tick_creature_entities().unwrap();
-                    assert_eq!(
-                        game.lv.entities.mobs[0].health, 6.0,
-                        "comfort heals a mob; nourishment has no food to change"
-                    );
-                    game.lv.entities.mobs[0].retain_effects(|_| false);
-                    game.lv.entities.mobs[0].add_effect("minecraft:regeneration", 99, 0);
-                    game.lv.entities.mobs[0].add_effect("test:comfort", 80, 0);
-                    game.tick_creature_entities().unwrap();
-                    assert_eq!(
-                        game.lv.entities.mobs[0].health, 6.0,
-                        "active regeneration suppresses comfort on a mob"
-                    );
-                    game.lv.entities.mobs[0].retain_effects(|_| false);
-                    game.lv.entities.mobs[0].add_effect("minecraft:regeneration", 1, 0);
-                    game.lv.entities.mobs[0].add_effect("test:comfort", 80, 0);
-                    game.tick_creature_entities().unwrap();
-                    assert_eq!(
-                        game.lv.entities.mobs[0].health, 7.0,
-                        "earlier mob expiry is visible to comfort"
-                    );
+                        lp.common.lv.world.chunks.insert(
+                            (0, 0),
+                            std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
+                        );
+                        let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
+                        let mut mob = Mob::new(12, kind, Vec3::new(0.5, 64.0, 0.5), 0.0);
+                        mob.no_ai = true;
+                        mob.health = 5.0;
+                        mob.add_effect("test:comfort", 80, 0);
+                        mob.add_effect("test:nourishment", 20, 0);
+                        lp.common.lv.entities.mobs.push(mob);
+                        game.tick_creature_entities(lp).unwrap();
+                        assert_eq!(
+                            lp.common.lv.entities.mobs[0].health, 6.0,
+                            "comfort heals a mob; nourishment has no food to change"
+                        );
+                        lp.common.lv.entities.mobs[0].retain_effects(|_| false);
+                        lp.common.lv.entities.mobs[0].add_effect("minecraft:regeneration", 99, 0);
+                        lp.common.lv.entities.mobs[0].add_effect("test:comfort", 80, 0);
+                        game.tick_creature_entities(lp).unwrap();
+                        assert_eq!(
+                            lp.common.lv.entities.mobs[0].health, 6.0,
+                            "active regeneration suppresses comfort on a mob"
+                        );
+                        lp.common.lv.entities.mobs[0].retain_effects(|_| false);
+                        lp.common.lv.entities.mobs[0].add_effect("minecraft:regeneration", 1, 0);
+                        lp.common.lv.entities.mobs[0].add_effect("test:comfort", 80, 0);
+                        game.tick_creature_entities(lp).unwrap();
+                        assert_eq!(
+                            lp.common.lv.entities.mobs[0].health, 7.0,
+                            "earlier mob expiry is visible to comfort"
+                        );
 
-                    game.lv.entities.mobs[0].retain_effects(|_| false);
-                    game.lv.entities.mobs[0].add_effect("minecraft:regeneration", 1, 0);
-                    game.lv.entities.mobs[0].add_effect("test:comfort", 80, 0);
-                    cancel_expiry.store(true, std::sync::atomic::Ordering::SeqCst);
-                    game.tick_creature_entities().unwrap();
-                    assert_eq!(
-                        game.lv.entities.mobs[0].health, 7.0,
-                        "cancelled expiry still suppresses comfort at duration zero"
-                    );
-                    assert!(game.lv.entities.mobs[0].has_effect("minecraft:regeneration"));
-                    cancel_expiry.store(false, std::sync::atomic::Ordering::SeqCst);
-                    game.lv.entities.mobs[0].add_effect("test:comfort", 80, 0);
-                    game.tick_creature_entities().unwrap();
-                    assert_eq!(
-                        game.lv.entities.mobs[0].health, 8.0,
-                        "a previously cancelled expiry is asked again before comfort"
-                    );
+                        lp.common.lv.entities.mobs[0].retain_effects(|_| false);
+                        lp.common.lv.entities.mobs[0].add_effect("minecraft:regeneration", 1, 0);
+                        lp.common.lv.entities.mobs[0].add_effect("test:comfort", 80, 0);
+                        cancel_expiry.store(true, std::sync::atomic::Ordering::SeqCst);
+                        game.tick_creature_entities(lp).unwrap();
+                        assert_eq!(
+                            lp.common.lv.entities.mobs[0].health, 7.0,
+                            "cancelled expiry still suppresses comfort at duration zero"
+                        );
+                        assert!(lp.common.lv.entities.mobs[0].has_effect("minecraft:regeneration"));
+                        cancel_expiry.store(false, std::sync::atomic::Ordering::SeqCst);
+                        lp.common.lv.entities.mobs[0].add_effect("test:comfort", 80, 0);
+                        game.tick_creature_entities(lp).unwrap();
+                        assert_eq!(
+                            lp.common.lv.entities.mobs[0].health, 8.0,
+                            "a previously cancelled expiry is asked again before comfort"
+                        );
 
-                    game.lv.entities.mobs[0].retain_effects(|_| false);
-                    game.lv.entities.mobs[0].add_effect("minecraft:regeneration", 200, 0);
-                    game.lv.entities.mobs[0].add_effect("minecraft:regeneration", 1, 1);
-                    game.lv.entities.mobs[0].add_effect("test:comfort", 80, 0);
-                    game.tick_creature_entities().unwrap();
-                    assert_eq!(
-                        game.lv.entities.mobs[0].health, 8.0,
-                        "a promoted hidden regeneration still suppresses comfort"
-                    );
-                    let regen = game.lv.entities.mobs[0]
-                        .extra
-                        .effects
-                        .iter()
-                        .find(|effect| effect.id == "minecraft:regeneration")
-                        .unwrap();
-                    assert_eq!((regen.duration, regen.amplifier), (199, 0));
+                        lp.common.lv.entities.mobs[0].retain_effects(|_| false);
+                        lp.common.lv.entities.mobs[0].add_effect("minecraft:regeneration", 200, 0);
+                        lp.common.lv.entities.mobs[0].add_effect("minecraft:regeneration", 1, 1);
+                        lp.common.lv.entities.mobs[0].add_effect("test:comfort", 80, 0);
+                        game.tick_creature_entities(lp).unwrap();
+                        assert_eq!(
+                            lp.common.lv.entities.mobs[0].health, 8.0,
+                            "a promoted hidden regeneration still suppresses comfort"
+                        );
+                        let regen = lp.common.lv.entities.mobs[0]
+                            .extra
+                            .effects
+                            .iter()
+                            .find(|effect| effect.id == "minecraft:regeneration")
+                            .unwrap();
+                        assert_eq!((regen.duration, regen.amplifier), (199, 0));
+                    });
                 });
             },
         );
@@ -532,19 +560,24 @@ pub(crate) mod tests {
         }
         effect_test_mod([]);
         super::super::native_entity_refs::tests::with_game(|game| {
-            game.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
-            let player = game.pl.player.as_mut().unwrap();
-            player.set_health(18.0, false).unwrap();
-            player.health.food.food = 14;
-            player.health.food.saturation = 2.0;
-            let id = brewing::effect("test:effect").unwrap().id;
-            game.pl.potion_effects.add(EffectInstance::new(id, 10, 0));
-            game.tick_mob_effects();
-            let player = game.pl.player.as_ref().unwrap();
-            assert_eq!(player.health.health(), 20.0);
-            assert_eq!(player.health.food.food, 18);
-            assert_eq!(player.health.food.saturation, 6.0);
-            assert_eq!(player.health.food.exhaustion, 1.5);
+            game.with_turn(|game, lp| {
+                lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+                let player = lp.common.pl.player.as_mut().unwrap();
+                player.set_health(18.0, false).unwrap();
+                player.health.food.food = 14;
+                player.health.food.saturation = 2.0;
+                let id = brewing::effect("test:effect").unwrap().id;
+                lp.common
+                    .pl
+                    .potion_effects
+                    .add(EffectInstance::new(id, 10, 0));
+                game.tick_mob_effects(lp);
+                let player = lp.common.pl.player.as_ref().unwrap();
+                assert_eq!(player.health.health(), 20.0);
+                assert_eq!(player.health.food.food, 18);
+                assert_eq!(player.health.food.saturation, 6.0);
+                assert_eq!(player.health.food.exhaustion, 1.5);
+            });
         });
     }
 
@@ -561,13 +594,18 @@ pub(crate) mod tests {
         }
         effect_test_mod([]);
         super::super::native_entity_refs::tests::with_game(|game| {
-            game.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
-            let id = brewing::effect("test:effect").unwrap().id;
-            game.pl.potion_effects.add(EffectInstance::new(id, 10, 1));
-            game.tick_mob_effects();
-            assert_eq!(game.pl.player.as_ref().unwrap().health.health(), 17.0);
-            game.tick_mob_effects();
-            assert_eq!(game.pl.player.as_ref().unwrap().health.health(), 17.0);
+            game.with_turn(|game, lp| {
+                lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+                let id = brewing::effect("test:effect").unwrap().id;
+                lp.common
+                    .pl
+                    .potion_effects
+                    .add(EffectInstance::new(id, 10, 1));
+                game.tick_mob_effects(lp);
+                assert_eq!(lp.common.pl.player.as_ref().unwrap().health.health(), 17.0);
+                game.tick_mob_effects(lp);
+                assert_eq!(lp.common.pl.player.as_ref().unwrap().health.health(), 17.0);
+            });
         });
     }
 
@@ -584,39 +622,43 @@ pub(crate) mod tests {
         }
         effect_test_mod([]);
         super::super::native_entity_refs::tests::with_game(|game| {
-            // Death drops read the server's loot, which a world open loads.
-            game.load_server_loot();
-            use std::sync::Arc;
-            use sunrise_level::chunk::Chunk;
-            game.lv
-                .world
-                .chunks
-                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            let kind = game
-                .res
-                .mob_types()
-                .get("minecraft:zombie")
-                .unwrap()
-                .clone();
-            let mut mob = Mob::new(12, kind, Vec3::new(1.0, 64.0, 1.0), 0.0);
-            mob.extra
-                .set_main_hand(Some(Arc::from("minecraft:iron_sword")));
-            mob.extra.drop_chances = Some(Box::new([2.0; 8]));
-            mob.add_effect(brewing::effect("test:effect").unwrap().id, 10, 2);
-            game.lv.entities.mobs.push(mob);
-            game.tick_creature_entities().unwrap();
-            assert!(!game.lv.entities.mobs[0].alive());
-            assert!(
-                game.lv
-                    .entities
-                    .dropped
-                    .iter()
-                    .any(|item| &*item.stack.item == "minecraft:iron_sword")
-            );
-            for _ in 0..20 {
-                game.tick_creature_entities().unwrap();
-            }
-            assert!(game.lv.entities.mobs.is_empty());
+            game.with_turn(|game, lp| {
+                // Death drops read the server's loot, which a world open loads.
+                game.load_server_loot();
+                use std::sync::Arc;
+                use sunrise_level::chunk::Chunk;
+                lp.common
+                    .lv
+                    .world
+                    .chunks
+                    .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+                let kind = game
+                    .res
+                    .mob_types()
+                    .get("minecraft:zombie")
+                    .unwrap()
+                    .clone();
+                let mut mob = Mob::new(12, kind, Vec3::new(1.0, 64.0, 1.0), 0.0);
+                mob.extra
+                    .set_main_hand(Some(Arc::from("minecraft:iron_sword")));
+                mob.extra.drop_chances = Some(Box::new([2.0; 8]));
+                mob.add_effect(brewing::effect("test:effect").unwrap().id, 10, 2);
+                lp.common.lv.entities.mobs.push(mob);
+                game.tick_creature_entities(lp).unwrap();
+                assert!(!lp.common.lv.entities.mobs[0].alive());
+                assert!(
+                    lp.common
+                        .lv
+                        .entities
+                        .dropped
+                        .iter()
+                        .any(|item| &*item.stack.item == "minecraft:iron_sword")
+                );
+                for _ in 0..20 {
+                    game.tick_creature_entities(lp).unwrap();
+                }
+                assert!(lp.common.lv.entities.mobs.is_empty());
+            });
         });
     }
 
@@ -633,20 +675,27 @@ pub(crate) mod tests {
         }
         effect_test_mod([]);
         super::super::native_entity_refs::tests::with_game(|game| {
-            game.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
-            game.pl
-                .player
-                .as_mut()
-                .unwrap()
-                .set_health(1.0, false)
-                .unwrap();
-            game.pl
-                .potion_effects
-                .add(EffectInstance::new("regeneration", 50, 0));
-            let id = brewing::effect("test:effect").unwrap().id;
-            game.pl.potion_effects.add(EffectInstance::new(id, 10, 3));
-            game.tick_mob_effects();
-            assert_eq!(game.pl.player.as_ref().unwrap().health.health(), 1.0);
+            game.with_turn(|game, lp| {
+                lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+                lp.common
+                    .pl
+                    .player
+                    .as_mut()
+                    .unwrap()
+                    .set_health(1.0, false)
+                    .unwrap();
+                lp.common
+                    .pl
+                    .potion_effects
+                    .add(EffectInstance::new("regeneration", 50, 0));
+                let id = brewing::effect("test:effect").unwrap().id;
+                lp.common
+                    .pl
+                    .potion_effects
+                    .add(EffectInstance::new(id, 10, 3));
+                game.tick_mob_effects(lp);
+                assert_eq!(lp.common.pl.player.as_ref().unwrap().health.health(), 1.0);
+            });
         });
     }
 
@@ -756,144 +805,160 @@ pub(crate) mod tests {
                     "effect-owner",
                 )]));
                 super::super::native_entity_refs::tests::with_game(|game| {
-                    game.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
-                    game.pl.player.as_mut().unwrap().entity_id = 20;
-                    super::super::native_entity_refs::tests::bind_local_player(game, 20, 123);
-                    let cow = game.res.mob_types().get("minecraft:cow").unwrap().clone();
-                    let spider = game
-                        .res
-                        .mob_types()
-                        .get("minecraft:spider")
-                        .unwrap()
-                        .clone();
-                    let wither = game
-                        .res
-                        .mob_types()
-                        .get("minecraft:wither")
-                        .unwrap()
-                        .clone();
-                    game.lv
-                        .entities
-                        .mobs
-                        .push(Mob::new(21, cow, Vec3::ZERO, 0.0));
-                    game.lv
-                        .entities
-                        .mobs
-                        .push(Mob::new(22, spider, Vec3::ZERO, 0.0));
-                    game.lv
-                        .entities
-                        .mobs
-                        .push(Mob::new(23, wither, Vec3::ZERO, 0.0));
+                    game.with_turn(|game, lp| {
+                        lp.common.pl.player =
+                            Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+                        lp.common.pl.player.as_mut().unwrap().entity_id = 20;
+                        super::super::native_entity_refs::tests::bind_local_player(
+                            game, lp, 20, 123,
+                        );
+                        let cow = game.res.mob_types().get("minecraft:cow").unwrap().clone();
+                        let spider = game
+                            .res
+                            .mob_types()
+                            .get("minecraft:spider")
+                            .unwrap()
+                            .clone();
+                        let wither = game
+                            .res
+                            .mob_types()
+                            .get("minecraft:wither")
+                            .unwrap()
+                            .clone();
+                        lp.common
+                            .lv
+                            .entities
+                            .mobs
+                            .push(Mob::new(21, cow, Vec3::ZERO, 0.0));
+                        lp.common
+                            .lv
+                            .entities
+                            .mobs
+                            .push(Mob::new(22, spider, Vec3::ZERO, 0.0));
+                        lp.common
+                            .lv
+                            .entities
+                            .mobs
+                            .push(Mob::new(23, wither, Vec3::ZERO, 0.0));
 
-                    sunrise_gameplay_common::game::test_fixtures::fixture_resident_column(
-                        &mut game.lv.world,
-                        (0, 0),
-                    );
-                    let player_source = game.entity(20);
-                    let cow_source = game.entity(21);
+                        sunrise_gameplay_common::game::test_fixtures::fixture_resident_column(
+                            &mut lp.common.lv.world,
+                            (0, 0),
+                        );
+                        let player_source = game.entity(lp, 20);
+                        let cow_source = game.entity(lp, 21);
 
-                    // 1. Vanilla effect on player: first add and unchanged reapplication both fire
-                    //    the global bus event pre-mutation, with source and old/new snapshots.
-                    assert!(
-                        game.add_player_effect_from(
+                        // 1. Vanilla effect on player: first add and unchanged reapplication both fire
+                        //    the global bus event pre-mutation, with source and old/new snapshots.
+                        assert!(game.add_player_effect_from(
+                            lp,
                             EffectInstance::new("speed", 200, 0),
                             cow_source,
-                        )
-                    );
-                    assert!(!game.add_player_effect(EffectInstance::new("speed", 100, 0)));
-                    assert_eq!(
-                        std::mem::take(&mut *log.lock().unwrap()),
-                        vec![
-                            Record::Bus {
-                                entity: 20,
-                                effect: Some("minecraft:speed".into()),
-                                old: None,
-                                new: (200, 0),
-                                live: None,
-                                source: Some(21),
-                            },
-                            Record::Bus {
-                                entity: 20,
-                                effect: Some("minecraft:speed".into()),
-                                old: Some((200, 0)),
-                                new: (100, 0),
-                                live: Some((200, 0)),
-                                source: None,
-                            },
-                        ]
-                    );
+                        ));
+                        assert!(!game.add_player_effect(lp, EffectInstance::new("speed", 100, 0)));
+                        assert_eq!(
+                            std::mem::take(&mut *log.lock().unwrap()),
+                            vec![
+                                Record::Bus {
+                                    entity: 20,
+                                    effect: Some("minecraft:speed".into()),
+                                    old: None,
+                                    new: (200, 0),
+                                    live: None,
+                                    source: Some(21),
+                                },
+                                Record::Bus {
+                                    entity: 20,
+                                    effect: Some("minecraft:speed".into()),
+                                    old: Some((200, 0)),
+                                    new: (100, 0),
+                                    live: Some((200, 0)),
+                                    source: None,
+                                },
+                            ]
+                        );
 
-                    // 2. Mod effect on mob: first add fires bus pre-mutation then Part post-insert;
-                    //    stronger and unchanged reapplications fire bus pre-mutation only.
-                    let comfort = brewing::effect("test:comfort").unwrap();
-                    assert!(game.add_mob_effect(
-                        21,
-                        EffectInstance::from_def(comfort, 100, 1),
-                        player_source,
-                    ));
-                    assert!(game.add_mob_effect(
-                        21,
-                        EffectInstance::from_def(comfort, 200, 2),
-                        None,
-                    ));
-                    assert!(!game.add_mob_effect(
-                        21,
-                        EffectInstance::from_def(comfort, 50, 0),
-                        None,
-                    ));
-                    assert_eq!(
-                        std::mem::take(&mut *log.lock().unwrap()),
-                        vec![
-                            Record::Bus {
-                                entity: 21,
-                                effect: Some("test:comfort".into()),
-                                old: None,
-                                new: (100, 1),
-                                live: None,
-                                source: Some(20),
-                            },
-                            Record::Part {
-                                entity: 21,
-                                effect: Some("test:comfort".into()),
-                                amplifier: 1,
-                                live: Some((100, 1)),
-                            },
-                            Record::Bus {
-                                entity: 21,
-                                effect: Some("test:comfort".into()),
-                                old: Some((100, 1)),
-                                new: (200, 2),
-                                live: Some((100, 1)),
-                                source: None,
-                            },
-                            Record::Bus {
-                                entity: 21,
-                                effect: Some("test:comfort".into()),
-                                old: Some((200, 2)),
-                                new: (50, 0),
-                                live: Some((200, 2)),
-                                source: None,
-                            },
-                        ]
-                    );
+                        // 2. Mod effect on mob: first add fires bus pre-mutation then Part post-insert;
+                        //    stronger and unchanged reapplications fire bus pre-mutation only.
+                        let comfort = brewing::effect("test:comfort").unwrap();
+                        assert!(game.add_mob_effect(
+                            lp,
+                            21,
+                            EffectInstance::from_def(comfort, 100, 1),
+                            player_source,
+                        ));
+                        assert!(game.add_mob_effect(
+                            lp,
+                            21,
+                            EffectInstance::from_def(comfort, 200, 2),
+                            None,
+                        ));
+                        assert!(!game.add_mob_effect(
+                            lp,
+                            21,
+                            EffectInstance::from_def(comfort, 50, 0),
+                            None,
+                        ));
+                        assert_eq!(
+                            std::mem::take(&mut *log.lock().unwrap()),
+                            vec![
+                                Record::Bus {
+                                    entity: 21,
+                                    effect: Some("test:comfort".into()),
+                                    old: None,
+                                    new: (100, 1),
+                                    live: None,
+                                    source: Some(20),
+                                },
+                                Record::Part {
+                                    entity: 21,
+                                    effect: Some("test:comfort".into()),
+                                    amplifier: 1,
+                                    live: Some((100, 1)),
+                                },
+                                Record::Bus {
+                                    entity: 21,
+                                    effect: Some("test:comfort".into()),
+                                    old: Some((100, 1)),
+                                    new: (200, 2),
+                                    live: Some((100, 1)),
+                                    source: None,
+                                },
+                                Record::Bus {
+                                    entity: 21,
+                                    effect: Some("test:comfort".into()),
+                                    old: Some((200, 2)),
+                                    new: (50, 0),
+                                    live: Some((200, 2)),
+                                    source: None,
+                                },
+                            ]
+                        );
 
-                    // 3. Refused effects (spider poison, WitherBoss.addEffect, mob_effect_applicable
-                    //    Deny) and load_effect emit neither the bus event nor the Part callback.
-                    assert!(!game.add_mob_effect(22, EffectInstance::new("poison", 100, 0), None));
-                    assert!(!game.add_mob_effect(
-                        23,
-                        EffectInstance::from_def(comfort, 100, 0),
-                        None,
-                    ));
-                    deny.store(true, Ordering::SeqCst);
-                    assert!(!game.add_player_effect(EffectInstance::from_def(comfort, 100, 0)));
-                    deny.store(false, Ordering::SeqCst);
-                    game.lv.entities.mobs[0].load_effect(sunrise_sim::mobs::StoredEffect::new(
-                        "minecraft:regeneration",
-                        100,
-                        0,
-                    ));
-                    assert!(log.lock().unwrap().is_empty());
+                        // 3. Refused effects (spider poison, WitherBoss.addEffect, mob_effect_applicable
+                        //    Deny) and load_effect emit neither the bus event nor the Part callback.
+                        assert!(!game.add_mob_effect(
+                            lp,
+                            22,
+                            EffectInstance::new("poison", 100, 0),
+                            None
+                        ));
+                        assert!(!game.add_mob_effect(
+                            lp,
+                            23,
+                            EffectInstance::from_def(comfort, 100, 0),
+                            None,
+                        ));
+                        deny.store(true, Ordering::SeqCst);
+                        assert!(
+                            !game.add_player_effect(lp, EffectInstance::from_def(comfort, 100, 0))
+                        );
+                        deny.store(false, Ordering::SeqCst);
+                        lp.common.lv.entities.mobs[0].load_effect(
+                            sunrise_sim::mobs::StoredEffect::new("minecraft:regeneration", 100, 0),
+                        );
+                        assert!(log.lock().unwrap().is_empty());
+                    });
                 });
             },
         );
@@ -915,33 +980,36 @@ pub(crate) mod sound_on_added_tests {
     #[ignore = "daily"]
     fn a_new_omen_sounds_once_at_the_feet() {
         super::super::native_entity_refs::tests::with_game(|game| {
-            game.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                game.motion,
-                sunrise_core::geometry::Vec3::new(10.5, 64.0, -3.25),
-            )));
-            game.start_audio_capture();
-            for (id, amplifier) in [
-                ("bad_omen", 0),
-                ("bad_omen", 1),
-                ("speed", 0),
-                ("trial_omen", 0),
-                ("raid_omen", 0),
-            ] {
-                game.add_player_effect(EffectInstance::new(id, 2400, amplifier));
-            }
-            let played: Vec<(String, [f64; 3])> = std::mem::take(&mut game.server.pending_sounds)
-                .into_iter()
-                .map(|s| (s.event, s.position))
-                .collect();
-            let feet = [10.5, 64.0, -3.25];
-            assert_eq!(
-                played,
-                [
-                    ("minecraft:event.mob_effect.bad_omen".to_owned(), feet),
-                    ("minecraft:event.mob_effect.trial_omen".to_owned(), feet),
-                    ("minecraft:event.mob_effect.raid_omen".to_owned(), feet),
-                ]
-            );
+            game.with_turn(|game, lp| {
+                lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+                    game.motion,
+                    sunrise_core::geometry::Vec3::new(10.5, 64.0, -3.25),
+                )));
+                game.start_audio_capture();
+                for (id, amplifier) in [
+                    ("bad_omen", 0),
+                    ("bad_omen", 1),
+                    ("speed", 0),
+                    ("trial_omen", 0),
+                    ("raid_omen", 0),
+                ] {
+                    game.add_player_effect(lp, EffectInstance::new(id, 2400, amplifier));
+                }
+                let played: Vec<(String, [f64; 3])> =
+                    std::mem::take(&mut game.server.pending_sounds)
+                        .into_iter()
+                        .map(|s| (s.event, s.position))
+                        .collect();
+                let feet = [10.5, 64.0, -3.25];
+                assert_eq!(
+                    played,
+                    [
+                        ("minecraft:event.mob_effect.bad_omen".to_owned(), feet),
+                        ("minecraft:event.mob_effect.trial_omen".to_owned(), feet),
+                        ("minecraft:event.mob_effect.raid_omen".to_owned(), feet),
+                    ]
+                );
+            });
         });
     }
 }
@@ -957,39 +1025,42 @@ pub(crate) mod xp_bottle_tests {
     #[ignore = "daily"]
     fn bottle_orbs_start_away_from_what_it_hit() {
         super::super::native_entity_refs::tests::with_game(|game| {
-            let bottle = ItemStack::new("minecraft:experience_bottle", 1);
-            let at = Vec3::new(8.5, 70.5, 8.5);
-            // (hit face, the bottle's motion, the axis and sign the orbs leave by)
-            for (face, motion, axis, sign) in [
-                (
-                    Some(([9, 70, 8], Direction::West)),
-                    Vec3::new(1.0, 0.0, 0.0),
-                    0,
-                    -1.0,
-                ),
-                (None, Vec3::new(0.0, 0.0, 1.0), 2, -1.0),
-            ] {
-                game.lv.entities.orbs.clear();
-                game.splash(
-                    &bottle,
-                    at,
-                    None,
-                    face,
-                    0,
-                    0,
-                    &PotionOwner::default(),
-                    false,
-                    motion,
-                );
-                assert!(!game.lv.entities.orbs.is_empty());
-                let at = [at.x, at.y, at.z];
-                for o in game.lv.entities.orbs.iter() {
-                    let p = [o.core.position.x, o.core.position.y, o.core.position.z];
-                    let v = [o.core.velocity.x, o.core.velocity.y, o.core.velocity.z];
-                    assert!((p[axis] - (at[axis] + sign * 0.25)).abs() < 1e-9, "{p:?}");
-                    assert!(v[axis] * sign >= 0.0, "{v:?}");
+            game.with_turn(|game, lp| {
+                let bottle = ItemStack::new("minecraft:experience_bottle", 1);
+                let at = Vec3::new(8.5, 70.5, 8.5);
+                // (hit face, the bottle's motion, the axis and sign the orbs leave by)
+                for (face, motion, axis, sign) in [
+                    (
+                        Some(([9, 70, 8], Direction::West)),
+                        Vec3::new(1.0, 0.0, 0.0),
+                        0,
+                        -1.0,
+                    ),
+                    (None, Vec3::new(0.0, 0.0, 1.0), 2, -1.0),
+                ] {
+                    lp.common.lv.entities.orbs.clear();
+                    game.splash(
+                        lp,
+                        &bottle,
+                        at,
+                        None,
+                        face,
+                        0,
+                        0,
+                        &PotionOwner::default(),
+                        false,
+                        motion,
+                    );
+                    assert!(!lp.common.lv.entities.orbs.is_empty());
+                    let at = [at.x, at.y, at.z];
+                    for o in lp.common.lv.entities.orbs.iter() {
+                        let p = [o.core.position.x, o.core.position.y, o.core.position.z];
+                        let v = [o.core.velocity.x, o.core.velocity.y, o.core.velocity.z];
+                        assert!((p[axis] - (at[axis] + sign * 0.25)).abs() < 1e-9, "{p:?}");
+                        assert!(v[axis] * sign >= 0.0, "{v:?}");
+                    }
                 }
-            }
+            })
         });
     }
 }
@@ -1043,42 +1114,60 @@ pub(crate) mod mob_absorption_max_tests {
             crate::game::profile_resolver,
         )
         .unwrap();
-        game.build_registries();
-        game.set_allow_commands(true);
-        game.lv
-            .world
-            .chunks
-            .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        game.lv
-            .block_ticks
-            .add_empty_chunk(ChunkPos::new(0, 0))
-            .unwrap();
-        assert!(game.run_command("forceload add 0 0"));
-        game.pl.player = Some(Box::new(PlayerMotion::new(
-            game.motion,
-            Vec3::new(2.5, 200.0, 2.5),
-        )));
-        game.pl.creative = true;
-        assert!(game.run_command("scoreboard objectives add h203 dummy"));
-        game.load_ticking_neighbourhood(0, 0);
+        game.with_turn(|game, lp| {
+            game.build_registries();
+            game.set_allow_commands(true);
+            lp.common
+                .lv
+                .world
+                .chunks
+                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+            lp.common
+                .lv
+                .block_ticks
+                .add_empty_chunk(ChunkPos::new(0, 0))
+                .unwrap();
+            assert!(game.run_command(lp, "forceload add 0 0"));
+            lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+                game.motion,
+                Vec3::new(2.5, 200.0, 2.5),
+            )));
+            lp.common.pl.creative = true;
+            assert!(game.run_command(lp, "scoreboard objectives add h203 dummy"));
+            lp.common.load_ticking_neighbourhood(0, 0);
+        });
         test(&mut game);
     }
-    fn pig(game: &sunrise_gameplay::game::ServerGame<'_>, n: i32) -> usize {
-        let i: Vec<usize> = (0..game.lv.entities.mobs.len())
+    fn pig(
+        game: &sunrise_gameplay::game::ServerGame<'_>,
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        n: i32,
+    ) -> usize {
+        let i: Vec<usize> = (0..lp.common.lv.entities.mobs.len())
             .filter(|&i| {
-                game.lv.persist.uuid_of(game.lv.entities.mobs[i].core.id) == Some([203, 0, 0, n])
+                lp.common
+                    .lv
+                    .persist
+                    .uuid_of(lp.common.lv.entities.mobs[i].core.id)
+                    == Some([203, 0, 0, n])
             })
             .collect();
         assert_eq!(i.len(), 1, "one live pig with UUID {n}");
         i[0]
     }
     /// `/attribute ... max_absorption get`, read back through a score.
-    fn max_absorption(game: &mut sunrise_gameplay::game::ServerGame<'_>, tag: &str) -> i32 {
-        assert!(game.run_command(&format!(
+    fn max_absorption(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+        tag: &str,
+    ) -> i32 {
+        assert!(game.run_command(lp, &format!(
             "execute store result score #max h203 run attribute @e[tag={tag},limit=1] minecraft:max_absorption get"
         )));
         (0..=64)
-            .find(|v| game.run_command_quietly(&format!("execute if score #max h203 matches {v}")))
+            .find(|v| {
+                game.run_command_quietly(lp, &format!("execute if score #max h203 matches {v}"))
+            })
             .unwrap_or(-1)
     }
 
@@ -1091,6 +1180,7 @@ pub(crate) mod mob_absorption_max_tests {
     #[ignore = "daily"]
     fn absorption_follows_the_max_absorption_it_adds_and_leaves() {
         with_game(|game| {
+            game.with_turn(|game, lp| {
             // name, UUID word, base max_absorption, amplifier, duration seconds
             let cases = [
                 ("b0_clear", 1, None, 1, 100),
@@ -1101,32 +1191,32 @@ pub(crate) mod mob_absorption_max_tests {
             ];
             for (name, n, base, amp, secs) in cases {
                 let tag = format!("h203_{name}");
-                assert!(game.run_command(&format!(
+                assert!(game.run_command(lp, &format!(
                     "summon minecraft:pig {}.5 200 4.5 {{UUID:[I;203,0,0,{n}],Tags:[\"{tag}\"],PersistenceRequired:1b,Silent:1b,NoAI:1b,Health:10f}}",
                     2 * n
                 )));
                 if let Some(b) = base {
-                    assert!(game.run_command(&format!(
+                    assert!(game.run_command(lp, &format!(
                         "attribute @e[tag={tag},limit=1] minecraft:max_absorption base set {b}"
                     )));
                 }
-                assert!(game.run_command(&format!(
+                assert!(game.run_command(lp, &format!(
                     "effect give @e[tag={tag},limit=1] minecraft:absorption {secs} {amp}"
                 )));
             }
             assert!(game.run_command(
-                "effect give @e[tag=h203_b20_upgrade,limit=1] minecraft:absorption 100 1"
+                lp, "effect give @e[tag=h203_b20_upgrade,limit=1] minecraft:absorption 100 1"
             ));
             let mut failures = Vec::new();
-            let mut expect = |game: &mut sunrise_gameplay::game::ServerGame<'_>,
+            let mut expect = |game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
                               phase: &str,
                               rows: [(&str, i32, f32, i32); 5]| {
                 for (name, n, amount, max) in rows {
-                    let i = pig(game, n);
-                    if game.lv.entities.mobs[i].absorption != amount {
+                    let i = pig(game, lp, n);
+                    if lp.common.lv.entities.mobs[i].absorption != amount {
                         failures.push(format!(
                             "{phase} {name}: amount {}, expected {amount}",
-                            game.lv.entities.mobs[i].absorption
+                            lp.common.lv.entities.mobs[i].absorption
                         ));
                     }
                     let got = max_absorption(game, &format!("h203_{name}"));
@@ -1139,7 +1229,7 @@ pub(crate) mod mob_absorption_max_tests {
             };
             expect(
                 game,
-                "added",
+                lp, "added",
                 [
                     ("b0_clear", 1, 8.0, 8),
                     ("b0_expiry", 2, 4.0, 4),
@@ -1149,13 +1239,13 @@ pub(crate) mod mob_absorption_max_tests {
                 ],
             );
             for tag in ["h203_b0_clear", "h203_b20_clear"] {
-                assert!(game.run_command(&format!(
+                assert!(game.run_command(lp, &format!(
                     "effect clear @e[tag={tag},limit=1] minecraft:absorption"
                 )));
             }
             expect(
                 game,
-                "cleared",
+                lp, "cleared",
                 [
                     ("b0_clear", 1, 0.0, 0),
                     ("b0_expiry", 2, 4.0, 4),
@@ -1165,11 +1255,11 @@ pub(crate) mod mob_absorption_max_tests {
                 ],
             );
             for _ in 0..25 {
-                game.tick_world(true).unwrap();
+                game.tick_world(lp, true).unwrap();
             }
             expect(
                 game,
-                "expired",
+                lp, "expired",
                 [
                     ("b0_clear", 1, 0.0, 0),
                     ("b0_expiry", 2, 0.0, 0),
@@ -1179,6 +1269,7 @@ pub(crate) mod mob_absorption_max_tests {
                 ],
             );
             assert!(failures.is_empty(), "mob absorption maximum: {failures:#?}");
+        });
         });
     }
 }
@@ -1228,40 +1319,60 @@ pub(crate) mod mob_health_boost_tests {
             crate::game::profile_resolver,
         )
         .unwrap();
-        game.build_registries();
-        game.set_allow_commands(true);
-        game.lv
-            .world
-            .chunks
-            .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        game.lv
-            .block_ticks
-            .add_empty_chunk(ChunkPos::new(0, 0))
-            .unwrap();
-        assert!(game.run_command("forceload add 0 0"));
-        game.pl.player = Some(Box::new(PlayerMotion::new(
-            game.motion,
-            Vec3::new(2.5, 200.0, 2.5),
-        )));
-        game.pl.creative = true;
-        game.load_ticking_neighbourhood(0, 0);
+        game.with_turn(|game, lp| {
+            game.build_registries();
+            game.set_allow_commands(true);
+            lp.common
+                .lv
+                .world
+                .chunks
+                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+            lp.common
+                .lv
+                .block_ticks
+                .add_empty_chunk(ChunkPos::new(0, 0))
+                .unwrap();
+            assert!(game.run_command(lp, "forceload add 0 0"));
+            lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+                game.motion,
+                Vec3::new(2.5, 200.0, 2.5),
+            )));
+            lp.common.pl.creative = true;
+            lp.common.load_ticking_neighbourhood(0, 0);
+        });
         test(&mut game);
     }
-    fn pig(game: &sunrise_gameplay::game::ServerGame<'_>, n: i32) -> usize {
-        let i: Vec<usize> = (0..game.lv.entities.mobs.len())
+    fn pig(
+        game: &sunrise_gameplay::game::ServerGame<'_>,
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        n: i32,
+    ) -> usize {
+        let i: Vec<usize> = (0..lp.common.lv.entities.mobs.len())
             .filter(|&i| {
-                game.lv.persist.uuid_of(game.lv.entities.mobs[i].core.id) == Some([205, 0, 0, n])
+                lp.common
+                    .lv
+                    .persist
+                    .uuid_of(lp.common.lv.entities.mobs[i].core.id)
+                    == Some([205, 0, 0, n])
             })
             .collect();
         assert_eq!(i.len(), 1, "one live pig with UUID {n}");
         i[0]
     }
-    fn health(game: &sunrise_gameplay::game::ServerGame<'_>, n: i32) -> f32 {
-        game.lv.entities.mobs[pig(game, n)].health
+    fn health(
+        game: &sunrise_gameplay::game::ServerGame<'_>,
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        n: i32,
+    ) -> f32 {
+        lp.common.lv.entities.mobs[pig(game, lp, n)].health
     }
-    fn boost(game: &sunrise_gameplay::game::ServerGame<'_>, n: i32) -> Option<(i32, i32)> {
-        let i = pig(game, n);
-        game.lv.entities.mobs[i]
+    fn boost(
+        game: &sunrise_gameplay::game::ServerGame<'_>,
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        n: i32,
+    ) -> Option<(i32, i32)> {
+        let i = pig(game, lp, n);
+        lp.common.lv.entities.mobs[i]
             .extra
             .effects
             .iter()
@@ -1277,6 +1388,7 @@ pub(crate) mod mob_health_boost_tests {
     #[ignore = "daily"]
     fn health_boost_heals_to_its_maximum_and_clamps_when_it_goes() {
         with_game(|game| {
+            game.with_turn(|game, lp| {
             // name, UUID word, Health, setup
             let cases: [(&str, i32, f32, &[&str]); 5] = [
                 (
@@ -1302,72 +1414,73 @@ pub(crate) mod mob_health_boost_tests {
             ];
             for (name, n, h, setup) in cases {
                 let tag = format!("h205_{name}");
-                assert!(game.run_command(&format!(
+                assert!(game.run_command(lp, &format!(
                     "summon minecraft:pig {}.5 200 4.5 {{UUID:[I;205,0,0,{n}],Tags:[\"{tag}\"],PersistenceRequired:1b,Silent:1b,NoAI:1b,Health:{h}f}}",
                     2 * n
                 )));
                 for c in setup {
-                    assert!(game.run_command(&c.replace('T', &tag)), "{name}: {c}");
+                    assert!(game.run_command(lp, &c.replace('T', &tag)), "{name}: {c}");
                 }
             }
             // Setup controls: the effect is there, nothing healed on the add.
-            assert_eq!(boost(game, 1), Some((2000, 1)));
-            assert_eq!(boost(game, 2), Some((40, 1)));
+            assert_eq!(boost(game, lp, 1), Some((2000, 1)));
+            assert_eq!(boost(game, lp, 2), Some((40, 1)));
             for (_, n, h, _) in cases {
-                assert_eq!(health(game, n), h, "UUID {n}: no heal on the add");
+                assert_eq!(health(game, lp, n), h, "UUID {n}: no heal on the add");
             }
             for (name, n, _, _) in cases {
                 let level = if name == "heal" { 0 } else { 1 };
-                assert!(game.run_command(&format!(
+                assert!(game.run_command(lp, &format!(
                     "effect give @e[tag=h205_{name},limit=1] minecraft:instant_health 1 {level}"
                 )));
                 let _ = n;
             }
-            game.tick_world(true).unwrap();
+            game.tick_world(lp, true).unwrap();
             // The one tick: the boosts counted down once.
-            assert_eq!(boost(game, 1), Some((1999, 1)), "the mobs ticked once");
+            assert_eq!(boost(game, lp, 1), Some((1999, 1)), "the mobs ticked once");
             let mut failures = Vec::new();
-            let check = |game: &sunrise_gameplay::game::ServerGame<'_>,
+            let check = |game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn,
                          failures: &mut Vec<String>,
                          phase: &str,
                          expected: [(i32, f32); 5]| {
                 for (n, h) in expected {
-                    if health(game, n) != h {
+                    if health(game, lp, n) != h {
                         failures.push(format!(
                             "{phase}: UUID {n} Health {}, expected {h}",
-                            health(game, n)
+                            health(game, lp, n)
                         ));
                     }
                 }
             };
             check(
                 game,
-                &mut failures,
+                lp, &mut failures,
                 "healed",
                 [(1, 18.0), (2, 18.0), (3, 10.0), (5, 9.0), (6, 14.0)],
             );
             assert!(
-                game.run_command("effect clear @e[tag=h205_boost,limit=1] minecraft:health_boost")
+                game.run_command(lp, "effect clear @e[tag=h205_boost,limit=1] minecraft:health_boost")
             );
             check(
                 game,
-                &mut failures,
+                lp, &mut failures,
                 "cleared",
                 [(1, 10.0), (2, 18.0), (3, 10.0), (5, 9.0), (6, 14.0)],
             );
             for _ in 0..40 {
-                game.tick_world(true).unwrap();
+                game.tick_world(lp, true).unwrap();
             }
-            if boost(game, 2).is_some() {
+            if boost(game, lp, 2).is_some() {
                 failures.push("expiry: the effect did not run out in 40 ticks".into());
             }
             check(
                 game,
-                &mut failures,
+                lp, &mut failures,
                 "expired",
                 [(1, 10.0), (2, 10.0), (3, 10.0), (5, 9.0), (6, 14.0)],
             );
             assert!(failures.is_empty(), "mob health boost: {failures:#?}");
+        });
         });
     }
 
@@ -1379,6 +1492,7 @@ pub(crate) mod mob_health_boost_tests {
     #[ignore = "daily"]
     fn health_boost_adds_to_size_attributes_and_keeps_the_tame_maximum() {
         with_game(|game| {
+            game.with_turn(|game, lp| {
             // tag, UUID word, summon, amplifier
             let cases = [
                 // size 3: attribute base and cache 12; Health Boost II adds 8
@@ -1393,47 +1507,47 @@ pub(crate) mod mob_health_boost_tests {
             let mut ids = Vec::new();
             for (tag, n, summon, _) in cases {
                 let sep = if summon.ends_with('{') { "" } else { "," };
-                assert!(game.run_command(&format!(
+                assert!(game.run_command(lp, &format!(
                     "summon minecraft:{summon}{sep}UUID:[I;205,0,0,{n}],Tags:[\"{tag}\"],NoAI:1b,PersistenceRequired:1b,Silent:1b}}"
                 )));
-                let i = pig(game, n);
+                let i = pig(game, lp, n);
                 if tag.starts_with("h205_wolf") {
-                    sunrise_sim::mobs::tame::set_tame(&mut game.lv.entities.mobs[i], true);
+                    sunrise_sim::mobs::tame::set_tame(&mut lp.common.lv.entities.mobs[i], true);
                 }
                 ids.push(i);
             }
-            let state = |game: &sunrise_gameplay::game::ServerGame<'_>| -> Vec<(f32, f32)> {
+            let state = |game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn| -> Vec<(f32, f32)> {
                 ids.iter()
                     .map(|&i| {
                         (
-                            game.lv.entities.mobs[i].attrs.max_health,
-                            game.lv.entities.mobs[i].health,
+                            lp.common.lv.entities.mobs[i].attrs.max_health,
+                            lp.common.lv.entities.mobs[i].health,
                         )
                     })
                     .collect()
             };
-            let before = state(game);
+            let before = state(game, lp);
             assert_eq!(
                 before.iter().map(|s| s.0).collect::<Vec<_>>(),
                 [12.0, 20.0, 40.0, 40.0]
             );
             assert_eq!(
-                sunrise_sim::mobs::finalize::max_health(&game.lv.entities.mobs[ids[1]]),
+                sunrise_sim::mobs::finalize::max_health(&lp.common.lv.entities.mobs[ids[1]]),
                 20.0,
                 "sizing installs the cube's actual max-health attribute base"
             );
             for (tag, _, _, amp) in cases {
-                assert!(game.run_command(&format!(
+                assert!(game.run_command(lp, &format!(
                     "effect give @e[tag={tag},limit=1] minecraft:health_boost 100 {amp}"
                 )));
             }
             assert_eq!(
-                sunrise_sim::mobs::finalize::max_health(&game.lv.entities.mobs[ids[3]]),
+                sunrise_sim::mobs::finalize::max_health(&lp.common.lv.entities.mobs[ids[3]]),
                 72.0,
                 "health boost adds to the tamed wolf's attribute base"
             );
             assert_eq!(
-                state(game),
+                state(game, lp),
                 [
                     (20.0, before[0].1),
                     (28.0, before[1].1),
@@ -1443,11 +1557,12 @@ pub(crate) mod mob_health_boost_tests {
                 "size and tame attributes gain the modifier without healing"
             );
             for (tag, _, _, _) in cases {
-                assert!(game.run_command(&format!(
+                assert!(game.run_command(lp, &format!(
                     "effect clear @e[tag={tag},limit=1] minecraft:health_boost"
                 )));
             }
-            assert_eq!(state(game), before, "and after the clear");
+            assert_eq!(state(game, lp), before, "and after the clear");
+        });
         });
     }
 }
@@ -1498,38 +1613,54 @@ pub(crate) mod depleted_absorption_tests {
             crate::game::profile_resolver,
         )
         .unwrap();
-        game.build_registries();
-        game.set_allow_commands(true);
-        game.lv
-            .world
-            .chunks
-            .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        game.lv
-            .block_ticks
-            .add_empty_chunk(ChunkPos::new(0, 0))
-            .unwrap();
-        assert!(game.run_command("forceload add 0 0"));
-        game.pl.player = Some(Box::new(PlayerMotion::new(
-            game.motion,
-            Vec3::new(2.5, 200.0, 2.5),
-        )));
-        game.pl.creative = true;
-        game.load_ticking_neighbourhood(0, 0);
+        game.with_turn(|game, lp| {
+            game.build_registries();
+            game.set_allow_commands(true);
+            lp.common
+                .lv
+                .world
+                .chunks
+                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+            lp.common
+                .lv
+                .block_ticks
+                .add_empty_chunk(ChunkPos::new(0, 0))
+                .unwrap();
+            assert!(game.run_command(lp, "forceload add 0 0"));
+            lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+                game.motion,
+                Vec3::new(2.5, 200.0, 2.5),
+            )));
+            lp.common.pl.creative = true;
+            lp.common.load_ticking_neighbourhood(0, 0);
+        });
         test(&mut game);
     }
     /// The mob in the level with UUID word `n`.
-    fn pig(game: &sunrise_gameplay::game::ServerGame<'_>, n: i32) -> usize {
-        let i: Vec<usize> = (0..game.lv.entities.mobs.len())
+    fn pig(
+        game: &sunrise_gameplay::game::ServerGame<'_>,
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        n: i32,
+    ) -> usize {
+        let i: Vec<usize> = (0..lp.common.lv.entities.mobs.len())
             .filter(|&i| {
-                game.lv.persist.uuid_of(game.lv.entities.mobs[i].core.id) == Some([204, 0, 0, n])
+                lp.common
+                    .lv
+                    .persist
+                    .uuid_of(lp.common.lv.entities.mobs[i].core.id)
+                    == Some([204, 0, 0, n])
             })
             .collect();
         assert_eq!(i.len(), 1, "one live pig with UUID {n}");
         i[0]
     }
     /// Absorption's remaining ticks on the mob, if it has the effect.
-    fn absorption(game: &sunrise_gameplay::game::ServerGame<'_>, i: usize) -> Option<i32> {
-        game.lv.entities.mobs[i]
+    fn absorption(
+        game: &sunrise_gameplay::game::ServerGame<'_>,
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        i: usize,
+    ) -> Option<i32> {
+        lp.common.lv.entities.mobs[i]
             .extra
             .effects
             .iter()
@@ -1545,6 +1676,7 @@ pub(crate) mod depleted_absorption_tests {
     #[ignore = "daily"]
     fn a_mob_loses_absorption_on_the_tick_after_it_is_used_up() {
         with_game(|game| {
+            game.with_turn(|game, lp| {
             // name, UUID word, extra NBT, effect, hit
             let cases = [
                 ("depleted", 1, "NoAI:1b", true, Some(4)),
@@ -1560,19 +1692,19 @@ pub(crate) mod depleted_absorption_tests {
                 } else {
                     format!(",{extra}")
                 };
-                assert!(game.run_command(&format!(
+                assert!(game.run_command(lp, &format!(
                     "summon minecraft:pig {}.5 200 4.5 {{UUID:[I;204,0,0,{n}],Tags:[\"h204_{name}\"],PersistenceRequired:1b,Silent:1b,Health:10f{extra}}}",
                     2 * n
                 )));
                 if effect {
-                    assert!(game.run_command(&format!(
+                    assert!(game.run_command(lp, &format!(
                         "effect give @e[tag=h204_{name},limit=1] minecraft:absorption 100 0"
                     )));
                 }
             }
             for (name, _, _, _, hit) in cases {
                 if let Some(hit) = hit {
-                    let accepted = game.run_command(&format!(
+                    let accepted = game.run_command(lp, &format!(
                         "damage @e[tag=h204_{name},limit=1] {hit} minecraft:generic"
                     ));
                     assert_eq!(accepted, name != "refused", "{name}: damage result");
@@ -1580,8 +1712,8 @@ pub(crate) mod depleted_absorption_tests {
             }
             // Setup controls, independent of the tick: amount, health, effect.
             for (name, n, _, effect, hit) in cases {
-                let i = pig(game, n);
-                let m = &game.lv.entities.mobs[i];
+                let i = pig(game, lp, n);
+                let m = &lp.common.lv.entities.mobs[i];
                 let amount = match (effect, hit) {
                     (false, _) => 0.0,
                     (true, Some(h)) if name != "refused" => 4.0 - h as f32,
@@ -1591,7 +1723,7 @@ pub(crate) mod depleted_absorption_tests {
                 let health = if !effect && hit.is_some() { 6.0 } else { 10.0 };
                 assert_eq!(m.health, health, "{name}: health after the hit");
                 assert_eq!(
-                    absorption(game, i),
+                    absorption(game, lp, i),
                     effect.then_some(2000),
                     "{name}: effect before the tick"
                 );
@@ -1599,33 +1731,33 @@ pub(crate) mod depleted_absorption_tests {
 
             // One level tick (`tick_world` runs after `tick` has advanced the
             // clock): the kept effect counting 2000 -> 1999 shows the mobs ticked once.
-            let time = game.lv.world.game_time;
-            game.tick_world(true).unwrap();
+            let time = lp.common.lv.world.game_time;
+            game.tick_world(lp, true).unwrap();
             assert_eq!(
-                game.lv.world.game_time, time,
+                lp.common.lv.world.game_time, time,
                 "the level tick leaves the clock to `tick`"
             );
             assert_eq!(
-                absorption(game, pig(game, 2)),
+                absorption(game, lp, pig(game, lp, 2)),
                 Some(1999),
                 "the mobs ticked exactly once"
             );
             let mut failures = Vec::new();
             for (name, n, _, effect, _) in cases {
-                let i = pig(game, n);
+                let i = pig(game, lp, n);
                 let expected = match name {
                     "depleted" | "ai" => None,
                     _ if effect => Some(1999),
                     _ => None,
                 };
-                if absorption(game, i) != expected {
+                if absorption(game, lp, i) != expected {
                     failures.push(format!(
                         "{name}: effect {:?}, expected {expected:?}",
-                        absorption(game, i)
+                        absorption(game, lp, i)
                     ));
                 }
                 let saved = game
-                    .command_target_nbt(Target::Mob(game.lv.entities.mobs[i].core.id))
+                    .command_target_nbt(lp, Target::Mob(lp.common.lv.entities.mobs[i].core.id))
                     .unwrap();
                 let listed = matches!(saved.get("active_effects"), Some(sunrise_core::nbt::Tag::List(l)) if !l.is_empty());
                 if listed != expected.is_some() {
@@ -1633,14 +1765,15 @@ pub(crate) mod depleted_absorption_tests {
                 }
             }
             for (name, n, _, _, _) in [cases[0], cases[5]] {
-                let i = pig(game, n);
-                if game.lv.entities.mobs[i].absorption != 0.0
-                    || game.lv.entities.mobs[i].health != 10.0
+                let i = pig(game, lp, n);
+                if lp.common.lv.entities.mobs[i].absorption != 0.0
+                    || lp.common.lv.entities.mobs[i].health != 10.0
                 {
                     failures.push(format!("{name}: amount/health changed by the removal"));
                 }
             }
             assert!(failures.is_empty(), "depleted absorption: {failures:#?}");
+        });
         });
     }
 
@@ -1652,6 +1785,7 @@ pub(crate) mod depleted_absorption_tests {
     #[ignore = "daily"]
     fn infinite_absorption_goes_only_once_used_up() {
         with_game(|game| {
+            game.with_turn(|game, lp| {
             // name, UUID word, infinite effects, hit
             let cases: [(&str, i32, &[&str], bool); 4] = [
                 ("inf_depleted", 11, &["absorption"], true),
@@ -1660,25 +1794,25 @@ pub(crate) mod depleted_absorption_tests {
                 ("inf_both", 14, &["speed", "absorption"], true),
             ];
             for (name, n, effects, _) in cases {
-                assert!(game.run_command(&format!(
+                assert!(game.run_command(lp, &format!(
                     "summon minecraft:pig {}.5 200 8.5 {{UUID:[I;204,0,0,{n}],Tags:[\"h204_{name}\"],PersistenceRequired:1b,Silent:1b,Health:10f,NoAI:1b}}",
                     n - 9
                 )));
                 for effect in effects {
-                    assert!(game.run_command(&format!(
+                    assert!(game.run_command(lp, &format!(
                         "effect give @e[tag=h204_{name},limit=1] minecraft:{effect} infinite 0"
                     )));
                 }
             }
             for (name, _, _, hit) in cases {
                 if hit {
-                    assert!(game.run_command(&format!(
+                    assert!(game.run_command(lp, &format!(
                         "damage @e[tag=h204_{name},limit=1] 4 minecraft:generic"
                     )));
                 }
             }
-            let effect = |game: &sunrise_gameplay::game::ServerGame<'_>, i: usize, id: &str| {
-                game.lv.entities.mobs[i]
+            let effect = |game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn, i: usize, id: &str| {
+                lp.common.lv.entities.mobs[i]
                     .extra
                     .effects
                     .iter()
@@ -1686,34 +1820,34 @@ pub(crate) mod depleted_absorption_tests {
                     .map(|e| e.duration)
             };
             for (name, n, effects, hit) in cases {
-                let i = pig(game, n);
+                let i = pig(game, lp, n);
                 let has = effects.contains(&"absorption");
                 assert_eq!(
-                    game.lv.entities.mobs[i].absorption,
+                    lp.common.lv.entities.mobs[i].absorption,
                     if has && !hit { 4.0 } else { 0.0 },
                     "{name}: amount"
                 );
                 assert_eq!(
-                    game.lv.entities.mobs[i].health,
+                    lp.common.lv.entities.mobs[i].health,
                     if hit && !has { 6.0 } else { 10.0 },
                     "{name}: health"
                 );
                 assert_eq!(
-                    effect(game, i, "minecraft:absorption"),
+                    effect(game, lp, i, "minecraft:absorption"),
                     has.then_some(-1),
                     "{name}: before"
                 );
             }
             let mut failures = Vec::new();
             for tick in 1..=2 {
-                game.tick_world(true).unwrap();
+                game.tick_world(lp, true).unwrap();
                 for (name, n, effects, hit) in cases {
-                    let i = pig(game, n);
+                    let i = pig(game, lp, n);
                     let absorption = (effects.contains(&"absorption") && !hit).then_some(-1);
                     let speed = effects.contains(&"speed").then_some(-1);
                     let got = (
-                        effect(game, i, "minecraft:absorption"),
-                        effect(game, i, "minecraft:speed"),
+                        effect(game, lp, i, "minecraft:absorption"),
+                        effect(game, lp, i, "minecraft:speed"),
                     );
                     if got != (absorption, speed) {
                         failures.push(format!(
@@ -1724,6 +1858,7 @@ pub(crate) mod depleted_absorption_tests {
                 }
             }
             assert!(failures.is_empty(), "infinite absorption: {failures:#?}");
+        });
         });
     }
 }
@@ -1839,7 +1974,7 @@ pub(crate) mod arrow_contents {
             crate::game::profile_resolver,
         )
         .unwrap();
-        game.lv
+        game.with_turn(|game, lp| {lp.common.lv
             .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
@@ -1849,7 +1984,7 @@ pub(crate) mod arrow_contents {
             .registry
             .default_state("minecraft:stone")
             .unwrap();
-        game.lv.world.set(0, 64, 0, stone).unwrap();
+        lp.common.lv.world.set(0, 64, 0, stone).unwrap();
         assert_eq!(rows.len(), 5, "all five arrow cases must execute");
         let mut results = Vec::new();
         for (index, row) in rows.iter().enumerate() {
@@ -1870,7 +2005,7 @@ pub(crate) mod arrow_contents {
             st.last_state = Some(stone);
             arrow.stuck = true;
             let rain = |_| false;
-            let scene = game.arrow_scene(&rain);
+            let scene = sunrise_gameplay::game::server_side::ServerAtRef { g: &*game, lp: &*lp }.arrow_scene(&rain);
             sunrise_sim::entities::arrows::tick(&mut arrow, &scene, &[]);
             let st = arrow.arrow.as_ref().unwrap();
             let item599 = st
@@ -1889,7 +2024,7 @@ pub(crate) mod arrow_contents {
                 id
             );
         }
-        std::fs::write(output, serde_json::to_vec_pretty(&results).unwrap()).unwrap();
+        std::fs::write(output, serde_json::to_vec_pretty(&results).unwrap()).unwrap();});
     }
 }
 
@@ -1926,112 +2061,157 @@ pub(crate) mod tick_effects_tests {
         .into();
         mod_platform::testing::with_mods(mods, || {
             super::super::native_entity_refs::tests::with_game(|game| {
-                game.enter_level(sunrise_gameplay_common::game::Dim::Overworld)
-                    .unwrap();
-                game.options.dedicated = Some(Vec::new());
-                for cx in -1..=1 {
-                    for cz in -1..=1 {
-                        game.lv
-                            .world
-                            .chunks
-                            .insert((cx, cz), Arc::new(Chunk::empty(cx, cz)));
+                game.with_turn(|game, lp| {
+                    game.enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
+                        .unwrap();
+                    game.options.dedicated = Some(Vec::new());
+                    for cx in -1..=1 {
+                        for cz in -1..=1 {
+                            lp.common
+                                .lv
+                                .world
+                                .chunks
+                                .insert((cx, cz), Arc::new(Chunk::empty(cx, cz)));
+                        }
                     }
-                }
-                let registry = game.pack.assets.registry;
-                let foot = registry.default_state("minecraft:white_bed").unwrap();
-                let mut head_state = registry.state(foot).unwrap().clone();
-                head_state.properties.insert("part".into(), "head".into());
-                let head = registry.id(&head_state).unwrap();
-                game.lv.world.set(2, 64, 2, foot).unwrap();
-                game.lv.world.set(2, 64, 1, head).unwrap();
-                let kind = game
-                    .res
-                    .mob_types()
-                    .get("minecraft:villager")
-                    .unwrap()
-                    .clone();
-                let mut villager = Mob::new(162, kind, Vec3::new(3.5, 64.0, 2.5), 0.0);
-                villager.no_ai = true;
-                villager.extra.bed = Some([2, 64, 1]);
-                game.lv.entities.mobs.push(villager);
-                game.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                    game.motion,
-                    Vec3::new(2.5, 64.0, 2.5),
-                )));
-                assert!(!game.village_centers().is_empty());
+                    let registry = game.pack.assets.registry;
+                    let foot = registry.default_state("minecraft:white_bed").unwrap();
+                    let mut head_state = registry.state(foot).unwrap().clone();
+                    head_state.properties.insert("part".into(), "head".into());
+                    let head = registry.id(&head_state).unwrap();
+                    lp.common.lv.world.set(2, 64, 2, foot).unwrap();
+                    lp.common.lv.world.set(2, 64, 1, head).unwrap();
+                    let kind = game
+                        .res
+                        .mob_types()
+                        .get("minecraft:villager")
+                        .unwrap()
+                        .clone();
+                    let mut villager = Mob::new(162, kind, Vec3::new(3.5, 64.0, 2.5), 0.0);
+                    villager.no_ai = true;
+                    villager.extra.bed = Some([2, 64, 1]);
+                    lp.common.lv.entities.mobs.push(villager);
+                    lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+                        game.motion,
+                        Vec3::new(2.5, 64.0, 2.5),
+                    )));
+                    assert!(!game.village_centers(lp).is_empty());
 
-                // 1. Production Bad Omen -> Raid Omen insertion order:
-                // strength (before bad_omen) ticks; bad_omen inserts raid_omen and stops
-                // the pass (vanilla CME), so bad_omen and speed stay un-decremented.
-                game.pl.potion_effects = PlayerEffects::default();
-                game.pl
-                    .potion_effects
-                    .add(EffectInstance::new("strength", 50, 0));
-                game.pl
-                    .potion_effects
-                    .add(EffectInstance::new("bad_omen", 100, 1));
-                game.pl
-                    .potion_effects
-                    .add(EffectInstance::new("speed", 50, 0));
+                    // 1. Production Bad Omen -> Raid Omen insertion order:
+                    // strength (before bad_omen) ticks; bad_omen inserts raid_omen and stops
+                    // the pass (vanilla CME), so bad_omen and speed stay un-decremented.
+                    lp.common.pl.potion_effects = PlayerEffects::default();
+                    lp.common
+                        .pl
+                        .potion_effects
+                        .add(EffectInstance::new("strength", 50, 0));
+                    lp.common
+                        .pl
+                        .potion_effects
+                        .add(EffectInstance::new("bad_omen", 100, 1));
+                    lp.common
+                        .pl
+                        .potion_effects
+                        .add(EffectInstance::new("speed", 50, 0));
 
-                game.tick_mob_effects();
-                assert_eq!(game.pl.potion_effects.get("strength").unwrap().duration, 49);
-                assert_eq!(
-                    game.pl.potion_effects.get("bad_omen").unwrap().duration,
-                    100
-                );
-                assert_eq!(game.pl.potion_effects.get("speed").unwrap().duration, 50);
-                let raid_omen = game
-                    .pl
-                    .potion_effects
-                    .get("raid_omen")
-                    .expect("raid_omen inserted");
-                assert_eq!((raid_omen.duration, raid_omen.amplifier), (600, 1));
+                    game.tick_mob_effects(lp);
+                    assert_eq!(
+                        lp.common
+                            .pl
+                            .potion_effects
+                            .get("strength")
+                            .unwrap()
+                            .duration,
+                        49
+                    );
+                    assert_eq!(
+                        lp.common
+                            .pl
+                            .potion_effects
+                            .get("bad_omen")
+                            .unwrap()
+                            .duration,
+                        100
+                    );
+                    assert_eq!(
+                        lp.common.pl.potion_effects.get("speed").unwrap().duration,
+                        50
+                    );
+                    let raid_omen = lp
+                        .common
+                        .pl
+                        .potion_effects
+                        .get("raid_omen")
+                        .expect("raid_omen inserted");
+                    assert_eq!((raid_omen.duration, raid_omen.amplifier), (600, 1));
 
-                // Second tick: strength ticks, bad_omen refreshes raid_omen and is removed,
-                // speed and raid_omen both tick down in order.
-                game.tick_mob_effects();
-                assert_eq!(game.pl.potion_effects.get("strength").unwrap().duration, 48);
-                assert!(game.pl.potion_effects.get("bad_omen").is_none());
-                assert_eq!(game.pl.potion_effects.get("speed").unwrap().duration, 49);
-                let raid_omen = game
-                    .pl
-                    .potion_effects
-                    .get("raid_omen")
-                    .expect("raid_omen survives");
-                assert_eq!((raid_omen.duration, raid_omen.amplifier), (599, 1));
+                    // Second tick: strength ticks, bad_omen refreshes raid_omen and is removed,
+                    // speed and raid_omen both tick down in order.
+                    game.tick_mob_effects(lp);
+                    assert_eq!(
+                        lp.common
+                            .pl
+                            .potion_effects
+                            .get("strength")
+                            .unwrap()
+                            .duration,
+                        48
+                    );
+                    assert!(lp.common.pl.potion_effects.get("bad_omen").is_none());
+                    assert_eq!(
+                        lp.common.pl.potion_effects.get("speed").unwrap().duration,
+                        49
+                    );
+                    let raid_omen = lp
+                        .common
+                        .pl
+                        .potion_effects
+                        .get("raid_omen")
+                        .expect("raid_omen survives");
+                    assert_eq!((raid_omen.duration, raid_omen.amplifier), (599, 1));
 
-                // 2. Hidden effect promotion on duration == 1 must not fire MobEffectExpired.
-                game.pl.potion_effects = PlayerEffects::default();
-                game.pl
-                    .potion_effects
-                    .add(EffectInstance::new("speed", 100, 0));
-                game.pl
-                    .potion_effects
-                    .add(EffectInstance::new("speed", 1, 1));
-                expired_calls.store(0, Ordering::Relaxed);
-                game.tick_mob_effects();
-                assert_eq!(
-                    expired_calls.load(Ordering::Relaxed),
-                    0,
-                    "promoted hidden effect must not fire MobEffectExpired"
-                );
-                let speed = game.pl.potion_effects.get("speed").unwrap();
-                assert_eq!((speed.amplifier, speed.duration), (0, 99));
+                    // 2. Hidden effect promotion on duration == 1 must not fire MobEffectExpired.
+                    lp.common.pl.potion_effects = PlayerEffects::default();
+                    lp.common
+                        .pl
+                        .potion_effects
+                        .add(EffectInstance::new("speed", 100, 0));
+                    lp.common
+                        .pl
+                        .potion_effects
+                        .add(EffectInstance::new("speed", 1, 1));
+                    expired_calls.store(0, Ordering::Relaxed);
+                    game.tick_mob_effects(lp);
+                    assert_eq!(
+                        expired_calls.load(Ordering::Relaxed),
+                        0,
+                        "promoted hidden effect must not fire MobEffectExpired"
+                    );
+                    let speed = lp.common.pl.potion_effects.get("speed").unwrap();
+                    assert_eq!((speed.amplifier, speed.duration), (0, 99));
 
-                // 3. Steady-state tick_on over boxed hidden chains makes zero heap allocations.
-                game.pl.potion_effects = PlayerEffects::default();
-                for id in ["speed", "haste", "strength", "jump_boost"] {
-                    game.pl.potion_effects.add(EffectInstance::new(id, 400, 0));
-                    game.pl.potion_effects.add(EffectInstance::new(id, 200, 1));
-                }
-                let ((), allocs) = sunrise_threads::allocation_count::measure(|| {
-                    PlayerEffects::tick_on(game);
+                    // 3. Steady-state tick_on over boxed hidden chains makes zero heap allocations.
+                    lp.common.pl.potion_effects = PlayerEffects::default();
+                    for id in ["speed", "haste", "strength", "jump_boost"] {
+                        lp.common
+                            .pl
+                            .potion_effects
+                            .add(EffectInstance::new(id, 400, 0));
+                        lp.common
+                            .pl
+                            .potion_effects
+                            .add(EffectInstance::new(id, 200, 1));
+                    }
+                    let ((), allocs) = sunrise_threads::allocation_count::measure(|| {
+                        PlayerEffects::tick_on(
+                            &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        );
+                    });
+                    assert_eq!(
+                        allocs, 0,
+                        "borrowed PlayerEffects::tick_on must not allocate"
+                    );
                 });
-                assert_eq!(
-                    allocs, 0,
-                    "borrowed PlayerEffects::tick_on must not allocate"
-                );
             });
         });
     }
@@ -2086,41 +2266,52 @@ pub(crate) mod declared_modifier_player_tests {
         }
         lucky_mod();
         super::super::native_entity_refs::tests::with_game(|game| {
-            let lucky = brewing::effect("testfx:lucky").unwrap();
-            game.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
-            let luck = |game: &mut sunrise_gameplay::game::ServerGame<'_>| {
-                game.pl
-                    .player
-                    .as_mut()
-                    .unwrap()
-                    .attribute("minecraft:luck")
-                    .unwrap()
-            };
-            assert_eq!(luck(game), 0.0);
-            assert!(game.apply_player_effect(EffectInstance::from_def(lucky, -1, 0)));
-            assert_eq!(luck(game), 1.0);
-            assert!(game.apply_player_effect(EffectInstance::from_def(lucky, -1, 2)));
-            assert_eq!(luck(game), 3.0);
-            assert!(game.remove_player_effects(None));
-            assert_eq!(luck(game), 0.0);
-            // Amplifier 1 for 2 ticks over amplifier 0 for 6: the hidden
-            // instance takes over, then runs out.
-            assert!(game.apply_player_effect(EffectInstance::from_def(lucky, 6, 0)));
-            assert!(game.apply_player_effect(EffectInstance::from_def(lucky, 2, 1)));
-            assert_eq!(luck(game), 2.0);
-            let active = |game: &sunrise_gameplay::game::ServerGame<'_>| {
-                game.pl.potion_effects.get(lucky.id).map(|e| e.amplifier)
-            };
-            for _ in 0..3 {
-                game.tick_mob_effects();
-            }
-            assert_eq!(active(game), Some(0));
-            assert_eq!(luck(game), 1.0);
-            for _ in 0..10 {
-                game.tick_mob_effects();
-            }
-            assert_eq!(active(game), None);
-            assert_eq!(luck(game), 0.0);
+            game.with_turn(|game, lp| {
+                let lucky = brewing::effect("testfx:lucky").unwrap();
+                lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+                let luck =
+                    |game: &mut sunrise_gameplay::game::ServerGame<'_>,
+                     lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
+                        lp.common
+                            .pl
+                            .player
+                            .as_mut()
+                            .unwrap()
+                            .attribute("minecraft:luck")
+                            .unwrap()
+                    };
+                assert_eq!(luck(game, lp), 0.0);
+                assert!(game.apply_player_effect(lp, EffectInstance::from_def(lucky, -1, 0)));
+                assert_eq!(luck(game, lp), 1.0);
+                assert!(game.apply_player_effect(lp, EffectInstance::from_def(lucky, -1, 2)));
+                assert_eq!(luck(game, lp), 3.0);
+                assert!(game.remove_player_effects(lp, None));
+                assert_eq!(luck(game, lp), 0.0);
+                // Amplifier 1 for 2 ticks over amplifier 0 for 6: the hidden
+                // instance takes over, then runs out.
+                assert!(game.apply_player_effect(lp, EffectInstance::from_def(lucky, 6, 0)));
+                assert!(game.apply_player_effect(lp, EffectInstance::from_def(lucky, 2, 1)));
+                assert_eq!(luck(game, lp), 2.0);
+                let active =
+                    |game: &sunrise_gameplay::game::ServerGame<'_>,
+                     lp: &sunrise_gameplay::game::server_side::ServerTurn| {
+                        lp.common
+                            .pl
+                            .potion_effects
+                            .get(lucky.id)
+                            .map(|e| e.amplifier)
+                    };
+                for _ in 0..3 {
+                    game.tick_mob_effects(lp);
+                }
+                assert_eq!(active(game, lp), Some(0));
+                assert_eq!(luck(game, lp), 1.0);
+                for _ in 0..10 {
+                    game.tick_mob_effects(lp);
+                }
+                assert_eq!(active(game, lp), None);
+                assert_eq!(luck(game, lp), 0.0);
+            });
         });
     }
 }

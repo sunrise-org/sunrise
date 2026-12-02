@@ -336,21 +336,24 @@ pub(crate) fn with_interaction_client_game_at(
         root,
         ExecutionRole::Client,
         |game| {
-            let (client, _server) = Pipe::pair();
-            game.connect_local(client, "InteractionTest").unwrap();
-            game.client.remote.as_mut().unwrap().logged_in = true;
-            game.pl.player = Some(Box::new(PlayerMotion::new(
-                game.motion,
-                Vec3::new(0.5, 64.0, 3.5),
-            )));
-            game.set_local_mode(sunrise_command::args::GameMode::Creative);
-            game.lv
-                .world
-                .chunks
-                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            game.common.pl.inventory[game.common.pl.selected] =
-                Some(ItemStack::new("minecraft:stick", 1));
-            test(game);
+            game.with_here(|game, lp| {
+                let (client, _server) = Pipe::pair();
+                game.connect_local(lp, client, "InteractionTest").unwrap();
+                game.client.remote.as_mut().unwrap().logged_in = true;
+                lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+                    game.motion,
+                    Vec3::new(0.5, 64.0, 3.5),
+                )));
+                game.set_local_mode(lp, sunrise_command::args::GameMode::Creative);
+                lp.common
+                    .lv
+                    .world
+                    .chunks
+                    .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+                lp.common.pl.inventory[lp.common.pl.selected] =
+                    Some(ItemStack::new("minecraft:stick", 1));
+                test(game);
+            });
         },
     );
 }
@@ -367,23 +370,26 @@ pub(crate) fn with_interaction_server_game_at(
     test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>),
 ) {
     sunrise_gameplay::game::native_entity_refs::tests::with_game_at(root, |game| {
-        game.options.dedicated = Some(Vec::new());
-        game.pl.player = Some(Box::new(PlayerMotion::new(
-            game.motion,
-            Vec3::new(0.5, 64.0, 3.5),
-        )));
-        game.set_mode_id(1);
-        game.lv
-            .world
-            .chunks
-            .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        let _receiver = setup_interaction_guest(game);
-        game.as_guest(12, |game| {
-            game.common.pl.inventory[game.common.pl.selected] =
-                Some(ItemStack::new("minecraft:stick", 1));
-            test(game);
-        })
-        .unwrap();
+        game.with_turn(|game, lp| {
+            game.options.dedicated = Some(Vec::new());
+            lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+                game.motion,
+                Vec3::new(0.5, 64.0, 3.5),
+            )));
+            game.set_mode_id(lp, 1);
+            lp.common
+                .lv
+                .world
+                .chunks
+                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+            let _receiver = setup_interaction_guest(game, lp);
+            game.as_guest(lp, 12, |game, lp| {
+                lp.common.pl.inventory[lp.common.pl.selected] =
+                    Some(ItemStack::new("minecraft:stick", 1));
+                test(game);
+            })
+            .unwrap();
+        });
     });
 }
 
@@ -436,164 +442,170 @@ fn a_server_client_fires_use_item_finish_when_the_server_completes_the_use() {
     sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
     mod_platform::testing::with_mods(mods, || {
         with_interaction_client_game(|game| {
-            let offhand = sunrise_gameplay::game::shield::OFFHAND_SLOT;
-            // (slot, creative, used stack, replacement, what the listener sees, what the slot
-            // holds after), the expectations from vanilla's client finishUsingItem.
-            let cases: [(
-                usize,
-                bool,
-                (&str, u32),
-                Option<Option<u32>>,
-                Option<(&str, u32)>,
-                Option<(&str, u32)>,
-            ); 9] = [
-                // A consumable loses one.
-                (
-                    0,
-                    false,
-                    ("minecraft:apple", 3),
-                    None,
-                    Some(("minecraft:apple", 2)),
-                    Some(("minecraft:apple", 2)),
-                ),
-                // Nothing is used up in creative mode.
-                (
-                    0,
-                    true,
-                    ("minecraft:apple", 3),
-                    None,
-                    Some(("minecraft:apple", 3)),
-                    Some(("minecraft:apple", 3)),
-                ),
-                // The last stew leaves its use remainder, the bowl, in the hand.
-                (
-                    0,
-                    false,
-                    ("minecraft:mushroom_stew", 1),
-                    None,
-                    Some(("minecraft:bowl", 1)),
-                    Some(("minecraft:bowl", 1)),
-                ),
-                // A spyglass is not a consumable: it comes back as it was.
-                (
-                    0,
-                    false,
-                    ("minecraft:spyglass", 1),
-                    None,
-                    Some(("minecraft:spyglass", 1)),
-                    Some(("minecraft:spyglass", 1)),
-                ),
-                // The last apple leaves nothing.
-                (0, false, ("minecraft:apple", 1), None, None, None),
-                // A replacement goes into the hand: survival, cleared, creative.
-                (
-                    0,
-                    false,
-                    ("minecraft:apple", 3),
-                    Some(Some(7)),
-                    Some(("minecraft:apple", 2)),
-                    Some(("minecraft:apple", 7)),
-                ),
-                (
-                    0,
-                    false,
-                    ("minecraft:apple", 3),
-                    Some(None),
-                    Some(("minecraft:apple", 2)),
-                    None,
-                ),
-                (
-                    0,
-                    true,
-                    ("minecraft:apple", 3),
-                    Some(Some(7)),
-                    Some(("minecraft:apple", 3)),
-                    Some(("minecraft:apple", 7)),
-                ),
-                // The off hand, with a replacement.
-                (
-                    offhand,
-                    false,
-                    ("minecraft:apple", 2),
-                    Some(Some(5)),
-                    Some(("minecraft:apple", 1)),
-                    Some(("minecraft:apple", 5)),
-                ),
-            ];
-            let owned = |s: Option<(&str, u32)>| s.map(|(item, count)| (item.to_owned(), count));
-            for (slot, creative, (item, count), replacement, seen, after) in cases {
-                game.pl.creative = creative;
-                game.common.pl.inventory[game.common.pl.selected] = None;
-                game.pl.offhand = None;
-                let slot = if slot == offhand {
-                    offhand
-                } else {
-                    game.pl.selected
-                };
-                *game.stack_in_mut(slot) = Some(ItemStack::new(item, count));
-                game.pl.using = Some((slot, 5));
+            game.with_here(|game, lp| {
+                let offhand = sunrise_gameplay::game::shield::OFFHAND_SLOT;
+                // (slot, creative, used stack, replacement, what the listener sees, what the slot
+                // holds after), the expectations from vanilla's client finishUsingItem.
+                let cases: [(
+                    usize,
+                    bool,
+                    (&str, u32),
+                    Option<Option<u32>>,
+                    Option<(&str, u32)>,
+                    Option<(&str, u32)>,
+                ); 9] = [
+                    // A consumable loses one.
+                    (
+                        0,
+                        false,
+                        ("minecraft:apple", 3),
+                        None,
+                        Some(("minecraft:apple", 2)),
+                        Some(("minecraft:apple", 2)),
+                    ),
+                    // Nothing is used up in creative mode.
+                    (
+                        0,
+                        true,
+                        ("minecraft:apple", 3),
+                        None,
+                        Some(("minecraft:apple", 3)),
+                        Some(("minecraft:apple", 3)),
+                    ),
+                    // The last stew leaves its use remainder, the bowl, in the hand.
+                    (
+                        0,
+                        false,
+                        ("minecraft:mushroom_stew", 1),
+                        None,
+                        Some(("minecraft:bowl", 1)),
+                        Some(("minecraft:bowl", 1)),
+                    ),
+                    // A spyglass is not a consumable: it comes back as it was.
+                    (
+                        0,
+                        false,
+                        ("minecraft:spyglass", 1),
+                        None,
+                        Some(("minecraft:spyglass", 1)),
+                        Some(("minecraft:spyglass", 1)),
+                    ),
+                    // The last apple leaves nothing.
+                    (0, false, ("minecraft:apple", 1), None, None, None),
+                    // A replacement goes into the hand: survival, cleared, creative.
+                    (
+                        0,
+                        false,
+                        ("minecraft:apple", 3),
+                        Some(Some(7)),
+                        Some(("minecraft:apple", 2)),
+                        Some(("minecraft:apple", 7)),
+                    ),
+                    (
+                        0,
+                        false,
+                        ("minecraft:apple", 3),
+                        Some(None),
+                        Some(("minecraft:apple", 2)),
+                        None,
+                    ),
+                    (
+                        0,
+                        true,
+                        ("minecraft:apple", 3),
+                        Some(Some(7)),
+                        Some(("minecraft:apple", 3)),
+                        Some(("minecraft:apple", 7)),
+                    ),
+                    // The off hand, with a replacement.
+                    (
+                        offhand,
+                        false,
+                        ("minecraft:apple", 2),
+                        Some(Some(5)),
+                        Some(("minecraft:apple", 1)),
+                        Some(("minecraft:apple", 5)),
+                    ),
+                ];
+                let owned =
+                    |s: Option<(&str, u32)>| s.map(|(item, count)| (item.to_owned(), count));
+                for (slot, creative, (item, count), replacement, seen, after) in cases {
+                    lp.common.pl.creative = creative;
+                    lp.common.pl.inventory[lp.common.pl.selected] = None;
+                    lp.common.pl.offhand = None;
+                    let slot = if slot == offhand {
+                        offhand
+                    } else {
+                        lp.common.pl.selected
+                    };
+                    *game.stack_in_mut(&lp.common, slot) = Some(ItemStack::new(item, count));
+                    lp.common.pl.using = Some((slot, 5));
+                    *observer.0.lock().unwrap() = Controls {
+                        finish_replacement: replacement,
+                        ..Controls::default()
+                    };
+                    game.remote_complete_using(lp);
+                    let hand = if slot == offhand {
+                        Hand::Off
+                    } else {
+                        Hand::Main
+                    };
+                    assert_eq!(
+                        observer.0.lock().unwrap().finishes,
+                        [(LogicalSide::Client, hand, owned(seen))],
+                        "{item} x{count} creative={creative} {replacement:?}"
+                    );
+                    let held = game
+                        .stack_in(&lp.common, slot)
+                        .map(|s| (s.item.to_string(), s.count));
+                    assert_eq!(
+                        held,
+                        owned(after),
+                        "{item} x{count} creative={creative} {replacement:?}"
+                    );
+                }
+                // The stack's use cooldown starts with the finish.
+                lp.common.pl.creative = false;
+                let mut cooling = ItemStack::new("minecraft:apple", 2);
+                cooling.data_mut().set_other(
+                    "minecraft:use_cooldown",
+                    Some(Tag::Compound(
+                        [
+                            ("seconds".into(), Tag::Float(1.0_f32.to_bits())),
+                            ("cooldown_group".into(), Tag::String("test:finish".into())),
+                        ]
+                        .into(),
+                    )),
+                );
+                lp.common.pl.cooldowns.remove("test:finish");
+                lp.common.pl.inventory[lp.common.pl.selected] = Some(cooling);
+                lp.common.pl.using = Some((lp.common.pl.selected, 5));
+                *observer.0.lock().unwrap() = Controls::default();
+                game.remote_complete_using(lp);
+                assert!(lp.common.pl.cooldowns.is_on_cooldown("test:finish"));
+                // The server's inventory update replaces a mod's replacement.
+                lp.common.pl.inventory[lp.common.pl.selected] =
+                    Some(ItemStack::new("minecraft:apple", 3));
+                lp.common.pl.using = Some((lp.common.pl.selected, 5));
                 *observer.0.lock().unwrap() = Controls {
-                    finish_replacement: replacement,
+                    finish_replacement: Some(Some(7)),
                     ..Controls::default()
                 };
-                game.remote_complete_using();
-                let hand = if slot == offhand {
-                    Hand::Off
-                } else {
-                    Hand::Main
-                };
-                assert_eq!(
-                    observer.0.lock().unwrap().finishes,
-                    [(LogicalSide::Client, hand, owned(seen))],
-                    "{item} x{count} creative={creative} {replacement:?}"
-                );
-                let held = game.stack_in(slot).map(|s| (s.item.to_string(), s.count));
-                assert_eq!(
-                    held,
-                    owned(after),
-                    "{item} x{count} creative={creative} {replacement:?}"
-                );
-            }
-            // The stack's use cooldown starts with the finish.
-            game.pl.creative = false;
-            let mut cooling = ItemStack::new("minecraft:apple", 2);
-            cooling.data_mut().set_other(
-                "minecraft:use_cooldown",
-                Some(Tag::Compound(
-                    [
-                        ("seconds".into(), Tag::Float(1.0_f32.to_bits())),
-                        ("cooldown_group".into(), Tag::String("test:finish".into())),
-                    ]
-                    .into(),
-                )),
-            );
-            game.pl.cooldowns.remove("test:finish");
-            game.common.pl.inventory[game.common.pl.selected] = Some(cooling);
-            game.pl.using = Some((game.pl.selected, 5));
-            *observer.0.lock().unwrap() = Controls::default();
-            game.remote_complete_using();
-            assert!(game.pl.cooldowns.is_on_cooldown("test:finish"));
-            // The server's inventory update replaces a mod's replacement.
-            game.common.pl.inventory[game.common.pl.selected] =
-                Some(ItemStack::new("minecraft:apple", 3));
-            game.pl.using = Some((game.pl.selected, 5));
-            *observer.0.lock().unwrap() = Controls {
-                finish_replacement: Some(Some(7)),
-                ..Controls::default()
-            };
-            game.remote_complete_using();
-            assert_eq!(game.held().map(|s| s.count), Some(7));
-            let server = game.to_network(&Some(ItemStack::new("minecraft:apple", 2)));
-            game.handle_packet(
-                sunrise_protocol::packets::play::Clientbound::SetPlayerInventory(
-                    sunrise_protocol::packets::play::SetPlayerInventory {
-                        slot: game.pl.selected as i32,
-                        item: server,
-                    },
-                ),
-            )
-            .unwrap();
-            assert_eq!(game.held().map(|s| s.count), Some(2));
+                game.remote_complete_using(lp);
+                assert_eq!(game.held(&lp.common).map(|s| s.count), Some(7));
+                let server = game.to_network(&Some(ItemStack::new("minecraft:apple", 2)));
+                game.handle_packet(
+                    lp,
+                    sunrise_protocol::packets::play::Clientbound::SetPlayerInventory(
+                        sunrise_protocol::packets::play::SetPlayerInventory {
+                            slot: lp.common.pl.selected as i32,
+                            item: server,
+                        },
+                    ),
+                )
+                .unwrap();
+                assert_eq!(game.held(&lp.common).map(|s| s.count), Some(2));
+            });
         });
     });
 }
@@ -616,57 +628,63 @@ fn a_creative_hand_replaced_by_a_finish_listener_is_not_sent_as_a_creative_slot(
     sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
     mod_platform::testing::with_mods(mods, || {
         with_interaction_client_game(|game| {
-            let offhand = sunrise_gameplay::game::shield::OFFHAND_SLOT;
-            let packets = |observer: &Observer| observer.0.lock().unwrap().creative_slot_packets;
-            // Finish the use of `slot`, a listener setting the result's count to `count`.
-            let finish = |game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
-                          slot: usize,
-                          count: u32| {
-                observer.0.lock().unwrap().finish_replacement = Some(Some(count));
-                game.pl.using = Some((slot, 5));
-                game.remote_complete_using();
-            };
-            // Both senders: the per-tick scan and the one a creative click ends with.
-            let sync = |game: &mut sunrise_client_gameplay::game::ClientGame<'_>| {
-                game.remote_send_state(0);
-                game.send_creative_slots();
-            };
-            game.pl.creative = true;
-            game.pl.selected = 2;
-            game.pl.inventory[2] = Some(ItemStack::new("minecraft:apple", 3));
-            game.pl.offhand = Some(ItemStack::new("minecraft:apple", 2));
-            game.remote_synced();
-            // The main hand.
-            finish(game, 2, 7);
-            assert_eq!(game.pl.inventory[2].as_ref().map(|s| s.count), Some(7));
-            sync(game);
-            assert_eq!(packets(&observer), 0);
-            // The off hand.
-            finish(game, offhand, 9);
-            assert_eq!(game.pl.offhand.as_ref().map(|s| s.count), Some(9));
-            sync(game);
-            assert_eq!(packets(&observer), 0);
-            // The selection moves on before the sync: the slot the use had is still synced.
-            finish(game, 2, 4);
-            game.pl.selected = 5;
-            sync(game);
-            assert_eq!(game.pl.inventory[2].as_ref().map(|s| s.count), Some(4));
-            assert_eq!(packets(&observer), 0);
-            // Two finishes before a sync.
-            game.pl.selected = 2;
-            finish(game, 2, 6);
-            finish(game, 2, 8);
-            sync(game);
-            assert_eq!(packets(&observer), 0);
-            // An edit away and back to the synced value before a sync is no change.
-            game.pl.inventory[2] = Some(ItemStack::new("minecraft:apple", 5));
-            game.pl.inventory[2] = Some(ItemStack::new("minecraft:apple", 8));
-            sync(game);
-            assert_eq!(packets(&observer), 0);
-            // A creative edit of the hand afterwards is still sent: one packet.
-            game.pl.inventory[2] = Some(ItemStack::new("minecraft:apple", 5));
-            sync(game);
-            assert_eq!(packets(&observer), 1);
+            game.with_here(|game, lp| {
+                let offhand = sunrise_gameplay::game::shield::OFFHAND_SLOT;
+                let packets =
+                    |observer: &Observer| observer.0.lock().unwrap().creative_slot_packets;
+                // Finish the use of `slot`, a listener setting the result's count to `count`.
+                let finish = |game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
+                              lp: &mut sunrise_client_gameplay::game::ClientTurn,
+                              slot: usize,
+                              count: u32| {
+                    observer.0.lock().unwrap().finish_replacement = Some(Some(count));
+                    lp.common.pl.using = Some((slot, 5));
+                    game.remote_complete_using(lp);
+                };
+                // Both senders: the per-tick scan and the one a creative click ends with.
+                let sync =
+                    |game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
+                     lp: &mut sunrise_client_gameplay::game::ClientTurn| {
+                        game.remote_send_state(lp, 0);
+                        game.send_creative_slots(lp);
+                    };
+                lp.common.pl.creative = true;
+                lp.common.pl.selected = 2;
+                lp.common.pl.inventory[2] = Some(ItemStack::new("minecraft:apple", 3));
+                lp.common.pl.offhand = Some(ItemStack::new("minecraft:apple", 2));
+                game.remote_synced(lp);
+                // The main hand.
+                finish(game, lp, 2, 7);
+                assert_eq!(lp.common.pl.inventory[2].as_ref().map(|s| s.count), Some(7));
+                sync(game, lp);
+                assert_eq!(packets(&observer), 0);
+                // The off hand.
+                finish(game, lp, offhand, 9);
+                assert_eq!(lp.common.pl.offhand.as_ref().map(|s| s.count), Some(9));
+                sync(game, lp);
+                assert_eq!(packets(&observer), 0);
+                // The selection moves on before the sync: the slot the use had is still synced.
+                finish(game, lp, 2, 4);
+                lp.common.pl.selected = 5;
+                sync(game, lp);
+                assert_eq!(lp.common.pl.inventory[2].as_ref().map(|s| s.count), Some(4));
+                assert_eq!(packets(&observer), 0);
+                // Two finishes before a sync.
+                lp.common.pl.selected = 2;
+                finish(game, lp, 2, 6);
+                finish(game, lp, 2, 8);
+                sync(game, lp);
+                assert_eq!(packets(&observer), 0);
+                // An edit away and back to the synced value before a sync is no change.
+                lp.common.pl.inventory[2] = Some(ItemStack::new("minecraft:apple", 5));
+                lp.common.pl.inventory[2] = Some(ItemStack::new("minecraft:apple", 8));
+                sync(game, lp);
+                assert_eq!(packets(&observer), 0);
+                // A creative edit of the hand afterwards is still sent: one packet.
+                lp.common.pl.inventory[2] = Some(ItemStack::new("minecraft:apple", 5));
+                sync(game, lp);
+                assert_eq!(packets(&observer), 1);
+            });
         });
     });
 }
@@ -690,27 +708,29 @@ fn a_server_client_keeps_a_bundle_use_until_the_server_completes_it() {
     sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
     mod_platform::testing::with_mods(mods, || {
         with_interaction_client_game(|game| {
-            game.common.pl.inventory[game.common.pl.selected] =
-                Some(ItemStack::new("minecraft:bundle", 1));
-            assert!(game.start_using_item());
-            // 200 client ticks: the use is still on, waiting for the server.
-            for _ in 0..200 {
-                game.remote_tick_using();
-            }
-            assert_eq!(game.pl.using, Some((game.pl.selected, 200)));
-            game.remote_tick_using();
-            assert_eq!(game.pl.using, Some((game.pl.selected, 201)));
-            // Entity event 9 arrives late: the client-side finish fires once.
-            game.remote_complete_using();
-            assert_eq!(game.pl.using, None);
-            assert_eq!(
-                observer.0.lock().unwrap().finishes,
-                [(
-                    LogicalSide::Client,
-                    Hand::Main,
-                    Some(("minecraft:bundle".to_owned(), 1))
-                )]
-            );
+            game.with_here(|game, lp| {
+                lp.common.pl.inventory[lp.common.pl.selected] =
+                    Some(ItemStack::new("minecraft:bundle", 1));
+                assert!(game.start_using_item(lp));
+                // 200 client ticks: the use is still on, waiting for the server.
+                for _ in 0..200 {
+                    game.remote_tick_using(lp);
+                }
+                assert_eq!(lp.common.pl.using, Some((lp.common.pl.selected, 200)));
+                game.remote_tick_using(lp);
+                assert_eq!(lp.common.pl.using, Some((lp.common.pl.selected, 201)));
+                // Entity event 9 arrives late: the client-side finish fires once.
+                game.remote_complete_using(lp);
+                assert_eq!(lp.common.pl.using, None);
+                assert_eq!(
+                    observer.0.lock().unwrap().finishes,
+                    [(
+                        LogicalSide::Client,
+                        Hand::Main,
+                        Some(("minecraft:bundle".to_owned(), 1))
+                    )]
+                );
+            });
         });
     });
 }

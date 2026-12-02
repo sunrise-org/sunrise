@@ -88,35 +88,36 @@ fn indexed_pickup_keeps_bound_survivors_and_processes_shifted_tail() {
             )
             .join(format!("pickup-shape-{}-{dimension:?}", std::process::id()));
             sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
+                game.with_turn(|game, lp| {
                 game.server.world_root = scratch.clone();
-                game.enter_level(dimension).unwrap();
+                game.enter_level(lp, dimension).unwrap();
                 loaded += 1;
-                game.pl.player = Some(Box::new(PlayerMotion::new(
+                lp.common.pl.player = Some(Box::new(PlayerMotion::new(
                     game.motion,
                     Vec3::new(1.5, 64.0, 1.5),
                 )));
-                game.pl
+                lp.common.pl
                     .inventory
                     .fill(Some(ItemStack::new("minecraft:stone", 64)));
-                game.pl.offhand = Some(ItemStack::new("minecraft:stone", 64));
-                game.pl.inventory[0] = Some(ItemStack::new("minecraft:apple", 62));
+                lp.common.pl.offhand = Some(ItemStack::new("minecraft:stone", 64));
+                lp.common.pl.inventory[0] = Some(ItemStack::new("minecraft:apple", 62));
                 let uuid = sunrise_sim::lan::playerdata::uuid_ints(7);
                 game.level.player_uuid = Some(uuid);
-                game.server.pl.lan_acting_uuid = Some(7);
-                game.server.pl.lan_acting_name = Some("pickup_test".into());
-                game.server.pl.lan_acting_entity = Some(42);
+                lp.pl.lan_acting_uuid = Some(7);
+                lp.pl.lan_acting_name = Some("pickup_test".into());
+                lp.pl.lan_acting_entity = Some(42);
                 let data = scratch.join("data/pickup_test/advancement");
                 std::fs::create_dir_all(&data).unwrap();
                 std::fs::write(data.join("pickup.json"), br#"{"criteria":{"take":{"trigger":"minecraft:thrown_item_picked_up_by_player"}}}"#).unwrap();
                 game.adv.tree =
                     Arc::new(sunrise_sim::advancements::Tree::load(&scratch.join("data")));
-                game.pl.adv_loaded = true;
-                let level = game.level(game.lv.dim.id()).unwrap();
+                lp.common.pl.adv_loaded = true;
+                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
                 let mut ids = Vec::new();
                 for count in [1, 3, 2] {
                     let item = game
                         .level_spawn_item(
-                            level,
+                            lp, level,
                             1.5,
                             64.0,
                             1.5,
@@ -124,7 +125,7 @@ fn indexed_pickup_keeps_bound_survivors_and_processes_shifted_tail() {
                             0,
                         )
                         .unwrap();
-                    game.lv
+                    lp.common.lv
                         .entities
                         .dropped
                         .iter_mut()
@@ -133,8 +134,7 @@ fn indexed_pickup_keeps_bound_survivors_and_processes_shifted_tail() {
                         .thrower = Some(uuid);
                     ids.push(item.id());
                 }
-                let joins: Vec<_> = game
-                    .lv
+                let joins: Vec<_> = lp.common.lv
                     .entities
                     .dropped
                     .iter()
@@ -142,15 +142,15 @@ fn indexed_pickup_keeps_bound_survivors_and_processes_shifted_tail() {
                     .collect();
                 let mut registrations =
                     crate::game::server_side::entity_server::taken_pass_tests::SlotIdentities::default();
-                for item in &mut game.lv.entities.dropped {
+                for item in &mut lp.common.lv.entities.dropped {
                     let id = item.core.id;
                     registrations.observe_one(item, level.epoch(), id);
                 }
                 let mut table = EntityTable::new(Journal::default());
-                game.common.lv.entities.dropped.bind_residency(
+                lp.common.lv.entities.dropped.bind_residency(
                     &table.producer(),
                     Owner {
-                        dimension: game.common.lv.dim.key(),
+                        dimension: lp.common.lv.dim.key(),
                         kind: Kind::Item,
                     },
                     |item| (item.core.id, item.core.join),
@@ -160,11 +160,11 @@ fn indexed_pickup_keeps_bound_survivors_and_processes_shifted_tail() {
                 *refused.lock().unwrap() = ids[2];
                 notifications.lock().unwrap().clear();
                 posts.lock().unwrap().clear();
-                game.lv.world.random = sunrise_core::random::LevelRandom::for_level(
+                lp.common.lv.world.random = sunrise_core::random::LevelRandom::for_level(
                     sunrise_core::random::LegacyRandom::new(12345),
                 );
-                let mut round = game.native_tick_round();
-                game.tick_dropped_items(&mut round);
+                let mut round = game.native_tick_round(lp);
+                game.tick_dropped_items(lp, &mut round);
                 assert_eq!(
                     *heard.lock().unwrap(),
                     ids,
@@ -179,18 +179,18 @@ fn indexed_pickup_keeps_bound_survivors_and_processes_shifted_tail() {
                     [(1, None), (3, Some(2))],
                     "the whole and the partial pickup are heard, not the refused one"
                 );
-                assert_eq!(game.pl.inventory[0].as_ref().unwrap().count, 64);
+                assert_eq!(lp.common.pl.inventory[0].as_ref().unwrap().count, 64);
                 assert_eq!(
-                    game.pl.stats.values["minecraft:picked_up"]["minecraft:apple"],
+                    lp.common.pl.stats.values["minecraft:picked_up"]["minecraft:apple"],
                     2
                 );
                 assert_eq!(
-                    game.lv.world.random.next_int(),
+                    lp.common.lv.world.random.next_int(),
                     1553932502,
                     "client pickup pitches do not consume the server level random"
                 );
                 assert_eq!(
-                    game.lv
+                    lp.common.lv
                         .entities
                         .dropped
                         .iter()
@@ -199,7 +199,7 @@ fn indexed_pickup_keeps_bound_survivors_and_processes_shifted_tail() {
                     [(ids[1], 2, 0), (ids[2], 2, 0)]
                 );
                 assert_eq!(
-                    game.lv
+                    lp.common.lv
                         .entities
                         .dropped
                         .iter()
@@ -207,13 +207,13 @@ fn indexed_pickup_keeps_bound_survivors_and_processes_shifted_tail() {
                         .collect::<Vec<_>>(),
                     joins[1..]
                 );
-                for item in &mut game.lv.entities.dropped {
+                for item in &mut lp.common.lv.entities.dropped {
                     let id = item.core.id;
                     registrations.observe_one(item, level.epoch(), id);
                 }
-                for (index, item) in game.lv.entities.dropped.iter().enumerate() {
+                for (index, item) in lp.common.lv.entities.dropped.iter().enumerate() {
                     assert_eq!(
-                        game.lv.entities.dropped.locate(item.join_seq()),
+                        lp.common.lv.entities.dropped.locate(item.join_seq()),
                         Some(index)
                     );
                 }
@@ -222,10 +222,10 @@ fn indexed_pickup_keeps_bound_survivors_and_processes_shifted_tail() {
                     .expect("actual pickup pass closes its original binding");
                 for &id in &ids {
                     use sunrise_sim::join_seq::residency::table::{EntityLookup, SourceEntity};
-                    let result = table.entity_lookup(&game.lv.dim.key(), id, |location| {
-                        let index = game.lv.entities.dropped.locate(location.join)?;
+                    let result = table.entity_lookup(&lp.common.lv.dim.key(), id, |location| {
+                        let index = lp.common.lv.entities.dropped.locate(location.join)?;
                         Some(SourceEntity {
-                            id: game.lv.entities.dropped[index].core.id,
+                            id: lp.common.lv.entities.dropped[index].core.id,
                             value: index,
                         })
                     });
@@ -237,15 +237,15 @@ fn indexed_pickup_keeps_bound_survivors_and_processes_shifted_tail() {
                 }
 
                 // A pickup the full inventory refuses is not heard.
-                for item in &mut game.lv.entities.dropped {
+                for item in &mut lp.common.lv.entities.dropped {
                     if item.core.id == ids[1] {
                         item.stack.count = 1;
                     }
                 }
                 heard.lock().unwrap().clear();
                 posts.lock().unwrap().clear();
-                let mut round = game.native_tick_round();
-                game.tick_dropped_items(&mut round);
+                let mut round = game.native_tick_round(lp);
+                game.tick_dropped_items(lp, &mut round);
                 assert_eq!(
                     heard.lock().unwrap()[..1],
                     [ids[1]],
@@ -253,7 +253,7 @@ fn indexed_pickup_keeps_bound_survivors_and_processes_shifted_tail() {
                 );
                 assert!(posts.lock().unwrap().is_empty());
                 assert_eq!(
-                    game.lv
+                    lp.common.lv
                         .entities
                         .dropped
                         .iter()
@@ -267,12 +267,12 @@ fn indexed_pickup_keeps_bound_survivors_and_processes_shifted_tail() {
 
                 // The same production pass must restore its binding on all early returns.
                 for mode in 0..3 {
-                    game.pl.player = match mode {
+                    lp.common.pl.player = match mode {
                         0 => None,
                         _ => Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO))),
                     };
                     if mode == 1 {
-                        game.pl
+                        lp.common.pl
                             .player
                             .as_mut()
                             .unwrap()
@@ -280,19 +280,18 @@ fn indexed_pickup_keeps_bound_survivors_and_processes_shifted_tail() {
                             .unwrap();
                     }
                     if mode == 2 {
-                        game.pl.mode = sunrise_command::args::GameMode::Spectator;
+                        lp.common.pl.mode = sunrise_command::args::GameMode::Spectator;
                     }
-                    let before: Vec<_> = game
-                        .lv
+                    let before: Vec<_> = lp.common.lv
                         .entities
                         .dropped
                         .iter()
                         .map(|item| (item.core.id, item.join_seq(), item.stack.count))
                         .collect();
-                    let mut round = game.native_tick_round();
-                    game.tick_dropped_items(&mut round);
+                    let mut round = game.native_tick_round(lp);
+                    game.tick_dropped_items(lp, &mut round);
                     assert_eq!(
-                        game.lv
+                        lp.common.lv
                             .entities
                             .dropped
                             .iter()
@@ -301,8 +300,9 @@ fn indexed_pickup_keeps_bound_survivors_and_processes_shifted_tail() {
                         before
                     );
                     table.end_tick().expect("early return closes pass");
-                    game.pl.mode = sunrise_command::args::GameMode::Survival;
+                    lp.common.pl.mode = sunrise_command::args::GameMode::Survival;
                 }
+            })
             });
             let _ = std::fs::remove_dir_all(scratch);
         }

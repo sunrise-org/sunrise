@@ -40,18 +40,19 @@ pub(crate) fn run_a_cloud_in_water_resets_its_fall_distance_and_a_dry_one_keeps_
     assert!(!cases.is_empty());
 
     with_game(|game| {
+        game.with_turn(|game, lp| {
         // Load chunks -2..=8 in X and Z so the radius-32 box and its neighbor check are loaded.
         for cx in [0, 3, 6] {
             for cz in [0, 3, 6] {
-                prepare_entity_ticking_neighborhood(game, ChunkPos::new(cx, cz));
+                prepare_entity_ticking_neighborhood(game, lp, ChunkPos::new(cx, cz));
             }
         }
-        game.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
-        game.update_chunk_tickets();
-        bind_local_player(game, 1, 99);
+        lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+        game.update_chunk_tickets(lp);
+        bind_local_player(game, lp, 1, 99);
         game.set_allow_commands(true);
         game.build_registries();
-        assert!(game.run_command("forceload add -16 -16 127 127"));
+        assert!(game.run_command(lp, "forceload add -16 -16 127 127"));
         let origin = [0_i32, 64, 0];
         for entry in blocks {
             let entry = entry.as_array().unwrap();
@@ -60,7 +61,7 @@ pub(crate) fn run_a_cloud_in_water_resets_its_fall_distance_and_a_dry_one_keeps_
             let bz = origin[2] + entry[2].as_i64().unwrap() as i32;
             let block = entry[3].as_str().unwrap();
             let cmd = format!("setblock {bx} {by} {bz} {block}");
-            assert!(game.run_command(&cmd), "{cmd}");
+            assert!(game.run_command(lp, &cmd), "{cmd}");
         }
 
         let mut spawned = Vec::with_capacity(cases.len());
@@ -85,8 +86,8 @@ pub(crate) fn run_a_cloud_in_water_resets_its_fall_distance_and_a_dry_one_keeps_
             let command = format!(
                 "summon minecraft:area_effect_cloud {x} {y} {z} {{UUID:[I;2359,0,{n},1],fall_distance:{initial}d,Duration:{duration}{radius}{extra}}}"
             );
-            assert!(game.run_command(&command), "{command}");
-            let id = game.lv.entities.breath_clouds.last().unwrap().id;
+            assert!(game.run_command(lp, &command), "{command}");
+            let id = lp.common.lv.entities.breath_clouds.last().unwrap().id;
             let obs = case["observations"].as_array().unwrap();
             assert!(!obs.is_empty());
             expected_observations += obs.len();
@@ -96,7 +97,7 @@ pub(crate) fn run_a_cloud_in_water_resets_its_fall_distance_and_a_dry_one_keeps_
         let mut checked = 0usize;
         for tick in 0..=2usize {
             if tick > 0 {
-                game.tick_potion_clouds();
+                game.tick_potion_clouds(lp);
             }
             for (id, uuid, uid_str, case) in &spawned {
                 let name = case["name"].as_str().unwrap();
@@ -107,14 +108,13 @@ pub(crate) fn run_a_cloud_in_water_resets_its_fall_distance_and_a_dry_one_keeps_
 
                 // Saved chunk view (`area_effect_cloud_to_nbt`).
                 let saved = {
-                    let cloud = game
-                        .lv
+                    let cloud = lp.common.lv
                         .entities
                         .breath_clouds
                         .iter()
                         .find(|c| c.id == *id)
                         .unwrap();
-                    area_effect_cloud_to_nbt(cloud, *uuid, game.persist_raw(*id))
+                    area_effect_cloud_to_nbt(cloud, *uuid, game.persist_raw(&lp.common, *id))
                 };
                 assert_eq!(
                     saved.get("fall_distance").cloned(),
@@ -129,15 +129,15 @@ pub(crate) fn run_a_cloud_in_water_resets_its_fall_distance_and_a_dry_one_keeps_
 
                 // Live `/data get` command and accessor view (`DataRef::Entity`).
                 assert!(
-                    game.run_command(&format!("data get entity {uid_str} fall_distance")),
+                    game.run_command(lp, &format!("data get entity {uid_str} fall_distance")),
                     "{name} tick {tick} /data get fall_distance"
                 );
                 assert!(
-                    game.run_command(&format!("data get entity {uid_str} Motion")),
+                    game.run_command(lp, &format!("data get entity {uid_str} Motion")),
                     "{name} tick {tick} /data get Motion"
                 );
-                let target = game.target_with_uuid(*uuid).unwrap();
-                let live = game.data_of(&DataRef::Entity(target)).unwrap();
+                let target = game.target_with_uuid(lp, *uuid).unwrap();
+                let live = game.data_of(lp, &DataRef::Entity(target)).unwrap();
                 assert_eq!(
                     live.get("fall_distance").cloned(),
                     expected_fall,
@@ -182,8 +182,8 @@ pub(crate) fn run_a_cloud_in_water_resets_its_fall_distance_and_a_dry_one_keeps_
         };
         let admitted_id = game.take_entity_id();
         let admitted_uuid = [2359, 1, 0, 1];
-        game.lv.persist.uuids.insert(admitted_id, admitted_uuid);
-        game.lv
+        lp.common.lv.persist.uuids.insert(admitted_id, admitted_uuid);
+        lp.common.lv
             .entities
             .breath_clouds
             .push(make_dragon_cloud(admitted_id));
@@ -191,16 +191,16 @@ pub(crate) fn run_a_cloud_in_water_resets_its_fall_distance_and_a_dry_one_keeps_
 
         let late_id = game.take_entity_id();
         let late_uuid = [2359, 1, 0, 2];
-        game.lv.persist.uuids.insert(late_id, late_uuid);
-        game.lv
+        lp.common.lv.persist.uuids.insert(late_id, late_uuid);
+        lp.common.lv
             .entities
             .breath_clouds
             .push(make_dragon_cloud(late_id));
 
-        game.tick_breath();
+        game.tick_breath(lp);
 
-        let admitted_target = game.target_with_uuid(admitted_uuid).unwrap();
-        let admitted_live = game.data_of(&DataRef::Entity(admitted_target)).unwrap();
+        let admitted_target = game.target_with_uuid(lp, admitted_uuid).unwrap();
+        let admitted_live = game.data_of(lp, &DataRef::Entity(admitted_target)).unwrap();
         assert_eq!(
             admitted_live.get("fall_distance").cloned(),
             Some(parse_double_bits(flow_t1["fall_bits"].as_str().unwrap())),
@@ -212,8 +212,8 @@ pub(crate) fn run_a_cloud_in_water_resets_its_fall_distance_and_a_dry_one_keeps_
             "dragon breath admitted Motion"
         );
 
-        let late_target = game.target_with_uuid(late_uuid).unwrap();
-        let late_live = game.data_of(&DataRef::Entity(late_target)).unwrap();
+        let late_target = game.target_with_uuid(lp, late_uuid).unwrap();
+        let late_live = game.data_of(lp, &DataRef::Entity(late_target)).unwrap();
         assert_eq!(
             late_live.get("fall_distance").cloned(),
             Some(parse_double_bits(flow_t0["fall_bits"].as_str().unwrap())),
@@ -224,6 +224,7 @@ pub(crate) fn run_a_cloud_in_water_resets_its_fall_distance_and_a_dry_one_keeps_
             Some(parse_motion_bits(flow_t0)),
             "dragon breath unadmitted Motion must stay unchanged"
         );
+    });
     });
 }
 

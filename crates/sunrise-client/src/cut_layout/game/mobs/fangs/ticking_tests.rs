@@ -106,107 +106,110 @@ pub(crate) fn run_fangs_and_an_ominous_item_spawner_outside_the_ticking_chunks_d
     assert!(!witness.cases.is_empty());
 
     with_game(|game| {
-        game.server.settings.render_distance = witness.view_distance;
-        game.server.settings.simulation_distance = witness.simulation_distance;
-        let [px, py, pz] = witness.player_pos;
-        game.pl.player = Some(Box::new(PlayerMotion::new(
-            game.motion,
-            Vec3::new(px, py, pz),
-        )));
+        game.with_turn(|game, lp| {
+            game.server.settings.render_distance = witness.view_distance;
+            game.server.settings.simulation_distance = witness.simulation_distance;
+            let [px, py, pz] = witness.player_pos;
+            lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+                game.motion,
+                Vec3::new(px, py, pz),
+            )));
 
-        for case in &witness.cases {
-            game.lv.entities.fangs.list.clear();
-            game.lv.entities.ominous_spawners.clear();
-            game.lv.entities.dropped.clear();
-            game.server.lv.streaming.forced.clear();
+            for case in &witness.cases {
+                lp.common.lv.entities.fangs.list.clear();
+                lp.common.lv.entities.ominous_spawners.clear();
+                lp.common.lv.entities.dropped.clear();
+                lp.lv.streaming.forced.clear();
 
-            match case {
-                TickingGateCase::EvokerFangs {
-                    name,
-                    pos,
-                    forced_chunks,
-                    initial_warmup,
-                    ticks,
-                    expected_present,
-                    expected_warmup,
-                } => {
-                    for &[cx, cz] in forced_chunks {
-                        game.server.lv.streaming.forced.insert((cx, cz));
-                    }
-                    game.update_chunk_tickets();
-                    game.add_fangs(*pos, 0.0, *initial_warmup, 0);
-                    for _ in 0..*ticks {
-                        game.tick_fangs();
-                    }
-                    let fangs = game.lv.entities.fangs.list.first();
-                    assert_eq!(
-                        game.lv.entities.fangs.list.len(),
-                        usize::from(*expected_present),
-                        "case {name}: fangs count"
-                    );
-                    assert_eq!(
-                        fangs.map(|f| f.warmup),
-                        *expected_warmup,
-                        "case {name}: fangs warmup"
-                    );
-                    if let Some(fangs) = fangs {
+                match case {
+                    TickingGateCase::EvokerFangs {
+                        name,
+                        pos,
+                        forced_chunks,
+                        initial_warmup,
+                        ticks,
+                        expected_present,
+                        expected_warmup,
+                    } => {
+                        for &[cx, cz] in forced_chunks {
+                            lp.lv.streaming.forced.insert((cx, cz));
+                        }
+                        game.update_chunk_tickets(lp);
+                        game.add_fangs(lp, *pos, 0.0, *initial_warmup, 0);
+                        for _ in 0..*ticks {
+                            game.tick_fangs(lp);
+                        }
+                        let fangs = lp.common.lv.entities.fangs.list.first();
                         assert_eq!(
-                            fangs.pos.map(f64::to_bits),
-                            pos.map(f64::to_bits),
-                            "case {name}: fangs position bits"
+                            lp.common.lv.entities.fangs.list.len(),
+                            usize::from(*expected_present),
+                            "case {name}: fangs count"
                         );
-                    }
-                }
-                TickingGateCase::OminousItemSpawner {
-                    name,
-                    pos,
-                    forced_chunks,
-                    item,
-                    spawn_item_after_ticks,
-                    ticks,
-                    expected_present,
-                    expected_spawned_items,
-                } => {
-                    for &[cx, cz] in forced_chunks {
-                        game.server.lv.streaming.forced.insert((cx, cz));
-                    }
-                    game.update_chunk_tickets();
-                    game.add_ominous_item_spawner(
-                        ItemStack::new(item, 1),
-                        *pos,
-                        *spawn_item_after_ticks,
-                    );
-                    for _ in 0..*ticks {
-                        game.tick_ominous_item_spawners();
-                    }
-                    assert_eq!(
-                        game.lv.entities.ominous_spawners.len(),
-                        usize::from(*expected_present),
-                        "case {name}: spawner count"
-                    );
-                    if let Some(spawner) = game.lv.entities.ominous_spawners.first() {
                         assert_eq!(
-                            spawner.position.map(f64::to_bits),
-                            pos.map(f64::to_bits),
-                            "case {name}: spawner position bits"
+                            fangs.map(|f| f.warmup),
+                            *expected_warmup,
+                            "case {name}: fangs warmup"
                         );
+                        if let Some(fangs) = fangs {
+                            assert_eq!(
+                                fangs.pos.map(f64::to_bits),
+                                pos.map(f64::to_bits),
+                                "case {name}: fangs position bits"
+                            );
+                        }
                     }
-                    assert_eq!(
-                        game.lv.entities.dropped.len(),
-                        *expected_spawned_items,
-                        "case {name}: spawned items"
-                    );
-                    for dropped in game.lv.entities.dropped.iter() {
-                        assert_eq!(
-                            dropped.stack.item.as_ref(),
-                            item.as_str(),
-                            "case {name}: spawned item id"
+                    TickingGateCase::OminousItemSpawner {
+                        name,
+                        pos,
+                        forced_chunks,
+                        item,
+                        spawn_item_after_ticks,
+                        ticks,
+                        expected_present,
+                        expected_spawned_items,
+                    } => {
+                        for &[cx, cz] in forced_chunks {
+                            lp.lv.streaming.forced.insert((cx, cz));
+                        }
+                        game.update_chunk_tickets(lp);
+                        game.add_ominous_item_spawner(
+                            lp,
+                            ItemStack::new(item, 1),
+                            *pos,
+                            *spawn_item_after_ticks,
                         );
-                        assert_eq!(dropped.stack.count, 1, "case {name}: spawned item count");
+                        for _ in 0..*ticks {
+                            game.tick_ominous_item_spawners(lp);
+                        }
+                        assert_eq!(
+                            lp.common.lv.entities.ominous_spawners.len(),
+                            usize::from(*expected_present),
+                            "case {name}: spawner count"
+                        );
+                        if let Some(spawner) = lp.common.lv.entities.ominous_spawners.first() {
+                            assert_eq!(
+                                spawner.position.map(f64::to_bits),
+                                pos.map(f64::to_bits),
+                                "case {name}: spawner position bits"
+                            );
+                        }
+                        assert_eq!(
+                            lp.common.lv.entities.dropped.len(),
+                            *expected_spawned_items,
+                            "case {name}: spawned items"
+                        );
+                        for dropped in lp.common.lv.entities.dropped.iter() {
+                            assert_eq!(
+                                dropped.stack.item.as_ref(),
+                                item.as_str(),
+                                "case {name}: spawned item id"
+                            );
+                            assert_eq!(dropped.stack.count, 1, "case {name}: spawned item count");
+                        }
                     }
                 }
             }
-        }
+        })
     });
 }
 
@@ -225,12 +228,13 @@ pub(crate) fn run_fangs_and_an_ominous_item_spawner_pause_on_scheduled_ticket_re
     assert!(!pause.stages.is_empty());
 
     with_game(|game| {
+        game.with_turn(|game, lp| {
         game.build_registries();
         game.set_allow_commands(true);
         game.server.settings.render_distance = witness.view_distance;
         game.server.settings.simulation_distance = witness.simulation_distance;
         let [px, py, pz] = witness.player_pos;
-        game.pl.player = Some(Box::new(PlayerMotion::new(
+        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
             game.motion,
             Vec3::new(px, py, pz),
         )));
@@ -245,39 +249,39 @@ pub(crate) fn run_fangs_and_an_ominous_item_spawner_pause_on_scheduled_ticket_re
             for cz in min_cz..=max_cz {
                 let mut chunk = Chunk::empty(cx, cz);
                 chunk.lit = true;
-                game.lv.world.chunks.insert((cx, cz), Arc::new(chunk));
-                let _ = game.lv.block_ticks.add_empty_chunk(ChunkPos::new(cx, cz));
+                lp.common.lv.world.chunks.insert((cx, cz), Arc::new(chunk));
+                let _ = lp.common.lv.block_ticks.add_empty_chunk(ChunkPos::new(cx, cz));
             }
         }
 
         let (tx0, tz0) = (tcx * 16, tcz * 16);
         let (cx0, cz0) = (ccx * 16, ccz * 16);
         let [cbx, cby, cbz] = pause.command_block_pos;
-        assert!(game.run_command(&format!("forceload add {tx0} {tz0}")));
-        assert!(game.run_command(&format!("forceload add {cx0} {cz0}")));
-        assert!(game.run_command(&format!(
+        assert!(game.run_command(lp, &format!("forceload add {tx0} {tz0}")));
+        assert!(game.run_command(lp, &format!("forceload add {cx0} {cz0}")));
+        assert!(game.run_command(lp, &format!(
             "setblock {} {cby} {} minecraft:stone",
             pause.target_spawner_pos[0].floor() as i32,
             pause.target_spawner_pos[2].floor() as i32
         )));
-        assert!(game.run_command(&format!(
+        assert!(game.run_command(lp, &format!(
             "setblock {} {cby} {} minecraft:stone",
             pause.control_spawner_pos[0].floor() as i32,
             pause.control_spawner_pos[2].floor() as i32
         )));
-        game.update_chunk_tickets();
-        game.sync_tick_chunks();
-        game.start_ticking_chunks();
+        game.update_chunk_tickets(lp);
+        game.sync_tick_chunks(lp);
+        game.start_ticking_chunks(lp);
 
-        game.add_fangs(pause.target_fangs_pos, 0.0, pause.initial_warmup, 0);
+        game.add_fangs(lp, pause.target_fangs_pos, 0.0, pause.initial_warmup, 0);
         game.add_ominous_item_spawner(
-            ItemStack::new(&pause.item, 1),
+            lp, ItemStack::new(&pause.item, 1),
             pause.target_spawner_pos,
             pause.spawn_item_after_ticks,
         );
-        game.add_fangs(pause.control_fangs_pos, 0.0, pause.initial_warmup, 0);
+        game.add_fangs(lp, pause.control_fangs_pos, 0.0, pause.initial_warmup, 0);
         game.add_ominous_item_spawner(
-            ItemStack::new(&pause.item, 1),
+            lp, ItemStack::new(&pause.item, 1),
             pause.control_spawner_pos,
             pause.spawn_item_after_ticks,
         );
@@ -290,7 +294,7 @@ pub(crate) fn run_fangs_and_an_ominous_item_spawner_pause_on_scheduled_ticket_re
             match stage.action.as_str() {
                 "schedule_remove_and_tick" => {
                     assert!(
-                        game.run_command(&format!(
+                        game.run_command(lp, &format!(
                             "setblock {cbx} {cby} {cbz} minecraft:command_block{{auto:1b,Command:\"forceload remove {tx0} {tz0}\"}}"
                         )),
                         "stage {}: place command block",
@@ -299,24 +303,24 @@ pub(crate) fn run_fangs_and_an_ominous_item_spawner_pause_on_scheduled_ticket_re
                 }
                 "forceload_add" => {
                     assert!(
-                        game.run_command(&format!("forceload add {tx0} {tz0}")),
+                        game.run_command(lp, &format!("forceload add {tx0} {tz0}")),
                         "stage {}: resume forceload",
                         stage.name
                     );
-                    game.update_chunk_tickets();
+                    game.update_chunk_tickets(lp);
                 }
                 "tick" => {}
                 other => panic!("unexpected stage action: {other}"),
             }
 
             for _ in 0..stage.ticks {
-                game.lv.world.game_time += 1;
-                game.tick_world(true).unwrap();
+                lp.common.lv.world.game_time += 1;
+                game.tick_world(lp, true).unwrap();
             }
 
             if let Some(expected_success) = stage.expected_command_block_success {
                 let Some(BlockEntity::CommandBlock(block)) =
-                    game.lv.world.block_entities.get(&(cbx, cby, cbz))
+                    lp.common.lv.world.block_entities.get(&(cbx, cby, cbz))
                 else {
                     panic!("stage {}: command block missing", stage.name);
                 };
@@ -327,7 +331,7 @@ pub(crate) fn run_fangs_and_an_ominous_item_spawner_pause_on_scheduled_ticket_re
                 );
             }
 
-            let ticking = game.entity_ticking_area();
+            let ticking = game.entity_ticking_area(lp);
             assert_eq!(
                 ticking(tx0, tz0),
                 stage.expected_target_loaded,
@@ -341,13 +345,12 @@ pub(crate) fn run_fangs_and_an_ominous_item_spawner_pause_on_scheduled_ticket_re
                 stage.name
             );
             assert!(
-                game.lv.world.chunks.contains_key(&(tcx, tcz)),
+                lp.common.lv.world.chunks.contains_key(&(tcx, tcz)),
                 "stage {}: target chunk stayed resident",
                 stage.name
             );
 
-            let t_fangs = game
-                .lv
+            let t_fangs = lp.common.lv
                 .entities
                 .fangs
                 .list
@@ -359,7 +362,7 @@ pub(crate) fn run_fangs_and_an_ominous_item_spawner_pause_on_scheduled_ticket_re
                 "stage {}: target fangs warmup",
                 stage.name
             );
-            let t_spawner = game.lv.entities.ominous_spawners.iter().any(|s| {
+            let t_spawner = lp.common.lv.entities.ominous_spawners.iter().any(|s| {
                 s.position.map(f64::to_bits) == pause.target_spawner_pos.map(f64::to_bits)
             });
             assert_eq!(
@@ -367,8 +370,7 @@ pub(crate) fn run_fangs_and_an_ominous_item_spawner_pause_on_scheduled_ticket_re
                 "stage {}: target spawner presence",
                 stage.name
             );
-            let t_items: Vec<_> = game
-                .lv
+            let t_items: Vec<_> = lp.common.lv
                 .entities
                 .dropped
                 .iter()
@@ -385,8 +387,7 @@ pub(crate) fn run_fangs_and_an_ominous_item_spawner_pause_on_scheduled_ticket_re
                 assert_eq!(dropped.stack.count, 1);
             }
 
-            let c_fangs = game
-                .lv
+            let c_fangs = lp.common.lv
                 .entities
                 .fangs
                 .list
@@ -398,7 +399,7 @@ pub(crate) fn run_fangs_and_an_ominous_item_spawner_pause_on_scheduled_ticket_re
                 "stage {}: control fangs warmup",
                 stage.name
             );
-            let c_spawner = game.lv.entities.ominous_spawners.iter().any(|s| {
+            let c_spawner = lp.common.lv.entities.ominous_spawners.iter().any(|s| {
                 s.position.map(f64::to_bits) == pause.control_spawner_pos.map(f64::to_bits)
             });
             assert_eq!(
@@ -406,8 +407,7 @@ pub(crate) fn run_fangs_and_an_ominous_item_spawner_pause_on_scheduled_ticket_re
                 "stage {}: control spawner presence",
                 stage.name
             );
-            let c_items: Vec<_> = game
-                .lv
+            let c_items: Vec<_> = lp.common.lv
                 .entities
                 .dropped
                 .iter()
@@ -424,6 +424,7 @@ pub(crate) fn run_fangs_and_an_ominous_item_spawner_pause_on_scheduled_ticket_re
                 assert_eq!(dropped.stack.count, 1);
             }
         }
+    })
     });
 }
 

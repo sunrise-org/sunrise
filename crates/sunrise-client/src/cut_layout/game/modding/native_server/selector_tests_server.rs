@@ -20,23 +20,24 @@ pub(crate) fn in_two_levels(lines: &[(&str, &str, &[u32])]) {
         .into(),
         || {
             super::super::native_guest_turn_tests::with_resident_guests(|game| {
-                game.enter_level(Dim::Nether).unwrap();
-                fixture_resident_column(&mut game.lv.world, (0, 0));
-                game.enter_level(Dim::Overworld).unwrap();
+                game.with_turn(|game, lp| {
+                game.enter_level(lp, Dim::Nether).unwrap();
+                fixture_resident_column(&mut lp.common.lv.world, (0, 0));
+                game.enter_level(lp, Dim::Overworld).unwrap();
                 game.build_registries();
-                game.register_native_commands();
+                game.register_native_commands(lp);
                 game.ui.registries.permission = 4;
                 let before_cows = game.server.next_entity;
-                assert!(game.run_command(r#"summon minecraft:cow 4 64 5 {Tags:["over"]}"#));
+                assert!(game.run_command(lp, r#"summon minecraft:cow 4 64 5 {Tags:["over"]}"#));
                 assert!(game.run_command(
-                    r#"execute in minecraft:the_nether run summon minecraft:cow 4 64 5 {Tags:["under"]}"#
+                    lp, r#"execute in minecraft:the_nether run summon minecraft:cow 4 64 5 {Tags:["under"]}"#
                 ));
-                game.lan_assign_ids();
-                game.as_guest(12, |game| {
+                game.lan_assign_ids(lp);
+                game.as_guest(lp, 12, |game, lp| {
                     for (line, argument, expected) in lines {
                         game.ui.registries.permission = 4;
                         let before = heard.lock().unwrap().len();
-                        assert!(game.run_command(line), "{line}");
+                        assert!(game.run_command(lp, line), "{line}");
                         let calls = heard.lock().unwrap();
                         assert_eq!(calls.len(), before + 1, "{line} reaches the mod once");
                         let mut ids = match calls.last().unwrap().argument(argument) {
@@ -53,6 +54,7 @@ pub(crate) fn in_two_levels(lines: &[(&str, &str, &[u32])]) {
                     }
                 })
                 .unwrap();
+            });
             });
         },
     );
@@ -73,26 +75,27 @@ fn native_selectors_deliver_ordered_handles_once_and_refuse_invalid_selections()
                 .into(),
                 || {
                     super::super::native_guest_turn_tests::with_resident_guests(|game| {
+                        game.with_turn(|game, lp| {
                         game.build_registries();
-                        game.register_native_commands();
-                        let first = game.player(12).unwrap();
-                        let second = game.player(13).unwrap();
+                        game.register_native_commands(lp);
+                        let first = game.player(lp, 12).unwrap();
+                        let second = game.player(lp, 13).unwrap();
                         let cow = game.res.mob_types().get("minecraft:cow").unwrap().clone();
                         // Deliberately neither ID order nor insertion order is distance order.
                         for (id, x) in [(101, 12.0), (103, 4.0), (102, 7.0)] {
-                            game.lv.entities.mobs.push(Mob::new(
+                            lp.common.lv.entities.mobs.push(Mob::new(
                                 id,
                                 cow.clone(),
                                 Vec3::new(x, 64.0, 5.0),
                                 0.0,
                             ));
                         }
-                        let near = game.entity(103).unwrap();
-                        let middle = game.entity(102).unwrap();
-                        let far = game.entity(101).unwrap();
-                        game.as_guest(12, |game| {
+                        let near = game.entity(lp, 103).unwrap();
+                        let middle = game.entity(lp, 102).unwrap();
+                        let far = game.entity(lp, 101).unwrap();
+                        game.as_guest(lp, 12, |game, lp| {
                             assert_eq!(
-                                game.perform_native_command(12, 4, "heal @a", false),
+                                game.perform_native_command(lp, 12, 4, "heal @a", false),
                                 Some(true)
                             );
                             {
@@ -113,7 +116,7 @@ fn native_selectors_deliver_ordered_handles_once_and_refuse_invalid_selections()
                                 "selectall @e[type=minecraft:cow,sort=nearest]",
                             ] {
                                 assert_eq!(
-                                    game.perform_native_command(12, 4, line, false),
+                                    game.perform_native_command(lp, 12, 4, line, false),
                                     Some(true),
                                     "{line}"
                                 );
@@ -133,13 +136,13 @@ fn native_selectors_deliver_ordered_handles_once_and_refuse_invalid_selections()
                             }
                             // Selector permission is independent of the command's permission (all
                             // these commands are public). Names must still work at level zero.
-                            let random = game.lv.world.random.state();
+                            let random = lp.common.lv.world.random.state();
                             for line in
                                 ["heal @a", "selectone @r", "selectall @e", "selectplayer @s"]
                             {
                                 game.server.chat_capture = Some(Vec::new());
                                 assert_eq!(
-                                    game.perform_native_command(12, 0, line, false),
+                                    game.perform_native_command(lp, 12, 0, line, false),
                                     Some(false),
                                     "{line}"
                                 );
@@ -151,7 +154,7 @@ fn native_selectors_deliver_ordered_handles_once_and_refuse_invalid_selections()
                                     "{line}"
                                 );
                             }
-                            assert_eq!(game.lv.world.random.state(), random);
+                            assert_eq!(lp.common.lv.world.random.state(), random);
                             assert_eq!(
                                 heard.lock().unwrap().len(),
                                 4,
@@ -164,7 +167,7 @@ fn native_selectors_deliver_ordered_handles_once_and_refuse_invalid_selections()
                                 "selectplayer guest13",
                             ] {
                                 assert_eq!(
-                                    game.perform_native_command(12, 0, line, false),
+                                    game.perform_native_command(lp, 12, 0, line, false),
                                     Some(true),
                                     "{line}"
                                 );
@@ -178,7 +181,7 @@ fn native_selectors_deliver_ordered_handles_once_and_refuse_invalid_selections()
                                 "optionalentities @s",
                             ] {
                                 assert_eq!(
-                                    game.perform_native_command(12, 4, line, false),
+                                    game.perform_native_command(lp, 12, 4, line, false),
                                     Some(true),
                                     "{line}"
                                 );
@@ -241,7 +244,7 @@ fn native_selectors_deliver_ordered_handles_once_and_refuse_invalid_selections()
                             ),
                         ] {
                             game.server.chat_capture = Some(Vec::new());
-                            assert!(game.perform_native_console_command(line), "{line}");
+                            assert!(game.perform_native_console_command(lp, line), "{line}");
                             let output = game.server.chat_capture.take().unwrap();
                             assert_eq!(
                                 output[0].plain(),
@@ -258,13 +261,13 @@ fn native_selectors_deliver_ordered_handles_once_and_refuse_invalid_selections()
                         // Resident mobs remain selector candidates while their native handle
                         // is temporarily held out during a mutation.
                         game.server.held_out.push(103);
-                        assert!(game.entity(103).is_none());
+                        assert!(game.entity(lp, 103).is_none());
                         for line in [
                             "selectall @e[type=minecraft:cow,x=3,y=64,z=5,distance=..2]",
                             "selectone @e[type=minecraft:cow,x=3,y=64,z=5,limit=1,sort=nearest]",
                         ] {
                             game.server.chat_capture = Some(Vec::new());
-                            assert!(game.perform_native_console_command(line));
+                            assert!(game.perform_native_console_command(lp, line));
                             let output = game.server.chat_capture.take().unwrap();
                             assert_eq!(
                                 output[0].plain(),
@@ -273,10 +276,10 @@ fn native_selectors_deliver_ordered_handles_once_and_refuse_invalid_selections()
                             assert_eq!(heard.lock().unwrap().len(), 14);
                         }
                         // Drop only the unavailable handle, preserving the remaining order.
-                        game.as_guest(12, |game| {
+                        game.as_guest(lp, 12, |game, lp| {
                             assert_eq!(
                                 game.perform_native_command(
-                                    12,
+                                    lp, 12,
                                     4,
                                     "selectall @e[type=minecraft:cow,sort=nearest]",
                                     false,
@@ -292,6 +295,7 @@ fn native_selectors_deliver_ordered_handles_once_and_refuse_invalid_selections()
                             calls[14].argument("targets"),
                             Some(&Value::Entities(vec![middle, far]))
                         );
+                    });
                     });
                 },
             );

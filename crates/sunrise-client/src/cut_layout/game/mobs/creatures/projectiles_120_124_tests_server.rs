@@ -10,18 +10,29 @@ use crate::game::creatures::projectiles_120_124_tests::*;
 use std::collections::BTreeMap;
 use sunrise_core::random::{LegacyRandom, RandomSource};
 
-pub(crate) fn alive_124(game: &sunrise_gameplay::game::ServerGame<'_>, t: Target124) -> bool {
+pub(crate) fn alive_124(
+    game: &sunrise_gameplay::game::ServerGame<'_>,
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    t: Target124,
+) -> bool {
     match t {
-        Target124::Boat(id) => game.lv.entities.boats.iter().any(|b| b.core.id == id),
-        Target124::Cart(id) => game.lv.entities.carts.iter().any(|c| c.core.id == id),
-        Target124::Frame(id) => game.lv.entities.item_frames.iter().any(|f| f.id == id),
-        Target124::Painting(id) => game.lv.entities.paintings.iter().any(|p| p.id == id),
-        Target124::Falling(id) => game.lv.entities.falling.iter().any(|f| f.core.id == id),
-        Target124::Knot(id) => game.server.lv.others.0.iter().any(|o| o.id == id),
-        Target124::Cushion(id) => game.lv.entities.cushions.iter().any(|c| c.id == id),
-        Target124::Crystal(id) => game.lv.entities.crystals.iter().any(|c| c.id == id),
-        Target124::Tnt(id) => game.lv.entities.tnts.iter().any(|t| t.core.id == id),
-        Target124::Stand(id) => game
+        Target124::Boat(id) => lp.common.lv.entities.boats.iter().any(|b| b.core.id == id),
+        Target124::Cart(id) => lp.common.lv.entities.carts.iter().any(|c| c.core.id == id),
+        Target124::Frame(id) => lp.common.lv.entities.item_frames.iter().any(|f| f.id == id),
+        Target124::Painting(id) => lp.common.lv.entities.paintings.iter().any(|p| p.id == id),
+        Target124::Falling(id) => lp
+            .common
+            .lv
+            .entities
+            .falling
+            .iter()
+            .any(|f| f.core.id == id),
+        Target124::Knot(id) => lp.lv.others.0.iter().any(|o| o.id == id),
+        Target124::Cushion(id) => lp.common.lv.entities.cushions.iter().any(|c| c.id == id),
+        Target124::Crystal(id) => lp.common.lv.entities.crystals.iter().any(|c| c.id == id),
+        Target124::Tnt(id) => lp.common.lv.entities.tnts.iter().any(|t| t.core.id == id),
+        Target124::Stand(id) => lp
+            .common
             .lv
             .entities
             .armor_stands
@@ -34,138 +45,138 @@ pub(crate) fn run_witness_firework_rocket_targets_124() {
     let witness = load_witness();
     let mut resources = None;
     let mut fixture = setup_game(&mut resources);
-    let game = fixture.game_mut();
+    let mut game = fixture.game_mut();
     let mut failures = Vec::new();
 
-    for case in &witness.gap_124_fireworks {
+    game.with_turn(|game, lp| {for case in &witness.gap_124_fireworks {
         let label = format!("124 {}", case.case);
-        clear_arena(game, 10);
-        game.lv.world.random.set_seed(witness.level_seed);
+        clear_arena(game, lp, 10);
+        lp.common.lv.world.random.set_seed(witness.level_seed);
 
         if case.case == "item_frame" || case.case == "painting" {
-            let _ = game.run_command("fill 4 64 2 4 66 6 minecraft:stone");
+            let _ = game.run_command(lp, "fill 4 64 2 4 66 6 minecraft:stone");
         }
         if case.case == "leash_knot" {
-            let _ = game.run_command("setblock 3 64 4 minecraft:oak_fence");
+            let _ = game.run_command(lp, "setblock 3 64 4 minecraft:oak_fence");
         }
         if case.case == "armor_stand_blast_nearby" {
-            let _ = game.run_command("fill 6 64 3 6 66 5 minecraft:stone");
+            let _ = game.run_command(lp, "fill 6 64 3 6 66 5 minecraft:stone");
         }
 
         let mut targets: BTreeMap<String, Target124> = BTreeMap::new();
         match case.case.as_str() {
             "oak_boat" | "oak_boat_no_star" => {
-                assert!(game.run_command("summon minecraft:oak_boat 3.5 64.0 4.5 {}"));
+                assert!(game.run_command(lp, "summon minecraft:oak_boat 3.5 64.0 4.5 {}"));
                 targets.insert(
                     "boat".into(),
-                    Target124::Boat(game.lv.entities.boats.last().unwrap().core.id),
+                    Target124::Boat(lp.common.lv.entities.boats.last().unwrap().core.id),
                 );
             }
             "minecart" => {
-                assert!(game.run_command("summon minecraft:minecart 3.5 64.0 4.5 {}"));
+                assert!(game.run_command(lp, "summon minecraft:minecart 3.5 64.0 4.5 {}"));
                 targets.insert(
                     "minecart".into(),
-                    Target124::Cart(game.lv.entities.carts.last().unwrap().core.id),
+                    Target124::Cart(lp.common.lv.entities.carts.last().unwrap().core.id),
                 );
             }
             "item_frame" => {
                 assert!(game.run_command(
-                    r#"summon minecraft:item_frame 3.5 64.5 4.5 {block_pos:[I;3,64,4],Facing:4b,Item:{id:"minecraft:diamond",count:1}}"#
+                    lp, r#"summon minecraft:item_frame 3.5 64.5 4.5 {block_pos:[I;3,64,4],Facing:4b,Item:{id:"minecraft:diamond",count:1}}"#
                 ));
                 targets.insert(
                     "frame".into(),
-                    Target124::Frame(game.lv.entities.item_frames.last().unwrap().id),
+                    Target124::Frame(lp.common.lv.entities.item_frames.last().unwrap().id),
                 );
             }
             "painting" => {
                 assert!(game.run_command(
-                    r#"summon minecraft:painting 3.5 64.5 4.5 {block_pos:[I;3,64,4],facing:1b,variant:"minecraft:kebab"}"#
+                    lp, r#"summon minecraft:painting 3.5 64.5 4.5 {block_pos:[I;3,64,4],facing:1b,variant:"minecraft:kebab"}"#
                 ));
                 targets.insert(
                     "painting".into(),
-                    Target124::Painting(game.lv.entities.paintings.last().unwrap().id),
+                    Target124::Painting(lp.common.lv.entities.paintings.last().unwrap().id),
                 );
             }
             "falling_block" => {
                 assert!(game.run_command(
-                    r#"summon minecraft:falling_block 3.5 65.0 4.5 {BlockState:"minecraft:sand",Time:1,Motion:[0.0d,0.0d,0.0d]}"#
+                    lp, r#"summon minecraft:falling_block 3.5 65.0 4.5 {BlockState:"minecraft:sand",Time:1,Motion:[0.0d,0.0d,0.0d]}"#
                 ));
                 targets.insert(
                     "falling".into(),
-                    Target124::Falling(game.lv.entities.falling.last().unwrap().core.id),
+                    Target124::Falling(lp.common.lv.entities.falling.last().unwrap().core.id),
                 );
             }
             "leash_knot" => {
-                assert!(game.run_command("summon minecraft:leash_knot 3.5 64.375 4.5 {}"));
+                assert!(game.run_command(lp, "summon minecraft:leash_knot 3.5 64.375 4.5 {}"));
                 targets.insert(
                     "knot".into(),
-                    Target124::Knot(game.server.lv.others.0.last().unwrap().id),
+                    Target124::Knot(lp.lv.others.0.last().unwrap().id),
                 );
             }
             "cushion" => {
                 assert!(game.run_command(
-                    r#"summon minecraft:cushion 3.5 64.0 4.5 {block_pos:[I;3,64,4],color:"white"}"#
+                    lp, r#"summon minecraft:cushion 3.5 64.0 4.5 {block_pos:[I;3,64,4],color:"white"}"#
                 ));
                 targets.insert(
                     "cushion".into(),
-                    Target124::Cushion(game.lv.entities.cushions.last().unwrap().id),
+                    Target124::Cushion(lp.common.lv.entities.cushions.last().unwrap().id),
                 );
             }
             "end_crystal" => {
-                assert!(game.run_command("summon minecraft:end_crystal 4.25 64.0 4.5 {}"));
+                assert!(game.run_command(lp, "summon minecraft:end_crystal 4.25 64.0 4.5 {}"));
                 targets.insert(
                     "crystal".into(),
-                    Target124::Crystal(game.lv.entities.crystals.last().unwrap().id),
+                    Target124::Crystal(lp.common.lv.entities.crystals.last().unwrap().id),
                 );
             }
             "tnt" => {
-                assert!(game.run_command("summon minecraft:tnt 3.5 64.0 4.5 {fuse:80}"));
+                assert!(game.run_command(lp, "summon minecraft:tnt 3.5 64.0 4.5 {fuse:80}"));
                 targets.insert(
                     "tnt".into(),
-                    Target124::Tnt(game.lv.entities.tnts.last().unwrap().core.id),
+                    Target124::Tnt(lp.common.lv.entities.tnts.last().unwrap().core.id),
                 );
             }
             "armor_stand" => {
-                assert!(game.run_command("summon minecraft:armor_stand 3.5 64.0 4.5 {}"));
+                assert!(game.run_command(lp, "summon minecraft:armor_stand 3.5 64.0 4.5 {}"));
                 targets.insert(
                     "stand".into(),
-                    Target124::Stand(game.lv.entities.armor_stands.last().unwrap().core.id),
+                    Target124::Stand(lp.common.lv.entities.armor_stands.last().unwrap().core.id),
                 );
             }
             "armor_stand_marker" => {
-                assert!(game.run_command("summon minecraft:armor_stand 3.5 64.0 4.5 {Marker:1b}"));
+                assert!(game.run_command(lp, "summon minecraft:armor_stand 3.5 64.0 4.5 {Marker:1b}"));
                 targets.insert(
                     "stand".into(),
-                    Target124::Stand(game.lv.entities.armor_stands.last().unwrap().core.id),
+                    Target124::Stand(lp.common.lv.entities.armor_stands.last().unwrap().core.id),
                 );
             }
             "armor_stand_blast_nearby" => {
-                assert!(game.run_command("summon minecraft:armor_stand 5.5 64.0 4.5 {}"));
+                assert!(game.run_command(lp, "summon minecraft:armor_stand 5.5 64.0 4.5 {}"));
                 targets.insert(
                     "normal".into(),
-                    Target124::Stand(game.lv.entities.armor_stands.last().unwrap().core.id),
+                    Target124::Stand(lp.common.lv.entities.armor_stands.last().unwrap().core.id),
                 );
                 assert!(
-                    game.run_command("summon minecraft:armor_stand 3.5 64.0 6.5 {Invisible:1b}")
+                    game.run_command(lp, "summon minecraft:armor_stand 3.5 64.0 6.5 {Invisible:1b}")
                 );
                 targets.insert(
                     "invisible".into(),
-                    Target124::Stand(game.lv.entities.armor_stands.last().unwrap().core.id),
+                    Target124::Stand(lp.common.lv.entities.armor_stands.last().unwrap().core.id),
                 );
-                assert!(game.run_command("summon minecraft:armor_stand 3.5 64.0 2.5 {Marker:1b}"));
+                assert!(game.run_command(lp, "summon minecraft:armor_stand 3.5 64.0 2.5 {Marker:1b}"));
                 targets.insert(
                     "marker".into(),
-                    Target124::Stand(game.lv.entities.armor_stands.last().unwrap().core.id),
+                    Target124::Stand(lp.common.lv.entities.armor_stands.last().unwrap().core.id),
                 );
-                assert!(game.run_command("summon minecraft:armor_stand 7.5 64.0 4.5 {}"));
+                assert!(game.run_command(lp, "summon minecraft:armor_stand 7.5 64.0 4.5 {}"));
                 targets.insert(
                     "occluded".into(),
-                    Target124::Stand(game.lv.entities.armor_stands.last().unwrap().core.id),
+                    Target124::Stand(lp.common.lv.entities.armor_stands.last().unwrap().core.id),
                 );
-                assert!(game.run_command("summon minecraft:armor_stand 9.5 64.0 4.5 {}"));
+                assert!(game.run_command(lp, "summon minecraft:armor_stand 9.5 64.0 4.5 {}"));
                 targets.insert(
                     "far".into(),
-                    Target124::Stand(game.lv.entities.armor_stands.last().unwrap().core.id),
+                    Target124::Stand(lp.common.lv.entities.armor_stands.last().unwrap().core.id),
                 );
             }
             other => panic!("unexpected case {other}"),
@@ -190,17 +201,16 @@ pub(crate) fn run_witness_firework_rocket_targets_124() {
                 case.spawn_y
             )
         };
-        assert!(game.run_command(&rocket_cmd), "{rocket_cmd}");
-        let idx = game.lv.entities.rockets.len() - 1;
-        let rocket_id = game.lv.entities.rockets[idx].core.id;
-        game.lv.entities.rockets.update(idx, |r| {
+        assert!(game.run_command(lp, &rocket_cmd), "{rocket_cmd}");
+        let idx = lp.common.lv.entities.rockets.len() - 1;
+        let rocket_id = lp.common.lv.entities.rockets[idx].core.id;
+        lp.common.lv.entities.rockets.update(idx, |r| {
             r.random = LegacyRandom::new(witness.proj_seed);
         });
 
         for exp in &case.ticks {
-            let (events, sounds) = step_recording(game);
-            let live = game
-                .lv
+            let (events, sounds) = step_recording(game, lp);
+            let live = lp.common.lv
                 .entities
                 .rockets
                 .iter()
@@ -230,7 +240,7 @@ pub(crate) fn run_witness_firework_rocket_targets_124() {
             }
             let got_alive: BTreeMap<String, bool> = targets
                 .iter()
-                .map(|(k, &t)| (k.clone(), alive_124(&*game, t)))
+                .map(|(k, &t)| (k.clone(), alive_124(&*game, lp, t)))
                 .collect();
             if got_alive != exp.targets_alive {
                 failures.push(format!(
@@ -239,8 +249,7 @@ pub(crate) fn run_witness_firework_rocket_targets_124() {
                 ));
                 break;
             }
-            let mut got_drops: Vec<String> = game
-                .lv
+            let mut got_drops: Vec<String> = lp.common.lv
                 .entities
                 .dropped
                 .iter()
@@ -296,9 +305,12 @@ pub(crate) fn run_witness_firework_rocket_targets_124() {
         failures.is_empty(),
         "gap #124 failures:\n{}",
         failures.join("\n")
-    );
+    );});
 }
 
-pub(crate) fn clear_others(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
-    game.server.lv.others.0.clear();
+pub(crate) fn clear_others(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+) {
+    lp.lv.others.0.clear();
 }

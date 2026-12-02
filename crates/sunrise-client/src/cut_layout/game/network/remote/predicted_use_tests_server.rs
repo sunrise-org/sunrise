@@ -10,6 +10,7 @@ pub(crate) fn matrix(mods: mod_api::Mods) {
         let root =
             sunrise_gameplay_common::game::mods::content_root(&base, &Default::default()).unwrap();
         with_interaction_client_game_at(root.prepared().to_owned(), |game| {
+            game.with_here(|game, lp| {
             let stone = game
                 .pack
                 .assets
@@ -28,31 +29,31 @@ pub(crate) fn matrix(mods: mod_api::Mods) {
                     (6, false, 0),
                 ] {
                     for server_only in [false, true] {
-                        game.set_local_mode(sunrise_command::args::GameMode::Survival);
-                        game.common.pl.inventory[game.common.pl.selected] =
+                        game.set_local_mode(lp, sunrise_command::args::GameMode::Survival);
+                        lp.common.pl.inventory[lp.common.pl.selected] =
                             Some(ItemStack::new("minecraft:paper", 1));
                         let target_state = if path >= 3 { air } else { stone };
-                        game.lv.world.set(0, 64, 0, target_state).unwrap();
-                        game.pl.offhand = Some(ItemStack::new("minecraft:torch", 2));
-                        game.lv.world.set(0, 65, 0, air).unwrap();
+                        lp.common.lv.world.set(0, 64, 0, target_state).unwrap();
+                        lp.common.pl.offhand = Some(ItemStack::new("minecraft:torch", 2));
+                        lp.common.lv.world.set(0, 65, 0, air).unwrap();
                         game.set_test_forced_hit((path == 1).then(hit));
                         game.side_release_tick_targets();
-                        game.lv.entities.mobs.clear();
+                        lp.common.lv.entities.mobs.clear();
                         game.clear_device_keys();
-                        game.pl.yaw = 0.0;
-                        game.pl.pitch = 0.0;
+                        lp.common.pl.yaw = 0.0;
+                        lp.common.pl.pitch = 0.0;
                         let player_z = if path >= 3 { 0.5 } else { 3.5 };
-                        game.pl.player = Some(Box::new(PlayerMotion::new(
+                        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
                             game.motion,
                             Vec3::new(0.5, 64.0, player_z),
                         )));
                         if path >= 3 {
-                            game.spawn_entity(42, "minecraft:zombie", [0.5, 64.0, 2.5], [0.0; 3]);
+                            game.spawn_entity(lp, 42, "minecraft:zombie", [0.5, 64.0, 2.5], [0.0; 3]);
                         }
-                        game.refresh_client_pick(1.0);
-                        game.pl.swing = Default::default();
+                        game.refresh_client_pick(lp, 1.0);
+                        lp.common.pl.swing = Default::default();
                         fixture::begin(path, answer, server_only);
-                        let swings = game.pl.swings_started;
+                        let swings = lp.common.pl.swings_started;
                         sunrise_client::interaction_input::use_on_target(
                             &mut sunrise_client_gameplay::game::client_side::remote_client::RemoteUseWorld(
                                 game,
@@ -75,31 +76,31 @@ pub(crate) fn matrix(mods: mod_api::Mods) {
                             "path={path} answer={answer} server_only={server_only}"
                         );
                         let placed = path == 1 && !stops;
-                        assert_eq!(game.lv.world.block(0, 65, 0) != air, placed);
+                        assert_eq!(lp.common.lv.world.block(0, 65, 0) != air, placed);
                         if placed {
-                            assert_eq!(&*game.block_name([0, 65, 0]), "minecraft:torch");
+                            assert_eq!(&*game.block_name(lp, [0, 65, 0]), "minecraft:torch");
                         }
                         assert_eq!(
-                            game.pl.offhand.as_ref().unwrap().count,
+                            lp.common.pl.offhand.as_ref().unwrap().count,
                             if placed { 1 } else { 2 }
                         );
                         assert_eq!(
-                            game.common.pl.inventory[game.common.pl.selected]
+                            lp.common.pl.inventory[lp.common.pl.selected]
                                 .as_ref()
                                 .unwrap()
                                 .count,
                             1
                         );
-                        assert_eq!(game.lv.world.block(0, 64, 0), target_state);
+                        assert_eq!(lp.common.lv.world.block(0, 64, 0), target_state);
                         assert!(
-                            game.lv
+                            lp.common.lv
                                 .entities
                                 .mobs
                                 .iter()
                                 .all(|mob| !mob.removed && mob.alive())
                         );
                         assert_eq!(
-                            game.pl.swings_started - swings,
+                            lp.common.pl.swings_started - swings,
                             if server_only {
                                 u32::from(placed)
                             } else if consumes {
@@ -111,6 +112,7 @@ pub(crate) fn matrix(mods: mod_api::Mods) {
                     }
                 }
             }
+        })
         });
     });
 }

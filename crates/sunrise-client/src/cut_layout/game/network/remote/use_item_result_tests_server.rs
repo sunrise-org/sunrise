@@ -41,13 +41,17 @@ fn failed_item_part_still_tries_the_off_hand() {
     mod_platform::testing::with_mods(mods, || {
         with_interaction_server_game(|game| {
             check(&observer, game, |game| {
-                game.server.guest_use = None;
-                assert_eq!(game.use_item_as_player().unwrap(), None);
+                game.with_turn(|game, lp| {
+                    game.server.guest_use = None;
+                    assert_eq!(game.use_item_as_player(lp).unwrap(), None);
+                });
             });
         });
         with_interaction_client_game(|game| {
             check(&observer, game, |game| {
-                game.remote_use_hands(Hand::Main, mod_api::InteractionAttempt::Press, None);
+                game.with_here(|game, lp| {
+                    game.remote_use_hands(lp, Hand::Main, mod_api::InteractionAttempt::Press, None);
+                });
             });
         });
     });

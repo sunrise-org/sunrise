@@ -202,53 +202,57 @@ pub(crate) mod tests {
             fn set_control_flow(&self, _: ControlFlow) {}
         }
         with_client_game(|game| {
-            let flags = Arc::new(Flags::default());
-            let (gate, held) = channel::<()>();
-            let server_flags = flags.clone();
-            let thread = std::thread::spawn(move || {
-                let _ = held.recv();
-                *server_flags.failure.lock().unwrap() = Some("the world failed to load".into());
+            game.with_here(|game, lp| {
+                let flags = Arc::new(Flags::default());
+                let (gate, held) = channel::<()>();
+                let server_flags = flags.clone();
+                let thread = std::thread::spawn(move || {
+                    let _ = held.recv();
+                    *server_flags.failure.lock().unwrap() = Some("the world failed to load".into());
+                });
+                let (tasks, _requests) = channel::<OwnerRequest>();
+                let (_ready, ready) = channel();
+                game.client.integrated_starting = Some(Starting {
+                    handle: Integrated {
+                        emergency_save: None,
+                        flags: flags.clone(),
+                        thread: Some(thread),
+                        tasks,
+                        world_name: String::new(),
+                        save_folder: String::new(),
+                        rule_registry: Arc::new(
+                            sunrise_game_data::gamerules::RuleRegistry::vanilla(),
+                        ),
+                    },
+                    ready,
+                    player: "Dev".into(),
+                    folder: "loading".into(),
+                    new_world: false,
+                });
+                assert!(game.request_client_quit());
+                let event_loop = Loop(Cell::new(0));
+                game.idle(lp, &event_loop);
+                game.idle(lp, &event_loop);
+                assert_eq!(
+                    event_loop.0.get(),
+                    0,
+                    "the loop waits for the starting server"
+                );
+                assert!(
+                    flags.stop.load(Ordering::Relaxed),
+                    "the starting server is told to stop"
+                );
+                gate.send(()).unwrap();
+                while event_loop.0.get() == 0 {
+                    game.idle(lp, &event_loop);
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                assert_eq!(event_loop.0.get(), 1);
+                assert_eq!(
+                    game.error.as_ref().map(ToString::to_string).as_deref(),
+                    Some("the world failed to load")
+                );
             });
-            let (tasks, _requests) = channel::<OwnerRequest>();
-            let (_ready, ready) = channel();
-            game.client.integrated_starting = Some(Starting {
-                handle: Integrated {
-                    emergency_save: None,
-                    flags: flags.clone(),
-                    thread: Some(thread),
-                    tasks,
-                    world_name: String::new(),
-                    save_folder: String::new(),
-                    rule_registry: Arc::new(sunrise_game_data::gamerules::RuleRegistry::vanilla()),
-                },
-                ready,
-                player: "Dev".into(),
-                folder: "loading".into(),
-                new_world: false,
-            });
-            assert!(game.request_client_quit());
-            let event_loop = Loop(Cell::new(0));
-            game.idle(&event_loop);
-            game.idle(&event_loop);
-            assert_eq!(
-                event_loop.0.get(),
-                0,
-                "the loop waits for the starting server"
-            );
-            assert!(
-                flags.stop.load(Ordering::Relaxed),
-                "the starting server is told to stop"
-            );
-            gate.send(()).unwrap();
-            while event_loop.0.get() == 0 {
-                game.idle(&event_loop);
-                std::thread::sleep(Duration::from_millis(5));
-            }
-            assert_eq!(event_loop.0.get(), 1);
-            assert_eq!(
-                game.error.as_ref().map(ToString::to_string).as_deref(),
-                Some("the world failed to load")
-            );
         });
     }
     #[test]
@@ -290,12 +294,13 @@ pub(crate) mod tests {
         use sunrise_world::level::{BlockMapValue, BlockMaps};
 
         super::super::native_entity_refs::tests::with_client_game(|window| {
+            window.with_here(|window, lp| {
             window.join_world_rest().unwrap();
-            let state = |name| BlockStatesHost::block_state_id(window, name).unwrap();
+            let state = |name| BlockStatesHost::block_state_id(&mut sunrise_client_gameplay::game::client_side::ClientAt { g: window, lp }, name).unwrap();
             let copper = state("minecraft:copper_block");
             let exposed = state("minecraft:exposed_copper");
             let oxidized = state("minecraft:oxidized_copper");
-            let next = || window.block_states().next_weathering_stage(copper);
+            let next = || sunrise_client_gameplay::game::client_side::ClientAt { g: window, lp }.block_states().next_weathering_stage(copper);
             assert_eq!(next(), Some(exposed));
 
             for failed_open in [false, true] {
@@ -310,7 +315,7 @@ pub(crate) mod tests {
                     crate::game::profile_resolver,
                 )
                 .unwrap();
-                let result = server.run_server_lifecycle(false, |server| {
+                 server.with_turn(|server, lp2| {let result = server.run_server_lifecycle(lp2, false, |server, lp| {
                     // Model publication at open_world_tables, before later steps can fail.
                     let maps = BlockMaps::from_values(
                         [(
@@ -362,8 +367,9 @@ pub(crate) mod tests {
                         .current()
                         .is_none(),
                     "monster_room_mobs must clear on server stop (failed_open = {failed_open})"
-                );
+                );});
             }
+        })
         });
     }
     #[test]
@@ -384,65 +390,71 @@ pub(crate) mod tests {
             return;
         }
         with_client_game(|game| {
-            for failure in [None, Some("test shutdown failure")] {
-                let sync = Arc::new(SyncData::empty());
-                sunrise_gameplay::game::server_side::lan::sync::install_wire_reload(
-                    &game.options.resources,
-                    &game.res.core.item_data,
-                    &game.pack_files(),
-                    Some(sync.clone()),
-                    game.adv.tree.clone(),
-                    WorldTags::new(game.res.shared_items(), &game.health_resources.damage),
-                );
-                let flags = Arc::new(Flags::default());
-                let stopping = flags.clone();
-                let (tasks, _waiting_server) = channel();
-                let (observed, probe) = channel();
-                game.client.integrated = Some(Integrated {
-                    emergency_save: None,
-                    flags,
-                    thread: Some(std::thread::spawn(move || {
-                        let deadline = Instant::now() + Duration::from_secs(5);
-                        while !stopping.stop.load(Ordering::Relaxed) {
-                            assert!(Instant::now() < deadline, "stop was never requested");
-                            std::thread::sleep(Duration::from_millis(1));
-                        }
-                        observed
+            game.with_here(|game, lp| {
+                for failure in [None, Some("test shutdown failure")] {
+                    let sync = Arc::new(SyncData::empty());
+                    sunrise_gameplay::game::server_side::lan::sync::install_wire_reload(
+                        &game.options.resources,
+                        &game.res.core.item_data,
+                        &game.pack_files(),
+                        Some(sync.clone()),
+                        game.adv.tree.clone(),
+                        WorldTags::new(game.res.shared_items(), &game.health_resources.damage),
+                    );
+                    let flags = Arc::new(Flags::default());
+                    let stopping = flags.clone();
+                    let (tasks, _waiting_server) = channel();
+                    let (observed, probe) = channel();
+                    game.client.integrated = Some(Integrated {
+                        emergency_save: None,
+                        flags,
+                        thread: Some(std::thread::spawn(move || {
+                            let deadline = Instant::now() + Duration::from_secs(5);
+                            while !stopping.stop.load(Ordering::Relaxed) {
+                                assert!(Instant::now() < deadline, "stop was never requested");
+                                std::thread::sleep(Duration::from_millis(1));
+                            }
+                            observed
                             .send(
                                 sunrise_gameplay::game::server_side::lan::sync::cached_reload_sync(
                                 ),
                             )
                             .unwrap();
-                        *stopping.failure.lock().unwrap() = failure.map(str::to_owned);
-                    })),
-                    tasks,
-                    world_name: "fixture".into(),
-                    save_folder: "fixture".into(),
-                    rule_registry: Arc::new(sunrise_game_data::gamerules::RuleRegistry::vanilla()),
-                });
-                let result = game.leave_server(Some(Text::literal("test disconnect")));
-                assert_eq!(
-                    result.err().map(|error| error.to_string()),
-                    failure.map(str::to_owned)
-                );
-                assert!(
-                    probe
-                        .try_recv()
-                        .unwrap()
-                        .is_some_and(|seen| Arc::ptr_eq(&seen, &sync)),
-                    "the cache must still hold the server's snapshot during shutdown"
-                );
-                assert!(
-                    sunrise_gameplay::game::server_side::lan::sync::cached_reload_sync().is_none()
-                );
-            }
+                            *stopping.failure.lock().unwrap() = failure.map(str::to_owned);
+                        })),
+                        tasks,
+                        world_name: "fixture".into(),
+                        save_folder: "fixture".into(),
+                        rule_registry: Arc::new(
+                            sunrise_game_data::gamerules::RuleRegistry::vanilla(),
+                        ),
+                    });
+                    let result = game.leave_server(lp, Some(Text::literal("test disconnect")));
+                    assert_eq!(
+                        result.err().map(|error| error.to_string()),
+                        failure.map(str::to_owned)
+                    );
+                    assert!(
+                        probe
+                            .try_recv()
+                            .unwrap()
+                            .is_some_and(|seen| Arc::ptr_eq(&seen, &sync)),
+                        "the cache must still hold the server's snapshot during shutdown"
+                    );
+                    assert!(
+                        sunrise_gameplay::game::server_side::lan::sync::cached_reload_sync()
+                            .is_none()
+                    );
+                }
+            })
         });
     }
     #[test]
     #[ignore = "daily"]
     fn client_session_identifies_only_its_own_integrated_server() {
         super::super::native_entity_refs::tests::with_client_game(|game| {
-            let _pipe = sunrise_client_gameplay::game::client_side::native_client_session::tests::logged_client(game);
+            game.with_here(|game, lp| {
+            let _pipe = sunrise_client_gameplay::game::client_side::native_client_session::tests::logged_client(game, lp);
             let (tasks, _waiting_server) = channel();
             game.client.integrated = Some(Integrated {
                 emergency_save: None,
@@ -468,6 +480,7 @@ pub(crate) mod tests {
             assert_eq!(guest.name, None);
             assert_eq!(guest.save_folder, None);
             assert_eq!(guest.address, None);
+        });
         });
     }
     /// Install the mod before building the fixture's frozen block and block entity registries.
@@ -501,37 +514,39 @@ pub(crate) mod tests {
                 mod_platform::testing::with_mods(mods.into(), || {
                     sunrise_gameplay::game::server_side::native_guest_turn_tests::with_guests(
                         |game| {
-                            let serving = Serving::fixture(0);
-                            let mut window = Integrated::stopped_for_test();
-                            window.flags = serving.flags.clone();
-                            let mut smoothed = 0.0;
-                            game.server.serving = Some(serving);
-                            game.native_lifecycle_world_ready();
-                            let live = |game: &sunrise_gameplay::game::ServerGame<'_>| {
-                                let config = &game.server.lan.as_ref().unwrap().hub.config;
-                                (config.view_distance, config.simulation_distance)
-                            };
+                            game.with_turn(|game, lp| {
+                                let serving = Serving::fixture(0);
+                                let mut window = Integrated::stopped_for_test();
+                                window.flags = serving.flags.clone();
+                                let mut smoothed = 0.0;
+                                game.server.serving = Some(serving);
+                                game.native_lifecycle_world_ready(lp);
+                                let live = |game: &sunrise_gameplay::game::ServerGame<'_>| {
+                                    let config = &game.server.lan.as_ref().unwrap().hub.config;
+                                    (config.view_distance, config.simulation_distance)
+                                };
 
-                            window.set_distances(48, 7, 1.0);
-                            game.tick_integrated_unpaused(&window.flags, &mut smoothed)
-                                .unwrap();
-                            assert_eq!(live(game), (48, 7));
-                            game.tick_integrated_unpaused(&window.flags, &mut smoothed)
-                                .unwrap();
-                            assert_eq!(live(game), (48, 5));
+                                window.set_distances(48, 7, 1.0);
+                                game.tick_integrated_unpaused(lp, &window.flags, &mut smoothed)
+                                    .unwrap();
+                                assert_eq!(live(game), (48, 7));
+                                game.tick_integrated_unpaused(lp, &window.flags, &mut smoothed)
+                                    .unwrap();
+                                assert_eq!(live(game), (48, 5));
 
-                            window.set_distances(50, 9, 1.0);
-                            game.tick_integrated_unpaused(&window.flags, &mut smoothed)
-                                .unwrap();
-                            assert_eq!(*seen.lock().unwrap(), [(2, 2), (48, 7), (48, 5)]);
-                            assert_eq!(live(game), (50, 9));
-                            assert_eq!(
-                                (
-                                    game.server.settings.render_distance,
-                                    game.server.settings.simulation_distance
-                                ),
-                                (32, 9)
-                            );
+                                window.set_distances(50, 9, 1.0);
+                                game.tick_integrated_unpaused(lp, &window.flags, &mut smoothed)
+                                    .unwrap();
+                                assert_eq!(*seen.lock().unwrap(), [(2, 2), (48, 7), (48, 5)]);
+                                assert_eq!(live(game), (50, 9));
+                                assert_eq!(
+                                    (
+                                        game.server.settings.render_distance,
+                                        game.server.settings.simulation_distance
+                                    ),
+                                    (32, 9)
+                                );
+                            });
                         },
                     );
                 });
@@ -582,38 +597,45 @@ pub(crate) mod tests {
             .into();
             mod_platform::testing::with_mods(mods, || {
                 with_client_game(|game| {
-                    let _server = logged_client(game);
-                    let login = SpawnInfo {
-                        dimension_type: 0,
-                        dimension: "minecraft:overworld".into(),
-                        seed: 0,
-                        game_type: 1,
-                        previous_game_type: None,
-                        debug: false,
-                        flat: true,
-                        last_death: None,
-                        portal_cooldown: 0,
-                        sea_level: 63,
-                    };
-                    game.enter_remote_dimension(&login, RemoteDimensionEntry::Login, Reason::Other);
-                    game.client.integrated = Some(Integrated {
-                        flags: flags.clone(),
-                        thread: None,
-                        emergency_save: None,
-                        tasks: channel().0,
-                        world_name: "Test".into(),
-                        save_folder: "test".into(),
-                        rule_registry: Arc::new(
-                            sunrise_game_data::gamerules::RuleRegistry::vanilla(),
-                        ),
+                    game.with_here(|game, lp| {
+                        let _server = logged_client(game, lp);
+                        let login = SpawnInfo {
+                            dimension_type: 0,
+                            dimension: "minecraft:overworld".into(),
+                            seed: 0,
+                            game_type: 1,
+                            previous_game_type: None,
+                            debug: false,
+                            flat: true,
+                            last_death: None,
+                            portal_cooldown: 0,
+                            sea_level: 63,
+                        };
+                        game.enter_remote_dimension(
+                            lp,
+                            &login,
+                            RemoteDimensionEntry::Login,
+                            Reason::Other,
+                        );
+                        game.client.integrated = Some(Integrated {
+                            flags: flags.clone(),
+                            thread: None,
+                            emergency_save: None,
+                            tasks: channel().0,
+                            world_name: "Test".into(),
+                            save_folder: "test".into(),
+                            rule_registry: Arc::new(
+                                sunrise_game_data::gamerules::RuleRegistry::vanilla(),
+                            ),
+                        });
+                        if closing_screen {
+                            game.begin_closing_save(lp, true).unwrap();
+                            assert!(game.poll_closing_save(lp).unwrap());
+                        }
+                        game.save_for_exit(lp).unwrap();
+                        assert!(flags.stop.load(Ordering::Relaxed));
+                        assert_eq!(heard.load(Ordering::Relaxed), 1);
                     });
-                    if closing_screen {
-                        game.begin_closing_save(true).unwrap();
-                        assert!(game.poll_closing_save().unwrap());
-                    }
-                    game.save_for_exit().unwrap();
-                    assert!(flags.stop.load(Ordering::Relaxed));
-                    assert_eq!(heard.load(Ordering::Relaxed), 1);
                 });
             });
         }
@@ -686,45 +708,48 @@ pub(crate) mod tests {
         .into();
         mod_platform::testing::with_mods(mods, || {
             with_client_game(|game| {
-                game.client.settings.render_distance = 2;
-                game.client.settings.simulation_distance = 2;
-                let options = WorldOptions {
-                    world_type: WorldPreset::Flat,
-                    ..Default::default()
-                };
-                let owner = offline_uuid(&game.common.options.player_name());
-                game.open_integrated(
-                    "slow_server_starting",
-                    Some("Slow server starting"),
-                    Some(1),
-                    true,
-                    Some(&options),
-                )
-                .unwrap();
-                assert!(
-                    blocked_for.lock().unwrap().is_some_and(|d| d >= BLOCK),
-                    "the listener held startup past the login timeout"
-                );
-                let deadline = Instant::now() + Duration::from_secs(60);
-                while !game
-                    .client
-                    .remote
-                    .as_ref()
-                    .is_some_and(|r| r.logged_in && r.joined)
-                    || *placed_owner.lock().unwrap() != Some(owner)
-                {
-                    if let Err(error) = game.poll_remote() {
-                        panic!("the owner's login failed after the slow start: {error}");
+                game.with_here(|game, lp| {
+                    game.client.settings.render_distance = 2;
+                    game.client.settings.simulation_distance = 2;
+                    let options = WorldOptions {
+                        world_type: WorldPreset::Flat,
+                        ..Default::default()
+                    };
+                    let owner = offline_uuid(&game.common.options.player_name());
+                    game.open_integrated(
+                        lp,
+                        "slow_server_starting",
+                        Some("Slow server starting"),
+                        Some(1),
+                        true,
+                        Some(&options),
+                    )
+                    .unwrap();
+                    assert!(
+                        blocked_for.lock().unwrap().is_some_and(|d| d >= BLOCK),
+                        "the listener held startup past the login timeout"
+                    );
+                    let deadline = Instant::now() + Duration::from_secs(60);
+                    while !game
+                        .client
+                        .remote
+                        .as_ref()
+                        .is_some_and(|r| r.logged_in && r.joined)
+                        || *placed_owner.lock().unwrap() != Some(owner)
+                    {
+                        if let Err(error) = game.poll_remote(lp) {
+                            panic!("the owner's login failed after the slow start: {error}");
+                        }
+                        assert!(Instant::now() < deadline, "the owner never reached play");
+                        std::thread::yield_now();
                     }
-                    assert!(Instant::now() < deadline, "the owner never reached play");
-                    std::thread::yield_now();
-                }
-                assert_eq!(
-                    *placed_owner.lock().unwrap(),
-                    Some(owner),
-                    "the server placed the owner in the world"
-                );
-                game.leave_server(None).unwrap();
+                    assert_eq!(
+                        *placed_owner.lock().unwrap(),
+                        Some(owner),
+                        "the server placed the owner in the world"
+                    );
+                    game.leave_server(lp, None).unwrap();
+                });
             });
         });
         drop(gate_open);
@@ -1054,6 +1079,7 @@ pub(crate) mod tests {
             return;
         }
         with_checkpoint_mod(|game, events| {
+            game.with_turn(|game, lp| {
             let scratch = tempfile::tempdir().unwrap();
             let root = scratch.path();
             let open = || {
@@ -1064,50 +1090,49 @@ pub(crate) mod tests {
                 )
             };
             game.server.world_root = root.to_path_buf();
-            game.server.lv.save.0 = Arc::new(open());
+            lp.lv.save.0 = Arc::new(open());
             // Crash shutdown only saves an adopted world whose storage is owned.
             game.server.session_lock.0 = Some(SessionLock::acquire(root).unwrap());
             game.server.world_adopted = true;
-            game.native_level_opened(Dim::Overworld);
-            game.native_lifecycle_world_ready();
+            game.native_level_opened(lp, Dim::Overworld);
+            game.native_lifecycle_world_ready(lp);
 
-            if !game.lv.world.chunks.contains_key(&(0, 0)) {
-                game.lv
+            if !lp.common.lv.world.chunks.contains_key(&(0, 0)) {
+                lp.common.lv
                     .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             }
-            let (victim, attacker) = hurt_pig(game);
-            send_to_the_nether(game, attacker);
-            let bystander = summon_mob(game, "minecraft:pig", "{NoAI:1b,UUID:[I;21,22,23,24]}");
-            let victim_uuid = Tag::IntArray(game.lv.persist.uuid_of(victim).unwrap().to_vec());
+            let (victim, attacker) = hurt_pig(game, lp);
+            send_to_the_nether(game, lp, attacker);
+            let bystander = summon_mob(game, lp, "minecraft:pig", "{NoAI:1b,UUID:[I;21,22,23,24]}");
+            let victim_uuid = Tag::IntArray(lp.common.lv.persist.uuid_of(victim).unwrap().to_vec());
             let bystander_uuid =
-                Tag::IntArray(game.lv.persist.uuid_of(bystander).unwrap().to_vec());
-            let slot = game
-                .lv
+                Tag::IntArray(lp.common.lv.persist.uuid_of(bystander).unwrap().to_vec());
+            let slot = lp.common.lv
                 .entities
                 .mobs
                 .iter()
                 .position(|m| m.core.id == victim)
                 .unwrap();
             let ticks_since_hurt = 17;
-            assert!(game.lv.entities.mobs[slot].ai.last_hurt_by_ref.is_none());
-            game.lv.entities.mobs.update(slot, |m| {
+            assert!(lp.common.lv.entities.mobs[slot].ai.last_hurt_by_ref.is_none());
+            lp.common.lv.entities.mobs.update(slot, |m| {
                 m.age = (m.ai.last_hurt_by_time + ticks_since_hurt) as u32;
             });
             // The victim joined first, but re-enters the bystander's section last.
-            let at = game.lv.entities.mobs[slot].core.position;
+            let at = lp.common.lv.entities.mobs[slot].core.position;
             let outside = sunrise_core::geometry::Vec3::new(at.x, 50.0, at.z);
             for (from, to) in [(at, outside), (outside, at)] {
-                game.lv.entities.mobs.update(slot, |m| m.core.position = to);
-                game.entity_section_step(victim, [from.x, from.y, from.z], [to.x, to.y, to.z]);
+                lp.common.lv.entities.mobs.update(slot, |m| m.core.position = to);
+                game.entity_section_step(lp, victim, [from.x, from.y, from.z], [to.x, to.y, to.z]);
             }
             let living = game
-                .living(EntitiesHost::entity(game, victim).unwrap())
+                .living(EntitiesHost::entity(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, victim).unwrap())
                 .unwrap();
             assert_eq!(
                 living.last_attacker(game).unwrap().level(game),
-                EntitiesHost::level(game, Dim::Nether.id())
+                EntitiesHost::level(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, Dim::Nether.id())
             );
 
             let block = game
@@ -1116,8 +1141,8 @@ pub(crate) mod tests {
                 .registry
                 .default_state("crash_checkpoint:counter")
                 .unwrap();
-            game.lv.world.set(1, 64, 1, block).unwrap();
-            game.lv.world.block_entities.insert(
+            lp.common.lv.world.set(1, 64, 1, block).unwrap();
+            lp.common.lv.world.block_entities.insert(
                 (1, 64, 1),
                 BlockEntity::Mod(Box::new(ModBlockEntity::new(
                     "crash_checkpoint:counter".into(),
@@ -1127,7 +1152,7 @@ pub(crate) mod tests {
                     },
                 ))),
             );
-            game.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+            lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
                 sunrise_core::geometry::Vec3::new(8.5, 64.0, 8.5),
             )));
@@ -1166,8 +1191,8 @@ pub(crate) mod tests {
             });
             events.lock().unwrap().clear();
             let error = game
-                .run_server_lifecycle(false, |game| {
-                    game.integrated_tick_loop(&flags)?;
+                .run_server_lifecycle(lp, false, |game, lp| {
+                    game.integrated_tick_loop(lp, &flags)?;
                     Ok(sunrise_gameplay::game::server_side::server_lifecycle::ServerRunOutcome::Orderly)
                 })
                 .unwrap_err();
@@ -1215,6 +1240,7 @@ pub(crate) mod tests {
             assert_eq!(owner_xp(), Some(11));
             assert_eq!(flags.published.load(Ordering::Relaxed), 0);
             assert!(game.server.session_lock.0.is_none());
+        });
         });
     }
 }

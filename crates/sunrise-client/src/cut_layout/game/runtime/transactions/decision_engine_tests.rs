@@ -73,20 +73,22 @@ fn actual_menu_frozen_click_and_outer_abort_use_the_game_journal() {
         return;
     }
     with_guests(|game| {
-        let (target, identity) = fixture(game);
-        game.storage_scope(|game, _| {
-            let mut host = GameHost::new(game, identity);
-            assert_eq!(
-                run(&mut host, &target, placement, |_| Reply::Allow),
-                Ok(Outcome::Applied)
-            );
-            let (_, menu) = target.read(host.game).unwrap();
-            assert_eq!(menu.carried, None);
-            assert_eq!(menu.slot(9), Some(&ItemStack::new("minecraft:stone", 3)));
-            ((), false)
+        game.with_turn(|game, lp| {
+            let (target, identity) = fixture(game);
+            game.storage_scope(lp, |game, lp, _| {
+                let mut host = GameHost::new(game, identity);
+                assert_eq!(
+                    run(lp, &mut host, &target, placement, |_| Reply::Allow),
+                    Ok(Outcome::Applied)
+                );
+                let (_, menu) = target.read(host.game).unwrap();
+                assert_eq!(menu.carried, None);
+                assert_eq!(menu.slot(9), Some(&ItemStack::new("minecraft:stone", 3)));
+                ((), false)
+            });
+            initial(target, game);
+            assert!(game.transactions.is_empty());
         });
-        initial(target, game);
-        assert!(game.transactions.is_empty());
     });
 }
 
@@ -101,32 +103,34 @@ fn actual_menu_cursor_aba_is_stale_and_undoes_a_nested_commit() {
         return;
     }
     with_guests(|game| {
-        let (target, identity) = fixture(game);
-        game.storage_scope(|game, _| {
-            let mut host = GameHost::new(game, identity);
-            assert_eq!(
-                run(&mut host, &target, placement, |host| {
-                    host.game.storage_scope(|game, _| {
-                        target
-                            .edit(game, |menu| {
-                                menu.carried = Some(ItemStack::new("minecraft:dirt", 3));
-                                menu.carried = Some(ItemStack::new("minecraft:stone", 3));
-                            })
-                            .unwrap();
-                        ((), true)
-                    });
-                    Reply::Allow
-                }),
-                Ok(Outcome::Stale(StaleReason::MenuInstance))
-            );
-            initial(target, host.game);
-            assert_eq!(
-                run(&mut host, &target, placement, |_| Reply::Allow),
-                Ok(Outcome::Applied)
-            );
-            ((), false)
+        game.with_turn(|game, lp| {
+            let (target, identity) = fixture(game);
+            game.storage_scope(lp, |game, lp, _| {
+                let mut host = GameHost::new(game, identity);
+                assert_eq!(
+                    run(lp, &mut host, &target, placement, |host| {
+                        host.game.storage_scope(|game, _| {
+                            target
+                                .edit(game, |menu| {
+                                    menu.carried = Some(ItemStack::new("minecraft:dirt", 3));
+                                    menu.carried = Some(ItemStack::new("minecraft:stone", 3));
+                                })
+                                .unwrap();
+                            ((), true)
+                        });
+                        Reply::Allow
+                    }),
+                    Ok(Outcome::Stale(StaleReason::MenuInstance))
+                );
+                initial(target, host.game);
+                assert_eq!(
+                    run(lp, &mut host, &target, placement, |_| Reply::Allow),
+                    Ok(Outcome::Applied)
+                );
+                ((), false)
+            });
+            initial(target, game);
         });
-        initial(target, game);
     });
 }
 
@@ -141,52 +145,55 @@ fn actual_owner_replacement_is_stale_and_same_owner_reentry_is_busy() {
         return;
     }
     with_guests(|game| {
-        let (target, identity) = fixture(game);
-        game.storage_scope(|game, _| {
-            let mut host = GameHost::new(game, identity);
-            assert_eq!(
-                run(&mut host, &target, placement, |host| {
-                    assert_eq!(
-                        run(
-                            host,
-                            &target,
-                            |_, _| panic!("busy planner"),
-                            |_| panic!("busy dispatch")
-                        ),
-                        Err(Admission::Busy)
-                    );
-                    let same_menu = host
-                        .game
-                        .server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .menus
-                        .get_mut(&12)
-                        .unwrap()
-                        .crafting
-                        .inventory
-                        .take();
-                    assert!(matches!(Target::admit(host.game, 12), Err(Admission::Busy)));
-                    *host
-                        .game
-                        .server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .menus
-                        .get_mut(&12)
-                        .unwrap()
-                        .crafting
-                        .inventory = same_menu;
-                    Reply::Allow
-                }),
-                Ok(Outcome::Stale(StaleReason::MenuInstance))
-            );
-            initial(target, host.game);
-            ((), true)
+        game.with_turn(|game, lp| {
+            let (target, identity) = fixture(game);
+            game.storage_scope(lp, |game, lp, _| {
+                let mut host = GameHost::new(game, identity);
+                assert_eq!(
+                    run(lp, &mut host, &target, placement, |host| {
+                        assert_eq!(
+                            run(
+                                lp,
+                                host,
+                                &target,
+                                |_, _| panic!("busy planner"),
+                                |_| panic!("busy dispatch")
+                            ),
+                            Err(Admission::Busy)
+                        );
+                        let same_menu = host
+                            .game
+                            .server
+                            .lan
+                            .as_mut()
+                            .unwrap()
+                            .menus
+                            .get_mut(&12)
+                            .unwrap()
+                            .crafting
+                            .inventory
+                            .take();
+                        assert!(matches!(Target::admit(host.game, 12), Err(Admission::Busy)));
+                        *host
+                            .game
+                            .server
+                            .lan
+                            .as_mut()
+                            .unwrap()
+                            .menus
+                            .get_mut(&12)
+                            .unwrap()
+                            .crafting
+                            .inventory = same_menu;
+                        Reply::Allow
+                    }),
+                    Ok(Outcome::Stale(StaleReason::MenuInstance))
+                );
+                initial(target, host.game);
+                ((), true)
+            });
+            assert!(game.transactions.is_empty());
         });
-        assert!(game.transactions.is_empty());
     });
 }
 
@@ -201,31 +208,33 @@ fn actual_owner_nested_edit_and_panic_roll_back_before_the_next_click() {
         return;
     }
     with_guests(|game| {
-        let (target, identity) = fixture(game);
-        game.storage_scope(|game, _| {
-            let mut host = GameHost::new(game, identity);
-            assert_eq!(
-                run(&mut host, &target, placement, |host| {
-                    host.game.storage_scope(|game, _| {
-                        target
-                            .edit(game, |menu| {
-                                menu.carried = Some(ItemStack::new("minecraft:dirt", 2))
-                            })
-                            .unwrap();
-                        ((), true)
-                    });
-                    panic!("recoverable listener failure");
-                }),
-                Ok(Outcome::ListenerFailed)
-            );
-            initial(target, host.game);
-            assert_eq!(
-                run(&mut host, &target, placement, |_| Reply::Allow),
-                Ok(Outcome::Applied)
-            );
-            ((), false)
+        game.with_turn(|game, lp| {
+            let (target, identity) = fixture(game);
+            game.storage_scope(lp, |game, lp, _| {
+                let mut host = GameHost::new(game, identity);
+                assert_eq!(
+                    run(lp, &mut host, &target, placement, |host| {
+                        host.game.storage_scope(|game, _| {
+                            target
+                                .edit(game, |menu| {
+                                    menu.carried = Some(ItemStack::new("minecraft:dirt", 2))
+                                })
+                                .unwrap();
+                            ((), true)
+                        });
+                        panic!("recoverable listener failure");
+                    }),
+                    Ok(Outcome::ListenerFailed)
+                );
+                initial(target, host.game);
+                assert_eq!(
+                    run(lp, &mut host, &target, placement, |_| Reply::Allow),
+                    Ok(Outcome::Applied)
+                );
+                ((), false)
+            });
+            initial(target, game);
         });
-        initial(target, game);
     });
 }
 

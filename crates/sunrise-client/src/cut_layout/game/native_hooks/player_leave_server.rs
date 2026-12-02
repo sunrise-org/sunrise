@@ -35,22 +35,25 @@ pub(crate) mod player_leave_tests {
         .into();
         mod_platform::testing::with_mods(mods, || {
             with_guests(|game| {
-                game.server.world_root = game.server.lv.save.0.root.clone();
-                game.options.dedicated = Some(Vec::new());
-                game.native_level_opened(Dim::Overworld);
-                game.lv
-                    .world
-                    .chunks
-                    .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-                prepare(game);
-                let shared = &game.server.lan.as_ref().unwrap().hub.lan.shared;
-                shared
-                    .events
-                    .send(NetEvent::Left(12, "Disconnected".into()))
-                    .unwrap();
-                game.tick_lan_packets();
-                let told = std::mem::take(&mut *heard.lock().unwrap());
-                check(game, told);
+                game.with_turn(|game, lp| {
+                    game.server.world_root = lp.lv.save.0.root.clone();
+                    game.options.dedicated = Some(Vec::new());
+                    game.native_level_opened(lp, Dim::Overworld);
+                    lp.common
+                        .lv
+                        .world
+                        .chunks
+                        .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
+                    prepare(game);
+                    let shared = &game.server.lan.as_ref().unwrap().hub.lan.shared;
+                    shared
+                        .events
+                        .send(NetEvent::Left(12, "Disconnected".into()))
+                        .unwrap();
+                    game.tick_lan_packets(lp);
+                    let told = std::mem::take(&mut *heard.lock().unwrap());
+                    check(game, told);
+                });
             });
         });
     }

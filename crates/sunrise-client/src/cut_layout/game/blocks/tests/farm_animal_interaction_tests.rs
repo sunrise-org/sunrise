@@ -53,29 +53,40 @@ fn game_at<'a>(
         crate::game::profile_resolver,
     )
     .unwrap();
-    game.build_registries();
-    game.set_allow_commands(true);
-    game.lv
-        .world
-        .chunks
-        .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-    game.lv
-        .block_ticks
-        .add_empty_chunk(ChunkPos::new(0, 0))
-        .unwrap();
-    game.pl.player = Some(Box::new(PlayerMotion::new(
-        game.motion,
-        Vec3::new(0.5, 64.0, 0.5),
-    )));
-    game.pl.selected = 0;
-    game.set_mode_id(0);
+    game.with_turn(|game, lp| {
+        game.build_registries();
+        game.set_allow_commands(true);
+        lp.common
+            .lv
+            .world
+            .chunks
+            .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+        lp.common
+            .lv
+            .block_ticks
+            .add_empty_chunk(ChunkPos::new(0, 0))
+            .unwrap();
+        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+            game.motion,
+            Vec3::new(0.5, 64.0, 0.5),
+        )));
+        lp.common.pl.selected = 0;
+        game.set_mode_id(lp, 0);
+    });
     game
 }
 
-fn spawn(game: &mut sunrise_gameplay::game::ServerGame<'_>, kind: &str, id: u32, at: [f64; 3]) {
-    game.lv.entities.mobs.clear();
+fn spawn(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    kind: &str,
+    id: u32,
+    at: [f64; 3],
+) {
+    lp.common.lv.entities.mobs.clear();
     let kind = game.res.mob_types().get(kind).unwrap().clone();
-    game.lv
+    lp.common
+        .lv
         .entities
         .mobs
         .push(Mob::new(id, kind, Vec3::new(at[0], at[1], at[2]), 0.0));
@@ -102,38 +113,40 @@ fn take_shear_events() -> Vec<(&'static str, [f64; 3], Option<Who>)> {
 fn milk_sounds_carry_pitch_one_and_draw_no_level_random() {
     let mut resources = None;
     let mut game = game(&mut resources);
-    for (kind, item, sound) in [
-        (
-            "minecraft:cow",
-            "minecraft:bucket",
-            "minecraft:entity.cow.milk",
-        ),
-        (
-            "minecraft:goat",
-            "minecraft:bucket",
-            "minecraft:entity.goat.milk",
-        ),
-        (
-            "minecraft:mooshroom",
-            "minecraft:bowl",
-            "minecraft:entity.mooshroom.milk",
-        ),
-    ] {
-        spawn(&mut game, kind, 7, [2.5, 64.0, 2.5]);
-        game.pl.inventory[0] = Some(ItemStack::new(item, 1));
-        game.start_audio_capture();
-        let before = game.lv.world.random.state();
-        assert!(game.interact_mob(target(7)).unwrap(), "{kind}");
-        let sounds = std::mem::take(&mut game.server.pending_sounds);
-        let heard: Vec<_> = sounds.iter().filter(|s| s.event == sound).collect();
-        assert_eq!(heard.len(), 1, "{kind}: {sounds:?}");
-        assert_eq!(heard[0].pitch, 1.0, "{kind} milk pitch");
-        assert_eq!(
-            game.lv.world.random.state(),
-            before,
-            "{kind} milk drew the level random"
-        );
-    }
+    game.with_turn(|game, lp| {
+        for (kind, item, sound) in [
+            (
+                "minecraft:cow",
+                "minecraft:bucket",
+                "minecraft:entity.cow.milk",
+            ),
+            (
+                "minecraft:goat",
+                "minecraft:bucket",
+                "minecraft:entity.goat.milk",
+            ),
+            (
+                "minecraft:mooshroom",
+                "minecraft:bowl",
+                "minecraft:entity.mooshroom.milk",
+            ),
+        ] {
+            spawn(game, lp, kind, 7, [2.5, 64.0, 2.5]);
+            lp.common.pl.inventory[0] = Some(ItemStack::new(item, 1));
+            game.start_audio_capture();
+            let before = lp.common.lv.world.random.state();
+            assert!(game.interact_mob(lp, target(7)).unwrap(), "{kind}");
+            let sounds = std::mem::take(&mut game.server.pending_sounds);
+            let heard: Vec<_> = sounds.iter().filter(|s| s.event == sound).collect();
+            assert_eq!(heard.len(), 1, "{kind}: {sounds:?}");
+            assert_eq!(heard[0].pitch, 1.0, "{kind} milk pitch");
+            assert_eq!(
+                lp.common.lv.world.random.state(),
+                before,
+                "{kind} milk drew the level random"
+            );
+        }
+    })
 }
 
 #[test]
@@ -170,26 +183,28 @@ fn a_brown_mooshroom_milks_the_effects_of_a_mod_block_item() {
 
     let mut resources = None;
     let mut game = game_at(&mut resources, root);
-    spawn(&mut game, "minecraft:mooshroom", 7, [2.5, 64.0, 2.5]);
-    game.lv.entities.mobs[0].extra.variant = 1;
-    game.pl.inventory[0] = Some(ItemStack::new("stewtest:herb", 1));
-    assert!(game.interact_mob(target(7)).unwrap());
-    assert!(game.pl.inventory[0].is_none());
+    game.with_turn(|game, lp| {
+        spawn(game, lp, "minecraft:mooshroom", 7, [2.5, 64.0, 2.5]);
+        lp.common.lv.entities.mobs[0].extra.variant = 1;
+        lp.common.pl.inventory[0] = Some(ItemStack::new("stewtest:herb", 1));
+        assert!(game.interact_mob(lp, target(7)).unwrap());
+        assert!(lp.common.pl.inventory[0].is_none());
 
-    game.pl.inventory[0] = Some(ItemStack::new("minecraft:bowl", 1));
-    assert!(game.interact_mob(target(7)).unwrap());
-    let stew = game.pl.inventory[0].as_ref().unwrap();
-    assert_eq!((&*stew.item, stew.count), ("minecraft:suspicious_stew", 1));
-    assert_eq!(
-        stew.data().unwrap().stew_effects,
-        [
-            (Arc::from("minecraft:luck"), 81),
-            (Arc::from("minecraft:speed"), 24)
-        ]
-    );
-    assert!(game.lv.entities.mobs[0].extra.stew_effects.is_none());
-    drop(game);
-    std::fs::remove_dir_all(scratch).unwrap();
+        lp.common.pl.inventory[0] = Some(ItemStack::new("minecraft:bowl", 1));
+        assert!(game.interact_mob(lp, target(7)).unwrap());
+        let stew = lp.common.pl.inventory[0].as_ref().unwrap();
+        assert_eq!((&*stew.item, stew.count), ("minecraft:suspicious_stew", 1));
+        assert_eq!(
+            stew.data().unwrap().stew_effects,
+            [
+                (Arc::from("minecraft:luck"), 81),
+                (Arc::from("minecraft:speed"), 24)
+            ]
+        );
+        assert!(lp.common.lv.entities.mobs[0].extra.stew_effects.is_none());
+        drop(game);
+        std::fs::remove_dir_all(scratch).unwrap();
+    });
 }
 
 #[test]
@@ -197,24 +212,26 @@ fn a_brown_mooshroom_milks_the_effects_of_a_mod_block_item() {
 fn shearing_by_hand_posts_the_shear_game_event() {
     let mut resources = None;
     let mut game = game(&mut resources);
-    game.pl.inventory[0] = Some(ItemStack::new("minecraft:shears", 1));
-    sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS
-        .with(|events| *events.borrow_mut() = Some(Vec::new()));
-    for (kind, id, at) in [
-        ("minecraft:sheep", 11, [1.5, 64.0, 2.5]),
-        ("minecraft:mooshroom", 12, [2.5, 64.0, 2.5]),
-        ("minecraft:snow_golem", 13, [3.5, 64.0, 2.5]),
-    ] {
-        spawn(&mut game, kind, id, at);
-        assert!(game.interact_mob(target(id)).unwrap(), "{kind}");
-        assert_eq!(
-            take_shear_events(),
-            vec![("minecraft:shear", at, Some(Who::Player))],
-            "{kind}"
-        );
-    }
-    sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS
-        .with(|events| *events.borrow_mut() = None);
+    game.with_turn(|game, lp| {
+        lp.common.pl.inventory[0] = Some(ItemStack::new("minecraft:shears", 1));
+        sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS
+            .with(|events| *events.borrow_mut() = Some(Vec::new()));
+        for (kind, id, at) in [
+            ("minecraft:sheep", 11, [1.5, 64.0, 2.5]),
+            ("minecraft:mooshroom", 12, [2.5, 64.0, 2.5]),
+            ("minecraft:snow_golem", 13, [3.5, 64.0, 2.5]),
+        ] {
+            spawn(game, lp, kind, id, at);
+            assert!(game.interact_mob(lp, target(id)).unwrap(), "{kind}");
+            assert_eq!(
+                take_shear_events(),
+                vec![("minecraft:shear", at, Some(Who::Player))],
+                "{kind}"
+            );
+        }
+        sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS
+            .with(|events| *events.borrow_mut() = None);
+    });
 }
 
 use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;

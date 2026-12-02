@@ -79,32 +79,43 @@ pub(crate) mod tests {
                     root.prepared().to_path_buf(),
                     sunrise_gameplay_common::game::execution_role::ExecutionRole::Client,
                     |game| {
-                        game.ui.vanilla_root = vanilla;
-                        game.mods = sources;
-                        game.client.settings.mods.enabled = enabled;
-                        // Drive the real entry point and join its CPU staging worker, without
-                        // applying the staged textures (which would need a window/GPU).
-                        let mut reload = |expected: Option<&str>| {
-                            game.spawn_pack_reload(ReloadKind::Selection).unwrap();
-                            let mut pending = game.client.pack_reload.0.take().unwrap();
-                            let staged = pending.handle.take().unwrap().join().unwrap().unwrap();
-                            let layers = &staged.client_pack.render.sprite_layers;
-                            for id in ["reload_boundary:block/oil_0", "reload_boundary:block/oil_1"]
-                            {
-                                assert_eq!(layers.contains_key(id), expected == Some(id), "{id}");
-                            }
-                        };
-                        mod_platform::__private::with_test_packages(&["reload_boundary"], || {
-                            reload(Some("reload_boundary:block/oil_0"));
-                            generation.store(1, Ordering::SeqCst);
-                            reload(Some("reload_boundary:block/oil_1"));
-                            // A provider that stops contributing must clear its old models.
-                            generation.store(2, Ordering::SeqCst);
-                            reload(None);
+                        game.with_here(|game, lp| {
+                            game.ui.vanilla_root = vanilla;
+                            game.mods = sources;
+                            game.client.settings.mods.enabled = enabled;
+                            // Drive the real entry point and join its CPU staging worker, without
+                            // applying the staged textures (which would need a window/GPU).
+                            let mut reload = |expected: Option<&str>| {
+                                game.spawn_pack_reload(lp, ReloadKind::Selection).unwrap();
+                                let mut pending = game.client.pack_reload.0.take().unwrap();
+                                let staged =
+                                    pending.handle.take().unwrap().join().unwrap().unwrap();
+                                let layers = &staged.client_pack.render.sprite_layers;
+                                for id in
+                                    ["reload_boundary:block/oil_0", "reload_boundary:block/oil_1"]
+                                {
+                                    assert_eq!(
+                                        layers.contains_key(id),
+                                        expected == Some(id),
+                                        "{id}"
+                                    );
+                                }
+                            };
+                            mod_platform::__private::with_test_packages(
+                                &["reload_boundary"],
+                                || {
+                                    reload(Some("reload_boundary:block/oil_0"));
+                                    generation.store(1, Ordering::SeqCst);
+                                    reload(Some("reload_boundary:block/oil_1"));
+                                    // A provider that stops contributing must clear its old models.
+                                    generation.store(2, Ordering::SeqCst);
+                                    reload(None);
+                                },
+                            );
+                            sunrise_client::fluid_models::register(vec![]);
+                            sunrise_client::fluid_models::set_world_looks([]);
+                            std::fs::remove_dir_all(dir).unwrap();
                         });
-                        sunrise_client::fluid_models::register(vec![]);
-                        sunrise_client::fluid_models::set_world_looks([]);
-                        std::fs::remove_dir_all(dir).unwrap();
                     },
                 );
             },

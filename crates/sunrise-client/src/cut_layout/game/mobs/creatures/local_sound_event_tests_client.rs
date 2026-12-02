@@ -71,23 +71,25 @@ fn local_mob_events_play_without_entering_the_shared_capture() {
     );
     // Client role plays LocalSound locally without entering shared capture.
     sunrise_client_gameplay::game::native_entity_refs::tests::with_client_game(|game| {
-        game.client.audio.0.capture = Some(Vec::new());
-        let mut events = vec![MobEvent::LocalSound(
-            "entity.breeze.whirl",
-            [3.0, 100.0, 4.0],
-            0.8,
-            0.7,
-        )];
-        game.handle_client_mob_events(&mut events);
-        assert_eq!(
-            game.client
-                .audio
-                .0
-                .heard
-                .get("minecraft:entity.breeze.whirl"),
-            Some(&1)
-        );
-        assert!(game.client.audio.0.capture.as_ref().unwrap().is_empty());
+        game.with_here(|game, lp| {
+            game.client.audio.0.capture = Some(Vec::new());
+            let mut events = vec![MobEvent::LocalSound(
+                "entity.breeze.whirl",
+                [3.0, 100.0, 4.0],
+                0.8,
+                0.7,
+            )];
+            game.handle_client_mob_events(lp, &mut events);
+            assert_eq!(
+                game.client
+                    .audio
+                    .0
+                    .heard
+                    .get("minecraft:entity.breeze.whirl"),
+                Some(&1)
+            );
+            assert!(game.client.audio.0.capture.as_ref().unwrap().is_empty());
+        });
     });
 }
 

@@ -41,10 +41,12 @@ pub(crate) fn game<'a>(
         crate::game::profile_resolver,
     )
     .unwrap();
-    game.build_registries();
-    game.set_allow_commands(true);
-    // The player stands in the End, so `/time` without `of` names its clock.
-    game.lv.dim = Dim::End;
+    game.with_turn(|game, lp| {
+        game.build_registries();
+        game.set_allow_commands(true);
+        // The player stands in the End, so `/time` without `of` names its clock.
+        lp.common.lv.dim = Dim::End;
+    });
     game
 }
 

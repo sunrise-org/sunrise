@@ -118,149 +118,158 @@ pub(crate) mod tests {
         )]);
         install(mods);
         with_game(|game| {
-            fixture_resident_column(&mut game.lv.world, (0, 0));
-            fixture_resident_column(&mut game.lv.world, (6, 6));
-            let piglin_type = game
-                .res
-                .mob_types()
-                .get("minecraft:piglin")
-                .unwrap()
-                .clone();
-            game.server.next_entity += 1;
-            let mut old = Mob::new(
-                game.server.next_entity,
-                piglin_type,
-                Vec3::new(100.0, 64.0, 100.0),
-                0.0,
-            );
-            old.removed = true; // The tick loop has already taken this mob out.
-            let converted = game
-                .convert_to(
-                    &old,
-                    "minecraft:zombified_piglin",
-                    sunrise_sim::mobs::conversion::Params::KEEP_ALL,
-                    false,
-                    |_, _| {},
-                )
-                .unwrap();
-            assert!(game.entity(old.core.id).is_none());
-            assert!(
-                game.lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|mob| mob.core.id == converted)
+            game.with_turn(|game, lp| {
+                fixture_resident_column(&mut lp.common.lv.world, (0, 0));
+                fixture_resident_column(&mut lp.common.lv.world, (6, 6));
+                let piglin_type = game
+                    .res
+                    .mob_types()
+                    .get("minecraft:piglin")
                     .unwrap()
-                    .has_effect("minecraft:nausea")
-            );
-
-            let pig_type = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-            game.server.next_entity += 1;
-            let pig_id = game.server.next_entity;
-            game.lv.entities.mobs.push(Mob::new(
-                pig_id,
-                pig_type.clone(),
-                Vec3::new(0.0, 64.0, 0.0),
-                0.0,
-            ));
-            game.ui.difficulty = 2;
-            let mut bolt = Bolt::struck_at(0, [0.0, 64.0, 0.0]);
-            game.thunder_hit(&mut bolt);
-            assert!(game.entity(pig_id).is_none());
-            let mushroom_type = game
-                .res
-                .mob_types()
-                .get("minecraft:mooshroom")
-                .unwrap()
-                .clone();
-            for (x, player) in [(5, true), (10, false)] {
+                    .clone();
                 game.server.next_entity += 1;
-                let id = game.server.next_entity;
-                game.lv.entities.mobs.push(Mob::new(
-                    id,
-                    mushroom_type.clone(),
-                    Vec3::new(f64::from(x) + 0.5, 64.0, 0.5),
+                let mut old = Mob::new(
+                    game.server.next_entity,
+                    piglin_type,
+                    Vec3::new(100.0, 64.0, 100.0),
+                    0.0,
+                );
+                old.removed = true; // The tick loop has already taken this mob out.
+                let converted = game
+                    .convert_to(
+                        lp,
+                        &old,
+                        "minecraft:zombified_piglin",
+                        sunrise_sim::mobs::conversion::Params::KEEP_ALL,
+                        false,
+                        |_, lp, _| {},
+                    )
+                    .unwrap();
+                assert!(game.entity(lp, old.core.id).is_none());
+                assert!(
+                    lp.common
+                        .lv
+                        .entities
+                        .mobs
+                        .iter()
+                        .find(|mob| mob.core.id == converted)
+                        .unwrap()
+                        .has_effect("minecraft:nausea")
+                );
+
+                let pig_type = game.res.mob_types().get("minecraft:pig").unwrap().clone();
+                game.server.next_entity += 1;
+                let pig_id = game.server.next_entity;
+                lp.common.lv.entities.mobs.push(Mob::new(
+                    pig_id,
+                    pig_type.clone(),
+                    Vec3::new(0.0, 64.0, 0.0),
                     0.0,
                 ));
-                if player {
-                    game.common.pl.inventory[game.common.pl.selected] =
-                        Some(sunrise_items::items::ItemStack::new("minecraft:shears", 1));
-                    assert!(
-                        game.interact_mob(Some(sunrise_gameplay_common::game::InteractTarget {
-                            id: id as i32,
-                            location: [0.0; 3]
-                        }))
-                        .unwrap()
-                    );
-                } else {
-                    let shears = sunrise_client::items::ItemStack::new("minecraft:shears", 1);
-                    assert!(game.shear_entity((x, 64, 0), &shears).unwrap());
+                game.ui.difficulty = 2;
+                let mut bolt = Bolt::struck_at(0, [0.0, 64.0, 0.0]);
+                game.thunder_hit(lp, &mut bolt);
+                assert!(game.entity(lp, pig_id).is_none());
+                let mushroom_type = game
+                    .res
+                    .mob_types()
+                    .get("minecraft:mooshroom")
+                    .unwrap()
+                    .clone();
+                for (x, player) in [(5, true), (10, false)] {
+                    game.server.next_entity += 1;
+                    let id = game.server.next_entity;
+                    lp.common.lv.entities.mobs.push(Mob::new(
+                        id,
+                        mushroom_type.clone(),
+                        Vec3::new(f64::from(x) + 0.5, 64.0, 0.5),
+                        0.0,
+                    ));
+                    if player {
+                        lp.common.pl.inventory[lp.common.pl.selected] =
+                            Some(sunrise_items::items::ItemStack::new("minecraft:shears", 1));
+                        assert!(
+                            game.interact_mob(
+                                lp,
+                                Some(sunrise_gameplay_common::game::InteractTarget {
+                                    id: id as i32,
+                                    location: [0.0; 3]
+                                })
+                            )
+                            .unwrap()
+                        );
+                    } else {
+                        let shears = sunrise_client::items::ItemStack::new("minecraft:shears", 1);
+                        assert!(game.shear_entity(lp, (x, 64, 0), &shears).unwrap());
+                    }
                 }
-            }
-            assert_eq!(pre.load(Ordering::SeqCst), 4);
-            {
+                assert_eq!(pre.load(Ordering::SeqCst), 4);
+                {
+                    let seen = seen.lock().unwrap();
+                    assert_eq!(seen.len(), 4);
+                    assert_eq!(seen[2].mushrooms, 5);
+                    assert_eq!(seen[3].mushrooms, 10);
+                }
+                cancel_cow.store(true, Ordering::SeqCst);
+                game.server.next_entity += 1;
+                let old_id = game.server.next_entity;
+                let old = Mob::new(old_id, mushroom_type, Vec3::new(15.0, 64.0, 0.0), 0.0);
+                lp.common.lv.entities.mobs.push(old.clone());
+                game.server.next_entity += 1;
+                let rider_id = game.server.next_entity;
+                let mut rider = Mob::new(rider_id, pig_type, Vec3::new(15.0, 64.0, 0.0), 0.0);
+                rider.extra.mount = Some(old_id);
+                lp.common.lv.entities.mobs.push(rider);
+                assert!(
+                    game.convert_to(
+                        lp,
+                        &old,
+                        "minecraft:cow",
+                        sunrise_sim::mobs::conversion::Params::KEEP_ALL,
+                        false,
+                        |_, lp, _| {}
+                    )
+                    .is_none()
+                );
+                assert_eq!(
+                    lp.common
+                        .lv
+                        .entities
+                        .mobs
+                        .iter()
+                        .find(|m| m.core.id == rider_id)
+                        .unwrap()
+                        .extra
+                        .mount,
+                    Some(old_id)
+                );
+                assert!(
+                    !lp.common
+                        .lv
+                        .entities
+                        .mobs
+                        .iter()
+                        .find(|m| m.core.id == old_id)
+                        .unwrap()
+                        .removed
+                );
                 let seen = seen.lock().unwrap();
                 assert_eq!(seen.len(), 4);
-                assert_eq!(seen[2].mushrooms, 5);
-                assert_eq!(seen[3].mushrooms, 10);
-            }
-            cancel_cow.store(true, Ordering::SeqCst);
-            game.server.next_entity += 1;
-            let old_id = game.server.next_entity;
-            let old = Mob::new(old_id, mushroom_type, Vec3::new(15.0, 64.0, 0.0), 0.0);
-            game.lv.entities.mobs.push(old.clone());
-            game.server.next_entity += 1;
-            let rider_id = game.server.next_entity;
-            let mut rider = Mob::new(rider_id, pig_type, Vec3::new(15.0, 64.0, 0.0), 0.0);
-            rider.extra.mount = Some(old_id);
-            game.lv.entities.mobs.push(rider);
-            assert!(
-                game.convert_to(
-                    &old,
-                    "minecraft:cow",
-                    sunrise_sim::mobs::conversion::Params::KEEP_ALL,
-                    false,
-                    |_, _| {}
-                )
-                .is_none()
-            );
-            assert_eq!(
-                game.lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == rider_id)
-                    .unwrap()
-                    .extra
-                    .mount,
-                Some(old_id)
-            );
-            assert!(
-                !game
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == old_id)
-                    .unwrap()
-                    .removed
-            );
-            let seen = seen.lock().unwrap();
-            assert_eq!(seen.len(), 4);
-            assert_eq!(seen[0].old.as_deref(), Some("minecraft:piglin"));
-            assert_eq!(
-                seen[0].outcome.as_deref(),
-                Some("minecraft:zombified_piglin")
-            );
-            assert_eq!(seen[1].old.as_deref(), Some("minecraft:pig"));
-            assert_eq!(
-                seen[1].outcome.as_deref(),
-                Some("minecraft:zombified_piglin")
-            );
-            assert!(matches!(
-                seen[1].weapon.as_deref(),
-                Some("minecraft:golden_sword" | "minecraft:golden_spear")
-            ));
+                assert_eq!(seen[0].old.as_deref(), Some("minecraft:piglin"));
+                assert_eq!(
+                    seen[0].outcome.as_deref(),
+                    Some("minecraft:zombified_piglin")
+                );
+                assert_eq!(seen[1].old.as_deref(), Some("minecraft:pig"));
+                assert_eq!(
+                    seen[1].outcome.as_deref(),
+                    Some("minecraft:zombified_piglin")
+                );
+                assert!(matches!(
+                    seen[1].weapon.as_deref(),
+                    Some("minecraft:golden_sword" | "minecraft:golden_spear")
+                ));
+            });
         });
     }
 }

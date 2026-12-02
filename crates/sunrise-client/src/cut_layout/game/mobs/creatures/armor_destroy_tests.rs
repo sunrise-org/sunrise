@@ -8,119 +8,124 @@ fn body_armor_guards_and_break_event_are_preserved() {
     use sunrise_core::geometry::Vec3;
     use sunrise_sim::mobs::Mob;
     with_game(|game| {
-        let kind = game.res.mob_types().get("minecraft:horse").unwrap().clone();
-        game.lv
-            .entities
-            .mobs
-            .push(Mob::new(21, kind, Vec3::ZERO, 0.0));
-        game.start_audio_capture();
-        let sword = ItemStack::new("minecraft:diamond_sword", 1);
-        game.lv.entities.mobs[0]
-            .set_equipment_stack(EquipmentSlot::Body as usize, Some(sword.clone()));
-        game.hurt_mob_armor(
-            21,
-            4.0,
-            &sunrise_sim::health::NO_ATTACK.player_source("minecraft:generic", 0),
-        );
-        assert_eq!(
-            game.lv.entities.mobs[0].item_by_slot(EquipmentSlot::Body),
-            Some(sword)
-        );
-        let resistant = ItemStack::new("minecraft:netherite_chestplate", 1);
-        assert!(
-            !game
-                .stack_can_be_hurt_by(&resistant, "minecraft:lava")
-                .unwrap()
-        );
-        game.lv.entities.mobs[0]
-            .set_equipment_stack(EquipmentSlot::Body as usize, Some(resistant.clone()));
-        game.hurt_mob_armor(
-            21,
-            4.0,
-            &sunrise_sim::health::NO_ATTACK.player_source("minecraft:lava", 0),
-        );
-        assert_eq!(
-            game.lv.entities.mobs[0].item_by_slot(EquipmentSlot::Body),
-            Some(resistant)
-        );
-        let source = mod_api::ItemDamageSource {
-            damage_type: mod_api::Identifier::parse("minecraft:lava").unwrap(),
-            direct: None,
-            causing: None,
-            position: None,
-        };
-        let mut vulnerable = ItemStack::new("minecraft:netherite_chestplate", 1);
-        vulnerable.data_mut().set_other(
-            "!minecraft:damage_resistant",
-            Some(sunrise_core::nbt::Tag::compound(
-                [] as [(&str, sunrise_core::nbt::Tag); 0]
-            )),
-        );
-        assert_eq!(
-            game.item_resource_can_be_hurt_by(&vulnerable, &source),
-            Some(true)
-        );
-        game.lv.entities.mobs[0]
-            .set_equipment_stack(EquipmentSlot::Body as usize, Some(vulnerable));
-        game.hurt_mob_armor(
-            21,
-            4.0,
-            &sunrise_sim::health::NO_ATTACK.player_source("minecraft:lava", 0),
-        );
-        assert_eq!(
-            game.lv.entities.mobs[0]
-                .item_by_slot(EquipmentSlot::Body)
-                .unwrap()
-                .damage,
-            1
-        );
-        let mut resistant = ItemStack::new("minecraft:netherite_chestplate", 1);
-        resistant.data_mut().set_other(
-            "minecraft:damage_resistant",
-            Some(sunrise_core::nbt::Tag::compound([(
-                "types",
-                sunrise_core::nbt::Tag::String("#minecraft:is_fire".into()),
-            )])),
-        );
-        assert_eq!(
-            game.item_resource_can_be_hurt_by(&resistant, &source),
-            Some(false)
-        );
-        game.lv.entities.mobs[0].set_equipment_stack(EquipmentSlot::Body as usize, Some(resistant));
-        game.hurt_mob_armor(
-            21,
-            4.0,
-            &sunrise_sim::health::NO_ATTACK.player_source("minecraft:lava", 0),
-        );
-        assert_eq!(
-            game.lv.entities.mobs[0]
-                .item_by_slot(EquipmentSlot::Body)
-                .unwrap()
-                .damage,
-            0
-        );
-        let mut armor = ItemStack::new("minecraft:wolf_armor", 1);
-        armor.damage = game.items().get(&armor.item).unwrap().max_damage - 1;
-        game.lv.entities.mobs[0].set_equipment_stack(EquipmentSlot::Body as usize, Some(armor));
-        game.hurt_mob_armor(
-            21,
-            4.0,
-            &sunrise_sim::health::NO_ATTACK.player_source("minecraft:generic", 0),
-        );
-        assert!(
-            game.lv.entities.mobs[0]
-                .item_by_slot(EquipmentSlot::Body)
-                .is_none()
-        );
-        assert_eq!(
-            game.server
+        game.with_turn(|game, lp| {
+            let kind = game.res.mob_types().get("minecraft:horse").unwrap().clone();
+            lp.common
                 .lv
-                .lan_queues
-                .entity_events
-                .last()
-                .map(|event| event.1),
-            Some(65)
-        );
+                .entities
+                .mobs
+                .push(Mob::new(21, kind, Vec3::ZERO, 0.0));
+            game.start_audio_capture();
+            let sword = ItemStack::new("minecraft:diamond_sword", 1);
+            lp.common.lv.entities.mobs[0]
+                .set_equipment_stack(EquipmentSlot::Body as usize, Some(sword.clone()));
+            game.hurt_mob_armor(
+                lp,
+                21,
+                4.0,
+                &sunrise_sim::health::NO_ATTACK.player_source("minecraft:generic", 0),
+            );
+            assert_eq!(
+                lp.common.lv.entities.mobs[0].item_by_slot(EquipmentSlot::Body),
+                Some(sword)
+            );
+            let resistant = ItemStack::new("minecraft:netherite_chestplate", 1);
+            assert!(
+                !game
+                    .stack_can_be_hurt_by(&resistant, "minecraft:lava")
+                    .unwrap()
+            );
+            lp.common.lv.entities.mobs[0]
+                .set_equipment_stack(EquipmentSlot::Body as usize, Some(resistant.clone()));
+            game.hurt_mob_armor(
+                lp,
+                21,
+                4.0,
+                &sunrise_sim::health::NO_ATTACK.player_source("minecraft:lava", 0),
+            );
+            assert_eq!(
+                lp.common.lv.entities.mobs[0].item_by_slot(EquipmentSlot::Body),
+                Some(resistant)
+            );
+            let source = mod_api::ItemDamageSource {
+                damage_type: mod_api::Identifier::parse("minecraft:lava").unwrap(),
+                direct: None,
+                causing: None,
+                position: None,
+            };
+            let mut vulnerable = ItemStack::new("minecraft:netherite_chestplate", 1);
+            vulnerable.data_mut().set_other(
+                "!minecraft:damage_resistant",
+                Some(sunrise_core::nbt::Tag::compound(
+                    [] as [(&str, sunrise_core::nbt::Tag); 0]
+                )),
+            );
+            assert_eq!(
+                game.item_resource_can_be_hurt_by(&vulnerable, &source),
+                Some(true)
+            );
+            lp.common.lv.entities.mobs[0]
+                .set_equipment_stack(EquipmentSlot::Body as usize, Some(vulnerable));
+            game.hurt_mob_armor(
+                lp,
+                21,
+                4.0,
+                &sunrise_sim::health::NO_ATTACK.player_source("minecraft:lava", 0),
+            );
+            assert_eq!(
+                lp.common.lv.entities.mobs[0]
+                    .item_by_slot(EquipmentSlot::Body)
+                    .unwrap()
+                    .damage,
+                1
+            );
+            let mut resistant = ItemStack::new("minecraft:netherite_chestplate", 1);
+            resistant.data_mut().set_other(
+                "minecraft:damage_resistant",
+                Some(sunrise_core::nbt::Tag::compound([(
+                    "types",
+                    sunrise_core::nbt::Tag::String("#minecraft:is_fire".into()),
+                )])),
+            );
+            assert_eq!(
+                game.item_resource_can_be_hurt_by(&resistant, &source),
+                Some(false)
+            );
+            lp.common.lv.entities.mobs[0]
+                .set_equipment_stack(EquipmentSlot::Body as usize, Some(resistant));
+            game.hurt_mob_armor(
+                lp,
+                21,
+                4.0,
+                &sunrise_sim::health::NO_ATTACK.player_source("minecraft:lava", 0),
+            );
+            assert_eq!(
+                lp.common.lv.entities.mobs[0]
+                    .item_by_slot(EquipmentSlot::Body)
+                    .unwrap()
+                    .damage,
+                0
+            );
+            let mut armor = ItemStack::new("minecraft:wolf_armor", 1);
+            armor.damage = game.items().get(&armor.item).unwrap().max_damage - 1;
+            lp.common.lv.entities.mobs[0]
+                .set_equipment_stack(EquipmentSlot::Body as usize, Some(armor));
+            game.hurt_mob_armor(
+                lp,
+                21,
+                4.0,
+                &sunrise_sim::health::NO_ATTACK.player_source("minecraft:generic", 0),
+            );
+            assert!(
+                lp.common.lv.entities.mobs[0]
+                    .item_by_slot(EquipmentSlot::Body)
+                    .is_none()
+            );
+            assert_eq!(
+                lp.lv.lan_queues.entity_events.last().map(|event| event.1),
+                Some(65)
+            );
+        });
     });
 }
 
@@ -131,38 +136,42 @@ fn sun_protection_uses_mob_draw_and_broadcasts_break() {
     use sunrise_core::{geometry::Vec3, random::RandomSource};
     use sunrise_sim::mobs::Mob;
     with_game(|game| {
-        let kind = game
-            .res
-            .mob_types()
-            .get("minecraft:zombie")
-            .unwrap()
-            .clone();
-        game.lv
-            .entities
-            .mobs
-            .push(Mob::new(21, kind, Vec3::ZERO, 0.0));
-        let mut helmet = ItemStack::new("minecraft:diamond_helmet", 1);
-        helmet.damage = game.items().get(&helmet.item).unwrap().max_damage - 1;
-        game.lv.entities.mobs[0].set_equipment_stack(EquipmentSlot::Head as usize, Some(helmet));
-        game.start_audio_capture();
-        while game.lv.entities.mobs[0].random.clone().next_int_bound(2) != Ok(1) {
-            let _ = game.lv.entities.mobs[0].random.next_int_bound(2);
-        }
-        game.wear_sun_protection(21);
-        assert!(
-            game.lv.entities.mobs[0]
-                .item_by_slot(EquipmentSlot::Head)
-                .is_none()
-        );
-        assert_eq!(
-            game.server
+        game.with_turn(|game, lp| {
+            let kind = game
+                .res
+                .mob_types()
+                .get("minecraft:zombie")
+                .unwrap()
+                .clone();
+            lp.common
                 .lv
-                .lan_queues
-                .entity_events
-                .last()
-                .map(|event| event.1),
-            Some(49)
-        );
+                .entities
+                .mobs
+                .push(Mob::new(21, kind, Vec3::ZERO, 0.0));
+            let mut helmet = ItemStack::new("minecraft:diamond_helmet", 1);
+            helmet.damage = game.items().get(&helmet.item).unwrap().max_damage - 1;
+            lp.common.lv.entities.mobs[0]
+                .set_equipment_stack(EquipmentSlot::Head as usize, Some(helmet));
+            game.start_audio_capture();
+            while lp.common.lv.entities.mobs[0]
+                .random
+                .clone()
+                .next_int_bound(2)
+                != Ok(1)
+            {
+                let _ = lp.common.lv.entities.mobs[0].random.next_int_bound(2);
+            }
+            game.wear_sun_protection(lp, 21);
+            assert!(
+                lp.common.lv.entities.mobs[0]
+                    .item_by_slot(EquipmentSlot::Head)
+                    .is_none()
+            );
+            assert_eq!(
+                lp.lv.lan_queues.entity_events.last().map(|event| event.1),
+                Some(49)
+            );
+        });
     });
 }
 use mod_api::EquipmentSlot;
@@ -214,60 +223,71 @@ fn durability_damage_is_vanillas() {
 #[ignore = "daily"]
 fn a_break_effect_follows_only_an_applied_break() {
     with_game(|game| {
-        let id = game
-            .spawn_mob(
-                "minecraft:ravager",
-                [0.5, 70.0, 0.5],
-                false,
-                sunrise_gameplay_common::game::creatures::SpawnSite::Plain,
-            )
-            .unwrap();
-        let jump = |game: &mut sunrise_gameplay::game::ServerGame<'_>| {
-            game.lv
+        game.with_turn(|game, lp| {
+            let id = game
+                .spawn_mob(
+                    lp,
+                    "minecraft:ravager",
+                    [0.5, 70.0, 0.5],
+                    false,
+                    sunrise_gameplay_common::game::creatures::SpawnSite::Plain,
+                )
+                .unwrap();
+            let jump =
+                |game: &mut sunrise_gameplay::game::ServerGame<'_>,
+                 lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
+                    lp.common
+                        .lv
+                        .entities
+                        .mobs
+                        .iter()
+                        .find(|m| m.core.id == id)
+                        .unwrap()
+                        .ai
+                        .jumping
+                };
+            let ifbroke = || MobEvent::IfBroke {
+                mob: id,
+                effects: Vec::new(),
+                otherwise: vec![MobEvent::Jump { mob: id }],
+            };
+            // No break of this mob in the batch: the otherwise events run.
+            lp.common
+                .lv
                 .entities
                 .mobs
-                .iter()
+                .iter_mut()
                 .find(|m| m.core.id == id)
                 .unwrap()
                 .ai
-                .jumping
-        };
-        let ifbroke = || MobEvent::IfBroke {
-            mob: id,
-            effects: Vec::new(),
-            otherwise: vec![MobEvent::Jump { mob: id }],
-        };
-        // No break of this mob in the batch: the otherwise events run.
-        game.lv
-            .entities
-            .mobs
-            .iter_mut()
-            .find(|m| m.core.id == id)
-            .unwrap()
-            .ai
-            .jumping = false;
-        game.handle_mob_events(vec![ifbroke()]).unwrap();
-        assert!(jump(game));
-        // An applied break (no mod cancels): the effects run, the jump does not.
-        game.lv
-            .entities
-            .mobs
-            .iter_mut()
-            .find(|m| m.core.id == id)
-            .unwrap()
-            .ai
-            .jumping = false;
-        game.handle_mob_events(vec![
-            MobEvent::BreakBlock {
-                pos: [0, 200, 0],
-                drop: false,
-                by: Some(id),
-                breaker: None,
-            },
-            ifbroke(),
-        ])
-        .unwrap();
-        assert!(!jump(game));
+                .jumping = false;
+            game.handle_mob_events(lp, vec![ifbroke()]).unwrap();
+            assert!(jump(game, lp));
+            // An applied break (no mod cancels): the effects run, the jump does not.
+            lp.common
+                .lv
+                .entities
+                .mobs
+                .iter_mut()
+                .find(|m| m.core.id == id)
+                .unwrap()
+                .ai
+                .jumping = false;
+            game.handle_mob_events(
+                lp,
+                vec![
+                    MobEvent::BreakBlock {
+                        pos: [0, 200, 0],
+                        drop: false,
+                        by: Some(id),
+                        breaker: None,
+                    },
+                    ifbroke(),
+                ],
+            )
+            .unwrap();
+            assert!(!jump(game, lp));
+        });
     });
 }
 
@@ -276,58 +296,66 @@ fn a_break_effect_follows_only_an_applied_break() {
 #[ignore = "daily"]
 fn an_enderman_does_not_take_a_changed_block() {
     with_game(|game| {
-        let id = game
-            .spawn_mob(
-                "minecraft:enderman",
-                [0.5, 70.0, 0.5],
-                false,
-                sunrise_gameplay_common::game::creatures::SpawnSite::Plain,
-            )
-            .unwrap();
-        let stone = game
-            .pack
-            .assets
-            .registry
-            .default_state("minecraft:stone")
-            .unwrap();
-        let dirt = game
-            .pack
-            .assets
-            .registry
-            .default_state("minecraft:dirt")
-            .unwrap();
-        let pos = [0, 64, 0];
-        game.lv.world.chunks.insert(
-            (0, 0),
-            std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
-        );
-        game.lv.world.set(0, 64, 0, dirt).unwrap();
-        game.lv
-            .entities
-            .mobs
-            .iter_mut()
-            .find(|m| m.core.id == id)
-            .unwrap()
-            .extra
-            .carried = Some(stone);
-        game.handle_mob_events(vec![MobEvent::TakeBlock {
-            mob: id,
-            pos,
-            state: stone,
-        }])
-        .unwrap();
-        assert_eq!(game.lv.world.block(0, 64, 0), dirt);
-        assert!(
-            game.lv
+        game.with_turn(|game, lp| {
+            let id = game
+                .spawn_mob(
+                    lp,
+                    "minecraft:enderman",
+                    [0.5, 70.0, 0.5],
+                    false,
+                    sunrise_gameplay_common::game::creatures::SpawnSite::Plain,
+                )
+                .unwrap();
+            let stone = game
+                .pack
+                .assets
+                .registry
+                .default_state("minecraft:stone")
+                .unwrap();
+            let dirt = game
+                .pack
+                .assets
+                .registry
+                .default_state("minecraft:dirt")
+                .unwrap();
+            let pos = [0, 64, 0];
+            lp.common.lv.world.chunks.insert(
+                (0, 0),
+                std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
+            );
+            lp.common.lv.world.set(0, 64, 0, dirt).unwrap();
+            lp.common
+                .lv
                 .entities
                 .mobs
-                .iter()
+                .iter_mut()
                 .find(|m| m.core.id == id)
                 .unwrap()
                 .extra
-                .carried
-                .is_none()
-        );
+                .carried = Some(stone);
+            game.handle_mob_events(
+                lp,
+                vec![MobEvent::TakeBlock {
+                    mob: id,
+                    pos,
+                    state: stone,
+                }],
+            )
+            .unwrap();
+            assert_eq!(lp.common.lv.world.block(0, 64, 0), dirt);
+            assert!(
+                lp.common
+                    .lv
+                    .entities
+                    .mobs
+                    .iter()
+                    .find(|m| m.core.id == id)
+                    .unwrap()
+                    .extra
+                    .carried
+                    .is_none()
+            );
+        });
     });
 }
 

@@ -75,12 +75,14 @@ fn with_cart(test: impl FnOnce(&mut ServerGame<'_>, Arc<Lever>)) {
     let mods: mod_api::Mods = vec![mod_api::ModEntry::new("mymod", Box::new(declare))].into();
     mod_platform::testing::with_mods(mods, || {
         with_game(|game| {
-            game.options.dedicated = Some(Vec::new());
-            game.native_level_opened(Dim::Overworld);
-            game.build_registries();
-            game.reset_entity_residency();
-            fixture_resident_column(&mut game.lv.world, (0, 0));
-            test(game, lever)
+            game.with_turn(|game, lp| {
+                game.options.dedicated = Some(Vec::new());
+                game.native_level_opened(lp, Dim::Overworld);
+                game.build_registries();
+                game.reset_entity_residency(lp);
+                fixture_resident_column(&mut lp.common.lv.world, (0, 0));
+                test(game, lever)
+            })
         })
     });
 }
@@ -115,16 +117,21 @@ fn record_at(uuid: [i32; 4], riders: Vec<sunrise_core::nbt::Tag>) -> sunrise_cor
 }
 
 /// A cart with one cart on it: the vehicle's and the rider's row ids.
-fn cart_with_rider(game: &mut ServerGame<'_>) -> (u32, u32) {
+fn cart_with_rider(
+    game: &mut ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+) -> (u32, u32) {
     let rider = record_at([9, 9, 9, 9], Vec::new());
     game.load_listed(
+        lp,
         "mymod:cart",
         None,
         None,
         record_at([1, 2, 3, 4], vec![rider]),
     )
     .unwrap();
-    let ids: Vec<u32> = game
+    let ids: Vec<u32> = lp
+        .common
         .lv
         .entities
         .general
@@ -135,14 +142,18 @@ fn cart_with_rider(game: &mut ServerGame<'_>) -> (u32, u32) {
     (ids[0], ids[1])
 }
 
-fn tick(game: &mut ServerGame<'_>) {
-    game.server.lv.chunk_ticking.tickets.update(None);
-    game.begin_ordered_ticks();
-    game.tick_general().unwrap();
+fn tick(game: &mut ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn) {
+    lp.lv.chunk_ticking.tickets.update(None);
+    game.begin_ordered_ticks(lp);
+    game.tick_general(lp).unwrap();
 }
 
-fn rider_at(game: &ServerGame<'_>, id: u32) -> Vec3 {
-    game.general_row(id).unwrap().core.position
+fn rider_at(
+    game: &ServerGame<'_>,
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    id: u32,
+) -> Vec3 {
+    game.general_row(&lp.common, id).unwrap().core.position
 }
 
 /// The part's answer is where the passenger goes on the server tick, asked once for the
@@ -152,25 +163,27 @@ fn rider_at(game: &ServerGame<'_>, id: u32) -> Vec3 {
 #[ignore = "daily"]
 fn a_vehicle_types_part_places_its_passenger_on_the_server_tick() {
     with_cart(|game, lever| {
-        let (vehicle, rider) = cart_with_rider(game);
-        let default = Vec3::new(0.5, 66.0, 0.5);
+        game.with_turn(|game, lp| {
+            let (vehicle, rider) = cart_with_rider(game, lp);
+            let default = Vec3::new(0.5, 66.0, 0.5);
 
-        *lever.answer.lock().unwrap() = Some([10.0, 80.0, -3.0]);
-        tick(game);
-        assert_eq!(rider_at(game, rider), Vec3::new(10.0, 80.0, -3.0));
-        assert_eq!(*lever.asked.lock().unwrap(), [(vehicle, rider)]);
+            *lever.answer.lock().unwrap() = Some([10.0, 80.0, -3.0]);
+            tick(game, lp);
+            assert_eq!(rider_at(game, lp, rider), Vec3::new(10.0, 80.0, -3.0));
+            assert_eq!(*lever.asked.lock().unwrap(), [(vehicle, rider)]);
 
-        *lever.answer.lock().unwrap() = None;
-        tick(game);
-        assert_eq!(rider_at(game, rider), default);
+            *lever.answer.lock().unwrap() = None;
+            tick(game, lp);
+            assert_eq!(rider_at(game, lp, rider), default);
 
-        *lever.answer.lock().unwrap() = Some([10.0, 80.0, -3.0]);
-        tick(game);
-        *lever.answer.lock().unwrap() = Some([f64::NAN, 80.0, -3.0]);
-        tick(game);
-        assert_eq!(rider_at(game, rider), default);
-        *lever.answer.lock().unwrap() = Some([10.0, f64::INFINITY, -3.0]);
-        tick(game);
-        assert_eq!(rider_at(game, rider), default);
+            *lever.answer.lock().unwrap() = Some([10.0, 80.0, -3.0]);
+            tick(game, lp);
+            *lever.answer.lock().unwrap() = Some([f64::NAN, 80.0, -3.0]);
+            tick(game, lp);
+            assert_eq!(rider_at(game, lp, rider), default);
+            *lever.answer.lock().unwrap() = Some([10.0, f64::INFINITY, -3.0]);
+            tick(game, lp);
+            assert_eq!(rider_at(game, lp, rider), default);
+        });
     });
 }

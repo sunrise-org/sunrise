@@ -15,43 +15,47 @@ use sunrise_sim::motion::PlayerMotion;
 fn leftover_sleep_countdown_waits_at_the_unloaded_edge_then_resumes() {
     mod_platform::testing::with_mods(Vec::new().into(), || {
         with_game(|game| {
-            game.server.world_root = game.server.lv.save.0.root.clone();
-            open_to_lan(game);
-            game.lv
-                .world
-                .chunks
-                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            let mut loaded = placed(1, 8.5, SPECTATOR);
-            let mut edge = placed(2, 15.5, SPECTATOR);
-            loaded.sleep_timer = 105;
-            edge.sleep_timer = 105;
-            assert!(loaded.bed.is_none() && edge.bed.is_none());
-            game.server
-                .lan
-                .as_mut()
-                .unwrap()
-                .hub
-                .guests
-                .extend([loaded, edge]);
-            game.tick_guests();
-            let timers = |game: &sunrise_gameplay::game::ServerGame<'_>| -> Vec<i32> {
+            game.with_turn(|game, lp| {
+                game.server.world_root = lp.lv.save.0.root.clone();
+                open_to_lan(game, lp);
+                lp.common
+                    .lv
+                    .world
+                    .chunks
+                    .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+                let mut loaded = placed(1, 8.5, SPECTATOR);
+                let mut edge = placed(2, 15.5, SPECTATOR);
+                loaded.sleep_timer = 105;
+                edge.sleep_timer = 105;
+                assert!(loaded.bed.is_none() && edge.bed.is_none());
                 game.server
                     .lan
-                    .as_ref()
+                    .as_mut()
                     .unwrap()
                     .hub
                     .guests
-                    .iter()
-                    .map(|g| g.sleep_timer)
-                    .collect()
-            };
-            assert_eq!(timers(game), [106, 105]);
-            game.lv
-                .world
-                .chunks
-                .insert((1, 0), Arc::new(Chunk::empty(1, 0)));
-            game.tick_guests();
-            assert_eq!(timers(game), [107, 106]);
+                    .extend([loaded, edge]);
+                game.tick_guests(lp);
+                let timers = |game: &sunrise_gameplay::game::ServerGame<'_>| -> Vec<i32> {
+                    game.server
+                        .lan
+                        .as_ref()
+                        .unwrap()
+                        .hub
+                        .guests
+                        .iter()
+                        .map(|g| g.sleep_timer)
+                        .collect()
+                };
+                assert_eq!(timers(game), [106, 105]);
+                lp.common
+                    .lv
+                    .world
+                    .chunks
+                    .insert((1, 0), Arc::new(Chunk::empty(1, 0)));
+                game.tick_guests(lp);
+                assert_eq!(timers(game), [107, 106]);
+            });
         });
     });
 }
@@ -77,70 +81,71 @@ fn pre_teleport_to_unloaded_edge_keeps_the_resolved_body_tick() {
         vec![mod_api::ModEntry::new("move", Box::new(Move))].into(),
         || {
             with_game(|game| {
-                game.server.world_root = game.server.lv.save.0.root.clone();
-                open_to_lan(game);
-                // The teleport's target is lit land (an in-level `tp` to land not lit yet holds the
-                // player and skips its body, #15727), yet chunk 1 is not loaded for the edge test.
-                for x in -2..=2 {
-                    for z in -2..=2 {
-                        game.server
-                            .lv
-                            .streaming
-                            .insert_remote(&mut game.common.lv.world, Chunk::empty(x, z));
+                game.with_turn(|game, lp| {
+                    game.server.world_root = lp.lv.save.0.root.clone();
+                    open_to_lan(game, lp);
+                    // The teleport's target is lit land (an in-level `tp` to land not lit yet holds the
+                    // player and skips its body, #15727), yet chunk 1 is not loaded for the edge test.
+                    for x in -2..=2 {
+                        for z in -2..=2 {
+                            lp.lv
+                                .streaming
+                                .insert_remote(&mut lp.common.lv.world, Chunk::empty(x, z));
+                        }
                     }
-                }
-                game.lv.world.chunks.remove(&(1, 0));
-                assert!(!game.lv.world.chunks.contains_key(&(1, 0)));
-                let mut watcher = placed(1, 8.5, SPECTATOR);
-                let mut motion = PlayerMotion::new(game.motion, Vec3::new(8.5, 64.0, 8.5));
-                motion.spectator = true;
-                motion.local_spectator = true;
-                motion.health.food.exhaustion = 5.0;
-                watcher.motion = Some(Box::new(motion));
-                watcher.saved = Some(sunrise_core::nbt::Tag::compound([(
-                    "ShoulderEntityLeft",
-                    sunrise_core::nbt::Tag::compound([
-                        (
-                            "id",
-                            sunrise_core::nbt::Tag::String("minecraft:parrot".into()),
-                        ),
-                        ("Silent", sunrise_core::nbt::Tag::Byte(1)),
-                    ]),
-                )]));
-                game.server.lan.as_mut().unwrap().hub.guests.push(watcher);
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .play
-                    .entry(1)
-                    .or_default()
-                    .common
-                    .cooldowns
-                    .add("minecraft:ender_pearl".into(), 5);
-                game.tick_guests();
-                let watcher = game.server.lan.as_ref().unwrap().hub.guest(1).unwrap();
-                assert_eq!(watcher.position, [15.5, 64.0, 8.5]);
-                assert!(
-                    !game.guest_body_ticks(watcher),
-                    "a fresh decision would skip the body"
-                );
-                assert_eq!(luck_left(game), [99]);
-                assert_eq!(pearl_left(game), [4]);
-                assert_eq!(watcher.motion.as_ref().unwrap().health.food.exhaustion, 1.0);
-                assert!(
-                    watcher
-                        .saved
-                        .as_ref()
+                    lp.common.lv.world.chunks.remove(&(1, 0));
+                    assert!(!lp.common.lv.world.chunks.contains_key(&(1, 0)));
+                    let mut watcher = placed(1, 8.5, SPECTATOR);
+                    let mut motion = PlayerMotion::new(game.motion, Vec3::new(8.5, 64.0, 8.5));
+                    motion.spectator = true;
+                    motion.local_spectator = true;
+                    motion.health.food.exhaustion = 5.0;
+                    watcher.motion = Some(Box::new(motion));
+                    watcher.saved = Some(sunrise_core::nbt::Tag::compound([(
+                        "ShoulderEntityLeft",
+                        sunrise_core::nbt::Tag::compound([
+                            (
+                                "id",
+                                sunrise_core::nbt::Tag::String("minecraft:parrot".into()),
+                            ),
+                            ("Silent", sunrise_core::nbt::Tag::Byte(1)),
+                        ]),
+                    )]));
+                    game.server.lan.as_mut().unwrap().hub.guests.push(watcher);
+                    game.server
+                        .lan
+                        .as_mut()
                         .unwrap()
-                        .get("ShoulderEntityLeft")
-                        .is_none()
-                );
-                game.tick_guests();
-                let watcher = game.server.lan.as_ref().unwrap().hub.guest(1).unwrap();
-                assert_eq!(luck_left(game), [99]);
-                assert_eq!(pearl_left(game), [4]);
-                assert_eq!(watcher.motion.as_ref().unwrap().health.food.exhaustion, 1.0);
+                        .play
+                        .entry(1)
+                        .or_default()
+                        .common
+                        .cooldowns
+                        .add("minecraft:ender_pearl".into(), 5);
+                    game.tick_guests(lp);
+                    let watcher = game.server.lan.as_ref().unwrap().hub.guest(1).unwrap();
+                    assert_eq!(watcher.position, [15.5, 64.0, 8.5]);
+                    assert!(
+                        !game.guest_body_ticks(lp, watcher),
+                        "a fresh decision would skip the body"
+                    );
+                    assert_eq!(luck_left(game), [99]);
+                    assert_eq!(pearl_left(game), [4]);
+                    assert_eq!(watcher.motion.as_ref().unwrap().health.food.exhaustion, 1.0);
+                    assert!(
+                        watcher
+                            .saved
+                            .as_ref()
+                            .unwrap()
+                            .get("ShoulderEntityLeft")
+                            .is_none()
+                    );
+                    game.tick_guests(lp);
+                    let watcher = game.server.lan.as_ref().unwrap().hub.guest(1).unwrap();
+                    assert_eq!(luck_left(game), [99]);
+                    assert_eq!(pearl_left(game), [4]);
+                    assert_eq!(watcher.motion.as_ref().unwrap().health.food.exhaustion, 1.0);
+                });
             });
         },
     );

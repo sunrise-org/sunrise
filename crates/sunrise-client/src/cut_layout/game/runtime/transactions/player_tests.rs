@@ -50,19 +50,34 @@ fn rows(index: &Arc<Mutex<AttachmentIndex<AttachmentHolder>>>, name: &str) -> Ve
 
 fn write_player_storage(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     player: PlayerRef,
     count: u32,
 ) {
-    let host: &dyn Host = game;
+    let host: &dyn Host = &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
     let stack = host
         .item_from_snbt(&format!(r#"{{id:"minecraft:stone",count:{count}}}"#))
         .unwrap();
     player
-        .set_inventory_slot(game, 0, Some(stack.clone()))
+        .set_inventory_slot(
+            &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+            0,
+            Some(stack.clone()),
+        )
         .unwrap();
-    player.set_ender_chest_slot(game, 0, Some(stack)).unwrap();
     player
-        .set_persistent_data_key(game, &"value".into(), Some(&Tag::Int(count as i32)))
+        .set_ender_chest_slot(
+            &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+            0,
+            Some(stack),
+        )
+        .unwrap();
+    player
+        .set_persistent_data_key(
+            &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+            &"value".into(),
+            Some(&Tag::Int(count as i32)),
+        )
         .unwrap();
 }
 
@@ -87,31 +102,33 @@ fn assert_player_storage(
 #[ignore = "daily"]
 fn abort_restores_fake_players_with_the_same_uuid_in_different_levels() {
     with_guests(|game| {
-        let overworld = game.level("minecraft:overworld").unwrap();
-        let outside = game.fake_player(overworld, 99, "test").unwrap();
-        assert!(game.enter_command_level(Dim::Nether).is_some());
-        let nether = game.level("minecraft:the_nether").unwrap();
-        let inside = game.fake_player(nether, 99, "test").unwrap();
-        assert_ne!(outside, inside);
-        write_player_storage(game, outside, 3);
-        write_player_storage(game, inside, 5);
+        game.with_turn(|game, lp| {
+            let overworld = game.level(lp, "minecraft:overworld").unwrap();
+            let outside = game.fake_player(lp, overworld, 99, "test").unwrap();
+            assert!(game.enter_command_level(lp, Dim::Nether).is_some());
+            let nether = game.level(lp, "minecraft:the_nether").unwrap();
+            let inside = game.fake_player(lp, nether, 99, "test").unwrap();
+            assert_ne!(outside, inside);
+            write_player_storage(game, lp, outside, 3);
+            write_player_storage(game, lp, inside, 5);
 
-        let result: Result<(), ()> = game.storage_transaction(|game, _| {
-            write_player_storage(game, outside, 7);
-            write_player_storage(game, inside, 11);
-            Err(())
-        });
-        assert_eq!(result, Err(()));
-        let guests = &game.server.lan.as_ref().unwrap().hub.guests;
-        for (player, count) in [(outside, 3), (inside, 5)] {
-            let guest = &guests[guests.identity_index(99, player.entity().id()).unwrap()];
-            assert_player_storage(
-                guest.saved.as_ref(),
-                &guest.inventory,
-                &guest.ender_items,
-                count,
-            );
-        }
+            let result: Result<(), ()> = game.storage_transaction(lp, |game, lp, _| {
+                write_player_storage(game, lp, outside, 7);
+                write_player_storage(game, lp, inside, 11);
+                Err(())
+            });
+            assert_eq!(result, Err(()));
+            let guests = &game.server.lan.as_ref().unwrap().hub.guests;
+            for (player, count) in [(outside, 3), (inside, 5)] {
+                let guest = &guests[guests.identity_index(99, player.entity().id()).unwrap()];
+                assert_player_storage(
+                    guest.saved.as_ref(),
+                    &guest.inventory,
+                    &guest.ender_items,
+                    count,
+                );
+            }
+        })
     });
 }
 
@@ -119,30 +136,33 @@ fn abort_restores_fake_players_with_the_same_uuid_in_different_levels() {
 #[ignore = "daily"]
 fn abort_restores_player_inventory_and_data_after_the_acting_player_dies() {
     with_guests(|game| {
-        let player = game.player(12).unwrap();
-        write_player_storage(game, player, 13);
-        game.as_guest(12, |game| {
-            let result: Result<(), ()> = game.storage_transaction(|game, _| {
-                write_player_storage(game, player, 17);
-                // Health itself is not a journaled write in this case.
-                game.pl
-                    .player
-                    .as_mut()
-                    .unwrap()
-                    .set_health(0.0, false)
-                    .unwrap();
-                Err(())
-            });
-            assert_eq!(result, Err(()));
-            assert!(game.native_live_acting_body().is_none());
-            assert_player_storage(
-                game.level.player_extra.as_ref(),
-                &game.pl.inventory,
-                game.test_ender_items(),
-                13,
-            );
-        })
-        .unwrap();
+        game.with_turn(|game, lp| {
+            let player = game.player(lp, 12).unwrap();
+            write_player_storage(game, lp, player, 13);
+            game.as_guest(lp, 12, |game, lp| {
+                let result: Result<(), ()> = game.storage_transaction(lp, |game, lp, _| {
+                    write_player_storage(game, lp, player, 17);
+                    // Health itself is not a journaled write in this case.
+                    lp.common
+                        .pl
+                        .player
+                        .as_mut()
+                        .unwrap()
+                        .set_health(0.0, false)
+                        .unwrap();
+                    Err(())
+                });
+                assert_eq!(result, Err(()));
+                assert!(game.native_live_acting_body(lp).is_none());
+                assert_player_storage(
+                    game.level.player_extra.as_ref(),
+                    &lp.common.pl.inventory,
+                    game.test_ender_items(lp),
+                    13,
+                );
+            })
+            .unwrap();
+        });
     });
 }
 
@@ -150,32 +170,34 @@ fn abort_restores_player_inventory_and_data_after_the_acting_player_dies() {
 #[ignore = "daily"]
 fn abort_restores_the_suspended_guest_without_touching_the_inner_guest() {
     with_guests(|game| {
-        let outer = game.player(12).unwrap();
-        let inner = game.player(13).unwrap();
-        write_player_storage(game, outer, 19);
-        write_player_storage(game, inner, 23);
-        game.as_guest(12, |game| {
-            game.open_storage_transaction();
-            write_player_storage(game, outer, 29);
-            game.as_guest(13, |game| {
-                assert_eq!(game.test_lan_guest_swaps(), [12, 13]);
-                game.close_storage_transaction(false);
+        game.with_turn(|game, lp| {
+            let outer = game.player(lp, 12).unwrap();
+            let inner = game.player(lp, 13).unwrap();
+            write_player_storage(game, lp, outer, 19);
+            write_player_storage(game, lp, inner, 23);
+            game.as_guest(lp, 12, |game, lp| {
+                game.open_storage_transaction(lp);
+                write_player_storage(game, lp, outer, 29);
+                game.as_guest(lp, 13, |game, lp| {
+                    assert_eq!(game.test_lan_guest_swaps(), [12, 13]);
+                    game.close_storage_transaction(lp, false);
+                    assert_player_storage(
+                        game.level.player_extra.as_ref(),
+                        &lp.common.pl.inventory,
+                        game.test_ender_items(lp),
+                        23,
+                    );
+                })
+                .unwrap();
                 assert_player_storage(
                     game.level.player_extra.as_ref(),
-                    &game.pl.inventory,
-                    game.test_ender_items(),
-                    23,
+                    &lp.common.pl.inventory,
+                    game.test_ender_items(lp),
+                    19,
                 );
             })
             .unwrap();
-            assert_player_storage(
-                game.level.player_extra.as_ref(),
-                &game.pl.inventory,
-                game.test_ender_items(),
-                19,
-            );
-        })
-        .unwrap();
+        });
     });
 }
 
@@ -183,6 +205,7 @@ fn abort_restores_the_suspended_guest_without_touching_the_inner_guest() {
 /// guest in place, in its own row for every other guest, the host's in the row of the guest in place.
 fn assert_everyone_has_their_own(
     game: &sunrise_gameplay::game::ServerGame<'_>,
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
     in_place: Option<u32>,
     counts: &[(Option<u32>, u32)],
 ) {
@@ -196,8 +219,8 @@ fn assert_everyone_has_their_own(
         match holder {
             None => assert_player_storage(
                 game.level.player_extra.as_ref(),
-                &game.pl.inventory,
-                game.test_ender_items(),
+                &lp.common.pl.inventory,
+                game.test_ender_items(lp),
                 count,
             ),
             Some(conn) => {
@@ -217,37 +240,39 @@ fn assert_everyone_has_their_own(
 #[ignore = "daily"]
 fn abort_in_three_nested_turns_gives_every_player_exactly_their_own() {
     with_guests(|game| {
-        game.server.serving =
-            Some(sunrise_gameplay::game::server_side::integrated::Serving::fixture(0));
-        place_host(game);
-        add_fixture_guest(game, 14);
-        let host = game.player(99).unwrap();
-        let [a, b, c] = [12, 13, 14].map(|conn| game.player(conn).unwrap());
-        for (player, count) in [(host, 3), (a, 19), (b, 23), (c, 31)] {
-            write_player_storage(game, player, count);
-        }
-        let before = [(None, 3), (Some(12), 19), (Some(13), 23), (Some(14), 31)];
-        assert_everyone_has_their_own(game, None, &before);
-        game.open_storage_transaction();
-        write_player_storage(game, host, 5);
-        game.as_guest(12, |game| {
-            write_player_storage(game, a, 29);
-            game.as_guest(13, |game| {
-                write_player_storage(game, b, 37);
-                game.as_guest(14, |game| {
-                    write_player_storage(game, c, 41);
-                    assert_eq!(game.test_lan_guest_swaps(), [12, 13, 14]);
-                    game.close_storage_transaction(false);
-                    assert_everyone_has_their_own(game, Some(14), &before);
+        game.with_turn(|game, lp| {
+            game.server.serving =
+                Some(sunrise_gameplay::game::server_side::integrated::Serving::fixture(0));
+            place_host(game, lp);
+            add_fixture_guest(game, 14);
+            let host = game.player(lp, 99).unwrap();
+            let [a, b, c] = [12, 13, 14].map(|conn| game.player(lp, conn).unwrap());
+            for (player, count) in [(host, 3), (a, 19), (b, 23), (c, 31)] {
+                write_player_storage(game, lp, player, count);
+            }
+            let before = [(None, 3), (Some(12), 19), (Some(13), 23), (Some(14), 31)];
+            assert_everyone_has_their_own(game, lp, None, &before);
+            game.open_storage_transaction(lp);
+            write_player_storage(game, lp, host, 5);
+            game.as_guest(lp, 12, |game, lp| {
+                write_player_storage(game, lp, a, 29);
+                game.as_guest(lp, 13, |game, lp| {
+                    write_player_storage(game, lp, b, 37);
+                    game.as_guest(lp, 14, |game, lp| {
+                        write_player_storage(game, lp, c, 41);
+                        assert_eq!(game.test_lan_guest_swaps(), [12, 13, 14]);
+                        game.close_storage_transaction(lp, false);
+                        assert_everyone_has_their_own(game, lp, Some(14), &before);
+                    })
+                    .unwrap();
+                    assert_everyone_has_their_own(game, lp, Some(13), &before);
                 })
                 .unwrap();
-                assert_everyone_has_their_own(game, Some(13), &before);
+                assert_everyone_has_their_own(game, lp, Some(12), &before);
             })
             .unwrap();
-            assert_everyone_has_their_own(game, Some(12), &before);
-        })
-        .unwrap();
-        assert_everyone_has_their_own(game, None, &before);
+            assert_everyone_has_their_own(game, lp, None, &before);
+        });
     });
 }
 
@@ -255,86 +280,94 @@ fn abort_in_three_nested_turns_gives_every_player_exactly_their_own() {
 #[ignore = "daily"]
 fn nested_player_turns_preserve_binding_and_rollback_whole_membership() {
     with_guests(|game| {
-        game.options.dedicated = Some(Vec::new());
-        game.server
-            .lan
-            .as_mut()
-            .unwrap()
-            .hub
-            .guests
-            .update_all(|g| g.uuid += 100);
-        let index = Arc::new(Mutex::new(AttachmentIndex::default()));
-        let mut bindings = Vec::new();
-        for (conn, uuid, value) in [(12, 112, 7), (13, 113, 8)] {
-            let player = game.player(uuid).unwrap();
-            let map = game
-                .attachment_map_quiet(Holder::Player(uuid), AttachmentAccess::Existing)
-                .unwrap();
-            VALUE.set(map, Holder::Level, value).unwrap();
-            if uuid == 112 {
-                OTHER.set(map, Holder::Level, 4).unwrap();
-            }
-            let storage = game
-                .server
+        game.with_turn(|game, lp| {
+            game.options.dedicated = Some(Vec::new());
+            game.server
                 .lan
                 .as_mut()
                 .unwrap()
                 .hub
                 .guests
-                .attachments_mut(conn)
+                .update_all(|g| g.uuid += 100);
+            let index = Arc::new(Mutex::new(AttachmentIndex::default()));
+            let mut bindings = Vec::new();
+            for (conn, uuid, value) in [(12, 112, 7), (13, 113, 8)] {
+                let player = game.player(lp, uuid).unwrap();
+                let map = game
+                    .attachment_map_quiet(lp, Holder::Player(uuid), AttachmentAccess::Existing)
+                    .unwrap();
+                VALUE.set(map, Holder::Level, value).unwrap();
+                if uuid == 112 {
+                    OTHER.set(map, Holder::Level, 4).unwrap();
+                }
+                let storage = game
+                    .server
+                    .lan
+                    .as_mut()
+                    .unwrap()
+                    .hub
+                    .guests
+                    .attachments_mut(conn)
+                    .unwrap();
+                bindings.push(storage.bind_index(&index, AttachmentHolder::Player(player)));
+            }
+            let mut saved = game
+                .test_attachment_slot(lp, Holder::Player(112), AttachmentAccess::Existing)
+                .unwrap()
+                .clone();
+            let saved_nbt = saved
+                .try_to_nbt(sunrise_mod_runtime::attachments::CodecContext::empty())
                 .unwrap();
-            bindings.push(storage.bind_index(&index, AttachmentHolder::Player(player)));
-        }
-        let mut saved = game
-            .test_attachment_slot(Holder::Player(112), AttachmentAccess::Existing)
-            .unwrap()
-            .clone();
-        let saved_nbt = saved
-            .try_to_nbt(sunrise_mod_runtime::attachments::CodecContext::empty())
-            .unwrap();
-        let before = index
-            .lock()
-            .unwrap()
-            .snapshot(&("player_test".into(), "value".into()));
-        game.open_storage_transaction();
-        game.as_guest(12, |game| {
-            let host: &mut dyn ServerHost = game;
-            VALUE.set(host, Holder::Player(112), 9).unwrap();
-            OTHER.remove(host, Holder::Player(112)).unwrap();
-            game.as_guest(13, |game| {
-                assert!(
-                    game.test_attachment_slot(Holder::Player(112), AttachmentAccess::Existing)
+            let before = index
+                .lock()
+                .unwrap()
+                .snapshot(&("player_test".into(), "value".into()));
+            game.open_storage_transaction(lp);
+            game.as_guest(lp, 12, |game, lp| {
+                let host: &mut dyn ServerHost =
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
+                VALUE.set(host, Holder::Player(112), 9).unwrap();
+                OTHER.remove(host, Holder::Player(112)).unwrap();
+                game.as_guest(lp, 13, |game, lp| {
+                    assert!(
+                        game.test_attachment_slot(
+                            lp,
+                            Holder::Player(112),
+                            AttachmentAccess::Existing
+                        )
                         .is_err()
-                );
-                game.open_storage_transaction();
-                let host: &mut dyn ServerHost = game;
-                VALUE.set(host, Holder::Player(113), 88).unwrap();
-                OTHER.set(host, Holder::Player(113), 6).unwrap();
-                game.close_storage_transaction(false);
+                    );
+                    game.open_storage_transaction(lp);
+                    let host: &mut dyn ServerHost =
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
+                    VALUE.set(host, Holder::Player(113), 88).unwrap();
+                    OTHER.set(host, Holder::Player(113), 6).unwrap();
+                    game.close_storage_transaction(lp, false);
+                    assert_eq!(rows(&index, "value"), [(112, 9), (113, 8)]);
+                    assert!(rows(&index, "other").is_empty());
+                })
+                .unwrap();
                 assert_eq!(rows(&index, "value"), [(112, 9), (113, 8)]);
-                assert!(rows(&index, "other").is_empty());
             })
             .unwrap();
-            assert_eq!(rows(&index, "value"), [(112, 9), (113, 8)]);
-        })
-        .unwrap();
-        game.close_storage_transaction(false);
-        assert_eq!(rows(&index, "value"), [(112, 7), (113, 8)]);
-        assert_eq!(rows(&index, "other"), [(112, 4)]);
-        assert_eq!(VALUE.get_existing(&mut saved, Holder::Level), Ok(Some(7)));
-        assert_eq!(
-            saved
-                .try_to_nbt(sunrise_mod_runtime::attachments::CodecContext::empty())
-                .unwrap(),
-            saved_nbt
-        );
-        assert_eq!(before[0].entry.read(&VALUE), Ok(&7));
-        for binding in bindings {
-            assert!(
-                binding.unregister(),
-                "guest turns and rollback never rebind"
+            game.close_storage_transaction(lp, false);
+            assert_eq!(rows(&index, "value"), [(112, 7), (113, 8)]);
+            assert_eq!(rows(&index, "other"), [(112, 4)]);
+            assert_eq!(VALUE.get_existing(&mut saved, Holder::Level), Ok(Some(7)));
+            assert_eq!(
+                saved
+                    .try_to_nbt(sunrise_mod_runtime::attachments::CodecContext::empty())
+                    .unwrap(),
+                saved_nbt
             );
-        }
+            assert_eq!(before[0].entry.read(&VALUE), Ok(&7));
+            for binding in bindings {
+                assert!(
+                    binding.unregister(),
+                    "guest turns and rollback never rebind"
+                );
+            }
+        })
     });
 }
 
@@ -342,50 +375,52 @@ fn nested_player_turns_preserve_binding_and_rollback_whole_membership() {
 #[ignore = "daily"]
 fn retained_player_records_and_save_snapshots_do_not_keep_residency() {
     with_guests(|game| {
-        game.options.dedicated = Some(Vec::new());
-        game.server
-            .lan
-            .as_mut()
-            .unwrap()
-            .hub
-            .guests
-            .update_all(|g| g.uuid += 100);
-        let index = Arc::new(Mutex::new(AttachmentIndex::default()));
-        for (conn, uuid) in [(12, 112), (13, 113)] {
-            let player = game.player(uuid).unwrap();
-            let map = game
-                .test_attachment_slot(Holder::Player(uuid), AttachmentAccess::Existing)
-                .unwrap();
-            VALUE.set(map, Holder::Level, uuid as i32).unwrap();
+        game.with_turn(|game, lp| {
+            game.options.dedicated = Some(Vec::new());
             game.server
                 .lan
                 .as_mut()
                 .unwrap()
                 .hub
                 .guests
-                .attachments_mut(conn)
+                .update_all(|g| g.uuid += 100);
+            let index = Arc::new(Mutex::new(AttachmentIndex::default()));
+            for (conn, uuid) in [(12, 112), (13, 113)] {
+                let player = game.player(lp, uuid).unwrap();
+                let map = game
+                    .test_attachment_slot(lp, Holder::Player(uuid), AttachmentAccess::Existing)
+                    .unwrap();
+                VALUE.set(map, Holder::Level, uuid as i32).unwrap();
+                game.server
+                    .lan
+                    .as_mut()
+                    .unwrap()
+                    .hub
+                    .guests
+                    .attachments_mut(conn)
+                    .unwrap()
+                    .bind_index(&index, AttachmentHolder::Player(player));
+            }
+            let before = index
+                .lock()
                 .unwrap()
-                .bind_index(&index, AttachmentHolder::Player(player));
-        }
-        let before = index
-            .lock()
-            .unwrap()
-            .snapshot(&("player_test".into(), "value".into()));
-        let mut saved = game
-            .test_attachment_slot(Holder::Player(112), AttachmentAccess::Existing)
-            .unwrap()
-            .clone();
-        let mut removed = game.server.lan.as_mut().unwrap().hub.guests.remove(0);
-        assert_eq!(rows(&index, "value"), [(113, 113)]);
-        VALUE
-            .set(&mut removed.attachments, Holder::Level, 99)
-            .unwrap();
-        assert_eq!(rows(&index, "value"), [(113, 113)]);
-        assert_eq!(VALUE.get_existing(&mut saved, Holder::Level), Ok(Some(112)));
-        game.server.lan.as_mut().unwrap().hub.guests.clear();
-        assert!(rows(&index, "value").is_empty());
-        assert_eq!(before[0].entry.read(&VALUE), Ok(&112));
-        assert_eq!(before[1].entry.read(&VALUE), Ok(&113));
+                .snapshot(&("player_test".into(), "value".into()));
+            let mut saved = game
+                .test_attachment_slot(lp, Holder::Player(112), AttachmentAccess::Existing)
+                .unwrap()
+                .clone();
+            let mut removed = game.server.lan.as_mut().unwrap().hub.guests.remove(0);
+            assert_eq!(rows(&index, "value"), [(113, 113)]);
+            VALUE
+                .set(&mut removed.attachments, Holder::Level, 99)
+                .unwrap();
+            assert_eq!(rows(&index, "value"), [(113, 113)]);
+            assert_eq!(VALUE.get_existing(&mut saved, Holder::Level), Ok(Some(112)));
+            game.server.lan.as_mut().unwrap().hub.guests.clear();
+            assert!(rows(&index, "value").is_empty());
+            assert_eq!(before[0].entry.read(&VALUE), Ok(&112));
+            assert_eq!(before[1].entry.read(&VALUE), Ok(&113));
+        });
     });
 }
 

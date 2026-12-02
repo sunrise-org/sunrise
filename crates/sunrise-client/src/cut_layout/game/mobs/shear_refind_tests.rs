@@ -20,25 +20,27 @@ fn a_mob_the_listener_removed_is_not_sheared() {
             assert!(mob.discard(host));
         },
         |game, gate| {
-            fixture_resident_column(&mut game.lv.world, (0, 0));
-            assert!(game.run_command("summon sheep 8.5 100 8.5 {NoAI:1b,Silent:1b}"));
-            sheep.store(game.lv.entities.mobs[0].core.id, Ordering::SeqCst);
-            game.server.pl.lan_acting_uuid = Some(7);
-            game.server.pl.lan_acting_name = Some("Alex".into());
-            let selected = game.pl.selected;
-            game.pl.inventory[selected] = Some(ItemStack::new("minecraft:shears", 1));
-            gate.arm();
-            assert_eq!(game.player_shear(0), Some(true));
-            assert!(gate.fired());
-            assert!(
-                game.lv.entities.mobs.iter().all(|m| m.removed),
-                "the sheep is gone"
-            );
-            assert_eq!(
-                game.held().map(|h| h.damage),
-                Some(0),
-                "the shears are not worn"
-            );
+            game.with_turn(|game, lp| {
+                fixture_resident_column(&mut lp.common.lv.world, (0, 0));
+                assert!(game.run_command(lp, "summon sheep 8.5 100 8.5 {NoAI:1b,Silent:1b}"));
+                sheep.store(lp.common.lv.entities.mobs[0].core.id, Ordering::SeqCst);
+                lp.pl.lan_acting_uuid = Some(7);
+                lp.pl.lan_acting_name = Some("Alex".into());
+                let selected = lp.common.pl.selected;
+                lp.common.pl.inventory[selected] = Some(ItemStack::new("minecraft:shears", 1));
+                gate.arm();
+                assert_eq!(game.player_shear(lp, 0), Some(true));
+                assert!(gate.fired());
+                assert!(
+                    lp.common.lv.entities.mobs.iter().all(|m| m.removed),
+                    "the sheep is gone"
+                );
+                assert_eq!(
+                    game.held(&lp.common).map(|h| h.damage),
+                    Some(0),
+                    "the shears are not worn"
+                );
+            });
         },
     );
 }

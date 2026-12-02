@@ -20,9 +20,17 @@ impl Hooks for Heard {
     }
 }
 
-fn place(game: &mut sunrise_gameplay::game::ServerGame<'_>, block: &str) {
+fn place(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    block: &str,
+) {
     let state = game.pack.assets.registry.default_state(block).unwrap();
-    game.lv.world.set(POS[0], POS[1], POS[2], state).unwrap();
+    lp.common
+        .lv
+        .world
+        .set(POS[0], POS[1], POS[2], state)
+        .unwrap();
 }
 fn projectile(kind: ProjectileKind, id: u32) -> Projectile {
     let mut projectile = Projectile::new(kind, Vec3::ZERO, None);
@@ -56,42 +64,45 @@ fn the_entity_destroy_block_names_reaches_the_listener() {
         sunrise_world::loot::shared_tables(&root, &sunrise_world::loot::PackOverlay::NONE).unwrap();
     let _ = std::fs::remove_dir_all(&root);
     with_game(|game| {
-        game.options.dedicated = Some(Vec::new());
-        game.lv
-            .world
-            .chunks
-            .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-        let mut items = game.items().clone();
-        items.set_loot_tables(tables);
-        game.server_items = Some(Arc::new(items));
-        let heard = Arc::new(Mutex::new(Vec::new()));
-        let mods = vec![ModEntry::new("breaker", Box::new(Heard(heard.clone())))].into();
-        with_mods(mods, || {
-            let take = || std::mem::take(&mut *heard.lock().unwrap());
+        game.with_turn(|game, lp| {
+            game.options.dedicated = Some(Vec::new());
+            lp.common
+                .lv
+                .world
+                .chunks
+                .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
+            let mut items = game.items().clone();
+            items.set_loot_tables(tables);
+            game.server_items = Some(Arc::new(items));
+            let heard = Arc::new(Mutex::new(Vec::new()));
+            let mods = vec![ModEntry::new("breaker", Box::new(Heard(heard.clone())))].into();
+            with_mods(mods, || {
+                let take = || std::mem::take(&mut *heard.lock().unwrap());
 
-            place(game, "minecraft:chorus_flower");
-            game.projectile_breaks_block(&projectile(ProjectileKind::Snowball, 77), POS);
-            assert_eq!(take(), [Some(77)]);
+                place(game, lp, "minecraft:chorus_flower");
+                game.projectile_breaks_block(lp, &projectile(ProjectileKind::Snowball, 77), POS);
+                assert_eq!(take(), [Some(77)]);
 
-            place(game, "minecraft:decorated_pot");
-            game.projectile_breaks_block(&projectile(ProjectileKind::Egg, 78), POS);
-            assert_eq!(take(), [Some(78)]);
+                place(game, lp, "minecraft:decorated_pot");
+                game.projectile_breaks_block(lp, &projectile(ProjectileKind::Egg, 78), POS);
+                assert_eq!(take(), [Some(78)]);
 
-            place(game, "minecraft:pointed_dripstone");
-            let mut trident = projectile(ProjectileKind::Trident, 79);
-            trident.arrow.as_mut().unwrap().hit_speed = 1.0;
-            game.projectile_breaks_block(&trident, POS);
-            assert_eq!(take(), [None]);
+                place(game, lp, "minecraft:pointed_dripstone");
+                let mut trident = projectile(ProjectileKind::Trident, 79);
+                trident.arrow.as_mut().unwrap().hit_speed = 1.0;
+                game.projectile_breaks_block(lp, &trident, POS);
+                assert_eq!(take(), [None]);
 
-            place(game, "minecraft:wheat");
-            let harvest = MobEvent::BreakBlock {
-                pos: POS,
-                drop: true,
-                by: None,
-                breaker: Some(80),
-            };
-            game.handle_mob_events(vec![harvest]).unwrap();
-            assert_eq!(take(), [Some(80)]);
+                place(game, lp, "minecraft:wheat");
+                let harvest = MobEvent::BreakBlock {
+                    pos: POS,
+                    drop: true,
+                    by: None,
+                    breaker: Some(80),
+                };
+                game.handle_mob_events(lp, vec![harvest]).unwrap();
+                assert_eq!(take(), [Some(80)]);
+            });
         });
     });
 }

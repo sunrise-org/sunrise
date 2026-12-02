@@ -58,11 +58,12 @@ fn canceled_creative_drop_keeps_throttle_budget_for_next_take() {
                 .into(),
                 || {
                     with_client_game(|game| {
-                        let mut reader = logged_in(game);
-                        game.set_local_mode(GameMode::Creative);
+                        game.with_here(|game, lp| {
+                        let mut reader = logged_in(game, lp);
+                        game.set_local_mode(lp, GameMode::Creative);
                         game.client.screen = Screen::Creative;
-                        game.pl.inventory[0] = Some(ItemStack::new("minecraft:stone", 3));
-                        game.send_creative_slots();
+                        lp.common.pl.inventory[0] = Some(ItemStack::new("minecraft:stone", 3));
+                        game.send_creative_slots(lp);
                         sent(&mut reader);
                         seen.store(0, Ordering::SeqCst);
 
@@ -71,13 +72,13 @@ fn canceled_creative_drop_keeps_throttle_budget_for_next_take() {
                             game.client.drop_spam_throttler.increment();
                         }
                         assert!(
-                            game.menu_ops(&[
+                            game.menu_ops(lp, &[
                                 (Some(0), 0, Input::Throw),
                                 (Some(0), 0, Input::Throw),
                             ])
                         );
                         assert_eq!(
-                            game.pl.inventory[0].as_ref().map(|s| s.count),
+                            lp.common.pl.inventory[0].as_ref().map(|s| s.count),
                             Some(1),
                             "second throw in the batch must still see available budget after the first drop is canceled"
                         );
@@ -94,6 +95,7 @@ fn canceled_creative_drop_keeps_throttle_budget_for_next_take() {
                             .collect();
                         assert_eq!(packets, [(-1, Some(1)), (36, Some(1))]);
                     });
+                    });
                 },
             );
         },
@@ -107,6 +109,7 @@ fn creative_drop_guards_charge_only_sent_drops() {
         "cut_layout::game::client_side::remote_client::tests::container_drop_tests::creative_drop_guards_charge_only_sent_drops",
         || {
             with_client_game(|game| {
+                game.with_here(|game, lp| {
                 let (mut reader, _writer) = connect_play_test(game, |_, server| {
                     server
                         .send(
@@ -121,14 +124,14 @@ fn creative_drop_guards_charge_only_sent_drops() {
                 // Wait only if the connection still has its default flags.
                 if !game.enabled_feature_ids().is_empty() {
                     game.wait_for_test_remote_event(|event| matches!(event, Event::Features(_)));
-                    game.poll_remote_events(true).unwrap();
+                    game.poll_remote_events(lp, true).unwrap();
                 }
                 for _ in 0..64 {
                     game.client.drop_spam_throttler.increment();
                 }
-                spawn_menu_test(game);
+                spawn_menu_test(game, lp);
                 assert!(game.client.drop_spam_throttler.is_under_threshold());
-                game.handle_packet(C::PlayerPosition(play::PlayerPosition {
+                game.handle_packet(lp, C::PlayerPosition(play::PlayerPosition {
                     teleport: 1,
                     position: [0.5, 65.0, 0.5],
                     delta: [0.0; 3],
@@ -138,7 +141,7 @@ fn creative_drop_guards_charge_only_sent_drops() {
                 }))
                 .unwrap();
                 sent(&mut reader);
-                game.set_local_mode(GameMode::Creative);
+                game.set_local_mode(lp, GameMode::Creative);
                 let stone = || ItemStack::new("minecraft:stone", 1);
                 let vanilla = ["minecraft:vanilla".to_owned()];
                 let catalog = game.client.creative_screen.0.catalog();
@@ -159,15 +162,15 @@ fn creative_drop_guards_charge_only_sent_drops() {
                 }
 
                 game.client.screen = Screen::Creative;
-                game.pl.inventory[0] = Some(stone());
-                game.remote_creative_slot_add(0);
-                game.pl.inventory[1] = Some(stone());
-                game.send_creative_slots();
-                game.pl.inventory[2] = Some(stone());
-                game.remote_send_state(0);
-                game.remote_creative_throw(stone());
-                game.pl.inventory[0] = None;
-                game.remote_creative_slot_add(0);
+                lp.common.pl.inventory[0] = Some(stone());
+                game.remote_creative_slot_add(lp, 0);
+                lp.common.pl.inventory[1] = Some(stone());
+                game.send_creative_slots(lp);
+                lp.common.pl.inventory[2] = Some(stone());
+                game.remote_send_state(lp, 0);
+                game.remote_creative_throw(lp, stone());
+                lp.common.pl.inventory[0] = None;
+                game.remote_creative_slot_add(lp, 0);
                 let packets: Vec<_> = sent(&mut reader)
                     .into_iter()
                     .filter_map(|p| match p {
@@ -181,8 +184,8 @@ fn creative_drop_guards_charge_only_sent_drops() {
                 );
 
                 game.client.remote.as_mut().unwrap().features = vanilla.into();
-                game.pl.inventory[0] = None;
-                game.remote_creative_slot_add(0);
+                lp.common.pl.inventory[0] = None;
+                game.remote_creative_slot_add(lp, 0);
                 let clear_packets: Vec<_> = sent(&mut reader)
                     .into_iter()
                     .filter_map(|p| match p {
@@ -195,17 +198,17 @@ fn creative_drop_guards_charge_only_sent_drops() {
                     [(36, None)],
                     "empty slot clear goes out once minecraft:vanilla is enabled"
                 );
-                game.set_local_mode(GameMode::Survival);
-                game.pl.inventory[0] = Some(stone());
-                game.remote_creative_slot_add(0);
-                game.remote_creative_throw(stone());
-                game.set_local_mode(GameMode::Creative);
+                game.set_local_mode(lp, GameMode::Survival);
+                lp.common.pl.inventory[0] = Some(stone());
+                game.remote_creative_slot_add(lp, 0);
+                game.remote_creative_throw(lp, stone());
+                game.set_local_mode(lp, GameMode::Creative);
                 game.client.screen = Screen::Inventory;
-                game.remote_creative_throw(stone());
+                game.remote_creative_throw(lp, stone());
                 game.client.screen = Screen::Creative;
-                game.remote_creative_throw(ItemStack::new("minecraft:air", 1));
-                game.remote_creative_throw(ItemStack::new("minecraft:air", 0));
-                game.remote_creative_throw(ItemStack::new("minecraft:stone", 0));
+                game.remote_creative_throw(lp, ItemStack::new("minecraft:air", 1));
+                game.remote_creative_throw(lp, ItemStack::new("minecraft:air", 0));
+                game.remote_creative_throw(lp, ItemStack::new("minecraft:stone", 0));
                 assert!(
                     !sent(&mut reader)
                         .iter()
@@ -214,16 +217,16 @@ fn creative_drop_guards_charge_only_sent_drops() {
 
                 // Any forbidden drop that charged the counter would move the burst boundary.
                 for _ in 0..63 {
-                    game.remote_creative_throw(stone());
+                    game.remote_creative_throw(lp, stone());
                 }
                 assert!(game.client.drop_spam_throttler.is_under_threshold());
-                game.remote_creative_throw(stone());
+                game.remote_creative_throw(lp, stone());
                 assert!(!game.client.drop_spam_throttler.is_under_threshold());
 
                 // With no screen the game-mode method may still send: only the click checks the cap.
                 game.client.screen = Screen::Playing;
-                game.remote_creative_throw(stone());
-                game.remote_creative_slot_add(0);
+                game.remote_creative_throw(lp, stone());
+                game.remote_creative_slot_add(lp, 0);
                 let packets: Vec<_> = sent(&mut reader)
                     .into_iter()
                     .filter_map(|p| match p {
@@ -236,19 +239,20 @@ fn creative_drop_guards_charge_only_sent_drops() {
                 assert_eq!(packets, expected);
 
                 // A refused publication (disconnected transport) must not charge the throttler.
-                let spawn = spawn_menu_test(game);
-                game.handle_packet(C::Respawn(play::Respawn { spawn, keep: 0 }))
+                let spawn = spawn_menu_test(game, lp);
+                game.handle_packet(lp, C::Respawn(play::Respawn { spawn, keep: 0 }))
                     .unwrap();
                 for _ in 0..63 {
                     game.client.drop_spam_throttler.increment();
                 }
                 assert!(game.client.drop_spam_throttler.is_under_threshold());
                 game.client.remote.as_mut().unwrap().session.disconnect();
-                game.remote_creative_throw(stone());
+                game.remote_creative_throw(lp, stone());
                 assert!(
                     game.client.drop_spam_throttler.is_under_threshold(),
                     "refused send must not charge the drop throttler"
                 );
+            });
             });
         },
     );
@@ -261,53 +265,55 @@ fn creative_screen_throws_wait_for_loaded_player_tick() {
         "cut_layout::game::client_side::remote_client::tests::container_drop_tests::creative_screen_throws_wait_for_loaded_player_tick",
         || {
             with_client_game(|game| {
-                let mut reader = logged_in(game);
-                game.set_local_mode(GameMode::Creative);
-                game.client.screen = Screen::Creative;
-                let stone = ItemStack::new("minecraft:stone", 2);
-                game.pl.inventory[0] = Some(stone.clone());
-                game.pl.carried = Some(stone.clone());
-                for _ in 0..64 {
-                    game.client.drop_spam_throttler.increment();
-                }
-                game.client.remote.as_mut().unwrap().loaded_sent = false;
-                assert_eq!(game.tick_remote_own_player().unwrap(), None);
-                assert!(game.click_open_inventory(Some(0), 0, Input::Throw));
-                game.throw_click(false, Input::Pickup);
-                assert_eq!(game.pl.inventory[0].as_ref(), Some(&stone));
-                assert_eq!(game.pl.carried.as_ref(), Some(&stone));
-                assert!(
-                    !sent(&mut reader)
-                        .iter()
-                        .any(|p| matches!(p, S::SetCreativeModeSlot(_)))
-                );
+                game.with_here(|game, lp| {
+                    let mut reader = logged_in(game, lp);
+                    game.set_local_mode(lp, GameMode::Creative);
+                    game.client.screen = Screen::Creative;
+                    let stone = ItemStack::new("minecraft:stone", 2);
+                    lp.common.pl.inventory[0] = Some(stone.clone());
+                    lp.common.pl.carried = Some(stone.clone());
+                    for _ in 0..64 {
+                        game.client.drop_spam_throttler.increment();
+                    }
+                    game.client.remote.as_mut().unwrap().loaded_sent = false;
+                    assert_eq!(game.tick_remote_own_player(lp).unwrap(), None);
+                    assert!(game.click_open_inventory(lp, Some(0), 0, Input::Throw));
+                    game.throw_click(lp, false, Input::Pickup);
+                    assert_eq!(lp.common.pl.inventory[0].as_ref(), Some(&stone));
+                    assert_eq!(lp.common.pl.carried.as_ref(), Some(&stone));
+                    assert!(
+                        !sent(&mut reader)
+                            .iter()
+                            .any(|p| matches!(p, S::SetCreativeModeSlot(_)))
+                    );
 
-                game.client.remote.as_mut().unwrap().loaded_sent = true;
-                let _ = game.tick_remote_own_player().unwrap();
-                game.throw_click(false, Input::Pickup);
-                assert!(game.pl.carried.is_none());
-                assert!(!game.client.drop_spam_throttler.is_under_threshold());
-                let packets: Vec<_> = sent(&mut reader)
-                    .into_iter()
-                    .filter_map(|p| match p {
-                        S::SetCreativeModeSlot(p) => Some((p.slot, p.item.unwrap().count)),
-                        _ => None,
-                    })
-                    .collect();
-                assert_eq!(packets, [(-1, 2)]);
+                    game.client.remote.as_mut().unwrap().loaded_sent = true;
+                    let _ = game.tick_remote_own_player(lp).unwrap();
+                    game.throw_click(lp, false, Input::Pickup);
+                    assert!(lp.common.pl.carried.is_none());
+                    assert!(!game.client.drop_spam_throttler.is_under_threshold());
+                    let packets: Vec<_> = sent(&mut reader)
+                        .into_iter()
+                        .filter_map(|p| match p {
+                            S::SetCreativeModeSlot(p) => Some((p.slot, p.item.unwrap().count)),
+                            _ => None,
+                        })
+                        .collect();
+                    assert_eq!(packets, [(-1, 2)]);
 
-                // A new screen doesn't reset the budget; a replacement LocalPlayer does.
-                game.client.screen = Screen::Playing;
-                game.client.screen = Screen::Creative;
-                assert!(!game.client.drop_spam_throttler.is_under_threshold());
-                let spawn = spawn_menu_test(game);
-                assert!(
-                    !game.client.drop_spam_throttler.is_under_threshold(),
-                    "an existing player survives Login"
-                );
-                game.handle_packet(C::Respawn(play::Respawn { spawn, keep: 0 }))
-                    .unwrap();
-                assert!(game.client.drop_spam_throttler.is_under_threshold());
+                    // A new screen doesn't reset the budget; a replacement LocalPlayer does.
+                    game.client.screen = Screen::Playing;
+                    game.client.screen = Screen::Creative;
+                    assert!(!game.client.drop_spam_throttler.is_under_threshold());
+                    let spawn = spawn_menu_test(game, lp);
+                    assert!(
+                        !game.client.drop_spam_throttler.is_under_threshold(),
+                        "an existing player survives Login"
+                    );
+                    game.handle_packet(lp, C::Respawn(play::Respawn { spawn, keep: 0 }))
+                        .unwrap();
+                    assert!(game.client.drop_spam_throttler.is_under_threshold());
+                });
             });
         },
     );
@@ -323,22 +329,23 @@ fn playing_menu_throw_uses_only_container_click_and_server_drops_once() {
             let mut sync = SyncData::empty();
             sync.builtin = Builtin::load(&Builtin::find(&fixture_root()).unwrap()).unwrap();
             with_client_game(|game| {
-                let mut reader = logged_in(game);
-                game.set_local_mode(GameMode::Creative);
+                game.with_here(|game, lp| {
+                let mut reader = logged_in(game, lp);
+                game.set_local_mode(lp, GameMode::Creative);
                 game.client.screen = Screen::Playing;
-                game.pl.inventory[0] = Some(ItemStack::new("minecraft:stone", 3));
+                lp.common.pl.inventory[0] = Some(ItemStack::new("minecraft:stone", 3));
                 let menu = game
                     .local_player()
-                    .and_then(|player| game.player_container_menu(player))
+                    .and_then(|player| game.player_container_menu(lp, player))
                     .unwrap();
                 assert!(game.menu_click(
-                    menu,
+                    lp, menu,
                     &[MenuClick::Throw {
                         slot: 36,
                         whole_stack: false,
                     }],
                 ));
-                assert_eq!(game.pl.inventory[0].as_ref().unwrap().count, 2);
+                assert_eq!(lp.common.pl.inventory[0].as_ref().unwrap().count, 2);
                 let stone = game.item_id("minecraft:stone");
                 outgoing = sent(&mut reader)
                     .into_iter()
@@ -362,6 +369,7 @@ fn playing_menu_throw_uses_only_container_click_and_server_drops_once() {
                 assert_eq!((changed.item, changed.count), (stone, 2));
                 assert!(click.carried.is_none());
             });
+            });
 
             let (mut hub, _rx, _other) = test_hub("ThrowOnce", Vec::new(), Some(Arc::new(sync)));
             hub.config.integrated = true;
@@ -371,30 +379,32 @@ fn playing_menu_throw_uses_only_container_click_and_server_drops_once() {
                 g.inventory[0] = Some(ItemStack::new("minecraft:stone", 3));
             });
             with_game(|server| {
-                server.pl.player = None;
-                server.build_registries();
-                server.server.lan = Some(LanHost::for_test(hub));
-                for packet in outgoing {
-                    server.lan_guest_packet(1, packet);
-                }
-                let guest = &server.server.lan.as_ref().unwrap().hub.guests[index];
-                assert_eq!(
-                    guest.inventory[0].as_ref().map(|s| (&*s.item, s.count)),
-                    Some(("minecraft:stone", 2)),
-                    "server must remove exactly one item from the slot"
-                );
-                assert_eq!(
-                    server.lv.entities.dropped.len(),
-                    1,
-                    "server must spawn exactly one dropped stack"
-                );
-                assert_eq!(
-                    (
-                        &*server.lv.entities.dropped[0].stack.item,
-                        server.lv.entities.dropped[0].stack.count
-                    ),
-                    ("minecraft:stone", 1)
-                );
+                server.with_turn(|server, lp| {
+                    lp.common.pl.player = None;
+                    server.build_registries();
+                    server.server.lan = Some(LanHost::for_test(hub));
+                    for packet in outgoing {
+                        server.lan_guest_packet(lp, 1, packet);
+                    }
+                    let guest = &server.server.lan.as_ref().unwrap().hub.guests[index];
+                    assert_eq!(
+                        guest.inventory[0].as_ref().map(|s| (&*s.item, s.count)),
+                        Some(("minecraft:stone", 2)),
+                        "server must remove exactly one item from the slot"
+                    );
+                    assert_eq!(
+                        lp.common.lv.entities.dropped.len(),
+                        1,
+                        "server must spawn exactly one dropped stack"
+                    );
+                    assert_eq!(
+                        (
+                            &*lp.common.lv.entities.dropped[0].stack.item,
+                            lp.common.lv.entities.dropped[0].stack.count
+                        ),
+                        ("minecraft:stone", 1)
+                    );
+                });
             });
         },
     );

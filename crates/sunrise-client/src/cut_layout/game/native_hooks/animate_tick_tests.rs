@@ -83,20 +83,23 @@ pub(crate) fn with_hearts(
     let mods = vec![ModEntry::new("hearts", Box::new(Register(calls.clone())))];
     mod_platform::testing::with_mods(mods.into(), || {
         with_client_game(|game| {
-            let _server = logged_client(game);
-            for cx in -2..=2 {
-                for cz in -2..=2 {
-                    game.lv
-                        .world
-                        .chunks
-                        .insert((cx, cz), Arc::new(Chunk::empty(cx, cz)));
+            game.with_here(|game, lp| {
+                let _server = logged_client(game, lp);
+                for cx in -2..=2 {
+                    for cz in -2..=2 {
+                        lp.common
+                            .lv
+                            .world
+                            .chunks
+                            .insert((cx, cz), Arc::new(Chunk::empty(cx, cz)));
+                    }
                 }
-            }
-            game.pl.player = Some(Box::new(PlayerMotion::new(
-                game.motion,
-                Vec3::new(8.5, 65.0, 8.5),
-            )));
-            test(game, &calls);
+                lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+                    game.motion,
+                    Vec3::new(8.5, 65.0, 8.5),
+                )));
+                test(game, &calls);
+            });
         })
     });
 }

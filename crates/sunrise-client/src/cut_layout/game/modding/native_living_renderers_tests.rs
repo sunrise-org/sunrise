@@ -169,6 +169,7 @@ fn quads(out: &[Vertex]) -> Vec<f32> {
 /// One frame of the level's mobs with only a mob of `kind`, id `id`, its body turned 30 degrees.
 fn frame(
     game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
+    lp: &mut sunrise_client_gameplay::game::ClientTurn,
     kind: &str,
     id: u32,
 ) -> Vec<Vertex> {
@@ -176,11 +177,11 @@ fn frame(
     let at = sunrise_core::geometry::Vec3::new(0.5, 64.0, 0.5);
     let mut mob = Mob::new(id, kind, at, 30.0);
     (mob.body_yaw, mob.previous_body_yaw) = (30.0, 30.0);
-    game.lv.entities.mobs.clear();
-    game.lv.entities.mobs.push(mob);
-    game.prepare_entity_culling();
+    lp.common.lv.entities.mobs.clear();
+    lp.common.lv.entities.mobs.push(mob);
+    game.prepare_entity_culling(lp);
     let mut out = Vec::new();
-    game.mob_geometry(CAMERA, 1.0, &mut out);
+    game.mob_geometry(lp, CAMERA, 1.0, &mut out);
     out
 }
 
@@ -221,8 +222,10 @@ fn in_scene(
             sunrise_gameplay_common::game::execution_role::ExecutionRole::Client,
         );
         crate::game::server_side::native_entity_refs::tests::with_client_game(|game| {
-            game.resolve_entity_renderers();
-            check(game, &heard, &skeleton);
+            game.with_here(|game, lp| {
+                game.resolve_entity_renderers(lp);
+                check(game, &heard, &skeleton);
+            });
         });
     });
 }
@@ -233,32 +236,34 @@ fn a_registered_living_type_draws_its_renderer_in_place_of_its_model() {
     in_scene(
         "a_registered_living_type_draws_its_renderer_in_place_of_its_model",
         |game, heard, _| {
-            let zombie = frame(game, "minecraft:zombie", 91);
-            assert_eq!(
-                quads(&zombie),
-                [100.0, 200.0],
-                "the renderer's quad, then the layer's, and no vanilla model"
-            );
-            assert_eq!(
-                events(heard),
-                [
-                    "living_pre 91",
-                    "renderer 91 body 30 baby false Standing",
-                    "layer 91 model false",
-                    "living_post 91 model false"
-                ]
-            );
-            let cow = frame(game, "minecraft:cow", 92);
-            assert!(!cow.is_empty(), "an unregistered type draws its model");
-            assert!(cow.iter().all(|v| above(v) < 3.0), "{cow:?}");
-            assert_eq!(
-                events(heard),
-                [
-                    "living_pre 92",
-                    "layer 92 model true",
-                    "living_post 92 model true"
-                ]
-            );
+            game.with_here(|game, lp| {
+                let zombie = frame(game, lp, "minecraft:zombie", 91);
+                assert_eq!(
+                    quads(&zombie),
+                    [100.0, 200.0],
+                    "the renderer's quad, then the layer's, and no vanilla model"
+                );
+                assert_eq!(
+                    events(heard),
+                    [
+                        "living_pre 91",
+                        "renderer 91 body 30 baby false Standing",
+                        "layer 91 model false",
+                        "living_post 91 model false"
+                    ]
+                );
+                let cow = frame(game, lp, "minecraft:cow", 92);
+                assert!(!cow.is_empty(), "an unregistered type draws its model");
+                assert!(cow.iter().all(|v| above(v) < 3.0), "{cow:?}");
+                assert_eq!(
+                    events(heard),
+                    [
+                        "living_pre 92",
+                        "layer 92 model true",
+                        "living_post 92 model true"
+                    ]
+                );
+            });
         },
     );
 }
@@ -269,30 +274,32 @@ fn a_screens_entity_keeps_the_layers_beside_a_registered_renderer() {
     in_scene(
         "a_screens_entity_keeps_the_layers_beside_a_registered_renderer",
         |game, heard, _| {
-            let kind = game
-                .res
-                .mob_types()
-                .get("minecraft:zombie")
-                .unwrap()
-                .clone();
-            let at = sunrise_core::geometry::Vec3::new(0.5, 64.0, 0.5);
-            let zombie = Mob::new_remote(93, kind, at, 0.0);
-            let mut out = Vec::new();
-            game.gui_entity_geometry(&zombie, &mut out);
-            // Seen from its feet: the renderer's quad 100 up, then the layer's 200 up.
-            let heights: Vec<f32> = out
-                .chunks(4)
-                .map(|q| q.iter().map(|v| v.pos[1]).fold(f32::MAX, f32::min).round())
-                .collect();
-            assert_eq!(
-                heights,
-                [100.0, 200.0],
-                "both geometries, and no vanilla model"
-            );
-            let heard = events(heard);
-            assert_eq!(heard.len(), 2, "{heard:?}");
-            assert!(heard[0].starts_with("renderer 93 "), "{heard:?}");
-            assert_eq!(heard[1], "layer 93 model false");
+            game.with_here(|game, lp| {
+                let kind = game
+                    .res
+                    .mob_types()
+                    .get("minecraft:zombie")
+                    .unwrap()
+                    .clone();
+                let at = sunrise_core::geometry::Vec3::new(0.5, 64.0, 0.5);
+                let zombie = Mob::new_remote(93, kind, at, 0.0);
+                let mut out = Vec::new();
+                game.gui_entity_geometry(lp, &zombie, &mut out);
+                // Seen from its feet: the renderer's quad 100 up, then the layer's 200 up.
+                let heights: Vec<f32> = out
+                    .chunks(4)
+                    .map(|q| q.iter().map(|v| v.pos[1]).fold(f32::MAX, f32::min).round())
+                    .collect();
+                assert_eq!(
+                    heights,
+                    [100.0, 200.0],
+                    "both geometries, and no vanilla model"
+                );
+                let heard = events(heard);
+                assert_eq!(heard.len(), 2, "{heard:?}");
+                assert!(heard[0].starts_with("renderer 93 "), "{heard:?}");
+                assert_eq!(heard[1], "layer 93 model false");
+            });
         },
     );
 }
@@ -303,10 +310,12 @@ fn a_canceled_living_pre_skips_a_registered_renderer() {
     in_scene(
         "a_canceled_living_pre_skips_a_registered_renderer",
         |game, heard, _| {
-            heard.lock().unwrap().cancel.push(91);
-            let zombie = frame(game, "minecraft:zombie", 91);
-            assert_eq!(zombie.len(), 0, "{zombie:?}");
-            assert_eq!(events(heard), ["living_pre 91"]);
+            game.with_here(|game, lp| {
+                heard.lock().unwrap().cancel.push(91);
+                let zombie = frame(game, lp, "minecraft:zombie", 91);
+                assert_eq!(zombie.len(), 0, "{zombie:?}");
+                assert_eq!(events(heard), ["living_pre 91"]);
+            });
         },
     );
 }
@@ -319,26 +328,30 @@ fn a_failed_renderer_falls_back_to_the_model_for_that_frame_only() {
     in_scene(
         "a_failed_renderer_falls_back_to_the_model_for_that_frame_only",
         |game, _, skeleton| {
-            let drawn = frame(game, "minecraft:skeleton", 93);
-            assert!(!drawn.is_empty(), "the failing frame: its own model");
-            assert!(
-                drawn.iter().all(|v| above(v) < 3.0),
-                "the failing frame: no quad kept: {drawn:?}"
-            );
-            assert_eq!(skeleton.calls.load(Ordering::Relaxed), 1);
+            game.with_here(|game, lp| {
+                let drawn = frame(game, lp, "minecraft:skeleton", 93);
+                assert!(!drawn.is_empty(), "the failing frame: its own model");
+                assert!(
+                    drawn.iter().all(|v| above(v) < 3.0),
+                    "the failing frame: no quad kept: {drawn:?}"
+                );
+                assert_eq!(skeleton.calls.load(Ordering::Relaxed), 1);
 
-            let drawn = frame(game, "minecraft:skeleton", 93);
-            assert_eq!(
-                skeleton.calls.load(Ordering::Relaxed),
-                2,
-                "asked again on the next frame"
-            );
-            assert_eq!(quads(&drawn), [400.0], "its quad alone, no bow or model");
+                let drawn = frame(game, lp, "minecraft:skeleton", 93);
+                assert_eq!(
+                    skeleton.calls.load(Ordering::Relaxed),
+                    2,
+                    "asked again on the next frame"
+                );
+                assert_eq!(quads(&drawn), [400.0], "its quad alone, no bow or model");
 
-            sunrise_client_gameplay::game::client_side::model_baking_completed_tests::reload(game);
-            let drawn = frame(game, "minecraft:skeleton", 93);
-            assert_eq!(skeleton.calls.load(Ordering::Relaxed), 3, "resolved again");
-            assert_eq!(quads(&drawn), [400.0], "its quad alone, no bow or model");
+                sunrise_client_gameplay::game::client_side::model_baking_completed_tests::reload(
+                    game, lp,
+                );
+                let drawn = frame(game, lp, "minecraft:skeleton", 93);
+                assert_eq!(skeleton.calls.load(Ordering::Relaxed), 3, "resolved again");
+                assert_eq!(quads(&drawn), [400.0], "its quad alone, no bow or model");
+            });
         },
     );
 }

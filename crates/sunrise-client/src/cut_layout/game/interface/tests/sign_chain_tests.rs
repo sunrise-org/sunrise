@@ -41,79 +41,84 @@ fn click_sign(
     std::env::var_os("SUNRISE_TEST_RESOURCES")?;
     let mut resources = None;
     let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(&mut resources);
-    let game = fixture.game_mut();
+    let mut game = fixture.game_mut();
     // A sign's click command needs the command tree's registries (`setblock`'s
     // block types).
-    game.build_registries();
-    // North of the sign, looking south at its front
-    // (`SignBlockEntity.getSlotPlayerIsFacing`): a wall hanging sign facing
-    // north and a ceiling one at rotation 8 both show it towards -Z.
-    game.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-        game.motion,
-        Vec3::new(0.5, 70.0, -0.5),
-    )));
-    game.pl.yaw = 0.0;
-    game.pl.pitch = 0.0;
-    let registry = &game.pack.assets.registry;
-    let mut state = registry
-        .state(registry.default_state(sign_block)?)
-        .cloned()?;
-    for (key, value) in properties {
-        state.properties.insert((*key).into(), (*value).into());
-    }
-    let state = registry.id(&state)?;
-    game.lv.world.set(0, 70, 0, state).ok()?;
-    let mut sign = SignData {
-        hanging: true,
-        waxed,
-        // `allow_op_features`: the click event may run the command.
-        allow_op_features: true,
-        ..SignData::default()
-    };
-    if command {
-        sign.front.click[0] = Some(Tag::compound([
-            ("action", Tag::String("run_command".into())),
-            ("command", Tag::String(COMMAND.into())),
-        ]));
-    }
-    game.lv
-        .world
-        .block_entities
-        .insert((0, 70, 0), BlockEntity::Sign(sign));
-    *game.held_mut() = Some(ItemStack::new("minecraft:oak_hanging_sign", 2));
-    game.start_audio_capture();
-    let hit = Hit {
-        pos: [0, 70, 0],
-        inside: false,
-        face,
-        point: [
-            0.5 + 0.5 * f64::from(face[0]),
-            70.5,
-            0.5 + 0.5 * f64::from(face[2]),
-        ],
-    };
-    sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS
-        .with(|events| *events.borrow_mut() = Some(Vec::new()));
-    // The player caused it (`GameEvent.Context.of(player, state)`).
-    game.with_player_actor(|game| game.use_hand(Some(&hit)))
-        .unwrap();
-    let events = sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS
-        .with(|events| events.borrow_mut().take().unwrap_or_default());
-    let name = |game: &sunrise_gameplay::game::ServerGame<'_>, pos: [i32; 3]| {
-        let state = game.lv.world.block(pos[0], pos[1], pos[2]);
-        game.res.facts().get(state).name.to_string()
-    };
-    let sounds = std::mem::take(&mut game.server.pending_sounds)
-        .into_iter()
-        .map(|sound| sound.event)
-        .collect();
-    game.stop_audio_capture();
-    Some(Click {
-        events,
-        chained: name(&*game, [face[0], 70 + face[1], face[2]]),
-        commanded: name(&*game, [5, 70, 5]),
-        held: game.held().map_or(0, |stack| stack.count),
-        sounds,
+    game.with_turn(|game, lp| {
+        game.build_registries();
+        // North of the sign, looking south at its front
+        // (`SignBlockEntity.getSlotPlayerIsFacing`): a wall hanging sign facing
+        // north and a ceiling one at rotation 8 both show it towards -Z.
+        lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+            game.motion,
+            Vec3::new(0.5, 70.0, -0.5),
+        )));
+        lp.common.pl.yaw = 0.0;
+        lp.common.pl.pitch = 0.0;
+        let registry = &game.pack.assets.registry;
+        let mut state = registry
+            .state(registry.default_state(sign_block)?)
+            .cloned()?;
+        for (key, value) in properties {
+            state.properties.insert((*key).into(), (*value).into());
+        }
+        let state = registry.id(&state)?;
+        lp.common.lv.world.set(0, 70, 0, state).ok()?;
+        let mut sign = SignData {
+            hanging: true,
+            waxed,
+            // `allow_op_features`: the click event may run the command.
+            allow_op_features: true,
+            ..SignData::default()
+        };
+        if command {
+            sign.front.click[0] = Some(Tag::compound([
+                ("action", Tag::String("run_command".into())),
+                ("command", Tag::String(COMMAND.into())),
+            ]));
+        }
+        lp.common
+            .lv
+            .world
+            .block_entities
+            .insert((0, 70, 0), BlockEntity::Sign(sign));
+        *game.held_mut(&lp.common) = Some(ItemStack::new("minecraft:oak_hanging_sign", 2));
+        game.start_audio_capture();
+        let hit = Hit {
+            pos: [0, 70, 0],
+            inside: false,
+            face,
+            point: [
+                0.5 + 0.5 * f64::from(face[0]),
+                70.5,
+                0.5 + 0.5 * f64::from(face[2]),
+            ],
+        };
+        sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS
+            .with(|events| *events.borrow_mut() = Some(Vec::new()));
+        // The player caused it (`GameEvent.Context.of(player, state)`).
+        game.with_player_actor(|game| game.use_hand(Some(&hit)))
+            .unwrap();
+        let events = sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS
+            .with(|events| events.borrow_mut().take().unwrap_or_default());
+        let name = |game: &sunrise_gameplay::game::ServerGame<'_>,
+                    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+                    pos: [i32; 3]| {
+            let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
+            game.res.facts().get(state).name.to_string()
+        };
+        let sounds = std::mem::take(&mut game.server.pending_sounds)
+            .into_iter()
+            .map(|sound| sound.event)
+            .collect();
+        game.stop_audio_capture();
+        Some(Click {
+            events,
+            chained: name(&*game, lp, [face[0], 70 + face[1], face[2]]),
+            commanded: name(&*game, lp, [5, 70, 5]),
+            held: game.held(&lp.common).map_or(0, |stack| stack.count),
+            sounds,
+        })
     })
 }
 

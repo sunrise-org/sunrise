@@ -9,8 +9,12 @@ pub(crate) mod destroyed_contents_tests {
     use sunrise_items::items::ItemStack;
 
     /// The motion of each spilled stack, in the order the spill made them.
-    fn spilled_motions(game: &sunrise_gameplay::game::ServerGame<'_>) -> Vec<[f64; 3]> {
-        game.lv
+    fn spilled_motions(
+        game: &sunrise_gameplay::game::ServerGame<'_>,
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    ) -> Vec<[f64; 3]> {
+        lp.common
+            .lv
             .entities
             .dropped
             .iter()
@@ -35,28 +39,30 @@ pub(crate) mod destroyed_contents_tests {
     fn spilled_stacks_rise_from_their_own_randoms() {
         let mut resources = None;
         let mut fixture = server_game(&mut resources);
-        let game = fixture.game_mut();
+        let mut game = fixture.game_mut();
         let at = Vec3::new(8.5, 70.0, 8.5);
         let stacks = ["minecraft:stone", "minecraft:dirt", "minecraft:glass"]
             .into_iter()
             .map(|id| (ItemStack::new(id, 1), at))
             .collect();
-        let mut level = game.lv.world.random.clone();
-        game.spawn_destroyed_contents(stacks);
-        let motions = spilled_motions(&*game);
-        assert_eq!(motions.len(), 3);
-        for motion in &motions {
-            assert_eq!(motion[1], 0.2, "the four-argument constructor rises 0.2");
-            assert!((-0.1..0.1).contains(&motion[0]), "{motion:?}");
-            assert!((-0.1..0.1).contains(&motion[2]), "{motion:?}");
-        }
-        // Three stacks, three different sideways motions: each drew its own.
-        assert_ne!(motions[0], motions[1]);
-        assert_ne!(motions[1], motions[2]);
-        assert_ne!(motions[0], motions[2]);
-        // The spill leaves the level's random alone.
-        assert_eq!(game.lv.world.random.next_double(), level.next_double());
-        assert_eq!(game.lv.world.random.next_double(), level.next_double());
+        game.with_turn(|game, lp| {
+            let mut level = lp.common.lv.world.random.clone();
+            game.spawn_destroyed_contents(lp, stacks);
+            let motions = spilled_motions(&*game, lp);
+            assert_eq!(motions.len(), 3);
+            for motion in &motions {
+                assert_eq!(motion[1], 0.2, "the four-argument constructor rises 0.2");
+                assert!((-0.1..0.1).contains(&motion[0]), "{motion:?}");
+                assert!((-0.1..0.1).contains(&motion[2]), "{motion:?}");
+            }
+            // Three stacks, three different sideways motions: each drew its own.
+            assert_ne!(motions[0], motions[1]);
+            assert_ne!(motions[1], motions[2]);
+            assert_ne!(motions[0], motions[2]);
+            // The spill leaves the level's random alone.
+            assert_eq!(lp.common.lv.world.random.next_double(), level.next_double());
+            assert_eq!(lp.common.lv.world.random.next_double(), level.next_double());
+        });
     }
 
     /// The damage command is one of those callers: killing a shulker box item
@@ -66,49 +72,55 @@ pub(crate) mod destroyed_contents_tests {
     fn a_damaged_shulker_box_spills_its_stacks_upward() {
         let mut resources = None;
         let mut fixture = server_game(&mut resources);
-        let game = fixture.game_mut();
-        game.build_registries();
-        game.set_allow_commands(true);
-        game.lv.world.chunks.insert(
-            (0, 0),
-            std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
-        );
-        let feet = Vec3::new(8.5, 70.0, 8.5);
-        game.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-            game.motion,
-            feet,
-        )));
-        game.update_chunk_tickets();
-        let boxed = sunrise_items::item_data::parse_stack(
-            r#"{id:"minecraft:shulker_box",count:1,components:{"minecraft:container":[
+        let mut game = fixture.game_mut();
+        game.with_turn(|game, lp| {
+            game.build_registries();
+            game.set_allow_commands(true);
+            lp.common.lv.world.chunks.insert(
+                (0, 0),
+                std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
+            );
+            let feet = Vec3::new(8.5, 70.0, 8.5);
+            lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+                game.motion,
+                feet,
+            )));
+            game.update_chunk_tickets(lp);
+            let boxed = sunrise_items::item_data::parse_stack(
+                r#"{id:"minecraft:shulker_box",count:1,components:{"minecraft:container":[
                 {slot:0,item:{id:"minecraft:stone",count:2}},
                 {slot:4,item:{id:"minecraft:dirt",count:1}},
                 {slot:8,item:{id:"minecraft:glass",count:3}}]}}"#,
-        )
-        .unwrap()
-        .unwrap();
-        game.spawn_item(boxed, [8.5, 70.0, 8.5], [0.0; 3], 0);
-        assert_eq!(game.lv.entities.dropped.len(), 1);
-        assert!(game.run_command("damage @e[type=minecraft:item,limit=1] 100 minecraft:generic"));
-        let mut spilled: Vec<_> = game
-            .lv
-            .entities
-            .dropped
-            .iter()
-            .map(|item| (item.stack.item.to_string(), item.stack.count))
-            .collect();
-        spilled.sort();
-        assert_eq!(
-            spilled,
-            [
-                ("minecraft:dirt".to_owned(), 1),
-                ("minecraft:glass".to_owned(), 3),
-                ("minecraft:stone".to_owned(), 2)
-            ]
-        );
-        for item in &game.lv.entities.dropped {
-            assert_eq!(item.core.velocity.y, 0.2, "{item:?}");
-        }
+            )
+            .unwrap()
+            .unwrap();
+            game.spawn_item(lp, boxed, [8.5, 70.0, 8.5], [0.0; 3], 0);
+            assert_eq!(lp.common.lv.entities.dropped.len(), 1);
+            assert!(game.run_command(
+                lp,
+                "damage @e[type=minecraft:item,limit=1] 100 minecraft:generic"
+            ));
+            let mut spilled: Vec<_> = lp
+                .common
+                .lv
+                .entities
+                .dropped
+                .iter()
+                .map(|item| (item.stack.item.to_string(), item.stack.count))
+                .collect();
+            spilled.sort();
+            assert_eq!(
+                spilled,
+                [
+                    ("minecraft:dirt".to_owned(), 1),
+                    ("minecraft:glass".to_owned(), 3),
+                    ("minecraft:stone".to_owned(), 2)
+                ]
+            );
+            for item in &lp.common.lv.entities.dropped {
+                assert_eq!(item.core.velocity.y, 0.2, "{item:?}");
+            }
+        })
     }
 }
 
@@ -126,38 +138,41 @@ pub(crate) mod escape_tests {
     fn an_item_escapes_a_block_at_its_own_randoms_speed() {
         let mut game_resources = None;
         let mut fixture = server_game(&mut game_resources);
-        let game = fixture.game_mut();
+        let mut game = fixture.game_mut();
         let feet = sunrise_core::geometry::Vec3::new(8.5, 70.0, 8.5);
-        game.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-            game.motion,
-            feet,
-        )));
-        crate::game::native_entity_refs::tests::prepare_entity_ticking_neighborhood(
-            game,
-            sunrise_core::position::ChunkPos::new(0, 0),
-        );
-        game.update_chunk_tickets();
-        assert!(game.entity_ticking_area()(8, 8));
-        let stone = game
-            .pack
-            .assets
-            .registry
-            .default_state("minecraft:stone")
-            .unwrap();
-        game.lv.world.set(8, 64, 8, stone).unwrap();
-        let stack = ItemStack::new("minecraft:stone", 2);
-        game.spawn_item(stack, [8.5, 64.4, 8.5], [0.0, 0.0, 0.0], 10);
-        let item = game.lv.entities.dropped.last_mut().unwrap();
-        item.random = sunrise_core::random::LegacyRandom::new(12345);
-        let mut level = game.lv.world.random.clone();
-        game.server.ticked_entities_through = u32::MAX;
-        game.tick_items();
-        let item = game.lv.entities.dropped.last().unwrap();
-        // Up is the nearest open side. Independent Java Random(12345):
-        // nextFloat()*0.2F+0.1F, widened before multiplying by widened 0.98F.
-        assert_eq!(item.core.velocity.y, f64::from_bits(0x3fc5_9ef4_570f_5500));
-        assert_eq!(item.random.clone().next_float().to_bits(), 0x3f03_61b3);
-        assert_eq!(game.lv.world.random.next_float(), level.next_float());
+        game.with_turn(|game, lp| {
+            lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+                game.motion,
+                feet,
+            )));
+            crate::game::native_entity_refs::tests::prepare_entity_ticking_neighborhood(
+                game,
+                lp,
+                sunrise_core::position::ChunkPos::new(0, 0),
+            );
+            game.update_chunk_tickets(lp);
+            assert!(game.entity_ticking_area(lp)(8, 8));
+            let stone = game
+                .pack
+                .assets
+                .registry
+                .default_state("minecraft:stone")
+                .unwrap();
+            lp.common.lv.world.set(8, 64, 8, stone).unwrap();
+            let stack = ItemStack::new("minecraft:stone", 2);
+            game.spawn_item(lp, stack, [8.5, 64.4, 8.5], [0.0, 0.0, 0.0], 10);
+            let item = lp.common.lv.entities.dropped.last_mut().unwrap();
+            item.random = sunrise_core::random::LegacyRandom::new(12345);
+            let mut level = lp.common.lv.world.random.clone();
+            game.server.ticked_entities_through = u32::MAX;
+            game.tick_items(lp);
+            let item = lp.common.lv.entities.dropped.last().unwrap();
+            // Up is the nearest open side. Independent Java Random(12345):
+            // nextFloat()*0.2F+0.1F, widened before multiplying by widened 0.98F.
+            assert_eq!(item.core.velocity.y, f64::from_bits(0x3fc5_9ef4_570f_5500));
+            assert_eq!(item.random.clone().next_float().to_bits(), 0x3f03_61b3);
+            assert_eq!(lp.common.lv.world.random.next_float(), level.next_float());
+        });
     }
 }
 
@@ -184,22 +199,31 @@ pub(crate) mod expire_tests {
 
     const AT: [f64; 3] = [2.5, 64.0, 2.5];
 
-    fn expiry_level(game: &mut ServerGame<'_>) {
-        game.enter_level(Dim::Overworld).unwrap();
+    fn expiry_level(
+        game: &mut ServerGame<'_>,
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    ) {
+        game.enter_level(lp, Dim::Overworld).unwrap();
         game.options.dedicated = Some(Vec::new());
-        game.lv
+        lp.common
+            .lv
             .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        assert!(game.entity_ticking_area()(2, 2));
+        assert!(game.entity_ticking_area(lp)(2, 2));
     }
 
-    fn drop_at_age(game: &mut ServerGame<'_>, name: &str, age: i32) -> u32 {
-        game.push_item_entity(ItemStack::new(name, 1), AT, Some([0.0; 3]), 0, None);
-        let item = game.lv.entities.dropped.last_mut().unwrap();
+    fn drop_at_age(
+        game: &mut ServerGame<'_>,
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+        name: &str,
+        age: i32,
+    ) -> u32 {
+        game.push_item_entity(lp, ItemStack::new(name, 1), AT, Some([0.0; 3]), 0, None);
+        let item = lp.common.lv.entities.dropped.last_mut().unwrap();
         item.age = age;
         let id = item.core.id;
-        game.native_joins_flush(false, 0);
+        game.native_joins_flush(lp, false, 0);
         game.server.ticked_entities_through = id;
         id
     }
@@ -274,68 +298,72 @@ pub(crate) mod expire_tests {
         .into();
         mod_platform::testing::with_mods(mods, || {
             with_game(|game| {
-                expiry_level(game);
-                let id = drop_at_age(game, "minecraft:diamond", 5999);
+                game.with_turn(|game, lp| {
+                    expiry_level(game, lp);
+                    let id = drop_at_age(game, lp, "minecraft:diamond", 5999);
 
-                // First expiry at age 6000: listeners add 60 + 40 -> lifespan 6100, age stays 6000.
-                game.tick_items();
-                let item = game
-                    .lv
-                    .entities
-                    .dropped
-                    .iter()
-                    .find(|item| item.core.id == id)
-                    .expect("extended item survives");
-                assert_eq!(item.age, 6000);
-                assert_eq!(item.lifespan, 6100);
-                {
-                    let guard = log.lock().unwrap();
-                    assert_eq!(guard.seen.len(), 2);
-                    for &(seen_id, pos, age) in &guard.seen {
-                        assert_eq!(seen_id, id);
-                        assert!(pos.is_some(), "item entity is resident during item_expire");
-                        assert_eq!(age, Some(6000));
-                    }
-                    assert!(guard.leaves.is_empty());
-                }
-
-                // The sum 6100 + 30000 fits a Java int but exceeds Short.MAX_VALUE - 1.
-                extra_a.store(30000, Ordering::Relaxed);
-                extra_b.store(0, Ordering::Relaxed);
-                game.lv.entities.dropped.last_mut().unwrap().age = 6099;
-                game.tick_items();
-                let item = game
-                    .lv
-                    .entities
-                    .dropped
-                    .iter()
-                    .find(|item| item.core.id == id)
-                    .expect("clamped item survives at age 6100 < 32766");
-                assert_eq!(item.age, 6100);
-                assert_eq!(item.lifespan, 32766);
-
-                // Reaching 32766 discards even when listeners still request extra life;
-                // entity_leave_level fires immediately at removal and does not duplicate on flush.
-                game.lv.entities.dropped.last_mut().unwrap().age = 32765;
-                game.tick_items();
-                assert!(
-                    !game
+                    // First expiry at age 6000: listeners add 60 + 40 -> lifespan 6100, age stays 6000.
+                    game.tick_items(lp);
+                    let item = lp
+                        .common
                         .lv
                         .entities
                         .dropped
                         .iter()
-                        .any(|item| item.core.id == id)
-                );
-                assert_eq!(
-                    log.lock().unwrap().leaves.as_slice(),
-                    &[(id, "minecraft:item".to_owned())]
-                );
-                game.native_leaves_flush();
-                assert_eq!(
-                    log.lock().unwrap().leaves.len(),
-                    1,
-                    "native_leaves_flush does not duplicate entity_leave_level"
-                );
+                        .find(|item| item.core.id == id)
+                        .expect("extended item survives");
+                    assert_eq!(item.age, 6000);
+                    assert_eq!(item.lifespan, 6100);
+                    {
+                        let guard = log.lock().unwrap();
+                        assert_eq!(guard.seen.len(), 2);
+                        for &(seen_id, pos, age) in &guard.seen {
+                            assert_eq!(seen_id, id);
+                            assert!(pos.is_some(), "item entity is resident during item_expire");
+                            assert_eq!(age, Some(6000));
+                        }
+                        assert!(guard.leaves.is_empty());
+                    }
+
+                    // The sum 6100 + 30000 fits a Java int but exceeds Short.MAX_VALUE - 1.
+                    extra_a.store(30000, Ordering::Relaxed);
+                    extra_b.store(0, Ordering::Relaxed);
+                    lp.common.lv.entities.dropped.last_mut().unwrap().age = 6099;
+                    game.tick_items(lp);
+                    let item = lp
+                        .common
+                        .lv
+                        .entities
+                        .dropped
+                        .iter()
+                        .find(|item| item.core.id == id)
+                        .expect("clamped item survives at age 6100 < 32766");
+                    assert_eq!(item.age, 6100);
+                    assert_eq!(item.lifespan, 32766);
+
+                    // Reaching 32766 discards even when listeners still request extra life;
+                    // entity_leave_level fires immediately at removal and does not duplicate on flush.
+                    lp.common.lv.entities.dropped.last_mut().unwrap().age = 32765;
+                    game.tick_items(lp);
+                    assert!(
+                        !lp.common
+                            .lv
+                            .entities
+                            .dropped
+                            .iter()
+                            .any(|item| item.core.id == id)
+                    );
+                    assert_eq!(
+                        log.lock().unwrap().leaves.as_slice(),
+                        &[(id, "minecraft:item".to_owned())]
+                    );
+                    game.native_leaves_flush(lp);
+                    assert_eq!(
+                        log.lock().unwrap().leaves.len(),
+                        1,
+                        "native_leaves_flush does not duplicate entity_leave_level"
+                    );
+                });
             });
         });
     }
@@ -356,24 +384,29 @@ pub(crate) mod expire_tests {
         .into();
         mod_platform::testing::with_mods(mods, || {
             with_game(|game| {
-                expiry_level(game);
-                for (age, lifespan, extension) in [
-                    (6499, 6000, 100),      // Age 6500 still exceeds the extended lifespan of 6100.
-                    (5999, 6000, -500),     // Age 6000 exceeds the shortened lifespan of 5500.
-                    (6099, 6100, i32::MAX), // Java int sum -2147477549 clamps to zero.
-                ] {
-                    extra.store(extension, Ordering::Relaxed);
-                    let id = drop_at_age(game, "minecraft:stone", age);
-                    game.lv.entities.dropped.last_mut().unwrap().lifespan = lifespan;
-                    game.tick_items();
-                    assert!(game.lv.entities.dropped.is_empty(), "extension {extension}");
-                    assert_eq!(
-                        std::mem::take(&mut log.lock().unwrap().leaves),
-                        [(id, "minecraft:item".to_owned())]
-                    );
-                    game.native_leaves_flush();
-                    assert!(log.lock().unwrap().leaves.is_empty());
-                }
+                game.with_turn(|game, lp| {
+                    expiry_level(game, lp);
+                    for (age, lifespan, extension) in [
+                        (6499, 6000, 100),      // Age 6500 still exceeds the extended lifespan of 6100.
+                        (5999, 6000, -500),     // Age 6000 exceeds the shortened lifespan of 5500.
+                        (6099, 6100, i32::MAX), // Java int sum -2147477549 clamps to zero.
+                    ] {
+                        extra.store(extension, Ordering::Relaxed);
+                        let id = drop_at_age(game, lp, "minecraft:stone", age);
+                        lp.common.lv.entities.dropped.last_mut().unwrap().lifespan = lifespan;
+                        game.tick_items(lp);
+                        assert!(
+                            lp.common.lv.entities.dropped.is_empty(),
+                            "extension {extension}"
+                        );
+                        assert_eq!(
+                            std::mem::take(&mut log.lock().unwrap().leaves),
+                            [(id, "minecraft:item".to_owned())]
+                        );
+                        game.native_leaves_flush(lp);
+                        assert!(log.lock().unwrap().leaves.is_empty());
+                    }
+                })
             });
         });
     }
@@ -416,19 +449,21 @@ pub(crate) mod expire_tests {
         .into();
         mod_platform::testing::with_mods(mods, || {
             with_game(|game| {
-                expiry_level(game);
-                let first = drop_at_age(game, "minecraft:stone", 5999);
-                let next = drop_at_age(game, "minecraft:diamond", 5999);
-                observed.next_drop.store(next, Ordering::Relaxed);
+                game.with_turn(|game, lp| {
+                    expiry_level(game, lp);
+                    let first = drop_at_age(game, lp, "minecraft:stone", 5999);
+                    let next = drop_at_age(game, lp, "minecraft:diamond", 5999);
+                    observed.next_drop.store(next, Ordering::Relaxed);
 
-                game.tick_items();
-                assert_eq!(
-                    *observed.heard.lock().unwrap(),
-                    [(first, Some(5999)), (next, None)]
-                );
-                assert!(game.lv.entities.dropped.is_empty());
-                game.native_leaves_flush();
-                assert_eq!(observed.heard.lock().unwrap().len(), 2);
+                    game.tick_items(lp);
+                    assert_eq!(
+                        *observed.heard.lock().unwrap(),
+                        [(first, Some(5999)), (next, None)]
+                    );
+                    assert!(lp.common.lv.entities.dropped.is_empty());
+                    game.native_leaves_flush(lp);
+                    assert_eq!(observed.heard.lock().unwrap().len(), 2);
+                });
             });
         });
     }
@@ -494,51 +529,54 @@ pub(crate) mod expire_tests {
         .into();
         mod_platform::testing::with_mods(mods, || {
             with_game(|game| {
-                expiry_level(game);
-                prepare_entity_ticking_neighborhood(game, ChunkPos::new(0, 0));
-                game.pl.player = Some(Box::new(PlayerMotion::new(
-                    game.motion,
-                    Vec3::new(AT[0], AT[1], AT[2]),
-                )));
-                game.update_chunk_tickets();
-                assert!(game.entity_ticking_area()(2, 2));
+                game.with_turn(|game, lp| {
+                    expiry_level(game, lp);
+                    prepare_entity_ticking_neighborhood(game, lp, ChunkPos::new(0, 0));
+                    lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+                        game.motion,
+                        Vec3::new(AT[0], AT[1], AT[2]),
+                    )));
+                    game.update_chunk_tickets(lp);
+                    assert!(game.entity_ticking_area(lp)(2, 2));
 
-                for commit in [None, Some(true), Some(false)] {
-                    game.pl.inventory.fill(None);
-                    let drops = [
-                        drop_at_age(game, "minecraft:apple", 5999),
-                        drop_at_age(game, "minecraft:diamond", 5999),
-                    ];
-                    *log.lock().unwrap() = DiscardLog {
-                        drops,
-                        commit,
-                        ..DiscardLog::default()
-                    };
+                    for commit in [None, Some(true), Some(false)] {
+                        lp.common.pl.inventory.fill(None);
+                        let drops = [
+                            drop_at_age(game, lp, "minecraft:apple", 5999),
+                            drop_at_age(game, lp, "minecraft:diamond", 5999),
+                        ];
+                        *log.lock().unwrap() = DiscardLog {
+                            drops,
+                            commit,
+                            ..DiscardLog::default()
+                        };
 
-                    game.tick_items();
-                    assert!(game.lv.entities.dropped.is_empty(), "{commit:?}");
-                    let picked_up: Vec<&str> = game
-                        .pl
-                        .inventory
-                        .iter()
-                        .flatten()
-                        .map(|s| s.item.as_ref())
-                        .collect();
-                    {
-                        let log = log.lock().unwrap();
-                        assert_eq!(log.discarded, Some([true, true]), "{commit:?}");
-                        if commit == Some(false) {
-                            assert_eq!(log.expires, drops);
-                            assert_eq!(picked_up, ["minecraft:apple", "minecraft:diamond"]);
-                        } else {
-                            assert_eq!(log.expires, [drops[0]], "{commit:?}");
-                            assert_eq!(log.leaves, drops, "{commit:?}");
-                            assert!(picked_up.is_empty(), "{commit:?}");
+                        game.tick_items(lp);
+                        assert!(lp.common.lv.entities.dropped.is_empty(), "{commit:?}");
+                        let picked_up: Vec<&str> = lp
+                            .common
+                            .pl
+                            .inventory
+                            .iter()
+                            .flatten()
+                            .map(|s| s.item.as_ref())
+                            .collect();
+                        {
+                            let log = log.lock().unwrap();
+                            assert_eq!(log.discarded, Some([true, true]), "{commit:?}");
+                            if commit == Some(false) {
+                                assert_eq!(log.expires, drops);
+                                assert_eq!(picked_up, ["minecraft:apple", "minecraft:diamond"]);
+                            } else {
+                                assert_eq!(log.expires, [drops[0]], "{commit:?}");
+                                assert_eq!(log.leaves, drops, "{commit:?}");
+                                assert!(picked_up.is_empty(), "{commit:?}");
+                            }
                         }
+                        game.native_leaves_flush(lp);
+                        assert_eq!(log.lock().unwrap().leaves, drops, "{commit:?}");
                     }
-                    game.native_leaves_flush();
-                    assert_eq!(log.lock().unwrap().leaves, drops, "{commit:?}");
-                }
+                })
             });
         });
     }
@@ -613,34 +651,36 @@ pub(crate) mod expire_tests {
         .into();
         mod_platform::testing::with_mods(mods, || {
             with_game(|game| {
-                expiry_level(game);
-                for commit in [None, Some(true)] {
-                    let drops = [
-                        drop_at_age(game, "minecraft:apple", 5999),
-                        drop_at_age(game, "minecraft:diamond", 5999),
-                    ];
-                    *log.lock().unwrap() = AloneDiscardLog {
-                        drops,
-                        commit,
-                        events: Vec::new(),
-                    };
+                game.with_turn(|game, lp| {
+                    expiry_level(game, lp);
+                    for commit in [None, Some(true)] {
+                        let drops = [
+                            drop_at_age(game, lp, "minecraft:apple", 5999),
+                            drop_at_age(game, lp, "minecraft:diamond", 5999),
+                        ];
+                        *log.lock().unwrap() = AloneDiscardLog {
+                            drops,
+                            commit,
+                            events: Vec::new(),
+                        };
 
-                    game.tick_items();
-                    assert!(game.lv.entities.dropped.is_empty(), "{commit:?}");
-                    assert_eq!(
-                        log.lock().unwrap().events,
-                        [
-                            ("pre", drops[0]),
-                            ("expire", drops[0]),
-                            ("leave", drops[0]),
-                            ("leave", drops[1]),
-                            ("post", drops[0]),
-                        ],
-                        "{commit:?}"
-                    );
-                    game.native_leaves_flush();
-                    assert_eq!(log.lock().unwrap().events.len(), 5, "{commit:?}");
-                }
+                        game.tick_items(lp);
+                        assert!(lp.common.lv.entities.dropped.is_empty(), "{commit:?}");
+                        assert_eq!(
+                            log.lock().unwrap().events,
+                            [
+                                ("pre", drops[0]),
+                                ("expire", drops[0]),
+                                ("leave", drops[0]),
+                                ("leave", drops[1]),
+                                ("post", drops[0]),
+                            ],
+                            "{commit:?}"
+                        );
+                        game.native_leaves_flush(lp);
+                        assert_eq!(log.lock().unwrap().events.len(), 5, "{commit:?}");
+                    }
+                })
             });
         });
     }
@@ -673,20 +713,23 @@ pub(crate) mod expire_tests {
         .into();
         mod_platform::testing::with_mods(mods, || {
             with_game(|game| {
-                expiry_level(game);
-                let id = drop_at_age(game, "minecraft:stone", 5999);
+                game.with_turn(|game, lp| {
+                    expiry_level(game, lp);
+                    let id = drop_at_age(game, lp, "minecraft:stone", 5999);
 
-                game.tick_items();
-                assert_eq!(*edited.lock().unwrap(), Some(true));
-                let item = game
-                    .lv
-                    .entities
-                    .dropped
-                    .iter()
-                    .find(|item| item.core.id == id)
-                    .expect("item survives at age 6000 < 6001");
-                assert_eq!(item.age, 6000);
-                assert_eq!(item.lifespan, 6001);
+                    game.tick_items(lp);
+                    assert_eq!(*edited.lock().unwrap(), Some(true));
+                    let item = lp
+                        .common
+                        .lv
+                        .entities
+                        .dropped
+                        .iter()
+                        .find(|item| item.core.id == id)
+                        .expect("item survives at age 6000 < 6001");
+                    assert_eq!(item.age, 6000);
+                    assert_eq!(item.lifespan, 6001);
+                });
             });
         });
     }
@@ -746,7 +789,8 @@ pub(crate) mod expire_tests {
         .into();
         mod_platform::testing::with_mods(mods, || {
             with_game(|game| {
-                expiry_level(game);
+                game.with_turn(|game, lp| {
+                expiry_level(game, lp);
                 let mut expected_expired = Vec::with_capacity(500);
                 let mut expected_survivors = Vec::with_capacity(500);
                 for idx in 0..1000usize {
@@ -757,8 +801,8 @@ pub(crate) mod expire_tests {
                     data.enchantments.push(("minecraft:sharpness".into(), 5));
                     let x = 2.5 + (idx % 10) as f64 * 1.1;
                     let z = 2.5 + ((idx / 10) % 10) as f64 * 1.1;
-                    game.push_item_entity(stack, [x, 64.0, z], Some([0.0; 3]), 0, None);
-                    let item = game.lv.entities.dropped.last_mut().unwrap();
+                    game.push_item_entity(lp, stack, [x, 64.0, z], Some([0.0; 3]), 0, None);
+                    let item = lp.common.lv.entities.dropped.last_mut().unwrap();
                     let id = item.core.id;
                     if idx % 2 == 0 {
                         item.age = 5999;
@@ -769,11 +813,11 @@ pub(crate) mod expire_tests {
                     }
                     game.server.ticked_entities_through = id;
                 }
-                game.native_joins_flush(false, 0);
+                game.native_joins_flush(lp, false, 0);
 
                 let start = std::time::Instant::now();
                 let ((), allocs) = sunrise_threads::allocation_count::measure(|| {
-                    game.tick_items();
+                    game.tick_items(lp);
                 });
                 let elapsed = start.elapsed();
                 eprintln!(
@@ -798,8 +842,7 @@ pub(crate) mod expire_tests {
                         "departed item {id} must not resolve during entity_leave_level"
                     );
                 }
-                let survivors: Vec<u32> = game
-                    .lv
+                let survivors: Vec<u32> = lp.common.lv
                     .entities
                     .dropped
                     .iter()
@@ -811,6 +854,7 @@ pub(crate) mod expire_tests {
                     allocs < 10_000,
                     "expiry burst allocated {allocs} times, expected O(N) without per-expiry rebuilds",
                 );
+            });
             });
         });
     }
@@ -859,26 +903,28 @@ pub(crate) mod expire_tests {
         .into();
         mod_platform::testing::with_mods(mods, || {
             with_game(|game| {
-                expiry_level(game);
-                let mut ids = Vec::new();
-                for (idx, age) in [5999, 5999, 0].into_iter().enumerate() {
-                    let stack = ItemStack::new("minecraft:diamond_sword", 1);
-                    let x = 2.5 + idx as f64 * 2.0;
-                    game.push_item_entity(stack, [x, 64.0, 2.5], Some([0.0; 3]), 0, None);
-                    let item = game.lv.entities.dropped.last_mut().unwrap();
-                    item.age = age;
-                    ids.push(item.core.id);
-                    game.server.ticked_entities_through = item.core.id;
-                }
-                game.native_joins_flush(false, 0);
+                game.with_turn(|game, lp| {
+                    expiry_level(game, lp);
+                    let mut ids = Vec::new();
+                    for (idx, age) in [5999, 5999, 0].into_iter().enumerate() {
+                        let stack = ItemStack::new("minecraft:diamond_sword", 1);
+                        let x = 2.5 + idx as f64 * 2.0;
+                        game.push_item_entity(lp, stack, [x, 64.0, 2.5], Some([0.0; 3]), 0, None);
+                        let item = lp.common.lv.entities.dropped.last_mut().unwrap();
+                        item.age = age;
+                        ids.push(item.core.id);
+                        game.server.ticked_entities_through = item.core.id;
+                    }
+                    game.native_joins_flush(lp, false, 0);
 
-                game.tick_items();
+                    game.tick_items(lp);
 
-                // First expiring drop sees all 3 live drops; second expiring drop sees only 2
-                // (itself + the non-expiring survivor), never the first already-expired drop.
-                assert_eq!(*counts.lock().unwrap(), vec![(ids[0], 3), (ids[1], 2)]);
-                assert_eq!(game.lv.entities.dropped.len(), 1);
-                assert_eq!(game.lv.entities.dropped[0].core.id, ids[2]);
+                    // First expiring drop sees all 3 live drops; second expiring drop sees only 2
+                    // (itself + the non-expiring survivor), never the first already-expired drop.
+                    assert_eq!(*counts.lock().unwrap(), vec![(ids[0], 3), (ids[1], 2)]);
+                    assert_eq!(lp.common.lv.entities.dropped.len(), 1);
+                    assert_eq!(lp.common.lv.entities.dropped[0].core.id, ids[2]);
+                });
             });
         });
     }

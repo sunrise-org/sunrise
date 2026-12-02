@@ -412,8 +412,12 @@ pub(crate) fn fixture_game(
     }
 }
 
-pub(crate) fn eggs(game: &sunrise_gameplay::game::ServerGame<'_>) -> u32 {
-    game.lv
+pub(crate) fn eggs(
+    game: &sunrise_gameplay::game::ServerGame<'_>,
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+) -> u32 {
+    lp.common
+        .lv
         .entities
         .dropped
         .iter()
@@ -422,11 +426,14 @@ pub(crate) fn eggs(game: &sunrise_gameplay::game::ServerGame<'_>) -> u32 {
         .sum()
 }
 
-pub(crate) fn tick_in_level(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> Result<()> {
+pub(crate) fn tick_in_level(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+) -> Result<()> {
     sunrise_sim::block_contact::in_level(
         sunrise_sim::parallel::TickThread::mint(),
-        Some(game.lv.dim.id()),
-        || game.tick_creature_entities(),
+        Some(lp.common.lv.dim.id()),
+        || game.tick_creature_entities(lp),
     )
 }
 
@@ -479,6 +486,7 @@ pub(crate) fn prime_hook(mob: &mut Mob, family: Family) {
 
 pub(crate) fn fixture_mob(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     id: u32,
     family: Family,
     output: Output,
@@ -498,7 +506,7 @@ pub(crate) fn fixture_mob(
         .unwrap()
         .clone();
     let mut mob = Mob::new(id, kind, Vec3::new(f64::from(id - 70), 80.0, 0.5), 0.0);
-    game.flush_unjoined_mob_parts(&mut mob);
+    game.flush_unjoined_mob_parts(lp, &mut mob);
     mob.no_ai = true;
     if output == Output::Push && id == 70 {
         mob.core.position.x = 1.2;
@@ -636,12 +644,14 @@ impl ConsumerProbe {
     pub(crate) fn assert_tick(
         &self,
         game: &sunrise_gameplay::game::ServerGame<'_>,
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
         egg_count: u32,
     ) {
         assert_eq!(self.calls.load(Ordering::SeqCst), 1);
         assert_eq!(std::mem::take(&mut *self.posts.lock().unwrap()), [71, 72]);
-        assert_eq!(eggs(game), egg_count);
-        let joined: Vec<_> = game
+        assert_eq!(eggs(game, lp), egg_count);
+        let joined: Vec<_> = lp
+            .common
             .lv
             .entities
             .dropped
@@ -695,11 +705,14 @@ impl mod_api::Hooks for Consumer {
 #[allow(unused_imports)]
 pub(crate) use crate::game::server_side::creatures_server::borrowed_panic_tests::with_consumer_game;
 
-pub(crate) fn queue_egg(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
+pub(crate) fn queue_egg(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+) {
     game.common
         .creatures
         .pending
-        .entry(game.common.lv.dim.id())
+        .entry(lp.common.lv.dim.id())
         .or_default()
         .batches
         .push_back(MobOutputBatch {
@@ -719,36 +732,45 @@ fn retained_consumer_tail() {
         return;
     };
     with_consumer_game(dim, |game, probe| {
-        let kind = game
-            .res
-            .mob_types()
-            .get("minecraft:chicken")
-            .unwrap()
-            .clone();
-        for id in [71, 72] {
-            let mut mob = Mob::new(
-                id,
-                kind.clone(),
-                Vec3::new(f64::from(id - 70), 80.0, 0.5),
-                0.0,
+        game.with_turn(|game, lp| {
+            let kind = game
+                .res
+                .mob_types()
+                .get("minecraft:chicken")
+                .unwrap()
+                .clone();
+            for id in [71, 72] {
+                let mut mob = Mob::new(
+                    id,
+                    kind.clone(),
+                    Vec3::new(f64::from(id - 70), 80.0, 0.5),
+                    0.0,
+                );
+                mob.extra.egg_time = 1;
+                lp.common.lv.entities.mobs.push(mob);
+            }
+            game.tick_creature_entities(lp).unwrap();
+            assert_panic_report("consumer", "item_spawn");
+            probe.assert_tick(game, lp, 2);
+            assert!(
+                lp.common
+                    .lv
+                    .entities
+                    .mobs
+                    .iter()
+                    .all(|m| m.extra.egg_time > 1)
             );
-            mob.extra.egg_time = 1;
-            game.lv.entities.mobs.push(mob);
-        }
-        game.tick_creature_entities().unwrap();
-        assert_panic_report("consumer", "item_spawn");
-        probe.assert_tick(game, 2);
-        assert!(game.lv.entities.mobs.iter().all(|m| m.extra.egg_time > 1));
 
-        // An ordinary tick neither loses nor replays either accepted egg.
-        game.tick_creature_entities().unwrap();
-        probe.assert_tick(game, 2);
-        assert!(take_hook_panics().is_empty());
+            // An ordinary tick neither loses nor replays either accepted egg.
+            game.tick_creature_entities(lp).unwrap();
+            probe.assert_tick(game, lp, 2);
+            assert!(take_hook_panics().is_empty());
 
-        game.lv.entities.mobs[0].extra.egg_time = 1;
-        game.tick_creature_entities().unwrap();
-        probe.assert_tick(game, 3);
-        assert!(take_hook_panics().is_empty());
+            lp.common.lv.entities.mobs[0].extra.egg_time = 1;
+            game.tick_creature_entities(lp).unwrap();
+            probe.assert_tick(game, lp, 3);
+            assert!(take_hook_panics().is_empty());
+        });
     });
 }
 
@@ -769,111 +791,113 @@ pub(crate) fn run_conditional(test: &str, nested: bool) {
         return;
     };
     with_consumer_game(dim, |game, probe| {
-        let kind = game
-            .res
-            .mob_types()
-            .get("minecraft:chicken")
-            .unwrap()
-            .clone();
-        for id in [71, 72] {
-            let mut mob = Mob::new(
-                id,
-                kind.clone(),
-                Vec3::new(f64::from(id - 70), 80.0, 0.5),
-                0.0,
-            );
-            mob.no_ai = true;
-            game.lv.entities.mobs.push(mob);
-        }
-        let stone = game
-            .pack
-            .assets
-            .registry
-            .default_state("minecraft:stone")
-            .unwrap();
-        game.lv.world.set(4, 80, 4, stone).unwrap();
-        let conditional = || MobEvent::IfBroke {
-            mob: 71,
-            effects: vec![MobEvent::Jump { mob: 71 }],
-            otherwise: vec![MobEvent::Jump { mob: 72 }],
-        };
-        let egg = MobEvent::LayEgg {
-            mob: 71,
-            at: [1.0, 80.0, 0.5],
-            pitch: 1.0,
-        };
-        let mut events = vec![MobEvent::BreakBlock {
-            pos: [4, 80, 4],
-            drop: false,
-            by: Some(71),
-            breaker: None,
-        }];
-        if nested {
-            game.lv.world.set(4, 80, 3, stone).unwrap();
-            events.push(MobEvent::IfBroke {
+        game.with_turn(|game, lp| {
+            let kind = game
+                .res
+                .mob_types()
+                .get("minecraft:chicken")
+                .unwrap()
+                .clone();
+            for id in [71, 72] {
+                let mut mob = Mob::new(
+                    id,
+                    kind.clone(),
+                    Vec3::new(f64::from(id - 70), 80.0, 0.5),
+                    0.0,
+                );
+                mob.no_ai = true;
+                lp.common.lv.entities.mobs.push(mob);
+            }
+            let stone = game
+                .pack
+                .assets
+                .registry
+                .default_state("minecraft:stone")
+                .unwrap();
+            lp.common.lv.world.set(4, 80, 4, stone).unwrap();
+            let conditional = || MobEvent::IfBroke {
                 mob: 71,
-                effects: vec![
-                    MobEvent::BreakBlock {
-                        pos: [4, 80, 3],
-                        drop: false,
-                        by: Some(72),
-                        breaker: None,
-                    },
-                    egg,
-                    MobEvent::IfBroke {
-                        mob: 72,
-                        effects: vec![MobEvent::Jump { mob: 71 }],
-                        otherwise: Vec::new(),
-                    },
-                ],
-                otherwise: Vec::new(),
+                effects: vec![MobEvent::Jump { mob: 71 }],
+                otherwise: vec![MobEvent::Jump { mob: 72 }],
+            };
+            let egg = MobEvent::LayEgg {
+                mob: 71,
+                at: [1.0, 80.0, 0.5],
+                pitch: 1.0,
+            };
+            let mut events = vec![MobEvent::BreakBlock {
+                pos: [4, 80, 4],
+                drop: false,
+                by: Some(71),
+                breaker: None,
+            }];
+            if nested {
+                lp.common.lv.world.set(4, 80, 3, stone).unwrap();
+                events.push(MobEvent::IfBroke {
+                    mob: 71,
+                    effects: vec![
+                        MobEvent::BreakBlock {
+                            pos: [4, 80, 3],
+                            drop: false,
+                            by: Some(72),
+                            breaker: None,
+                        },
+                        egg,
+                        MobEvent::IfBroke {
+                            mob: 72,
+                            effects: vec![MobEvent::Jump { mob: 71 }],
+                            otherwise: Vec::new(),
+                        },
+                    ],
+                    otherwise: Vec::new(),
+                });
+            } else {
+                events.extend([egg, conditional()]);
+            }
+            // The same frame keeps its completed breaks; a new batch does not inherit them.
+            let batch = game
+                .common
+                .creatures
+                .pending
+                .entry(lp.common.lv.dim.id())
+                .or_default();
+            batch.batches.push_back(MobOutputBatch {
+                normal: NormalMobActions::new(events),
+                guests: Vec::new(),
             });
-        } else {
-            events.extend([egg, conditional()]);
-        }
-        // The same frame keeps its completed breaks; a new batch does not inherit them.
-        let batch = game
-            .common
-            .creatures
-            .pending
-            .entry(game.common.lv.dim.id())
-            .or_default();
-        batch.batches.push_back(MobOutputBatch {
-            normal: NormalMobActions::new(events),
-            guests: Vec::new(),
-        });
-        batch.batches.push_back(MobOutputBatch {
-            normal: NormalMobActions::new(vec![conditional()]),
-            guests: Vec::new(),
-        });
+            batch.batches.push_back(MobOutputBatch {
+                normal: NormalMobActions::new(vec![conditional()]),
+                guests: Vec::new(),
+            });
 
-        game.tick_creature_entities().unwrap();
-        assert_panic_report("consumer", "item_spawn");
-        probe.assert_tick(game, 1);
-        assert_eq!(game.lv.world.block(4, 80, 4), game.lv.world.air);
-        if nested {
-            assert_eq!(game.lv.world.block(4, 80, 3), game.lv.world.air);
-        }
-        assert!(
-            game.lv.entities.mobs[0].ai.jumping,
-            "same frame lost its completed break"
-        );
-        assert!(
-            game.lv.entities.mobs[1].ai.jumping,
-            "fresh batch inherited an earlier break"
-        );
+            game.tick_creature_entities(lp).unwrap();
+            assert_panic_report("consumer", "item_spawn");
+            probe.assert_tick(game, lp, 1);
+            assert_eq!(lp.common.lv.world.block(4, 80, 4), lp.common.lv.world.air);
+            if nested {
+                assert_eq!(lp.common.lv.world.block(4, 80, 3), lp.common.lv.world.air);
+            }
+            assert!(
+                lp.common.lv.entities.mobs[0].ai.jumping,
+                "same frame lost its completed break"
+            );
+            assert!(
+                lp.common.lv.entities.mobs[1].ai.jumping,
+                "fresh batch inherited an earlier break"
+            );
 
-        for mob in &mut game.lv.entities.mobs {
-            mob.ai.jumping = false;
-        }
-        queue_egg(game);
-        game.tick_creature_entities().unwrap();
-        probe.assert_tick(game, 2);
-        assert!(
-            game.lv.entities.mobs.iter().all(|m| !m.ai.jumping),
-            "completed conditional replayed"
-        );
-        assert!(take_hook_panics().is_empty());
+            for mob in &mut lp.common.lv.entities.mobs {
+                mob.ai.jumping = false;
+            }
+            queue_egg(game, lp);
+            game.tick_creature_entities(lp).unwrap();
+            probe.assert_tick(game, lp, 2);
+            assert!(
+                lp.common.lv.entities.mobs.iter().all(|m| !m.ai.jumping),
+                "completed conditional replayed"
+            );
+            assert!(take_hook_panics().is_empty());
+        });
     });
 }
 
@@ -987,51 +1011,53 @@ fn player_living_breathe_panic_rolls_back_transactional_writes() {
     }
     let calls = Arc::new(AtomicUsize::new(0));
     sunrise_gameplay::game::native_guest_turn_tests::with_guests(|game| {
-        game.as_guest(12, |game| {
-            game.pl.player.as_mut().unwrap().air = 100;
-            game.pl.selected = 0;
-            game.pl.inventory[0] = Some(sunrise_items::items::ItemStack::new(
-                "minecraft:iron_sword",
-                1,
-            ));
-            let step = sunrise_sim::breathing::AirStep {
-                air: 100,
-                max: 300,
-                vanilla: sunrise_sim::breathing::Breath {
-                    can_breathe: true,
-                    consume: 0,
-                    refill: 4,
-                },
-                own: false,
-            };
-            mod_platform::testing::with_mods(
-                vec![mod_api::ModEntry::new(
-                    "player-breath-panic",
-                    Box::new(PlayerBreathPanic {
-                        player: game.native_acting_player().unwrap().uuid(),
-                        calls: calls.clone(),
-                    }),
-                )]
-                .into(),
-                || {
-                    assert!(game.ask_player_breath(step).is_none());
-                    assert_eq!(calls.load(Ordering::SeqCst), 1);
-                    assert_eq!(game.pl.player.as_ref().unwrap().air, 100);
-                    assert_eq!(game.pl.inventory[0].as_ref().unwrap().damage, 0);
-                    assert_eq!(
-                        mod_api::__private::take_hook_panics(),
-                        [mod_api::__private::HookPanicReport {
-                            mod_id: "player-breath-panic",
-                            hook: "living_breathe",
-                        }]
-                    );
-                    // Second call skips the poisoned listener and accepts the vanilla breath.
-                    assert_eq!(game.ask_player_breath(step), Some(step.vanilla));
-                    assert_eq!(calls.load(Ordering::SeqCst), 1);
-                    assert_eq!(game.pl.inventory[0].as_ref().unwrap().damage, 0);
-                },
-            );
-        })
-        .unwrap();
+        game.with_turn(|game, lp| {
+            game.as_guest(lp, 12, |game, lp| {
+                lp.common.pl.player.as_mut().unwrap().air = 100;
+                lp.common.pl.selected = 0;
+                lp.common.pl.inventory[0] = Some(sunrise_items::items::ItemStack::new(
+                    "minecraft:iron_sword",
+                    1,
+                ));
+                let step = sunrise_sim::breathing::AirStep {
+                    air: 100,
+                    max: 300,
+                    vanilla: sunrise_sim::breathing::Breath {
+                        can_breathe: true,
+                        consume: 0,
+                        refill: 4,
+                    },
+                    own: false,
+                };
+                mod_platform::testing::with_mods(
+                    vec![mod_api::ModEntry::new(
+                        "player-breath-panic",
+                        Box::new(PlayerBreathPanic {
+                            player: game.native_acting_player(lp).unwrap().uuid(),
+                            calls: calls.clone(),
+                        }),
+                    )]
+                    .into(),
+                    || {
+                        assert!(game.ask_player_breath(lp, step).is_none());
+                        assert_eq!(calls.load(Ordering::SeqCst), 1);
+                        assert_eq!(lp.common.pl.player.as_ref().unwrap().air, 100);
+                        assert_eq!(lp.common.pl.inventory[0].as_ref().unwrap().damage, 0);
+                        assert_eq!(
+                            mod_api::__private::take_hook_panics(),
+                            [mod_api::__private::HookPanicReport {
+                                mod_id: "player-breath-panic",
+                                hook: "living_breathe",
+                            }]
+                        );
+                        // Second call skips the poisoned listener and accepts the vanilla breath.
+                        assert_eq!(game.ask_player_breath(lp, step), Some(step.vanilla));
+                        assert_eq!(calls.load(Ordering::SeqCst), 1);
+                        assert_eq!(lp.common.pl.inventory[0].as_ref().unwrap().damage, 0);
+                    },
+                );
+            })
+            .unwrap();
+        });
     });
 }

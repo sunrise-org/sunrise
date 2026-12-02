@@ -45,7 +45,8 @@ pub(crate) mod tests {
         }
         mod_platform::__private::part_tests::sound_type_game_thread();
         with_client_game(|client| {
-            with_game(|game| {
+            client.with_here(|client, lp| {
+            with_game(|game| { game.with_turn(|game, lp2| {
                 let registry = game.pack.assets.registry;
                 let player = Some((7, "minecraft:player"));
                 let creeper = Some((8, "minecraft:creeper"));
@@ -119,7 +120,7 @@ pub(crate) mod tests {
                     .default_state("minecraft:glass")
                     .unwrap();
                 client.client.audio.0.capture = Some(Vec::new());
-                client.play_break_sound([5, 64, 5], client_glass);
+                client.play_break_sound(lp, [5, 64, 5], client_glass);
                 let captured = client.client.audio.0.capture.take().unwrap();
                 let [broken] = captured.as_slice() else {
                     panic!("expected one break sound");
@@ -138,7 +139,7 @@ pub(crate) mod tests {
                 let creeper_mob = Mob::new(8, kind, Vec3::ZERO, 0.0);
                 let step = sunrise_sim::mobs::entity_sounds::step(
                     &creeper_mob,
-                    &game.mob_world_base(&[]),
+                    &sunrise_gameplay::game::server_side::ServerAtRef { g: &*game, lp: &*lp2 }.mob_world_base(&[]),
                     [5, 64, 5],
                     glass,
                 )
@@ -174,18 +175,18 @@ pub(crate) mod tests {
                 // stone's position (`AbstractHorse.playStepSound`): volume 2.0 × 0.15, pitch 1.5.
                 let stone = registry.default_state("minecraft:stone").unwrap();
                 let snow = registry.default_state("minecraft:snow").unwrap();
-                game.lv
+                lp2.common.lv
                     .world
                     .chunks
                     .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-                game.lv.world.set(5, 64, 5, stone).unwrap();
-                game.lv.world.set(5, 65, 5, snow).unwrap();
+                lp2.common.lv.world.set(5, 64, 5, stone).unwrap();
+                lp2.common.lv.world.set(5, 65, 5, snow).unwrap();
                 let kind = game.res.mob_types().get("minecraft:horse").unwrap().clone();
                 let mut horse = Mob::new(12, kind, Vec3::ZERO, 0.0);
                 let mut events = Vec::new();
                 equine::play_step(
                     &mut horse,
-                    &game.mob_world_base(&[]),
+                    &sunrise_gameplay::game::server_side::ServerAtRef { g: &*game, lp: &*lp2 }.mob_world_base(&[]),
                     [5, 64, 5],
                     stone,
                     &mut events,
@@ -204,10 +205,10 @@ pub(crate) mod tests {
                 let planks = registry.default_state("minecraft:oak_planks").unwrap();
                 let answered = sunrise_sim::block_sounds::sound_type(
                     sunrise_sim::motion::FrictionLevel {
-                        world: &game.lv.world,
+                        world: &lp2.common.lv.world,
                         registry: game.pack.assets.registry,
                         context: &game.loop_context,
-                        side: &*game,
+                        side: &sunrise_gameplay::game::server_side::ServerAtRef { g: &*game, lp: &*lp2 },
                         coefficient: &|_| None,
                     },
                     game.res.facts(),
@@ -217,17 +218,17 @@ pub(crate) mod tests {
                     Step,
                 );
                 assert_eq!(answered.place.as_str(), "mymod:unused_place");
-                game.lv.world.set(5, 65, 5, air).unwrap();
+                lp2.common.lv.world.set(5, 65, 5, air).unwrap();
                 for (block, expected) in [
                     ("minecraft:oak_planks", "entity.horse.step_wood"),
                     ("minecraft:pumpkin_stem", "entity.horse.step"),
                 ] {
                     let state = registry.default_state(block).unwrap();
-                    game.lv.world.set(5, 64, 5, state).unwrap();
+                    lp2.common.lv.world.set(5, 64, 5, state).unwrap();
                     events.clear();
                     equine::play_step(
                         &mut horse,
-                        &game.mob_world_base(&[]),
+                        &sunrise_gameplay::game::server_side::ServerAtRef { g: &*game, lp: &*lp2 }.mob_world_base(&[]),
                         [5, 64, 5],
                         state,
                         &mut events,
@@ -261,7 +262,8 @@ pub(crate) mod tests {
                 let notice = ours.next().expect("sound callback panic notice");
                 assert_eq!(notice.hook, "sound_type");
                 assert!(ours.next().is_none());
-            });
+            });});
+        });
         });
     }
 }

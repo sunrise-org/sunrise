@@ -107,7 +107,9 @@ fn with_game(test: impl FnOnce(&mut sunrise_client_gameplay::game::ClientGame<'_
         crate::game::profile_resolver,
     )
     .unwrap();
-    g.lv.world = World::new(g.res.facts().air, 1);
+    g.with_here(|g, lp| {
+        lp.common.lv.world = World::new(g.res.facts().air, 1);
+    });
     test(&mut g);
 }
 
@@ -119,34 +121,39 @@ fn with_game(test: impl FnOnce(&mut sunrise_client_gameplay::game::ClientGame<'_
 #[ignore = "daily"]
 fn an_oozing_player_swirls_slime_ball_crumbs() {
     with_game(|g| {
-        let oozing = sunrise_level::brewing::effect("oozing").unwrap().id;
-        g.pl.potion_effects.add(EffectInstance::new(oozing, 400, 0));
-        g.pl.player = Some(Box::new(PlayerMotion::new(
-            g.motion,
-            Vec3::new(0.5, 64.0, 0.5),
-        )));
-        // `ParticleEngine.add` records what the level is asked for instead of
-        // drawing it, so the swirls are read exactly.
-        g.client.particles.0.requested = Some(Vec::new());
-        // One tick in four swirls one particle.
-        for _ in 0..64 {
-            g.effect_swirls();
-        }
-        let asked = g.client.particles.0.requested.take().unwrap();
-        assert!(
-            asked
-                .iter()
-                .any(|(options, ..)| options.ty == ParticleType::ItemSlime),
-            "no slime ball crumb: {:?}",
-            asked.iter().map(|(o, ..)| o.ty).collect::<Vec<_>>()
-        );
-        // The crumb draws the slime ball's model, not the missing sprite.
-        let sprites = g
-            .client
-            .particles
-            .0
-            .item_sprites
-            .get(&ParticleType::ItemSlime);
-        assert!(sprites.is_some_and(|s| !s.is_empty()), "{sprites:?}");
+        g.with_here(|g, lp| {
+            let oozing = sunrise_level::brewing::effect("oozing").unwrap().id;
+            lp.common
+                .pl
+                .potion_effects
+                .add(EffectInstance::new(oozing, 400, 0));
+            lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+                g.motion,
+                Vec3::new(0.5, 64.0, 0.5),
+            )));
+            // `ParticleEngine.add` records what the level is asked for instead of
+            // drawing it, so the swirls are read exactly.
+            g.client.particles.0.requested = Some(Vec::new());
+            // One tick in four swirls one particle.
+            for _ in 0..64 {
+                g.effect_swirls(lp);
+            }
+            let asked = g.client.particles.0.requested.take().unwrap();
+            assert!(
+                asked
+                    .iter()
+                    .any(|(options, ..)| options.ty == ParticleType::ItemSlime),
+                "no slime ball crumb: {:?}",
+                asked.iter().map(|(o, ..)| o.ty).collect::<Vec<_>>()
+            );
+            // The crumb draws the slime ball's model, not the missing sprite.
+            let sprites = g
+                .client
+                .particles
+                .0
+                .item_sprites
+                .get(&ParticleType::ItemSlime);
+            assert!(sprites.is_some_and(|s| !s.is_empty()), "{sprites:?}");
+        });
     });
 }

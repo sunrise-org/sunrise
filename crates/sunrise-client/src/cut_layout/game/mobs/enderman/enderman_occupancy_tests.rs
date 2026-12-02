@@ -38,59 +38,62 @@ fn a_carried_block_is_not_placed_into_an_entity() {
         crate::game::profile_resolver,
     )
     .unwrap();
-    game.build_registries();
-    game.set_allow_commands(true);
-    game.lv
-        .world
-        .chunks
-        .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-    assert!(game.run_command("fill 0 99 0 15 99 15 stone"));
-    let registry = game.pack.assets.registry;
-    let (air, stone) = (
-        registry.default_state("minecraft:air").unwrap(),
-        registry.default_state("minecraft:stone").unwrap(),
-    );
-    let kind = game
-        .res
-        .mob_types()
-        .get("minecraft:enderman")
-        .unwrap()
-        .clone();
-    let summons: [(&str, Option<&str>); 4] = [
-        ("nothing", None),
-        (
-            "a dropped item",
-            Some("summon minecraft:item 5.5 100 5.5 {Item:{id:\"minecraft:stick\",count:1}}"),
-        ),
-        (
-            "an armor stand",
-            Some("summon minecraft:armor_stand 5.5 100 5.5"),
-        ),
-        ("the player", None),
-    ];
-    for (what, summon) in summons {
-        game.lv.entities.dropped.clear();
-        game.lv.entities.armor_stands.clear();
-        game.pl.player = (what == "the player")
-            .then(|| Box::new(PlayerMotion::new(game.motion, Vec3::new(5.5, 100.0, 5.5))));
-        if let Some(command) = summon {
-            assert!(game.run_command(command), "{what}");
-        }
-        game.lv.world.set(5, 100, 5, air).unwrap();
-        let mut mob = Mob::new(900, kind.clone(), Vec3::new(9.5, 100.0, 9.5), 0.0);
-        mob.extra.carried = Some(stone);
-        game.lv.entities.mobs.clear();
-        game.lv.entities.mobs.push(mob);
-        game.enderman_place_block(900, [5, 100, 5], stone, &[])
-            .unwrap();
-        let placed = game.lv.world.block(5, 100, 5) == stone;
-        assert_eq!(placed, what == "nothing", "{what}");
-        assert_eq!(
-            game.lv.entities.mobs[0].extra.carried.is_none(),
-            placed,
-            "{what}"
+    game.with_turn(|game, lp| {
+        game.build_registries();
+        game.set_allow_commands(true);
+        lp.common
+            .lv
+            .world
+            .chunks
+            .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+        assert!(game.run_command(lp, "fill 0 99 0 15 99 15 stone"));
+        let registry = game.pack.assets.registry;
+        let (air, stone) = (
+            registry.default_state("minecraft:air").unwrap(),
+            registry.default_state("minecraft:stone").unwrap(),
         );
-    }
+        let kind = game
+            .res
+            .mob_types()
+            .get("minecraft:enderman")
+            .unwrap()
+            .clone();
+        let summons: [(&str, Option<&str>); 4] = [
+            ("nothing", None),
+            (
+                "a dropped item",
+                Some("summon minecraft:item 5.5 100 5.5 {Item:{id:\"minecraft:stick\",count:1}}"),
+            ),
+            (
+                "an armor stand",
+                Some("summon minecraft:armor_stand 5.5 100 5.5"),
+            ),
+            ("the player", None),
+        ];
+        for (what, summon) in summons {
+            lp.common.lv.entities.dropped.clear();
+            lp.common.lv.entities.armor_stands.clear();
+            lp.common.pl.player = (what == "the player")
+                .then(|| Box::new(PlayerMotion::new(game.motion, Vec3::new(5.5, 100.0, 5.5))));
+            if let Some(command) = summon {
+                assert!(game.run_command(lp, command), "{what}");
+            }
+            lp.common.lv.world.set(5, 100, 5, air).unwrap();
+            let mut mob = Mob::new(900, kind.clone(), Vec3::new(9.5, 100.0, 9.5), 0.0);
+            mob.extra.carried = Some(stone);
+            lp.common.lv.entities.mobs.clear();
+            lp.common.lv.entities.mobs.push(mob);
+            game.enderman_place_block(lp, 900, [5, 100, 5], stone, &[])
+                .unwrap();
+            let placed = lp.common.lv.world.block(5, 100, 5) == stone;
+            assert_eq!(placed, what == "nothing", "{what}");
+            assert_eq!(
+                lp.common.lv.entities.mobs[0].extra.carried.is_none(),
+                placed,
+                "{what}"
+            );
+        }
+    })
 }
 
 use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;

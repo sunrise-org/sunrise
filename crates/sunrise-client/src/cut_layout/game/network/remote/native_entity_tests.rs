@@ -37,9 +37,10 @@ impl sunrise_client_gameplay::game::client_side::remote_client::session_state::R
 fn client_base_tick_preserves_previous_eye_sample() {
     mod_platform::testing::with_mods(Vec::new().into(), || {
         crate::game::server_side::native_entity_refs::tests::with_client_game(|game| {
-            let _server = sunrise_client_gameplay::game::client_side::native_client_session::tests::logged_client(game);
-            game.spawn_entity(15, "minecraft:zombie", [0.0; 3], [0.0; 3]);
-            game.lv
+            game.with_here(|game, lp| {
+            let _server = sunrise_client_gameplay::game::client_side::native_client_session::tests::logged_client(game, lp);
+            game.spawn_entity(lp, 15, "minecraft:zombie", [0.0; 3], [0.0; 3]);
+            lp.common.lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -47,9 +48,8 @@ fn client_base_tick_preserves_previous_eye_sample() {
                 .unwrap()
                 .fluids
                 .eye_in_water = true;
-            game.tick_remote_entities(true);
-            let m = game
-                .lv
+            game.tick_remote_entities(lp, true);
+            let m = lp.common.lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -57,10 +57,9 @@ fn client_base_tick_preserves_previous_eye_sample() {
                 .unwrap();
             assert!(m.was_eye_in_water);
             assert!(!m.fluids.eye_in_water);
-            game.tick_remote_entities(true);
+            game.tick_remote_entities(lp, true);
             assert!(
-                !game
-                    .lv
+                !lp.common.lv
                     .entities
                     .mobs
                     .iter()
@@ -68,6 +67,7 @@ fn client_base_tick_preserves_previous_eye_sample() {
                     .unwrap()
                     .was_eye_in_water
             );
+        });
         });
     });
 }

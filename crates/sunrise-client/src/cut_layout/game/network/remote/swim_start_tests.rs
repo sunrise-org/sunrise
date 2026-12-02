@@ -77,10 +77,11 @@ fn local_swim_eligibility_replaces_entry_and_the_shallow_sprint_query() {
             .into();
             mod_platform::testing::with_mods(mods, || {
                 with_client_game(|game| {
+                    game.with_here(|game, lp| {
                     let (client, _server) = sunrise_protocol::connection::Pipe::pair();
-                    game.connect_local(client, "swim-client").unwrap();
+                    game.connect_local(lp, client, "swim-client").unwrap();
                     game.enter_remote_dimension(
-                        &play::SpawnInfo {
+                        lp, &play::SpawnInfo {
                             dimension_type: 0,
                             dimension: "minecraft:overworld".into(),
                             seed: 0,
@@ -103,28 +104,28 @@ fn local_swim_eligibility_replaces_entry_and_the_shallow_sprint_query() {
                     remote.level_load.finish();
                     game.client
                         .streaming
-                        .insert_remote(&mut game.common.lv.world, Chunk::empty(0, 0));
+                        .insert_remote(&mut lp.common.lv.world, Chunk::empty(0, 0));
                     water_column(game);
                     let mut player = PlayerMotion::new(game.motion, Vec3::new(4.5, 64.5, 4.5));
                     player.entity_id = 42;
-                    game.pl.player = Some(Box::new(player));
-                    game.bind_local_player_residency();
-                    let tick = |game: &mut sunrise_client_gameplay::game::ClientGame<'_>| {
-                        game.tick_local_player(Vec::new(), 7, None).unwrap();
+                    lp.common.pl.player = Some(Box::new(player));
+                    game.bind_local_player_residency(lp);
+                    let tick = |game: &mut sunrise_client_gameplay::game::ClientGame<'_>, lp: &mut sunrise_client_gameplay::game::ClientTurn| {
+                        game.tick_local_player(lp, Vec::new(), 7, None).unwrap();
                     };
                     // Seed the previous eye sample without asking the entry predicate.
-                    tick(game);
+                    tick(game, lp);
                     assert!(rules.0.lock().unwrap().is_empty());
                     game.insert_device_key(KeyCode::KeyW);
-                    game.pl.armor[3] = Some(ItemStack::new("minecraft:leather_boots", 1));
-                    game.pl
+                    lp.common.pl.armor[3] = Some(ItemStack::new("minecraft:leather_boots", 1));
+                    lp.common.pl
                         .player
                         .as_mut()
                         .unwrap()
                         .set_sprinting(true)
                         .unwrap();
-                    tick(game);
-                    let p = game.pl.player.as_ref().unwrap();
+                    tick(game, lp);
+                    let p = lp.common.pl.player.as_ref().unwrap();
                     assert!(p.is_under_water());
                     assert!(p.sprinting, "forward input keeps the existing sprint");
                     assert!(!p.swimming, "the equipment rule refused swim entry");
@@ -136,15 +137,15 @@ fn local_swim_eligibility_replaces_entry_and_the_shallow_sprint_query() {
                         ]
                     );
 
-                    game.pl.armor[3] = Some(ItemStack::new("minecraft:golden_boots", 1));
-                    game.pl
+                    lp.common.pl.armor[3] = Some(ItemStack::new("minecraft:golden_boots", 1));
+                    lp.common.pl
                         .player
                         .as_mut()
                         .unwrap()
                         .set_sprinting(false)
                         .unwrap();
                     game.player_sprint_tick(
-                        Keys {
+                        lp, Keys {
                             forward: true,
                             sprint: true,
                             ..Keys::default()
@@ -153,19 +154,19 @@ fn local_swim_eligibility_replaces_entry_and_the_shallow_sprint_query() {
                         None,
                     )
                     .unwrap();
-                    assert!(!game.pl.player.as_ref().unwrap().sprinting);
+                    assert!(!lp.common.pl.player.as_ref().unwrap().sprinting);
                     assert_eq!(
                         std::mem::take(&mut *rules.0.lock().unwrap()),
                         [(LogicalSide::Client, SwimmingCheck::ShallowWater, 42),]
                     );
 
-                    game.pl.armor[3] = Some(ItemStack::new("minecraft:iron_boots", 1));
-                    let p = game.pl.player.as_mut().unwrap();
+                    lp.common.pl.armor[3] = Some(ItemStack::new("minecraft:iron_boots", 1));
+                    let p = lp.common.pl.player.as_mut().unwrap();
                     p.position = Vec3::new(10.5, 64.5, 10.5);
                     p.velocity = Vec3::ZERO;
                     p.set_sprinting(true).unwrap();
-                    tick(game);
-                    assert!(game.pl.player.as_ref().unwrap().swimming);
+                    tick(game, lp);
+                    assert!(lp.common.pl.player.as_ref().unwrap().swimming);
                     assert_eq!(
                         std::mem::take(&mut *rules.0.lock().unwrap()),
                         [(LogicalSide::Client, SwimmingCheck::Entry, 42),]
@@ -175,10 +176,10 @@ fn local_swim_eligibility_replaces_entry_and_the_shallow_sprint_query() {
                     // decision stops sprinting. An affirmative answer cannot make
                     // a passenger swim, and the next tick doesn't ask again.
                     game.clear_device_keys();
-                    let p = game.pl.player.as_mut().unwrap();
+                    let p = lp.common.pl.player.as_mut().unwrap();
                     p.swimming = false;
                     p.set_sprinting(true).unwrap();
-                    game.lv.entities.boats.push(
+                    lp.common.lv.entities.boats.push(
                         sunrise_gameplay_common::game::boats_common::Boat::new(
                             71,
                             "oak".into(),
@@ -186,16 +187,17 @@ fn local_swim_eligibility_replaces_entry_and_the_shallow_sprint_query() {
                             0.0,
                         ),
                     );
-                    game.pl.riding = Some(71);
-                    tick(game);
-                    let p = game.pl.player.as_ref().unwrap();
+                    lp.common.pl.riding = Some(71);
+                    tick(game, lp);
+                    let p = lp.common.pl.player.as_ref().unwrap();
                     assert!(!p.swimming && !p.sprinting);
                     assert_eq!(
                         std::mem::take(&mut *rules.0.lock().unwrap()),
                         [(LogicalSide::Client, SwimmingCheck::Entry, 42)]
                     );
-                    tick(game);
+                    tick(game, lp);
                     assert!(rules.0.lock().unwrap().is_empty());
+                });
                 });
             });
         },
@@ -216,59 +218,60 @@ fn swim_entry_reads_each_authoritative_guests_own_equipment() {
             let mods = vec![mod_api::ModEntry::new("swim", Box::new(rules.clone()))].into();
             mod_platform::testing::with_mods(mods, || {
                 with_game(|game| {
-                    open_to_lan(game);
-                    game.server
-                        .lv
-                        .streaming
-                        .insert_remote(&mut game.common.lv.world, Chunk::empty(0, 0));
-                    water_column(game);
-                    let mut ids = Vec::new();
-                    for (conn, position, boots) in [
-                        (1, [4.5, 64.5, 4.5], "minecraft:leather_boots"),
-                        (2, [10.5, 64.5, 10.5], "minecraft:iron_boots"),
-                    ] {
-                        let mut body = guest(conn);
-                        body.loaded = true;
-                        body.position = position;
-                        body.motion = Some(Box::new(PlayerMotion::new(
-                            game.motion,
-                            Vec3::new(position[0], position[1], position[2]),
-                        )));
-                        body.armor[3] = Some(ItemStack::new(boots, 1));
-                        ids.push(body.entity_id as u32);
-                        game.server.lan.as_mut().unwrap().hub.guests.push(body);
-                        game.guest_server_tick(conn, true);
+                    game.with_turn(|game, lp| {
+                        open_to_lan(game, lp);
+                        lp.lv
+                            .streaming
+                            .insert_remote(&mut lp.common.lv.world, Chunk::empty(0, 0));
+                        water_column(game);
+                        let mut ids = Vec::new();
+                        for (conn, position, boots) in [
+                            (1, [4.5, 64.5, 4.5], "minecraft:leather_boots"),
+                            (2, [10.5, 64.5, 10.5], "minecraft:iron_boots"),
+                        ] {
+                            let mut body = guest(conn);
+                            body.loaded = true;
+                            body.position = position;
+                            body.motion = Some(Box::new(PlayerMotion::new(
+                                game.motion,
+                                Vec3::new(position[0], position[1], position[2]),
+                            )));
+                            body.armor[3] = Some(ItemStack::new(boots, 1));
+                            ids.push(body.entity_id as u32);
+                            game.server.lan.as_mut().unwrap().hub.guests.push(body);
+                            game.guest_server_tick(lp, conn, true);
+                            game.server
+                                .lan
+                                .as_mut()
+                                .unwrap()
+                                .hub
+                                .update_guest(conn, |g| g.sprinting = true)
+                                .unwrap();
+                        }
+                        for (conn, swims) in [(1, false), (2, true)] {
+                            game.guest_server_tick(lp, conn, true);
+                            let body = game.server.lan.as_ref().unwrap().hub.guest(conn).unwrap();
+                            assert_eq!(body.motion.as_ref().unwrap().swimming, swims);
+                            assert!(body.sprinting);
+                        }
+                        assert_eq!(
+                            std::mem::take(&mut *rules.0.lock().unwrap()),
+                            [
+                                (LogicalSide::Server, SwimmingCheck::Entry, ids[0]),
+                                (LogicalSide::Server, SwimmingCheck::Entry, ids[1]),
+                            ]
+                        );
                         game.server
                             .lan
                             .as_mut()
                             .unwrap()
                             .hub
-                            .update_guest(conn, |g| g.sprinting = true)
+                            .update_guest(1, |g| g.armor[3] = None)
                             .unwrap();
-                    }
-                    for (conn, swims) in [(1, false), (2, true)] {
-                        game.guest_server_tick(conn, true);
-                        let body = game.server.lan.as_ref().unwrap().hub.guest(conn).unwrap();
-                        assert_eq!(body.motion.as_ref().unwrap().swimming, swims);
-                        assert!(body.sprinting);
-                    }
-                    assert_eq!(
-                        std::mem::take(&mut *rules.0.lock().unwrap()),
-                        [
-                            (LogicalSide::Server, SwimmingCheck::Entry, ids[0]),
-                            (LogicalSide::Server, SwimmingCheck::Entry, ids[1]),
-                        ]
-                    );
-                    game.server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .hub
-                        .update_guest(1, |g| g.armor[3] = None)
-                        .unwrap();
-                    game.guest_server_tick(1, true);
-                    let body = game.server.lan.as_ref().unwrap().hub.guest(1).unwrap();
-                    assert!(body.motion.as_ref().unwrap().swimming);
+                        game.guest_server_tick(lp, 1, true);
+                        let body = game.server.lan.as_ref().unwrap().hub.guest(1).unwrap();
+                        assert!(body.motion.as_ref().unwrap().swimming);
+                    });
                 });
             });
         },

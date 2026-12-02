@@ -14,26 +14,28 @@ pub(crate) const PIG: &str = "00000251-0000-0000-0000-000000000001";
 
 pub(crate) fn game(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>)) {
     sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
+        game.with_turn(|game, lp| {
         game.build_registries();
         game.load_server_loot();
         game.set_allow_commands(true);
-        game.lv
+        lp.common.lv
             .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        game.lv
+        lp.common.lv
             .block_ticks
             .add_empty_chunk(ChunkPos::new(0, 0))
             .unwrap();
-        assert!(game.run_command("fill 0 99 0 15 99 15 stone"));
+        assert!(game.run_command(lp, "fill 0 99 0 15 99 15 stone"));
         // The sensor joins the listeners through the level's own index.
-        game.sculk_prepare();
-        assert!(game.run_command("setblock 8 100 8 sculk_sensor"));
-        game.sculk_sync_index();
+        game.sculk_prepare(lp);
+        assert!(game.run_command(lp, "setblock 8 100 8 sculk_sensor"));
+        game.sculk_sync_index(lp);
         assert!(game.run_command(
-        "summon pig 5.5 100 8.5 {NoAI:1b,NoGravity:1b,PersistenceRequired:1b,UUID:[I;593,0,0,1]}"
+        lp, "summon pig 5.5 100 8.5 {NoAI:1b,NoGravity:1b,PersistenceRequired:1b,UUID:[I;593,0,0,1]}"
     ));
         test(game);
+    });
     });
 }
 
@@ -41,10 +43,11 @@ pub(crate) fn game(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>
 #[cfg(test)]
 pub(crate) fn run(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     command: &str,
 ) -> (bool, Vec<String>) {
     game.server.chat_capture = Some(Vec::new());
-    let ok = game.run_command(command);
+    let ok = game.run_command(lp, command);
     let said = game.server.chat_capture.take().unwrap_or_default();
     (
         ok,
@@ -79,30 +82,33 @@ pub(crate) fn deaths(
 #[ignore = "daily"]
 fn a_killed_stand_keeps_its_source_in_the_sensor() {
     game(|game| {
-        assert!(
-            game.run_command("summon armor_stand 6.5 100 8.5 {NoGravity:1b,UUID:[I;593,0,0,2]}")
-        );
-        let stand = game.lv.entities.armor_stands.last().unwrap().core.id;
-        assert!(game.run_command("kill 00000251-0000-0000-0000-000000000002"));
-        assert!(
-            !game
-                .lv
-                .entities
-                .armor_stands
-                .iter()
-                .any(|entity| entity.core.id == stand)
-        );
-        let Some(sunrise_level::containers::BlockEntity::Sculk(sensor)) =
-            game.lv.world.block_entities.get(&(8, 100, 8))
-        else {
-            panic!("sensor missing");
-        };
-        let (event, _) = sensor.vibration.selector.current().unwrap();
-        assert_eq!(
-            event.source,
-            Some(sunrise_game_data::who::EventSource::Entity(stand))
-        );
-        assert_eq!(event.source_uuid, Some([593, 0, 0, 2]));
+        game.with_turn(|game, lp| {
+            assert!(game.run_command(
+                lp,
+                "summon armor_stand 6.5 100 8.5 {NoGravity:1b,UUID:[I;593,0,0,2]}"
+            ));
+            let stand = lp.common.lv.entities.armor_stands.last().unwrap().core.id;
+            assert!(game.run_command(lp, "kill 00000251-0000-0000-0000-000000000002"));
+            assert!(
+                !lp.common
+                    .lv
+                    .entities
+                    .armor_stands
+                    .iter()
+                    .any(|entity| entity.core.id == stand)
+            );
+            let Some(sunrise_level::containers::BlockEntity::Sculk(sensor)) =
+                lp.common.lv.world.block_entities.get(&(8, 100, 8))
+            else {
+                panic!("sensor missing");
+            };
+            let (event, _) = sensor.vibration.selector.current().unwrap();
+            assert_eq!(
+                event.source,
+                Some(sunrise_game_data::who::EventSource::Entity(stand))
+            );
+            assert_eq!(event.source_uuid, Some([593, 0, 0, 2]));
+        });
     });
 }
 
@@ -110,78 +116,87 @@ fn a_killed_stand_keeps_its_source_in_the_sensor() {
 #[ignore = "daily"]
 fn a_killed_mob_posts_its_death_before_the_command_returns() {
     game(|game| {
-        let pig = game
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.species() == sunrise_sim::mobs::Species::Pig)
-            .unwrap()
-            .core
-            .id;
-        let time = game.lv.world.game_time;
-        let (_, said) = run(game, "data get block 8 100 8 listener");
-        assert!(
-            said.concat().contains("{tick: -1L}"),
-            "nothing selected yet: {said:?}"
-        );
-        // A kill that finds no one posts nothing.
-        let none = deaths(game, |g| {
-            assert!(!run(g, "kill @e[type=pig,tag=h251_none]").0);
-        });
-        assert_eq!(none, []);
-        let posted = deaths(game, |g| {
-            assert_eq!(
-                run(g, &format!("kill {PIG}")),
-                (true, vec!["Killed Pig".to_owned()])
-            );
-        });
-        assert_eq!(game.lv.world.game_time, time, "no world tick ran");
-        assert_eq!(
-            posted,
-            [([5.5, 100.0, 8.5], Some(Who::Mob(pig)))],
-            "one death, by the pig"
-        );
-        assert_eq!(
-            game.lv
+        game.with_turn(|game, lp| {
+            let pig = lp
+                .common
+                .lv
                 .entities
                 .mobs
                 .iter()
-                .find(|m| m.core.id == pig)
+                .find(|m| m.species() == sunrise_sim::mobs::Species::Pig)
                 .unwrap()
-                .health,
-            0.0
-        );
-        // The sensor's listener holds it at the pig, before any tick.
-        let (_, said) = run(game, "data get block 8 100 8 listener.selector.event");
-        let said = said.concat();
-        assert!(said.contains("minecraft:entity_die"), "{said}");
-        assert!(said.contains("[5.5d, 100.0d, 8.5d]"), "{said}");
-        // Killed again: no second hit, no second event.
-        let again = deaths(game, |g| assert!(run(g, &format!("kill {PIG}")).0));
-        assert_eq!(again, []);
-        // The next tick's death phase posts no second event; the body stays.
-        let later = deaths(game, |g| g.tick_creature_entities().unwrap());
-        assert_eq!(later, [], "no next-tick duplicate");
-        assert!(
-            game.lv
-                .entities
-                .mobs
-                .iter()
-                .any(|m| m.core.id == pig && !m.removed),
-            "the body stays"
-        );
-        // The rest of the death still runs once: the pig's loot is on the ground.
-        let porkchops = |g: &sunrise_gameplay::game::ServerGame<'_>| {
-            g.lv.entities
-                .dropped
-                .iter()
-                .filter(|i| &*i.stack.item == "minecraft:porkchop")
-                .count()
-        };
-        assert_eq!(porkchops(game), 1, "its loot dropped");
-        let _ = deaths(game, |g| g.tick_creature_entities().unwrap());
-        assert_eq!(porkchops(game), 1, "and only once");
+                .core
+                .id;
+            let time = lp.common.lv.world.game_time;
+            let (_, said) = run(game, lp, "data get block 8 100 8 listener");
+            assert!(
+                said.concat().contains("{tick: -1L}"),
+                "nothing selected yet: {said:?}"
+            );
+            // A kill that finds no one posts nothing.
+            let none = deaths(game, |g| {
+                assert!(!run(g, "kill @e[type=pig,tag=h251_none]").0);
+            });
+            assert_eq!(none, []);
+            let posted = deaths(game, |g| {
+                assert_eq!(
+                    run(g, &format!("kill {PIG}")),
+                    (true, vec!["Killed Pig".to_owned()])
+                );
+            });
+            assert_eq!(lp.common.lv.world.game_time, time, "no world tick ran");
+            assert_eq!(
+                posted,
+                [([5.5, 100.0, 8.5], Some(Who::Mob(pig)))],
+                "one death, by the pig"
+            );
+            assert_eq!(
+                lp.common
+                    .lv
+                    .entities
+                    .mobs
+                    .iter()
+                    .find(|m| m.core.id == pig)
+                    .unwrap()
+                    .health,
+                0.0
+            );
+            // The sensor's listener holds it at the pig, before any tick.
+            let (_, said) = run(game, lp, "data get block 8 100 8 listener.selector.event");
+            let said = said.concat();
+            assert!(said.contains("minecraft:entity_die"), "{said}");
+            assert!(said.contains("[5.5d, 100.0d, 8.5d]"), "{said}");
+            // Killed again: no second hit, no second event.
+            let again = deaths(game, |g| assert!(run(g, &format!("kill {PIG}")).0));
+            assert_eq!(again, []);
+            // The next tick's death phase posts no second event; the body stays.
+            let later = deaths(game, |g| g.tick_creature_entities().unwrap());
+            assert_eq!(later, [], "no next-tick duplicate");
+            assert!(
+                lp.common
+                    .lv
+                    .entities
+                    .mobs
+                    .iter()
+                    .any(|m| m.core.id == pig && !m.removed),
+                "the body stays"
+            );
+            // The rest of the death still runs once: the pig's loot is on the ground.
+            let porkchops =
+                |g: &sunrise_gameplay::game::ServerGame<'_>,
+                 lp: &sunrise_gameplay::game::server_side::ServerTurn| {
+                    lp.common
+                        .lv
+                        .entities
+                        .dropped
+                        .iter()
+                        .filter(|i| &*i.stack.item == "minecraft:porkchop")
+                        .count()
+                };
+            assert_eq!(porkchops(game, lp), 1, "its loot dropped");
+            let _ = deaths(game, |g| g.tick_creature_entities().unwrap());
+            assert_eq!(porkchops(game, lp), 1, "and only once");
+        });
     });
 }
 

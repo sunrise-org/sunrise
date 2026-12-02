@@ -25,60 +25,65 @@ fn pending_pushes_deliver_once_and_do_not_cross_world_reset() {
     }
 
     with_game(|game| {
-        const RECIPIENT: u32 = 72;
-        const BYSTANDER: u32 = 73;
-        let level = game.lv.dim.id();
-        let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-        let mob = |id, x| Mob::new(id, kind.clone(), Vec3::new(x, 80.0, 0.5), 0.0);
-        let velocity = |game: &sunrise_gameplay::game::ServerGame<'_>, id| {
-            game.lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == id)
-                .unwrap()
-                .core
-                .velocity
-        };
+        game.with_turn(|game, lp| {
+            const RECIPIENT: u32 = 72;
+            const BYSTANDER: u32 = 73;
+            let level = lp.common.lv.dim.id();
+            let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
+            let mob = |id, x| Mob::new(id, kind.clone(), Vec3::new(x, 80.0, 0.5), 0.0);
+            let velocity = |game: &sunrise_gameplay::game::ServerGame<'_>,
+                            lp: &sunrise_gameplay::game::server_side::ServerTurn,
+                            id| {
+                lp.common
+                    .lv
+                    .entities
+                    .mobs
+                    .iter()
+                    .find(|m| m.core.id == id)
+                    .unwrap()
+                    .core
+                    .velocity
+            };
 
-        // Only test delivery of already accepted pushes: skip ordinary mob travel in
-        // the unloaded chunk so drag and new pushes cannot obscure the impulses.
-        assert!(!game.lv.world.loaded(64, 0));
-        game.lv.entities.mobs.push(mob(BYSTANDER, 64.5));
-        game.lv.entities.mobs.push(mob(RECIPIENT, 65.5));
-        let pushes = &mut game.creatures.pending.entry(level).or_default().pushes;
-        pushes.push(RECIPIENT, Vec3::new(0.25, 0.0, 0.0));
-        pushes.push(RECIPIENT, Vec3::new(0.0, 0.0, -0.125));
+            // Only test delivery of already accepted pushes: skip ordinary mob travel in
+            // the unloaded chunk so drag and new pushes cannot obscure the impulses.
+            assert!(!lp.common.lv.world.loaded(64, 0));
+            lp.common.lv.entities.mobs.push(mob(BYSTANDER, 64.5));
+            lp.common.lv.entities.mobs.push(mob(RECIPIENT, 65.5));
+            let pushes = &mut game.creatures.pending.entry(level).or_default().pushes;
+            pushes.push(RECIPIENT, Vec3::new(0.25, 0.0, 0.0));
+            pushes.push(RECIPIENT, Vec3::new(0.0, 0.0, -0.125));
 
-        let expected = Vec3::new(0.25, 0.0, -0.125);
-        for tick in ["delivery", "next tick"] {
-            game.tick_creature_entities().unwrap();
+            let expected = Vec3::new(0.25, 0.0, -0.125);
+            for tick in ["delivery", "next tick"] {
+                game.tick_creature_entities(lp).unwrap();
+                assert_eq!(
+                    velocity(game, lp, RECIPIENT),
+                    expected,
+                    "{tick}: lost or replayed push"
+                );
+                assert_eq!(
+                    velocity(game, lp, BYSTANDER),
+                    Vec3::ZERO,
+                    "{tick}: wrong recipient"
+                );
+            }
+
+            game.creatures
+                .pending
+                .entry(level)
+                .or_default()
+                .pushes
+                .push(RECIPIENT, Vec3::new(-0.125, 0.0, 0.0));
+            game.clear_entities(lp);
+            lp.common.lv.entities.mobs.push(mob(RECIPIENT, 66.5));
+            game.tick_creature_entities(lp).unwrap();
             assert_eq!(
-                velocity(game, RECIPIENT),
-                expected,
-                "{tick}: lost or replayed push"
-            );
-            assert_eq!(
-                velocity(game, BYSTANDER),
+                velocity(game, lp, RECIPIENT),
                 Vec3::ZERO,
-                "{tick}: wrong recipient"
+                "a queued push crossed the world reset to a reused ID"
             );
-        }
-
-        game.creatures
-            .pending
-            .entry(level)
-            .or_default()
-            .pushes
-            .push(RECIPIENT, Vec3::new(-0.125, 0.0, 0.0));
-        game.clear_entities();
-        game.lv.entities.mobs.push(mob(RECIPIENT, 66.5));
-        game.tick_creature_entities().unwrap();
-        assert_eq!(
-            velocity(game, RECIPIENT),
-            Vec3::ZERO,
-            "a queued push crossed the world reset to a reused ID"
-        );
+        });
     });
 }
 

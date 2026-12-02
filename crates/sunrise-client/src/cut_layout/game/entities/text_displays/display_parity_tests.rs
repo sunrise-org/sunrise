@@ -91,6 +91,7 @@ fn looking_south_frustum(fov_deg: f32, aspect: f32) -> JoinedFrusta {
 
 fn collect_text_display_geometry(
     game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
+    lp: &mut sunrise_client_gameplay::game::ClientTurn,
     camera: DVec3,
     partial: f64,
     normal: &mut Vec<Vertex>,
@@ -98,7 +99,7 @@ fn collect_text_display_geometry(
 ) {
     let mut collector = std::mem::take(&mut game.client.see_through_collector);
     collector.clear();
-    game.text_display_geometry(camera, partial, normal, &mut collector);
+    game.text_display_geometry(lp, camera, partial, normal, &mut collector);
     collector.flush(see_through);
     game.client.see_through_collector = collector;
 }
@@ -325,6 +326,7 @@ pub(crate) fn run_display_camera_angles_and_billboard_use_active_camera_not_play
     }
     let w = parity_witness();
     with_client_game(|game| {
+        game.with_here(|game, lp| {
         game.client.view_frustum = None;
         let stone = game
             .pack
@@ -333,8 +335,8 @@ pub(crate) fn run_display_camera_angles_and_billboard_use_active_camera_not_play
             .default_state("minecraft:stone")
             .unwrap();
         // Player looks away while active render camera (spectated entity) uses witnessed angles.
-        game.pl.yaw = 123.0;
-        game.pl.pitch = 45.0;
+        lp.common.pl.yaw = 123.0;
+        lp.common.pl.pitch = 45.0;
         for case in w["billboard_camera_angles"]["cases"].as_array().unwrap() {
             game.client.camera_type = match case["camera_type"].as_str().unwrap() {
                 "THIRD_PERSON_BACK" => CameraType::ThirdPersonBack,
@@ -365,7 +367,7 @@ pub(crate) fn run_display_camera_angles_and_billboard_use_active_camera_not_play
             game.client.text_displays.0.clear();
             let pos = [0.5, 301.62, 0.5];
             assert!(game.spawn_remote_object(
-                83083,
+                lp, 83083,
                 "minecraft:block_display",
                 pos,
                 [ent_yaw, ent_pitch, 0.0],
@@ -379,9 +381,9 @@ pub(crate) fn run_display_camera_angles_and_billboard_use_active_camera_not_play
                 (13, 0, Value::Floats(vec![0.0, 1.0, 0.0, 0.0])),
                 (15, 0, Value::Byte(bb)),
             ]);
-            game.tick_text_displays(game.clock.runs_normally());
+            game.tick_text_displays(lp, game.clock.runs_normally());
             let mut out = Vec::new();
-            game.block_item_display_geometry(DVec3::from_array(pos), 1.0, &mut out);
+            game.block_item_display_geometry(lp, DVec3::from_array(pos), 1.0, &mut out);
             assert!(!out.is_empty());
 
             // VertexConsumer.putBakedQuad transforms corners via JOML Matrix4f.transformPosition
@@ -410,6 +412,7 @@ pub(crate) fn run_display_camera_angles_and_billboard_use_active_camera_not_play
                 );
             }
         }
+    })
     });
 }
 
@@ -424,88 +427,93 @@ fn no_culling_text_displays_are_not_frustum_culled_26_3() {
         return;
     }
     with_client_game(|game| {
-        let cam = DVec3::new(0.5, 301.620015, 0.5);
-        game.client.camera_type = CameraType::FirstPerson;
-        game.pl.yaw = 0.0;
-        game.pl.pitch = 0.0;
-        game.client.posed_rotation = Some((0.0, 0.0, 0.0));
-        game.client.view.y_rot = 0.0;
-        game.client.view.x_rot = 0.0;
-        game.client.view_frustum = Some(looking_south_frustum(70.0, 1280.0 / 800.0));
+        game.with_here(|game, lp| {
+            let cam = DVec3::new(0.5, 301.620015, 0.5);
+            game.client.camera_type = CameraType::FirstPerson;
+            lp.common.pl.yaw = 0.0;
+            lp.common.pl.pitch = 0.0;
+            game.client.posed_rotation = Some((0.0, 0.0, 0.0));
+            game.client.view.y_rot = 0.0;
+            game.client.view.x_rot = 0.0;
+            game.client.view_frustum = Some(looking_south_frustum(70.0, 1280.0 / 800.0));
 
-        // width == 0 && height == 0 (noCulling): translation=(50,0,-50) behind camera still renders.
-        assert!(game.spawn_remote_object(
-            1001,
-            "minecraft:text_display",
-            [0.5, 301.62, 0.5],
-            [0.0; 3],
-            0,
-        ));
-        game.client
-            .text_displays
-            .0
-            .get_mut(&1001)
-            .unwrap()
-            .metadata(&[
-                (11, 0, Value::Floats(vec![50.0, 0.0, -50.0])),
-                (17, 2, Value::Float(0.03)),
-                (23, 0, Value::Text(Tag::String("Menu".into()))),
-            ]);
-        game.tick_text_displays(game.clock.runs_normally());
-        let (mut normal, mut see_through) = (Vec::new(), Vec::new());
-        collect_text_display_geometry(game, cam, 1.0, &mut normal, &mut see_through);
-        assert!(!normal.is_empty());
+            // width == 0 && height == 0 (noCulling): translation=(50,0,-50) behind camera still renders.
+            assert!(game.spawn_remote_object(
+                lp,
+                1001,
+                "minecraft:text_display",
+                [0.5, 301.62, 0.5],
+                [0.0; 3],
+                0,
+            ));
+            game.client
+                .text_displays
+                .0
+                .get_mut(&1001)
+                .unwrap()
+                .metadata(&[
+                    (11, 0, Value::Floats(vec![50.0, 0.0, -50.0])),
+                    (17, 2, Value::Float(0.03)),
+                    (23, 0, Value::Text(Tag::String("Menu".into()))),
+                ]);
+            game.tick_text_displays(lp, game.clock.runs_normally());
+            let (mut normal, mut see_through) = (Vec::new(), Vec::new());
+            collect_text_display_geometry(game, lp, cam, 1.0, &mut normal, &mut see_through);
+            assert!(!normal.is_empty());
 
-        // Finite culling box behind the camera must be frustum-culled.
-        game.client.text_displays.0.clear();
-        assert!(game.spawn_remote_object(
-            1002,
-            "minecraft:text_display",
-            [0.5, 301.62, -1.0],
-            [0.0; 3],
-            0,
-        ));
-        game.client
-            .text_displays
-            .0
-            .get_mut(&1002)
-            .unwrap()
-            .metadata(&[
-                (17, 2, Value::Float(0.03)),
-                (20, 2, Value::Float(0.2)),
-                (21, 2, Value::Float(0.2)),
-                (23, 0, Value::Text(Tag::String("Behind".into()))),
-            ]);
-        game.tick_text_displays(game.clock.runs_normally());
-        normal.clear();
-        see_through.clear();
-        collect_text_display_geometry(game, cam, 1.0, &mut normal, &mut see_through);
-        assert!(normal.is_empty());
+            // Finite culling box behind the camera must be frustum-culled.
+            game.client.text_displays.0.clear();
+            assert!(game.spawn_remote_object(
+                lp,
+                1002,
+                "minecraft:text_display",
+                [0.5, 301.62, -1.0],
+                [0.0; 3],
+                0,
+            ));
+            game.client
+                .text_displays
+                .0
+                .get_mut(&1002)
+                .unwrap()
+                .metadata(&[
+                    (17, 2, Value::Float(0.03)),
+                    (20, 2, Value::Float(0.2)),
+                    (21, 2, Value::Float(0.2)),
+                    (23, 0, Value::Text(Tag::String("Behind".into()))),
+                ]);
+            game.tick_text_displays(lp, game.clock.runs_normally());
+            normal.clear();
+            see_through.clear();
+            collect_text_display_geometry(game, lp, cam, 1.0, &mut normal, &mut see_through);
+            assert!(normal.is_empty());
 
-        // Infinite width alone must be frustum-culled (no +/-2 fallback) via JOML NaN rejection.
-        game.client.text_displays.0.clear();
-        assert!(game.spawn_remote_object(
-            1003,
-            "minecraft:text_display",
-            [0.5, 301.62, 2.0],
-            [0.0; 3],
-            0,
-        ));
-        game.client
-            .text_displays
-            .0
-            .get_mut(&1003)
-            .unwrap()
-            .metadata(&[
-                (20, 2, Value::Float(f32::INFINITY)),
-                (21, 2, Value::Float(1.0)),
-                (23, 0, Value::Text(Tag::String("Inf".into()))),
-            ]);
-        game.tick_text_displays(game.clock.runs_normally());
-        normal.clear();
-        see_through.clear();
-        collect_text_display_geometry(game, cam, 1.0, &mut normal, &mut see_through);
-        assert!(normal.is_empty());
+            // Infinite width alone must be frustum-culled (no +/-2 fallback) via JOML NaN rejection.
+            game.client.text_displays.0.clear();
+            assert!(game.spawn_remote_object(
+                lp,
+                1003,
+                "minecraft:text_display",
+                [0.5, 301.62, 2.0],
+                [0.0; 3],
+                0,
+            ));
+            game.client
+                .text_displays
+                .0
+                .get_mut(&1003)
+                .unwrap()
+                .metadata(&[
+                    (20, 2, Value::Float(f32::INFINITY)),
+                    (21, 2, Value::Float(1.0)),
+                    (23, 0, Value::Text(Tag::String("Inf".into()))),
+                ]);
+            game.tick_text_displays(lp, game.clock.runs_normally());
+            normal.clear();
+            see_through.clear();
+            collect_text_display_geometry(game, lp, cam, 1.0, &mut normal, &mut see_through);
+            assert!(normal.is_empty());
+        });
     });
 }
 
@@ -527,355 +535,412 @@ pub(crate) fn run_display_lifecycle_pre_tick_deferred_swap_live_culling_and_cull
     let lc = &w["lifecycle"];
     let live = &w["live_culling_and_no_culling"];
     with_client_game(|game| {
-        game.client.view_frustum = None;
-        game.client.posed_rotation = Some((0.0, 0.0, 0.0));
-        game.client.view.y_rot = 0.0;
-        game.client.view.x_rot = 0.0;
-        // Match VanillaDisplayParityOracle's `Entity.setViewScale(1.0)`.
-        game.client.settings.render_distance = 8;
-        game.client.settings.entity_distance = 1.0;
-        let stone = game
-            .pack
-            .assets
-            .registry
-            .default_state("minecraft:stone")
-            .unwrap();
-        let blue_terra = game
-            .pack
-            .assets
-            .registry
-            .default_state("minecraft:blue_terracotta")
-            .unwrap();
+        game.with_here(|game, lp| {
+            game.client.view_frustum = None;
+            game.client.posed_rotation = Some((0.0, 0.0, 0.0));
+            game.client.view.y_rot = 0.0;
+            game.client.view.x_rot = 0.0;
+            // Match VanillaDisplayParityOracle's `Entity.setViewScale(1.0)`.
+            game.client.settings.render_distance = 8;
+            game.client.settings.entity_distance = 1.0;
+            let stone = game
+                .pack
+                .assets
+                .registry
+                .default_state("minecraft:stone")
+                .unwrap();
+            let blue_terra = game
+                .pack
+                .assets
+                .registry
+                .default_state("minecraft:blue_terracotta")
+                .unwrap();
 
-        // 1. BlockDisplay: no rendering pre-tick or after empty tick; first metadata tick snaps; swap defers to tick.
-        let bd_case = &lc["block_display_pre_tick_and_swap"];
-        assert!(game.spawn_remote_object(2001, "minecraft:block_display", [0.0; 3], [0.0; 3], 0));
-        let mut out = Vec::new();
-        game.block_item_display_geometry(DVec3::ZERO, 1.0, &mut out);
-        assert_eq!(
-            !out.is_empty(),
-            bd_case["on_spawn_render_state_present"].as_bool().unwrap()
-        );
-        game.tick_text_displays(game.clock.runs_normally()); // empty tick before metadata
-        game.block_item_display_geometry(DVec3::ZERO, 1.0, &mut out);
-        assert_eq!(
-            !out.is_empty(),
-            bd_case["after_empty_tick_render_state_present"]
-                .as_bool()
+            // 1. BlockDisplay: no rendering pre-tick or after empty tick; first metadata tick snaps; swap defers to tick.
+            let bd_case = &lc["block_display_pre_tick_and_swap"];
+            assert!(game.spawn_remote_object(
+                lp,
+                2001,
+                "minecraft:block_display",
+                [0.0; 3],
+                [0.0; 3],
+                0
+            ));
+            let mut out = Vec::new();
+            game.block_item_display_geometry(lp, DVec3::ZERO, 1.0, &mut out);
+            assert_eq!(
+                !out.is_empty(),
+                bd_case["on_spawn_render_state_present"].as_bool().unwrap()
+            );
+            game.tick_text_displays(lp, game.clock.runs_normally()); // empty tick before metadata
+            game.block_item_display_geometry(lp, DVec3::ZERO, 1.0, &mut out);
+            assert_eq!(
+                !out.is_empty(),
+                bd_case["after_empty_tick_render_state_present"]
+                    .as_bool()
+                    .unwrap()
+            );
+            {
+                let d = game.client.text_displays.0.get_mut(&2001).unwrap();
+                d.show(&[(23, 0, Value::Id(stone.0 as i32))], None);
+                d.metadata(&[
+                    (8, 1, Value::Int(0)),
+                    (9, 1, Value::Int(4)),
+                    (11, 0, Value::Floats(vec![2.0, 3.0, 4.0])),
+                    (12, 0, Value::Floats(vec![2.0, 2.0, 2.0])),
+                ]);
+            }
+            game.block_item_display_geometry(lp, DVec3::ZERO, 1.0, &mut out);
+            assert_eq!(
+                !out.is_empty(),
+                bd_case["after_metadata_before_tick_render_state_present"]
+                    .as_bool()
+                    .unwrap()
+            );
+            game.tick_text_displays(lp, game.clock.runs_normally());
+            let mut after_stone = Vec::new();
+            game.block_item_display_geometry(lp, DVec3::ZERO, 0.0, &mut after_stone);
+            assert_eq!(
+                !after_stone.is_empty(),
+                bd_case["after_first_meta_tick_render_state_present"]
+                    .as_bool()
+                    .unwrap()
+            );
+            // Snapped to translation (2, 3, 4), NOT interpolated from (0, 0, 0).
+            let min_x = after_stone
+                .iter()
+                .map(|v| v.pos[0])
+                .fold(f32::INFINITY, f32::min);
+            assert_eq!(
+                min_x.to_bits(),
+                hex_u32(&bd_case["tick2_translation_at_0_bits"][0])
+            );
+            // Swap block without ticking: must still render stone until next tick.
+            {
+                let d = game.client.text_displays.0.get_mut(&2001).unwrap();
+                d.show(&[(23, 0, Value::Id(blue_terra.0 as i32))], None);
+                d.metadata(&[(11, 0, Value::Floats(vec![6.0, 3.0, 4.0]))]);
+            }
+            let mut before_swap_tick = Vec::new();
+            game.block_item_display_geometry(lp, DVec3::ZERO, 0.0, &mut before_swap_tick);
+            assert_eq!(
+                bytemuck::cast_slice::<Vertex, u8>(&before_swap_tick),
+                bytemuck::cast_slice::<Vertex, u8>(&after_stone),
+                "block swap must wait for the next display tick"
+            );
+            game.tick_text_displays(lp, game.clock.runs_normally());
+            let mut after_swap_tick = Vec::new();
+            game.block_item_display_geometry(lp, DVec3::ZERO, 0.5, &mut after_swap_tick);
+            assert_ne!(
+                bytemuck::cast_slice::<Vertex, u8>(&after_swap_tick),
+                bytemuck::cast_slice::<Vertex, u8>(&after_stone),
+                "block swap must take effect on the tick"
+            );
+
+            // 2. ItemDisplay: pre-tick renders nothing; item & context swap defers to tick.
+            game.client.text_displays.0.clear();
+            let id_case = &lc["item_display_pre_tick_and_swap"];
+            assert!(game.spawn_remote_object(
+                lp,
+                2002,
+                "minecraft:item_display",
+                [0.0; 3],
+                [0.0; 3],
+                0
+            ));
+            game.client.text_displays.0.get_mut(&2002).unwrap().show(
+                &[(24, 0, Value::Byte(6))],
+                Some(Some(ItemStack::new("minecraft:end_crystal", 1))),
+            );
+            out.clear();
+            game.block_item_display_geometry(lp, DVec3::ZERO, 1.0, &mut out);
+            assert_eq!(
+                !out.is_empty(),
+                id_case["before_tick_has_item_state"].as_bool().unwrap()
+            );
+            game.tick_text_displays(lp, game.clock.runs_normally());
+            let mut crystal_verts = Vec::new();
+            game.block_item_display_geometry(lp, DVec3::ZERO, 1.0, &mut crystal_verts);
+            assert!(!crystal_verts.is_empty());
+            game.client.text_displays.0.get_mut(&2002).unwrap().show(
+                &[(24, 0, Value::Byte(8))],
+                Some(Some(ItemStack::new("minecraft:diamond_sword", 1))),
+            );
+            let mut pre_swap = Vec::new();
+            game.block_item_display_geometry(lp, DVec3::ZERO, 1.0, &mut pre_swap);
+            assert_eq!(
+                bytemuck::cast_slice::<Vertex, u8>(&pre_swap),
+                bytemuck::cast_slice::<Vertex, u8>(&crystal_verts),
+                "item swap must wait for the next display tick"
+            );
+
+            // 3. Live view_range without tick + uninterpolated distance check.
+            game.client.text_displays.0.clear();
+            assert!(game.spawn_remote_object(
+                lp,
+                2003,
+                "minecraft:text_display",
+                [0.5, 301.62, 0.5],
+                [0.0; 3],
+                0,
+            ));
+            game.client
+                .text_displays
+                .0
+                .get_mut(&2003)
                 .unwrap()
-        );
-        {
-            let d = game.client.text_displays.0.get_mut(&2001).unwrap();
-            d.show(&[(23, 0, Value::Id(stone.0 as i32))], None);
-            d.metadata(&[
-                (8, 1, Value::Int(0)),
-                (9, 1, Value::Int(4)),
-                (11, 0, Value::Floats(vec![2.0, 3.0, 4.0])),
-                (12, 0, Value::Floats(vec![2.0, 2.0, 2.0])),
-            ]);
-        }
-        game.block_item_display_geometry(DVec3::ZERO, 1.0, &mut out);
-        assert_eq!(
-            !out.is_empty(),
-            bd_case["after_metadata_before_tick_render_state_present"]
-                .as_bool()
+                .metadata(&[(23, 0, Value::Text(Tag::String("VR".into())))]);
+            game.tick_text_displays(lp, game.clock.runs_normally());
+            // Standalone view_range update (no render state id, no tick): range = 1.92.
+            game.client
+                .text_displays
+                .0
+                .get_mut(&2003)
                 .unwrap()
-        );
-        game.tick_text_displays(game.clock.runs_normally());
-        let mut after_stone = Vec::new();
-        game.block_item_display_geometry(DVec3::ZERO, 0.0, &mut after_stone);
-        assert_eq!(
-            !after_stone.is_empty(),
-            bd_case["after_first_meta_tick_render_state_present"]
-                .as_bool()
+                .metadata(&[(17, 2, Value::Float(0.03))]);
+            let (mut normal, mut see_through) = (Vec::new(), Vec::new());
+            collect_text_display_geometry(
+                game,
+                lp,
+                DVec3::new(0.5 + 1.91, 301.62, 0.5),
+                1.0,
+                &mut normal,
+                &mut see_through,
+            );
+            assert_eq!(
+                !normal.is_empty(),
+                live["live_vr_at_1_91"].as_bool().unwrap()
+            );
+            normal.clear();
+            collect_text_display_geometry(
+                game,
+                lp,
+                DVec3::new(0.5 + 1.93, 301.62, 0.5),
+                1.0,
+                &mut normal,
+                &mut see_through,
+            );
+            assert_eq!(
+                !normal.is_empty(),
+                live["live_vr_at_1_93"].as_bool().unwrap()
+            );
+
+            // Moving display: distance uses uninterpolated `position`, not `previous.lerp(position, 0.0)`.
+            {
+                let d = game.client.text_displays.0.get_mut(&2003).unwrap();
+                d.previous = DVec3::new(0.5, 301.62, 0.5);
+                d.position = DVec3::new(2.5, 301.62, 0.5);
+            }
+            normal.clear();
+            collect_text_display_geometry(
+                game,
+                lp,
+                DVec3::new(0.5, 301.62, 0.5),
+                0.0,
+                &mut normal,
+                &mut see_through,
+            );
+            assert_eq!(
+                !normal.is_empty(),
+                live["moving_uninterpolated_outside_range_partial_0"]
+                    .as_bool()
+                    .unwrap()
+            );
+            {
+                let d = game.client.text_displays.0.get_mut(&2003).unwrap();
+                d.previous = DVec3::new(2.5, 301.62, 0.5);
+                d.position = DVec3::new(0.5, 301.62, 0.5);
+            }
+            normal.clear();
+            collect_text_display_geometry(
+                game,
+                lp,
+                DVec3::new(0.5, 301.62, 0.5),
+                0.0,
+                &mut normal,
+                &mut see_through,
+            );
+            assert_eq!(
+                !normal.is_empty(),
+                live["moving_uninterpolated_inside_range_partial_0"]
+                    .as_bool()
+                    .unwrap()
+            );
+
+            // 4. last_progress must NOT advance during frames where the display is culled.
+            game.client.text_displays.0.clear();
+            let culled_case = &lc["last_progress_while_culled"];
+            assert!(game.spawn_remote_object(
+                lp,
+                2004,
+                "minecraft:text_display",
+                [0.0; 3],
+                [0.0; 3],
+                0
+            ));
+            game.client
+                .text_displays
+                .0
+                .get_mut(&2004)
                 .unwrap()
-        );
-        // Snapped to translation (2, 3, 4), NOT interpolated from (0, 0, 0).
-        let min_x = after_stone
-            .iter()
-            .map(|v| v.pos[0])
-            .fold(f32::INFINITY, f32::min);
-        assert_eq!(
-            min_x.to_bits(),
-            hex_u32(&bd_case["tick2_translation_at_0_bits"][0])
-        );
-        // Swap block without ticking: must still render stone until next tick.
-        {
-            let d = game.client.text_displays.0.get_mut(&2001).unwrap();
-            d.show(&[(23, 0, Value::Id(blue_terra.0 as i32))], None);
-            d.metadata(&[(11, 0, Value::Floats(vec![6.0, 3.0, 4.0]))]);
-        }
-        let mut before_swap_tick = Vec::new();
-        game.block_item_display_geometry(DVec3::ZERO, 0.0, &mut before_swap_tick);
-        assert_eq!(
-            bytemuck::cast_slice::<Vertex, u8>(&before_swap_tick),
-            bytemuck::cast_slice::<Vertex, u8>(&after_stone),
-            "block swap must wait for the next display tick"
-        );
-        game.tick_text_displays(game.clock.runs_normally());
-        let mut after_swap_tick = Vec::new();
-        game.block_item_display_geometry(DVec3::ZERO, 0.5, &mut after_swap_tick);
-        assert_ne!(
-            bytemuck::cast_slice::<Vertex, u8>(&after_swap_tick),
-            bytemuck::cast_slice::<Vertex, u8>(&after_stone),
-            "block swap must take effect on the tick"
-        );
-
-        // 2. ItemDisplay: pre-tick renders nothing; item & context swap defers to tick.
-        game.client.text_displays.0.clear();
-        let id_case = &lc["item_display_pre_tick_and_swap"];
-        assert!(game.spawn_remote_object(2002, "minecraft:item_display", [0.0; 3], [0.0; 3], 0));
-        game.client.text_displays.0.get_mut(&2002).unwrap().show(
-            &[(24, 0, Value::Byte(6))],
-            Some(Some(ItemStack::new("minecraft:end_crystal", 1))),
-        );
-        out.clear();
-        game.block_item_display_geometry(DVec3::ZERO, 1.0, &mut out);
-        assert_eq!(
-            !out.is_empty(),
-            id_case["before_tick_has_item_state"].as_bool().unwrap()
-        );
-        game.tick_text_displays(game.clock.runs_normally());
-        let mut crystal_verts = Vec::new();
-        game.block_item_display_geometry(DVec3::ZERO, 1.0, &mut crystal_verts);
-        assert!(!crystal_verts.is_empty());
-        game.client.text_displays.0.get_mut(&2002).unwrap().show(
-            &[(24, 0, Value::Byte(8))],
-            Some(Some(ItemStack::new("minecraft:diamond_sword", 1))),
-        );
-        let mut pre_swap = Vec::new();
-        game.block_item_display_geometry(DVec3::ZERO, 1.0, &mut pre_swap);
-        assert_eq!(
-            bytemuck::cast_slice::<Vertex, u8>(&pre_swap),
-            bytemuck::cast_slice::<Vertex, u8>(&crystal_verts),
-            "item swap must wait for the next display tick"
-        );
-
-        // 3. Live view_range without tick + uninterpolated distance check.
-        game.client.text_displays.0.clear();
-        assert!(game.spawn_remote_object(
-            2003,
-            "minecraft:text_display",
-            [0.5, 301.62, 0.5],
-            [0.0; 3],
-            0,
-        ));
-        game.client
-            .text_displays
-            .0
-            .get_mut(&2003)
-            .unwrap()
-            .metadata(&[(23, 0, Value::Text(Tag::String("VR".into())))]);
-        game.tick_text_displays(game.clock.runs_normally());
-        // Standalone view_range update (no render state id, no tick): range = 1.92.
-        game.client
-            .text_displays
-            .0
-            .get_mut(&2003)
-            .unwrap()
-            .metadata(&[(17, 2, Value::Float(0.03))]);
-        let (mut normal, mut see_through) = (Vec::new(), Vec::new());
-        collect_text_display_geometry(
-            game,
-            DVec3::new(0.5 + 1.91, 301.62, 0.5),
-            1.0,
-            &mut normal,
-            &mut see_through,
-        );
-        assert_eq!(
-            !normal.is_empty(),
-            live["live_vr_at_1_91"].as_bool().unwrap()
-        );
-        normal.clear();
-        collect_text_display_geometry(
-            game,
-            DVec3::new(0.5 + 1.93, 301.62, 0.5),
-            1.0,
-            &mut normal,
-            &mut see_through,
-        );
-        assert_eq!(
-            !normal.is_empty(),
-            live["live_vr_at_1_93"].as_bool().unwrap()
-        );
-
-        // Moving display: distance uses uninterpolated `position`, not `previous.lerp(position, 0.0)`.
-        {
-            let d = game.client.text_displays.0.get_mut(&2003).unwrap();
-            d.previous = DVec3::new(0.5, 301.62, 0.5);
-            d.position = DVec3::new(2.5, 301.62, 0.5);
-        }
-        normal.clear();
-        collect_text_display_geometry(
-            game,
-            DVec3::new(0.5, 301.62, 0.5),
-            0.0,
-            &mut normal,
-            &mut see_through,
-        );
-        assert_eq!(
-            !normal.is_empty(),
-            live["moving_uninterpolated_outside_range_partial_0"]
-                .as_bool()
+                .metadata(&[
+                    (23, 0, Value::Text(Tag::String("C".into()))),
+                    (11, 0, Value::Floats(vec![0.0, 0.0, 0.0])),
+                    (17, 2, Value::Float(0.05)), // range = 3.2
+                ]);
+            game.tick_text_displays(lp, game.clock.runs_normally()); // tick 1
+            game.client
+                .text_displays
+                .0
+                .get_mut(&2004)
                 .unwrap()
-        );
-        {
-            let d = game.client.text_displays.0.get_mut(&2003).unwrap();
-            d.previous = DVec3::new(2.5, 301.62, 0.5);
-            d.position = DVec3::new(0.5, 301.62, 0.5);
-        }
-        normal.clear();
-        collect_text_display_geometry(
-            game,
-            DVec3::new(0.5, 301.62, 0.5),
-            0.0,
-            &mut normal,
-            &mut see_through,
-        );
-        assert_eq!(
-            !normal.is_empty(),
-            live["moving_uninterpolated_inside_range_partial_0"]
-                .as_bool()
+                .metadata(&[
+                    (8, 1, Value::Int(0)),
+                    (9, 1, Value::Int(4)),
+                    (11, 0, Value::Floats(vec![10.0, 0.0, 0.0])),
+                ]);
+            game.tick_text_displays(lp, game.clock.runs_normally()); // tick 2
+            game.tick_text_displays(lp, game.clock.runs_normally()); // tick 3: progress(0.0) = 0.25
+            normal.clear();
+            collect_text_display_geometry(
+                game,
+                lp,
+                DVec3::ZERO,
+                0.0,
+                &mut normal,
+                &mut see_through,
+            );
+            assert!(!normal.is_empty());
+            assert_eq!(
+                game.client.text_displays.0[&2004].last_progress.to_bits(),
+                hex_u32(&culled_case["visible_progress_bits"])
+            );
+            game.tick_text_displays(lp, game.clock.runs_normally()); // tick 4: culled (camera 100 blocks away)
+            normal.clear();
+            collect_text_display_geometry(
+                game,
+                lp,
+                DVec3::new(100.0, 0.0, 0.0),
+                0.0,
+                &mut normal,
+                &mut see_through,
+            );
+            assert!(normal.is_empty());
+            // Tick 5: retarget to 20; must start from 0.25 * 10 = 2.5, not 7.5.
+            game.client
+                .text_displays
+                .0
+                .get_mut(&2004)
                 .unwrap()
-        );
+                .metadata(&[
+                    (8, 1, Value::Int(0)),
+                    (9, 1, Value::Int(4)),
+                    (11, 0, Value::Floats(vec![20.0, 0.0, 0.0])),
+                ]);
+            game.tick_text_displays(lp, game.clock.runs_normally());
+            let d = &game.client.text_displays.0[&2004];
+            let p = d.progress(0.0);
+            assert_eq!(
+                p.to_bits(),
+                hex_u32(&culled_case["retarget_progress_0_bits"])
+            );
+            assert_eq!(
+                d.shown
+                    .blend(&d.from, p)
+                    .translation
+                    .map(f32::to_bits)
+                    .to_vec(),
+                hex_u32_vec(&culled_case["retarget_start_translation_bits"])
+            );
 
-        // 4. last_progress must NOT advance during frames where the display is culled.
-        game.client.text_displays.0.clear();
-        let culled_case = &lc["last_progress_while_culled"];
-        assert!(game.spawn_remote_object(2004, "minecraft:text_display", [0.0; 3], [0.0; 3], 0));
-        game.client
-            .text_displays
-            .0
-            .get_mut(&2004)
-            .unwrap()
-            .metadata(&[
-                (23, 0, Value::Text(Tag::String("C".into()))),
-                (11, 0, Value::Floats(vec![0.0, 0.0, 0.0])),
-                (17, 2, Value::Float(0.05)), // range = 3.2
-            ]);
-        game.tick_text_displays(game.clock.runs_normally()); // tick 1
-        game.client
-            .text_displays
-            .0
-            .get_mut(&2004)
-            .unwrap()
-            .metadata(&[
-                (8, 1, Value::Int(0)),
-                (9, 1, Value::Int(4)),
-                (11, 0, Value::Floats(vec![10.0, 0.0, 0.0])),
-            ]);
-        game.tick_text_displays(game.clock.runs_normally()); // tick 2
-        game.tick_text_displays(game.clock.runs_normally()); // tick 3: progress(0.0) = 0.25
-        normal.clear();
-        collect_text_display_geometry(game, DVec3::ZERO, 0.0, &mut normal, &mut see_through);
-        assert!(!normal.is_empty());
-        assert_eq!(
-            game.client.text_displays.0[&2004].last_progress.to_bits(),
-            hex_u32(&culled_case["visible_progress_bits"])
-        );
-        game.tick_text_displays(game.clock.runs_normally()); // tick 4: culled (camera 100 blocks away)
-        normal.clear();
-        collect_text_display_geometry(
-            game,
-            DVec3::new(100.0, 0.0, 0.0),
-            0.0,
-            &mut normal,
-            &mut see_through,
-        );
-        assert!(normal.is_empty());
-        // Tick 5: retarget to 20; must start from 0.25 * 10 = 2.5, not 7.5.
-        game.client
-            .text_displays
-            .0
-            .get_mut(&2004)
-            .unwrap()
-            .metadata(&[
-                (8, 1, Value::Int(0)),
-                (9, 1, Value::Int(4)),
-                (11, 0, Value::Floats(vec![20.0, 0.0, 0.0])),
-            ]);
-        game.tick_text_displays(game.clock.runs_normally());
-        let d = &game.client.text_displays.0[&2004];
-        let p = d.progress(0.0);
-        assert_eq!(
-            p.to_bits(),
-            hex_u32(&culled_case["retarget_progress_0_bits"])
-        );
-        assert_eq!(
-            d.shown
-                .blend(&d.from, p)
-                .translation
-                .map(f32::to_bits)
-                .to_vec(),
-            hex_u32_vec(&culled_case["retarget_start_translation_bits"])
-        );
-
-        // 5. Rendering during duration == 0 must return 1.0 without overwriting last_progress.
-        game.client.text_displays.0.clear();
-        let dur_case = &lc["duration_zero_and_negative"];
-        assert!(game.spawn_remote_object(2005, "minecraft:text_display", [0.0; 3], [0.0; 3], 0));
-        game.client
-            .text_displays
-            .0
-            .get_mut(&2005)
-            .unwrap()
-            .metadata(&[
-                (23, 0, Value::Text(Tag::String("Z".into()))),
-                (11, 0, Value::Floats(vec![0.0, 0.0, 0.0])),
-            ]);
-        game.tick_text_displays(game.clock.runs_normally()); // tick 1
-        game.client
-            .text_displays
-            .0
-            .get_mut(&2005)
-            .unwrap()
-            .metadata(&[
-                (8, 1, Value::Int(0)),
-                (9, 1, Value::Int(4)),
-                (11, 0, Value::Floats(vec![8.0, 0.0, 0.0])),
-            ]);
-        game.tick_text_displays(game.clock.runs_normally()); // tick 2
-        game.tick_text_displays(game.clock.runs_normally()); // tick 3: progress(0.0) = 0.25
-        normal.clear();
-        collect_text_display_geometry(game, DVec3::ZERO, 0.0, &mut normal, &mut see_through);
-        assert_eq!(
-            game.client.text_displays.0[&2005].last_progress.to_bits(),
-            hex_u32(&dur_case["progress_before_zero_bits"])
-        );
-        game.client
-            .text_displays
-            .0
-            .get_mut(&2005)
-            .unwrap()
-            .metadata(&[(9, 1, Value::Int(0))]);
-        game.tick_text_displays(game.clock.runs_normally()); // tick 4: duration = 0
-        normal.clear();
-        collect_text_display_geometry(game, DVec3::ZERO, 0.5, &mut normal, &mut see_through);
-        game.client
-            .text_displays
-            .0
-            .get_mut(&2005)
-            .unwrap()
-            .metadata(&[
-                (8, 1, Value::Int(0)),
-                (9, 1, Value::Int(4)),
-                (11, 0, Value::Floats(vec![20.0, 0.0, 0.0])),
-            ]);
-        game.tick_text_displays(game.clock.runs_normally()); // tick 5: must start from 0.25 * 8 = 2.0, not 8.0
-        let dz = &game.client.text_displays.0[&2005];
-        let p_after = dz.progress(0.0);
-        assert_eq!(
-            p_after.to_bits(),
-            hex_u32(&dur_case["progress_after_zero_bits"])
-        );
-        assert_eq!(
-            dz.shown
-                .blend(&dz.from, p_after)
-                .translation
-                .map(f32::to_bits)
-                .to_vec(),
-            hex_u32_vec(&dur_case["translation_after_zero_bits"])
-        );
+            // 5. Rendering during duration == 0 must return 1.0 without overwriting last_progress.
+            game.client.text_displays.0.clear();
+            let dur_case = &lc["duration_zero_and_negative"];
+            assert!(game.spawn_remote_object(
+                lp,
+                2005,
+                "minecraft:text_display",
+                [0.0; 3],
+                [0.0; 3],
+                0
+            ));
+            game.client
+                .text_displays
+                .0
+                .get_mut(&2005)
+                .unwrap()
+                .metadata(&[
+                    (23, 0, Value::Text(Tag::String("Z".into()))),
+                    (11, 0, Value::Floats(vec![0.0, 0.0, 0.0])),
+                ]);
+            game.tick_text_displays(lp, game.clock.runs_normally()); // tick 1
+            game.client
+                .text_displays
+                .0
+                .get_mut(&2005)
+                .unwrap()
+                .metadata(&[
+                    (8, 1, Value::Int(0)),
+                    (9, 1, Value::Int(4)),
+                    (11, 0, Value::Floats(vec![8.0, 0.0, 0.0])),
+                ]);
+            game.tick_text_displays(lp, game.clock.runs_normally()); // tick 2
+            game.tick_text_displays(lp, game.clock.runs_normally()); // tick 3: progress(0.0) = 0.25
+            normal.clear();
+            collect_text_display_geometry(
+                game,
+                lp,
+                DVec3::ZERO,
+                0.0,
+                &mut normal,
+                &mut see_through,
+            );
+            assert_eq!(
+                game.client.text_displays.0[&2005].last_progress.to_bits(),
+                hex_u32(&dur_case["progress_before_zero_bits"])
+            );
+            game.client
+                .text_displays
+                .0
+                .get_mut(&2005)
+                .unwrap()
+                .metadata(&[(9, 1, Value::Int(0))]);
+            game.tick_text_displays(lp, game.clock.runs_normally()); // tick 4: duration = 0
+            normal.clear();
+            collect_text_display_geometry(
+                game,
+                lp,
+                DVec3::ZERO,
+                0.5,
+                &mut normal,
+                &mut see_through,
+            );
+            game.client
+                .text_displays
+                .0
+                .get_mut(&2005)
+                .unwrap()
+                .metadata(&[
+                    (8, 1, Value::Int(0)),
+                    (9, 1, Value::Int(4)),
+                    (11, 0, Value::Floats(vec![20.0, 0.0, 0.0])),
+                ]);
+            game.tick_text_displays(lp, game.clock.runs_normally()); // tick 5: must start from 0.25 * 8 = 2.0, not 8.0
+            let dz = &game.client.text_displays.0[&2005];
+            let p_after = dz.progress(0.0);
+            assert_eq!(
+                p_after.to_bits(),
+                hex_u32(&dur_case["progress_after_zero_bits"])
+            );
+            assert_eq!(
+                dz.shown
+                    .blend(&dz.from, p_after)
+                    .translation
+                    .map(f32::to_bits)
+                    .to_vec(),
+                hex_u32_vec(&dur_case["translation_after_zero_bits"])
+            );
+        });
     });
 }
 
@@ -896,6 +961,7 @@ pub(crate) fn run_text_display_render_order_solid_split_and_see_through_sort_26_
     let w = parity_witness();
     let phases = &w["text_submit_phases_and_sorting"];
     with_client_game(|game| {
+        game.with_here(|game, lp| {
         game.client.view_frustum = None;
         game.client.posed_rotation = Some((0.0, 0.0, 0.0));
         game.client.view.y_rot = 0.0;
@@ -909,7 +975,7 @@ pub(crate) fn run_text_display_render_order_solid_split_and_see_through_sort_26_
         let initial_ids = [83226, 83191, 83242, 83102, 83249, 83232, 83100, 83250];
         let mut expected_bgs = Vec::new();
         for (idx, &eid) in initial_ids.iter().enumerate() {
-            assert!(game.spawn_remote_object(eid, "minecraft:text_display", [0.0; 3], [0.0; 3], 0));
+            assert!(game.spawn_remote_object(lp, eid, "minecraft:text_display", [0.0; 3], [0.0; 3], 0));
             let argb = 0xFF00_0001u32 + idx as u32;
             let abgr =
                 0xFF00_0000u32 | ((argb & 0xFF) << 16) | (argb & 0xFF00) | ((argb >> 16) & 0xFF);
@@ -928,9 +994,9 @@ pub(crate) fn run_text_display_render_order_solid_split_and_see_through_sort_26_
         // Removing a middle display must preserve the remaining displays' insertion order.
         game.client.text_displays.0.shift_remove(&83242);
         expected_bgs.retain(|&(eid, _)| eid != 83242);
-        game.tick_text_displays(game.clock.runs_normally());
+        game.tick_text_displays(lp, game.clock.runs_normally());
         let (mut normal, mut see_through) = (Vec::new(), Vec::new());
-        collect_text_display_geometry(game, DVec3::ZERO, 1.0, &mut normal, &mut see_through);
+        collect_text_display_geometry(game, lp, DVec3::ZERO, 1.0, &mut normal, &mut see_through);
         let got_bgs: Vec<u32> = normal
             .as_chunks::<4>()
             .0
@@ -966,7 +1032,7 @@ pub(crate) fn run_text_display_render_order_solid_split_and_see_through_sort_26_
         for (name, text, bg, opacity) in cases {
             game.client.text_displays.0.clear();
             assert!(game.spawn_remote_object(
-                3001,
+                lp, 3001,
                 "minecraft:text_display",
                 [0.0; 3],
                 [0.0; 3],
@@ -982,10 +1048,10 @@ pub(crate) fn run_text_display_render_order_solid_split_and_see_through_sort_26_
                     (25, 1, Value::Int(bg as i32)),
                     (26, 0, Value::Byte(opacity)),
                 ]);
-            game.tick_text_displays(game.clock.runs_normally());
+            game.tick_text_displays(lp, game.clock.runs_normally());
             normal.clear();
             see_through.clear();
-            collect_text_display_geometry(game, DVec3::ZERO, 1.0, &mut normal, &mut see_through);
+            collect_text_display_geometry(game, lp, DVec3::ZERO, 1.0, &mut normal, &mut see_through);
             let quads = normal.as_chunks::<4>().0;
             assert!(!quads.is_empty(), "{name}: emitted no quads");
             let route = find_route(name, false);
@@ -1047,7 +1113,7 @@ pub(crate) fn run_text_display_render_order_solid_split_and_see_through_sort_26_
         for (i, &(_, z, argb)) in st_specs.iter().enumerate() {
             let id = 4000 + i as i32;
             assert!(game.spawn_remote_object(
-                id,
+                lp, id,
                 "minecraft:text_display",
                 [0.0, 0.0, z],
                 [0.0; 3],
@@ -1065,10 +1131,10 @@ pub(crate) fn run_text_display_render_order_solid_split_and_see_through_sort_26_
                     (27, 0, Value::Byte(2)), // see_through
                 ]);
         }
-        game.tick_text_displays(game.clock.runs_normally());
+        game.tick_text_displays(lp, game.clock.runs_normally());
         normal.clear();
         see_through.clear();
-        collect_text_display_geometry(game, DVec3::ZERO, 1.0, &mut normal, &mut see_through);
+        collect_text_display_geometry(game, lp, DVec3::ZERO, 1.0, &mut normal, &mut see_through);
         assert!(normal.is_empty());
         let expected_names: Vec<&str> = phases["see_through_sorted_order"]
             .as_array()
@@ -1098,6 +1164,7 @@ pub(crate) fn run_text_display_render_order_solid_split_and_see_through_sort_26_
                 "glyph follows its background"
             );
         }
+    })
     });
 }
 
@@ -1127,6 +1194,7 @@ pub(crate) fn run_text_display_resolves_inline_player_head_profiles_26_3() {
     let want_skin = resolved["default_skin"].as_str().unwrap();
 
     with_client_game(|game| {
+        game.with_here(|game, lp| {
         game.client.view_frustum = None;
         game.client.posed_rotation = Some((0.0, 0.0, 0.0));
         game.client.view.y_rot = 0.0;
@@ -1138,7 +1206,7 @@ pub(crate) fn run_text_display_resolves_inline_player_head_profiles_26_3() {
         assert!(!game.client.gui.atlas.object_skins.contains_key(&name_key));
 
         assert!(game.spawn_remote_object(
-            83225,
+            lp, 83225,
             "minecraft:text_display",
             [0.5, 301.62, 0.5],
             [0.0; 3],
@@ -1150,10 +1218,10 @@ pub(crate) fn run_text_display_resolves_inline_player_head_profiles_26_3() {
             .get_mut(&83225)
             .unwrap()
             .metadata(&[(23, 0, Value::Text(tag))]);
-        game.tick_text_displays(game.clock.runs_normally());
+        game.tick_text_displays(lp, game.clock.runs_normally());
         let cam = DVec3::new(0.5, 301.62, 0.5);
         let (mut normal, mut see_through) = (Vec::new(), Vec::new());
-        collect_text_display_geometry(game, cam, 1.0, &mut normal, &mut see_through);
+        collect_text_display_geometry(game, lp, cam, 1.0, &mut normal, &mut see_through);
         assert_eq!(
             game.client
                 .gui
@@ -1175,6 +1243,7 @@ pub(crate) fn run_text_display_resolves_inline_player_head_profiles_26_3() {
             "inline object:player profile must resolve to vanilla default skin (key: {name_key})"
         );
     });
+    });
 }
 
 #[test]
@@ -1188,109 +1257,114 @@ fn block_display_backface_culling_translucent_pass_and_light_emission_26_3() {
         return;
     }
     with_client_game(|game| {
-        game.client.view_frustum = None;
-        game.client.posed_rotation = Some((0.0, 0.0, 0.0));
-        game.client.view.y_rot = 0.0;
-        game.client.view.x_rot = 0.0;
-        game.client.settings.render_distance = 8;
-        game.client.settings.entity_distance = 1.0;
-        let chunk = sunrise_level::chunk::Chunk::empty(0, 0);
-        game.lv
-            .world
-            .chunks
-            .insert((0, 0), std::sync::Arc::new(chunk));
+        game.with_here(|game, lp| {
+            game.client.view_frustum = None;
+            game.client.posed_rotation = Some((0.0, 0.0, 0.0));
+            game.client.view.y_rot = 0.0;
+            game.client.view.x_rot = 0.0;
+            game.client.settings.render_distance = 8;
+            game.client.settings.entity_distance = 1.0;
+            let chunk = sunrise_level::chunk::Chunk::empty(0, 0);
+            lp.common
+                .lv
+                .world
+                .chunks
+                .insert((0, 0), std::sync::Arc::new(chunk));
 
-        let emit_block = |game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
-                          id: i32,
-                          block: &str|
-         -> Vec<Vertex> {
-            game.client.text_displays.0.clear();
-            game.client.glowing_vertices.borrow_mut().clear();
-            let state = game.pack.assets.registry.default_state(block).unwrap();
-            assert!(game.spawn_remote_object(
-                id,
-                "minecraft:block_display",
-                [0.5, 64.0, 0.5],
-                [0.0; 3],
-                0,
-            ));
+            let emit_block = |game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
+                              lp: &mut sunrise_client_gameplay::game::ClientTurn,
+                              id: i32,
+                              block: &str|
+             -> Vec<Vertex> {
+                game.client.text_displays.0.clear();
+                game.client.glowing_vertices.borrow_mut().clear();
+                let state = game.pack.assets.registry.default_state(block).unwrap();
+                assert!(game.spawn_remote_object(
+                    lp,
+                    id,
+                    "minecraft:block_display",
+                    [0.5, 64.0, 0.5],
+                    [0.0; 3],
+                    0,
+                ));
+                game.client
+                    .text_displays
+                    .0
+                    .get_mut(&id)
+                    .unwrap()
+                    .show(&[(23, 0, Value::Id(state.0 as i32))], None);
+                game.tick_text_displays(lp, game.clock.runs_normally());
+                let mut out = Vec::new();
+                game.block_item_display_geometry(lp, DVec3::new(0.5, 64.0, 3.5), 1.0, &mut out);
+                assert!(!out.is_empty(), "{block} emitted no vertices");
+                out
+            };
+
+            let concrete = emit_block(game, lp, 5001, "minecraft:black_concrete");
+            assert!(
+                concrete.iter().all(|v| v.normal[3] == SHADED_CULL_W),
+                "opaque block display must use back-face culling (SHADED_CULL_W)"
+            );
+            assert!(concrete.iter().all(|v| (v.layer & 0xffff) == 0));
+
+            let glass = emit_block(game, lp, 5002, "minecraft:blue_stained_glass");
+            assert!(
+                glass.iter().all(|v| v.normal[3] == SHADED_CULL_W),
+                "translucent block display must use back-face culling (SHADED_CULL_W)"
+            );
+            assert!(
+                glass
+                    .iter()
+                    .all(|v| (v.layer & 0xffff) == TRANSLUCENT_ITEM_OVERLAY),
+                "translucent block display must route to TRANSLUCENT_ITEM_OVERLAY"
+            );
+
+            let glowstone = emit_block(game, lp, 5003, "minecraft:glowstone");
+            assert!(
+                glowstone.iter().all(|v| ((v.light >> 8) & 0xff) == 15 * 16),
+                "glowstone block display must emit block light 240, got {}",
+                (glowstone[0].light >> 8) & 0xff
+            );
+
+            // Magma block emissiveRendering resolves to full light (15, 15).
+            let magma = emit_block(game, lp, 5004, "minecraft:magma_block");
+            assert!(
+                magma.iter().all(|v| v.light == 0xF0F0),
+                "magma_block display must emit full (15, 15) light 0xF0F0, got {:#x}",
+                magma[0].light
+            );
+
+            // Ender chest special geometry preserves block light 7 (112).
+            let echest = emit_block(game, lp, 5005, "minecraft:ender_chest");
+            assert!(
+                echest.iter().all(|v| ((v.light >> 8) & 0xff) == 7 * 16),
+                "ender_chest display must emit block light 112, got {}",
+                (echest[0].light >> 8) & 0xff
+            );
+
+            // Glowing block display submits live glow_color_override (red -> blue without ticking).
             game.client
                 .text_displays
                 .0
-                .get_mut(&id)
+                .get_mut(&5005)
                 .unwrap()
-                .show(&[(23, 0, Value::Id(state.0 as i32))], None);
-            game.tick_text_displays(game.clock.runs_normally());
+                .metadata(&[(0, 0, Value::Byte(0x40)), (22, 1, Value::Int(0xFF0000))]);
+            game.client.glowing_vertices.borrow_mut().clear();
             let mut out = Vec::new();
-            game.block_item_display_geometry(DVec3::new(0.5, 64.0, 3.5), 1.0, &mut out);
-            assert!(!out.is_empty(), "{block} emitted no vertices");
-            out
-        };
-
-        let concrete = emit_block(game, 5001, "minecraft:black_concrete");
-        assert!(
-            concrete.iter().all(|v| v.normal[3] == SHADED_CULL_W),
-            "opaque block display must use back-face culling (SHADED_CULL_W)"
-        );
-        assert!(concrete.iter().all(|v| (v.layer & 0xffff) == 0));
-
-        let glass = emit_block(game, 5002, "minecraft:blue_stained_glass");
-        assert!(
-            glass.iter().all(|v| v.normal[3] == SHADED_CULL_W),
-            "translucent block display must use back-face culling (SHADED_CULL_W)"
-        );
-        assert!(
-            glass
-                .iter()
-                .all(|v| (v.layer & 0xffff) == TRANSLUCENT_ITEM_OVERLAY),
-            "translucent block display must route to TRANSLUCENT_ITEM_OVERLAY"
-        );
-
-        let glowstone = emit_block(game, 5003, "minecraft:glowstone");
-        assert!(
-            glowstone.iter().all(|v| ((v.light >> 8) & 0xff) == 15 * 16),
-            "glowstone block display must emit block light 240, got {}",
-            (glowstone[0].light >> 8) & 0xff
-        );
-
-        // Magma block emissiveRendering resolves to full light (15, 15).
-        let magma = emit_block(game, 5004, "minecraft:magma_block");
-        assert!(
-            magma.iter().all(|v| v.light == 0xF0F0),
-            "magma_block display must emit full (15, 15) light 0xF0F0, got {:#x}",
-            magma[0].light
-        );
-
-        // Ender chest special geometry preserves block light 7 (112).
-        let echest = emit_block(game, 5005, "minecraft:ender_chest");
-        assert!(
-            echest.iter().all(|v| ((v.light >> 8) & 0xff) == 7 * 16),
-            "ender_chest display must emit block light 112, got {}",
-            (echest[0].light >> 8) & 0xff
-        );
-
-        // Glowing block display submits live glow_color_override (red -> blue without ticking).
-        game.client
-            .text_displays
-            .0
-            .get_mut(&5005)
-            .unwrap()
-            .metadata(&[(0, 0, Value::Byte(0x40)), (22, 1, Value::Int(0xFF0000))]);
-        game.client.glowing_vertices.borrow_mut().clear();
-        let mut out = Vec::new();
-        game.block_item_display_geometry(DVec3::new(0.5, 64.0, 3.5), 1.0, &mut out);
-        assert!(!game.client.glowing_vertices.borrow().is_empty());
-        assert_eq!(game.client.glowing_vertices.borrow()[0].color, 0xFF00_00FF);
-        game.client
-            .text_displays
-            .0
-            .get_mut(&5005)
-            .unwrap()
-            .metadata(&[(22, 1, Value::Int(0x0000FF))]);
-        game.client.glowing_vertices.borrow_mut().clear();
-        out.clear();
-        game.block_item_display_geometry(DVec3::new(0.5, 64.0, 3.5), 1.0, &mut out);
-        assert_eq!(game.client.glowing_vertices.borrow()[0].color, 0xFFFF_0000);
+            game.block_item_display_geometry(lp, DVec3::new(0.5, 64.0, 3.5), 1.0, &mut out);
+            assert!(!game.client.glowing_vertices.borrow().is_empty());
+            assert_eq!(game.client.glowing_vertices.borrow()[0].color, 0xFF00_00FF);
+            game.client
+                .text_displays
+                .0
+                .get_mut(&5005)
+                .unwrap()
+                .metadata(&[(22, 1, Value::Int(0x0000FF))]);
+            game.client.glowing_vertices.borrow_mut().clear();
+            out.clear();
+            game.block_item_display_geometry(lp, DVec3::new(0.5, 64.0, 3.5), 1.0, &mut out);
+            assert_eq!(game.client.glowing_vertices.borrow()[0].color, 0xFFFF_0000);
+        });
     });
 }
 
@@ -1305,143 +1379,161 @@ fn display_name_tags_and_fire_block_light_match_vanilla_26_3() {
         return;
     }
     with_client_game(|game| {
-        game.client.view_frustum = None;
-        game.client.posed_rotation = Some((0.0, 0.0, 0.0));
-        game.client.view.y_rot = 0.0;
-        game.client.view.x_rot = 0.0;
-        game.client.settings.render_distance = 8;
-        game.client.settings.entity_distance = 1.0;
-        let chunk = sunrise_level::chunk::Chunk::empty(0, 0);
-        game.lv
-            .world
-            .chunks
-            .insert((0, 0), std::sync::Arc::new(chunk));
+        game.with_here(|game, lp| {
+            game.client.view_frustum = None;
+            game.client.posed_rotation = Some((0.0, 0.0, 0.0));
+            game.client.view.y_rot = 0.0;
+            game.client.view.x_rot = 0.0;
+            game.client.settings.render_distance = 8;
+            game.client.settings.entity_distance = 1.0;
+            let chunk = sunrise_level::chunk::Chunk::empty(0, 0);
+            lp.common
+                .lv
+                .world
+                .chunks
+                .insert((0, 0), std::sync::Arc::new(chunk));
 
-        // 1. Display name tags.
-        assert!(game.spawn_remote_object(6001, "minecraft:text_display", [0.0; 3], [0.0; 3], 0));
-        game.client
-            .text_displays
-            .0
-            .get_mut(&6001)
-            .unwrap()
-            .metadata(&[
-                (2, 0, Value::OptText(Some(Tag::String("DisplayTag".into())))),
-                (3, 0, Value::Bool(true)),
-            ]);
-        // Pre-first-tick: DisplayRenderer.submit does not submit name tag.
-        assert!(game.shown_name_tags(DVec3::new(0.0, 0.0, 5.0)).is_empty());
-        // Post-first-tick with empty text: hasSubState() is true -> submits name tag.
-        game.client
-            .text_displays
-            .0
-            .get_mut(&6001)
-            .unwrap()
-            .metadata(&[(23, 0, Value::Text(Tag::String("".into())))]);
-        game.tick_text_displays(game.clock.runs_normally());
-        let tags = game.shown_name_tags(DVec3::new(0.0, 0.0, 5.0));
-        assert!(tags.iter().any(|t| t == "DisplayTag"));
-        // Zero view_range suppresses tag through the unified visibility decision.
-        game.client
-            .text_displays
-            .0
-            .get_mut(&6001)
-            .unwrap()
-            .metadata(&[(17, 2, Value::Float(0.0))]);
-        assert!(game.shown_name_tags(DVec3::new(0.0, 0.0, 5.0)).is_empty());
-        game.client
-            .text_displays
-            .0
-            .get_mut(&6001)
-            .unwrap()
-            .metadata(&[(17, 2, Value::Float(1.0))]);
-        // Beyond 64 blocks: suppressed.
-        assert!(
-            !game
-                .shown_name_tags(DVec3::new(0.0, 0.0, 65.0))
-                .iter()
-                .any(|t| t == "DisplayTag")
-        );
-        // Display brightness override lights the solid name tag; shift key (discrete) suppresses see-through copy.
-        game.client
-            .text_displays
-            .0
-            .get_mut(&6001)
-            .unwrap()
-            .metadata(&[
-                (16, 1, Value::Int((15 << 20) | (15 << 4))),
-                (0, 0, Value::Byte(0x02)),
-            ]);
-        game.tick_text_displays(game.clock.runs_normally());
-        let (mut solid_tag, mut faded_tag) = (Vec::new(), Vec::new());
-        let mut tag_collector = std::mem::take(&mut game.client.see_through_collector);
-        tag_collector.clear();
-        game.name_tag_geometry(
-            DVec3::new(0.0, 0.0, 5.0),
-            1.0,
-            &mut solid_tag,
-            &mut tag_collector,
-        );
-        tag_collector.flush(&mut faded_tag);
-        game.client.see_through_collector = tag_collector;
-        assert!(!solid_tag.is_empty());
-        assert!(
-            faded_tag.is_empty(),
-            "discrete display must omit see-through tag copy"
-        );
-        assert!(solid_tag.iter().all(|v| v.light == 0xF0F0));
+            // 1. Display name tags.
+            assert!(game.spawn_remote_object(
+                lp,
+                6001,
+                "minecraft:text_display",
+                [0.0; 3],
+                [0.0; 3],
+                0
+            ));
+            game.client
+                .text_displays
+                .0
+                .get_mut(&6001)
+                .unwrap()
+                .metadata(&[
+                    (2, 0, Value::OptText(Some(Tag::String("DisplayTag".into())))),
+                    (3, 0, Value::Bool(true)),
+                ]);
+            // Pre-first-tick: DisplayRenderer.submit does not submit name tag.
+            assert!(
+                game.shown_name_tags(lp, DVec3::new(0.0, 0.0, 5.0))
+                    .is_empty()
+            );
+            // Post-first-tick with empty text: hasSubState() is true -> submits name tag.
+            game.client
+                .text_displays
+                .0
+                .get_mut(&6001)
+                .unwrap()
+                .metadata(&[(23, 0, Value::Text(Tag::String("".into())))]);
+            game.tick_text_displays(lp, game.clock.runs_normally());
+            let tags = game.shown_name_tags(lp, DVec3::new(0.0, 0.0, 5.0));
+            assert!(tags.iter().any(|t| t == "DisplayTag"));
+            // Zero view_range suppresses tag through the unified visibility decision.
+            game.client
+                .text_displays
+                .0
+                .get_mut(&6001)
+                .unwrap()
+                .metadata(&[(17, 2, Value::Float(0.0))]);
+            assert!(
+                game.shown_name_tags(lp, DVec3::new(0.0, 0.0, 5.0))
+                    .is_empty()
+            );
+            game.client
+                .text_displays
+                .0
+                .get_mut(&6001)
+                .unwrap()
+                .metadata(&[(17, 2, Value::Float(1.0))]);
+            // Beyond 64 blocks: suppressed.
+            assert!(
+                !game
+                    .shown_name_tags(lp, DVec3::new(0.0, 0.0, 65.0))
+                    .iter()
+                    .any(|t| t == "DisplayTag")
+            );
+            // Display brightness override lights the solid name tag; shift key (discrete) suppresses see-through copy.
+            game.client
+                .text_displays
+                .0
+                .get_mut(&6001)
+                .unwrap()
+                .metadata(&[
+                    (16, 1, Value::Int((15 << 20) | (15 << 4))),
+                    (0, 0, Value::Byte(0x02)),
+                ]);
+            game.tick_text_displays(lp, game.clock.runs_normally());
+            let (mut solid_tag, mut faded_tag) = (Vec::new(), Vec::new());
+            let mut tag_collector = std::mem::take(&mut game.client.see_through_collector);
+            tag_collector.clear();
+            game.name_tag_geometry(
+                lp,
+                DVec3::new(0.0, 0.0, 5.0),
+                1.0,
+                &mut solid_tag,
+                &mut tag_collector,
+            );
+            tag_collector.flush(&mut faded_tag);
+            game.client.see_through_collector = tag_collector;
+            assert!(!solid_tag.is_empty());
+            assert!(
+                faded_tag.is_empty(),
+                "discrete display must omit see-through tag copy"
+            );
+            assert!(solid_tag.iter().all(|v| v.light == 0xF0F0));
 
-        // CustomNameVisible = false (not crosshair pick): suppressed.
-        game.client
-            .text_displays
-            .0
-            .get_mut(&6001)
-            .unwrap()
-            .metadata(&[(3, 0, Value::Bool(false))]);
-        assert!(
-            !game
-                .shown_name_tags(DVec3::new(0.0, 0.0, 5.0))
-                .iter()
-                .any(|t| t == "DisplayTag")
-        );
+            // CustomNameVisible = false (not crosshair pick): suppressed.
+            game.client
+                .text_displays
+                .0
+                .get_mut(&6001)
+                .unwrap()
+                .metadata(&[(3, 0, Value::Bool(false))]);
+            assert!(
+                !game
+                    .shown_name_tags(lp, DVec3::new(0.0, 0.0, 5.0))
+                    .iter()
+                    .any(|t| t == "DisplayTag")
+            );
 
-        // 2. Burning display block light = 15 without brightness override; override wins when set.
-        game.client.text_displays.0.clear();
-        let stone = game
-            .pack
-            .assets
-            .registry
-            .default_state("minecraft:stone")
-            .unwrap();
-        assert!(game.spawn_remote_object(
-            6002,
-            "minecraft:block_display",
-            [0.5, 64.0, 0.5],
-            [0.0; 3],
-            0,
-        ));
-        {
-            let d = game.client.text_displays.0.get_mut(&6002).unwrap();
-            d.show(&[(23, 0, Value::Id(stone.0 as i32))], None);
-            d.metadata(&[(0, 0, Value::Byte(0x01))]); // FLAG_ONFIRE
-        }
-        game.tick_text_displays(game.clock.runs_normally());
-        let mut out = Vec::new();
-        game.block_item_display_geometry(DVec3::new(0.5, 64.0, 3.5), 1.0, &mut out);
-        assert!(!out.is_empty());
-        assert_eq!((out[0].light >> 8) & 0xff, 15 * 16);
+            // 2. Burning display block light = 15 without brightness override; override wins when set.
+            game.client.text_displays.0.clear();
+            let stone = game
+                .pack
+                .assets
+                .registry
+                .default_state("minecraft:stone")
+                .unwrap();
+            assert!(game.spawn_remote_object(
+                lp,
+                6002,
+                "minecraft:block_display",
+                [0.5, 64.0, 0.5],
+                [0.0; 3],
+                0,
+            ));
+            {
+                let d = game.client.text_displays.0.get_mut(&6002).unwrap();
+                d.show(&[(23, 0, Value::Id(stone.0 as i32))], None);
+                d.metadata(&[(0, 0, Value::Byte(0x01))]); // FLAG_ONFIRE
+            }
+            game.tick_text_displays(lp, game.clock.runs_normally());
+            let mut out = Vec::new();
+            game.block_item_display_geometry(lp, DVec3::new(0.5, 64.0, 3.5), 1.0, &mut out);
+            assert!(!out.is_empty());
+            assert_eq!((out[0].light >> 8) & 0xff, 15 * 16);
 
-        // Brightness override (block=3, sky=5) beats fire light 15.
-        game.client
-            .text_displays
-            .0
-            .get_mut(&6002)
-            .unwrap()
-            .metadata(&[(16, 1, Value::Int((5 << 20) | (3 << 4)))]);
-        game.tick_text_displays(game.clock.runs_normally());
-        out.clear();
-        game.block_item_display_geometry(DVec3::new(0.5, 64.0, 3.5), 1.0, &mut out);
-        assert!(!out.is_empty());
-        assert_eq!((out[0].light >> 8) & 0xff, 3 * 16);
+            // Brightness override (block=3, sky=5) beats fire light 15.
+            game.client
+                .text_displays
+                .0
+                .get_mut(&6002)
+                .unwrap()
+                .metadata(&[(16, 1, Value::Int((5 << 20) | (3 << 4)))]);
+            game.tick_text_displays(lp, game.clock.runs_normally());
+            out.clear();
+            game.block_item_display_geometry(lp, DVec3::new(0.5, 64.0, 3.5), 1.0, &mut out);
+            assert!(!out.is_empty());
+            assert_eq!((out[0].light >> 8) & 0xff, 3 * 16);
+        });
     });
 }
 
@@ -1457,130 +1549,136 @@ fn section_compiled_and_visible_gates_displays_and_mobs_26_3() {
         return;
     }
     with_client_game(|game| {
-        let _event_loop = frame_scene(game);
-        game.client.view_frustum = None;
-        game.client.posed_rotation = Some((0.0, 0.0, 0.0));
-        game.client.view.y_rot = 0.0;
-        game.client.view.x_rot = 0.0;
-        let stone = game
-            .pack
-            .assets
-            .registry
-            .default_state("minecraft:stone")
-            .unwrap();
-        let cam = DVec3::new(0.5, 65.5, 0.5);
+        game.with_here(|game, lp| {
+            let _event_loop = frame_scene(game, lp);
+            game.client.view_frustum = None;
+            game.client.posed_rotation = Some((0.0, 0.0, 0.0));
+            game.client.view.y_rot = 0.0;
+            game.client.view.x_rot = 0.0;
+            let stone = game
+                .pack
+                .assets
+                .registry
+                .default_state("minecraft:stone")
+                .unwrap();
+            let cam = DVec3::new(0.5, 65.5, 0.5);
 
-        // Inside build height (y = 65.5), section not yet compiled -> hidden.
-        assert!(game.spawn_remote_object(
-            7001,
-            "minecraft:text_display",
-            [0.5, 65.5, 3.5],
-            [0.0; 3],
-            0,
-        ));
-        game.client
-            .text_displays
-            .0
-            .get_mut(&7001)
-            .unwrap()
-            .metadata(&[(23, 0, Value::Text(Tag::String("In".into())))]);
-        assert!(game.spawn_remote_object(
-            7002,
-            "minecraft:block_display",
-            [0.5, 65.5, 3.5],
-            [0.0; 3],
-            0,
-        ));
-        game.client
-            .text_displays
-            .0
-            .get_mut(&7002)
-            .unwrap()
-            .show(&[(23, 0, Value::Id(stone.0 as i32))], None);
-        game.tick_text_displays(game.clock.runs_normally());
-        let mob_start = game.lv.entities.mobs.len();
-        game.spawn_entity(7003, "minecraft:zombie", [0.5, 65.5, 3.5], [0.0; 3]);
-        assert_eq!(game.lv.entities.mobs.len(), mob_start + 1);
-        let mob_range = mob_start..game.lv.entities.mobs.len();
-
-        let (mut normal, mut see_through, mut blocks, mut mob_verts) =
-            (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-        collect_text_display_geometry(game, cam, 1.0, &mut normal, &mut see_through);
-        game.block_item_display_geometry(cam, 1.0, &mut blocks);
-        game.begin_skinning();
-        let mob_frame = game.begin_mob_geometry(cam, 1.0);
-        game.mob_run_geometry(&mob_frame, mob_range.clone(), &mut mob_verts);
-        let mob_drawn = !mob_verts.is_empty() || game.client.skin_frame.borrow().vertices > 0;
-        assert!(normal.is_empty(), "text display in uncompiled section");
-        assert!(blocks.is_empty(), "block display in uncompiled section");
-        assert!(!mob_drawn, "mob in uncompiled section");
-
-        // Compiled empty section while fading (< 0.3 visibility) stays hidden; fade = 0 renders.
-        let sy = game.lv.world.shape.column().section_index(65).unwrap() as i32;
-        game.client.settings.chunk_fade = 10.0;
-        game.client
-            .renderer
-            .0
-            .as_mut()
-            .unwrap()
-            .upload((0, sy, 0), &SectionMesh::default());
-        normal.clear();
-        blocks.clear();
-        mob_verts.clear();
-        collect_text_display_geometry(game, cam, 1.0, &mut normal, &mut see_through);
-        game.block_item_display_geometry(cam, 1.0, &mut blocks);
-        game.begin_skinning();
-        let mob_frame = game.begin_mob_geometry(cam, 1.0);
-        game.mob_run_geometry(&mob_frame, mob_range.clone(), &mut mob_verts);
-        let mob_drawn = !mob_verts.is_empty() || game.client.skin_frame.borrow().vertices > 0;
-        assert!(normal.is_empty(), "text display in fading empty section");
-        assert!(blocks.is_empty(), "block display in fading empty section");
-        assert!(!mob_drawn, "mob in fading empty section");
-
-        game.client.settings.chunk_fade = 0.0;
-        normal.clear();
-        blocks.clear();
-        mob_verts.clear();
-        collect_text_display_geometry(game, cam, 1.0, &mut normal, &mut see_through);
-        game.block_item_display_geometry(cam, 1.0, &mut blocks);
-        game.begin_skinning();
-        let mob_frame = game.begin_mob_geometry(cam, 1.0);
-        game.mob_run_geometry(&mob_frame, mob_range, &mut mob_verts);
-        let mob_drawn = !mob_verts.is_empty() || game.client.skin_frame.borrow().vertices > 0;
-        assert!(!normal.is_empty(), "text display in visible empty section");
-        assert!(!blocks.is_empty(), "block display in visible empty section");
-        assert!(mob_drawn, "mob in visible empty section");
-
-        // Above and below build height: always visible even when uncompiled.
-        for (id, y, label) in [
-            (7003, 340.0, "above_build_height_uncompiled"),
-            (7004, -80.0, "below_build_height_uncompiled"),
-        ] {
-            game.client.text_displays.0.clear();
+            // Inside build height (y = 65.5), section not yet compiled -> hidden.
             assert!(game.spawn_remote_object(
-                id,
+                lp,
+                7001,
                 "minecraft:text_display",
-                [0.5, y, 3.5],
+                [0.5, 65.5, 3.5],
                 [0.0; 3],
                 0,
             ));
             game.client
                 .text_displays
                 .0
-                .get_mut(&id)
+                .get_mut(&7001)
                 .unwrap()
-                .metadata(&[(23, 0, Value::Text(Tag::String("Out".into())))]);
-            game.tick_text_displays(game.clock.runs_normally());
+                .metadata(&[(23, 0, Value::Text(Tag::String("In".into())))]);
+            assert!(game.spawn_remote_object(
+                lp,
+                7002,
+                "minecraft:block_display",
+                [0.5, 65.5, 3.5],
+                [0.0; 3],
+                0,
+            ));
+            game.client
+                .text_displays
+                .0
+                .get_mut(&7002)
+                .unwrap()
+                .show(&[(23, 0, Value::Id(stone.0 as i32))], None);
+            game.tick_text_displays(lp, game.clock.runs_normally());
+            let mob_start = lp.common.lv.entities.mobs.len();
+            game.spawn_entity(lp, 7003, "minecraft:zombie", [0.5, 65.5, 3.5], [0.0; 3]);
+            assert_eq!(lp.common.lv.entities.mobs.len(), mob_start + 1);
+            let mob_range = mob_start..lp.common.lv.entities.mobs.len();
+
+            let (mut normal, mut see_through, mut blocks, mut mob_verts) =
+                (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+            collect_text_display_geometry(game, lp, cam, 1.0, &mut normal, &mut see_through);
+            game.block_item_display_geometry(lp, cam, 1.0, &mut blocks);
+            game.begin_skinning();
+            let mob_frame = game.begin_mob_geometry(lp, cam, 1.0);
+            game.mob_run_geometry(lp, &mob_frame, mob_range.clone(), &mut mob_verts);
+            let mob_drawn = !mob_verts.is_empty() || game.client.skin_frame.borrow().vertices > 0;
+            assert!(normal.is_empty(), "text display in uncompiled section");
+            assert!(blocks.is_empty(), "block display in uncompiled section");
+            assert!(!mob_drawn, "mob in uncompiled section");
+
+            // Compiled empty section while fading (< 0.3 visibility) stays hidden; fade = 0 renders.
+            let sy = lp.common.lv.world.shape.column().section_index(65).unwrap() as i32;
+            game.client.settings.chunk_fade = 10.0;
+            game.client
+                .renderer
+                .0
+                .as_mut()
+                .unwrap()
+                .upload((0, sy, 0), &SectionMesh::default());
             normal.clear();
-            collect_text_display_geometry(
-                game,
-                DVec3::new(0.5, y, 0.5),
-                1.0,
-                &mut normal,
-                &mut see_through,
-            );
-            assert!(!normal.is_empty(), "{label}");
-        }
+            blocks.clear();
+            mob_verts.clear();
+            collect_text_display_geometry(game, lp, cam, 1.0, &mut normal, &mut see_through);
+            game.block_item_display_geometry(lp, cam, 1.0, &mut blocks);
+            game.begin_skinning();
+            let mob_frame = game.begin_mob_geometry(lp, cam, 1.0);
+            game.mob_run_geometry(lp, &mob_frame, mob_range.clone(), &mut mob_verts);
+            let mob_drawn = !mob_verts.is_empty() || game.client.skin_frame.borrow().vertices > 0;
+            assert!(normal.is_empty(), "text display in fading empty section");
+            assert!(blocks.is_empty(), "block display in fading empty section");
+            assert!(!mob_drawn, "mob in fading empty section");
+
+            game.client.settings.chunk_fade = 0.0;
+            normal.clear();
+            blocks.clear();
+            mob_verts.clear();
+            collect_text_display_geometry(game, lp, cam, 1.0, &mut normal, &mut see_through);
+            game.block_item_display_geometry(lp, cam, 1.0, &mut blocks);
+            game.begin_skinning();
+            let mob_frame = game.begin_mob_geometry(lp, cam, 1.0);
+            game.mob_run_geometry(lp, &mob_frame, mob_range, &mut mob_verts);
+            let mob_drawn = !mob_verts.is_empty() || game.client.skin_frame.borrow().vertices > 0;
+            assert!(!normal.is_empty(), "text display in visible empty section");
+            assert!(!blocks.is_empty(), "block display in visible empty section");
+            assert!(mob_drawn, "mob in visible empty section");
+
+            // Above and below build height: always visible even when uncompiled.
+            for (id, y, label) in [
+                (7003, 340.0, "above_build_height_uncompiled"),
+                (7004, -80.0, "below_build_height_uncompiled"),
+            ] {
+                game.client.text_displays.0.clear();
+                assert!(game.spawn_remote_object(
+                    lp,
+                    id,
+                    "minecraft:text_display",
+                    [0.5, y, 3.5],
+                    [0.0; 3],
+                    0,
+                ));
+                game.client
+                    .text_displays
+                    .0
+                    .get_mut(&id)
+                    .unwrap()
+                    .metadata(&[(23, 0, Value::Text(Tag::String("Out".into())))]);
+                game.tick_text_displays(lp, game.clock.runs_normally());
+                normal.clear();
+                collect_text_display_geometry(
+                    game,
+                    lp,
+                    DVec3::new(0.5, y, 0.5),
+                    1.0,
+                    &mut normal,
+                    &mut see_through,
+                );
+                assert!(!normal.is_empty(), "{label}");
+            }
+        })
     });
 }
 
@@ -1610,6 +1708,7 @@ pub(crate) fn run_bold_missing_glyph_displays_and_block_display_83224_match_vani
     };
 
     with_client_game(|game| {
+        game.with_here(|game, lp| {
         game.client.view_frustum = None;
         game.client.camera_type = CameraType::FirstPerson;
         game.client.posed_rotation = Some((0.0, 0.0, 0.0));
@@ -1635,7 +1734,7 @@ pub(crate) fn run_bold_missing_glyph_displays_and_block_display_83224_match_vani
             game.client.view.x_rot = cam_pitch;
             game.client.text_displays.0.clear();
             assert!(game.spawn_remote_object(
-                83100,
+                lp, 83100,
                 "minecraft:text_display",
                 ent_pos,
                 [ent_yaw, ent_pitch, 0.0],
@@ -1673,9 +1772,9 @@ pub(crate) fn run_bold_missing_glyph_displays_and_block_display_83224_match_vani
                     (26, 0, Value::Byte(-1)),
                     (27, 0, Value::Byte(1)),
                 ]);
-            game.tick_text_displays(game.clock.runs_normally());
+            game.tick_text_displays(lp, game.clock.runs_normally());
             let (mut normal, mut see_through) = (Vec::new(), Vec::new());
-            collect_text_display_geometry(game, cam_pos, 1.0, &mut normal, &mut see_through);
+            collect_text_display_geometry(game, lp, cam_pos, 1.0, &mut normal, &mut see_through);
             let want_quads = case["quads"].as_array().unwrap();
             assert_eq!(
                 normal.len(),
@@ -1724,7 +1823,7 @@ pub(crate) fn run_bold_missing_glyph_displays_and_block_display_83224_match_vani
             .default_state("minecraft:lime_concrete")
             .unwrap();
         game.client.text_displays.0.clear();
-        assert!(game.spawn_remote_object(83224, "minecraft:block_display", ent_pos, [0.0; 3], 0,));
+        assert!(game.spawn_remote_object(lp, 83224, "minecraft:block_display", ent_pos, [0.0; 3], 0,));
         {
             let d = game.client.text_displays.0.get_mut(&83224).unwrap();
             d.show(&[(23, 0, Value::Id(lime.0 as i32))], None);
@@ -1753,9 +1852,9 @@ pub(crate) fn run_bold_missing_glyph_displays_and_block_display_83224_match_vani
                 (16, 1, Value::Int(15_728_880)),
             ]);
         }
-        game.tick_text_displays(game.clock.runs_normally());
+        game.tick_text_displays(lp, game.clock.runs_normally());
         let mut block_verts = Vec::new();
-        game.block_item_display_geometry(cam_pos, 1.0, &mut block_verts);
+        game.block_item_display_geometry(lp, cam_pos, 1.0, &mut block_verts);
         assert_eq!(block_verts.len(), 24, "EID 83224 must emit 6 cube faces");
         let want_faces = w["block_display_83224"]["faces"].as_object().unwrap();
         for dir in ["down", "up", "north", "south", "west", "east"] {
@@ -1793,6 +1892,7 @@ pub(crate) fn run_bold_missing_glyph_displays_and_block_display_83224_match_vani
                 "block/lime_concrete {label} border pixel ({bx},{by}) must be padded opaque, not transparent gutter"
             );
         }
+    })
     });
 }
 
@@ -1813,165 +1913,175 @@ fn set_camera_on_display_and_unbobbed_culling_match_vanilla_26_3() {
         packets::play::{self, Clientbound as C, SpawnInfo},
     };
     with_client_game(|game| {
-        let (client, _server) = Pipe::pair();
-        game.connect_local(client, "DisplayCamTest").unwrap();
-        let spawn = SpawnInfo {
-            dimension_type: 0,
-            dimension: "minecraft:overworld".into(),
-            seed: 0,
-            game_type: 3,
-            previous_game_type: None,
-            debug: false,
-            flat: true,
-            last_death: None,
-            portal_cooldown: 0,
-            sea_level: 63,
-        };
-        game.enter_remote_dimension(&spawn, RemoteDimensionEntry::Login, Reason::Other);
-        let remote = game.client.remote.as_mut().unwrap();
-        remote.logged_in = true;
-        remote.entity_id = 7;
+        game.with_here(|game, lp| {
+            let (client, _server) = Pipe::pair();
+            game.connect_local(lp, client, "DisplayCamTest").unwrap();
+            let spawn = SpawnInfo {
+                dimension_type: 0,
+                dimension: "minecraft:overworld".into(),
+                seed: 0,
+                game_type: 3,
+                previous_game_type: None,
+                debug: false,
+                flat: true,
+                last_death: None,
+                portal_cooldown: 0,
+                sea_level: 63,
+            };
+            game.enter_remote_dimension(lp, &spawn, RemoteDimensionEntry::Login, Reason::Other);
+            let remote = game.client.remote.as_mut().unwrap();
+            remote.logged_in = true;
+            remote.entity_id = 7;
 
-        for cz in -1..=0 {
-            let chunk = sunrise_level::chunk::Chunk::empty(0, cz);
-            game.lv
-                .world
-                .chunks
-                .insert((0, cz), std::sync::Arc::new(chunk));
-        }
+            for cz in -1..=0 {
+                let chunk = sunrise_level::chunk::Chunk::empty(0, cz);
+                lp.common
+                    .lv
+                    .world
+                    .chunks
+                    .insert((0, cz), std::sync::Arc::new(chunk));
+            }
 
-        let td_kind = game
-            .client
-            .remote
-            .as_ref()
-            .unwrap()
-            .builtin
-            .get("minecraft:entity_type")
-            .unwrap()
-            .id("minecraft:text_display")
+            let td_kind = game
+                .client
+                .remote
+                .as_ref()
+                .unwrap()
+                .builtin
+                .get("minecraft:entity_type")
+                .unwrap()
+                .id("minecraft:text_display")
+                .unwrap();
+            game.handle_packet(
+                lp,
+                C::AddEntity(play::AddEntity {
+                    id: 9001,
+                    uuid: 9001,
+                    kind: td_kind,
+                    position: [0.5, 64.0, 0.5],
+                    velocity: [0.0; 3],
+                    pitch: 0,
+                    yaw: 0,
+                    head_yaw: 0,
+                    data: 0,
+                }),
+            )
             .unwrap();
-        game.handle_packet(C::AddEntity(play::AddEntity {
-            id: 9001,
-            uuid: 9001,
-            kind: td_kind,
-            position: [0.5, 64.0, 0.5],
-            velocity: [0.0; 3],
-            pitch: 0,
-            yaw: 0,
-            head_yaw: 0,
-            data: 0,
-        }))
-        .unwrap();
-        game.client
-            .text_displays
-            .0
-            .get_mut(&9001)
-            .unwrap()
-            .metadata(&[(23, 0, Value::Text(Tag::String("CamDisplay".into())))]);
-        game.tick_text_displays(true);
+            game.client
+                .text_displays
+                .0
+                .get_mut(&9001)
+                .unwrap()
+                .metadata(&[(23, 0, Value::Text(Tag::String("CamDisplay".into())))]);
+            game.tick_text_displays(lp, true);
 
-        // SetCamera packet targeting a tracked display attaches camera, hides in first person, shows in third person.
-        game.handle_packet(C::SetCamera(play::SetCamera { camera_id: 9001 }))
-            .unwrap();
-        assert_eq!(game.remote_camera_id(), Some(9001));
-        let snap = game
-            .spectated_camera_snapshot()
-            .expect("camera follows display");
-        assert_eq!(snap.position, [0.5, 64.0, 0.5]);
-        assert_eq!(snap.eye_height, 0.0);
+            // SetCamera packet targeting a tracked display attaches camera, hides in first person, shows in third person.
+            game.handle_packet(lp, C::SetCamera(play::SetCamera { camera_id: 9001 }))
+                .unwrap();
+            assert_eq!(game.remote_camera_id(), Some(9001));
+            let snap = game
+                .spectated_camera_snapshot(lp)
+                .expect("camera follows display");
+            assert_eq!(snap.position, [0.5, 64.0, 0.5]);
+            assert_eq!(snap.eye_height, 0.0);
 
-        game.client.view_frustum = None;
-        game.client.posed_rotation = Some((0.0, 0.0, 0.0));
-        game.client.view.y_rot = 0.0;
-        game.client.view.x_rot = 0.0;
-        game.client.camera_type = CameraType::FirstPerson;
-        let (mut normal, mut see_through) = (Vec::new(), Vec::new());
-        collect_text_display_geometry(
-            game,
-            DVec3::new(0.5, 64.0, 0.5),
-            1.0,
-            &mut normal,
-            &mut see_through,
-        );
-        assert!(
-            normal.is_empty(),
-            "camera display must be hidden in first person"
-        );
+            game.client.view_frustum = None;
+            game.client.posed_rotation = Some((0.0, 0.0, 0.0));
+            game.client.view.y_rot = 0.0;
+            game.client.view.x_rot = 0.0;
+            game.client.camera_type = CameraType::FirstPerson;
+            let (mut normal, mut see_through) = (Vec::new(), Vec::new());
+            collect_text_display_geometry(
+                game,
+                lp,
+                DVec3::new(0.5, 64.0, 0.5),
+                1.0,
+                &mut normal,
+                &mut see_through,
+            );
+            assert!(
+                normal.is_empty(),
+                "camera display must be hidden in first person"
+            );
 
-        game.client.camera_type = CameraType::ThirdPersonBack;
-        collect_text_display_geometry(
-            game,
-            DVec3::new(0.5, 64.0, 0.5),
-            1.0,
-            &mut normal,
-            &mut see_through,
-        );
-        assert!(
-            !normal.is_empty(),
-            "camera display must render in third person"
-        );
+            game.client.camera_type = CameraType::ThirdPersonBack;
+            collect_text_display_geometry(
+                game,
+                lp,
+                DVec3::new(0.5, 64.0, 0.5),
+                1.0,
+                &mut normal,
+                &mut see_through,
+            );
+            assert!(
+                !normal.is_empty(),
+                "camera display must render in third person"
+            );
 
-        // Return camera to player and verify shared see-through sort interleaves name tag & text display.
-        game.handle_packet(C::SetCamera(play::SetCamera { camera_id: 7 }))
-            .unwrap();
-        assert_eq!(game.remote_camera_id(), None);
-        game.client.camera_type = CameraType::FirstPerson;
-        game.client.text_displays.0.clear();
-        assert!(game.spawn_remote_object(
-            9002,
-            "minecraft:text_display",
-            [0.0, 64.0, -2.0],
-            [0.0; 3],
-            0,
-        ));
-        game.client
-            .text_displays
-            .0
-            .get_mut(&9002)
-            .unwrap()
-            .metadata(&[
-                (2, 0, Value::OptText(Some(Tag::String("NearTag".into())))),
-                (3, 0, Value::Bool(true)),
-                (23, 0, Value::Text(Tag::String("".into()))),
-            ]);
-        assert!(game.spawn_remote_object(
-            9003,
-            "minecraft:text_display",
-            [0.0, 64.0, -6.0],
-            [0.0; 3],
-            0,
-        ));
-        game.client
-            .text_displays
-            .0
-            .get_mut(&9003)
-            .unwrap()
-            .metadata(&[
-                (23, 0, Value::Text(Tag::String("FarHolo".into()))),
-                (25, 1, Value::Int(0xFF11_2233u32 as i32)),
-                (26, 0, Value::Byte(-1)),
-                (27, 0, Value::Byte(2)), // see_through
-            ]);
-        game.tick_text_displays(true);
-        let mut collector =
+            // Return camera to player and verify shared see-through sort interleaves name tag & text display.
+            game.handle_packet(lp, C::SetCamera(play::SetCamera { camera_id: 7 }))
+                .unwrap();
+            assert_eq!(game.remote_camera_id(), None);
+            game.client.camera_type = CameraType::FirstPerson;
+            game.client.text_displays.0.clear();
+            assert!(game.spawn_remote_object(
+                lp,
+                9002,
+                "minecraft:text_display",
+                [0.0, 64.0, -2.0],
+                [0.0; 3],
+                0,
+            ));
+            game.client
+                .text_displays
+                .0
+                .get_mut(&9002)
+                .unwrap()
+                .metadata(&[
+                    (2, 0, Value::OptText(Some(Tag::String("NearTag".into())))),
+                    (3, 0, Value::Bool(true)),
+                    (23, 0, Value::Text(Tag::String("".into()))),
+                ]);
+            assert!(game.spawn_remote_object(
+                lp,
+                9003,
+                "minecraft:text_display",
+                [0.0, 64.0, -6.0],
+                [0.0; 3],
+                0,
+            ));
+            game.client
+                .text_displays
+                .0
+                .get_mut(&9003)
+                .unwrap()
+                .metadata(&[
+                    (23, 0, Value::Text(Tag::String("FarHolo".into()))),
+                    (25, 1, Value::Int(0xFF11_2233u32 as i32)),
+                    (26, 0, Value::Byte(-1)),
+                    (27, 0, Value::Byte(2)), // see_through
+                ]);
+            game.tick_text_displays(lp, true);
+            let mut collector =
             sunrise_client_gameplay::game::client_side::text_displays::SeeThroughCollector::default(
             );
-        let (mut solid, mut st_out) = (Vec::new(), Vec::new());
-        let cam = DVec3::new(0.0, 64.0, 0.0);
-        game.name_tag_geometry(cam, 1.0, &mut solid, &mut collector);
-        game.text_display_geometry(cam, 1.0, &mut solid, &mut collector);
-        collector.flush(&mut st_out);
-        let far_bg = 0xFF33_2211u32;
-        let first_far = st_out
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .position(|q| q[0].color == far_bg)
-            .expect("far see-through hologram background");
-        assert_eq!(
-            first_far, 0,
-            "farther see-through hologram must sort before nearer faded name tag"
-        );
+            let (mut solid, mut st_out) = (Vec::new(), Vec::new());
+            let cam = DVec3::new(0.0, 64.0, 0.0);
+            game.name_tag_geometry(lp, cam, 1.0, &mut solid, &mut collector);
+            game.text_display_geometry(lp, cam, 1.0, &mut solid, &mut collector);
+            collector.flush(&mut st_out);
+            let far_bg = 0xFF33_2211u32;
+            let first_far = st_out
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .position(|q| q[0].color == far_bg)
+                .expect("far see-through hologram background");
+            assert_eq!(
+                first_far, 0,
+                "farther see-through hologram must sort before nearer faded name tag"
+            );
+        });
     });
 }
 

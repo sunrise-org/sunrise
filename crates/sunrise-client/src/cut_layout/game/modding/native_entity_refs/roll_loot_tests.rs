@@ -95,24 +95,24 @@ fn game<'a>(
         crate::game::profile_resolver,
     )
     .unwrap();
-    game.build_registries();
+    game.with_turn(|game, lp| {game.build_registries();
     game.set_allow_commands(true);
     game.native_lifecycle
         .begin_open(Some(Authority::IntegratedServer));
     // The player the command's `@s` is.
-    game.pl.player = Some(Box::new(PlayerMotion::new(
+    lp.common.pl.player = Some(Box::new(PlayerMotion::new(
         game.motion,
         Vec3::new(8.5, 100.0, 8.5),
     )));
-    game.lv
+    lp.common.lv
         .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-    game.lv
+    lp.common.lv
         .block_ticks
         .add_empty_chunk(ChunkPos::new(0, 0))
         .unwrap();
-    assert!(game.run_command("gamemode survival"));
+    assert!(game.run_command(lp, "gamemode survival"));
 
     let dir = std::env::temp_dir().join(format!("sunrise-roll-loot-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -142,13 +142,13 @@ fn game<'a>(
         &[],
     );
     game.server.world_tables.0 = game
-        .stage_world_tables(&stack, false, &root)
+        .stage_world_tables(lp, &stack, false, &root)
         .unwrap()
         .tables;
     // The command's table argument knows the pack's tables, as after a world opens.
     game.sync_loot_table_ids();
-    let level = game.level("minecraft:overworld").unwrap();
-    (game, level)
+    let level = game.level(lp, "minecraft:overworld").unwrap();
+    (game, level)})
 }
 
 /// The stacks as (item, count, enchantments) lines, empties left out.
@@ -169,14 +169,16 @@ fn lines<'a>(stacks: impl IntoIterator<Item = &'a ItemStack>) -> Vec<String> {
 /// the order the roll gave it.
 fn command_roll(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     table: &str,
     tool: &str,
 ) -> Vec<String> {
-    let _ = game.run_command("clear @s");
+    let _ = game.run_command(lp, "clear @s");
     game.server.chat_capture = Some(Vec::new());
-    let ok = game.run_command(&format!(
-        "loot replace entity @s container.0 fish {table} 8 100 8 {tool}"
-    ));
+    let ok = game.run_command(
+        lp,
+        &format!("loot replace entity @s container.0 fish {table} 8 100 8 {tool}"),
+    );
     let said: Vec<String> = game
         .server
         .chat_capture
@@ -186,7 +188,7 @@ fn command_roll(
         .map(sunrise_game_data::text::Text::plain)
         .collect();
     assert!(ok, "{said:?}");
-    lines(game.pl.inventory.iter().take(36).flatten())
+    lines(lp.common.pl.inventory.iter().take(36).flatten())
 }
 
 fn count_of(stacks: &[ItemStack], item: &str) -> Vec<u32> {
@@ -202,31 +204,33 @@ fn count_of(stacks: &[ItemStack], item: &str) -> Vec<u32> {
 fn a_roll_is_the_engines_own_roll_for_the_same_seed_and_tool() {
     let mut resources = None;
     let (mut game, level) = game(&mut resources, "same");
-    for (tool, command_tool) in [
-        (shovel(false), COMMAND_SHOVEL),
-        (shovel(true), COMMAND_FORTUNE_SHOVEL),
-        (ItemStack::new("minecraft:stick", 1), "minecraft:stick"),
-    ] {
-        for seed in 0..64 {
-            *game.lv.world.random = LegacyRandom::new(seed);
-            let rolled = game
-                .level_roll_loot(level, "test:sift", ORIGIN, Some(&tool), None)
-                .unwrap();
-            let after = game.lv.world.random.next_long();
-            *game.lv.world.random = LegacyRandom::new(seed);
-            let by_command = command_roll(&mut game, "test:sift", command_tool);
-            assert_eq!(
-                game.lv.world.random.next_long(),
-                after,
-                "seed {seed}: the same draws"
-            );
-            assert_eq!(
-                lines(&rolled),
-                by_command,
-                "seed {seed}, tool {command_tool}"
-            );
+    game.with_turn(|game, lp| {
+        for (tool, command_tool) in [
+            (shovel(false), COMMAND_SHOVEL),
+            (shovel(true), COMMAND_FORTUNE_SHOVEL),
+            (ItemStack::new("minecraft:stick", 1), "minecraft:stick"),
+        ] {
+            for seed in 0..64 {
+                *lp.common.lv.world.random = LegacyRandom::new(seed);
+                let rolled = game
+                    .level_roll_loot(lp, level, "test:sift", ORIGIN, Some(&tool), None)
+                    .unwrap();
+                let after = lp.common.lv.world.random.next_long();
+                *lp.common.lv.world.random = LegacyRandom::new(seed);
+                let by_command = command_roll(game, lp, "test:sift", command_tool);
+                assert_eq!(
+                    lp.common.lv.world.random.next_long(),
+                    after,
+                    "seed {seed}: the same draws"
+                );
+                assert_eq!(
+                    lines(&rolled),
+                    by_command,
+                    "seed {seed}, tool {command_tool}"
+                );
+            }
         }
-    }
+    })
 }
 
 #[test]
@@ -237,53 +241,55 @@ fn weighted_pools_conditions_and_functions_roll_as_the_table_says() {
     let (shovel, fortune) = (shovel(false), shovel(true));
     let (mut extra_pool, mut picks, mut flint_picks) = (0, 0, 0);
     let mut gravel_counts = std::collections::BTreeSet::new();
-    for seed in 0..400 {
-        *game.lv.world.random = LegacyRandom::new(seed);
-        let with_shovel = game
-            .level_roll_loot(level, "test:sift", ORIGIN, Some(&shovel), None)
-            .unwrap();
-        // The weighted pool: 1 to 3 picks, each one stack.
-        let flint = count_of(&with_shovel, "minecraft:flint");
-        let nuggets = count_of(&with_shovel, "minecraft:iron_nugget");
-        let gold = count_of(&with_shovel, "minecraft:gold_nugget");
-        assert!(flint.iter().all(|c| (1..=4).contains(c)), "{flint:?}");
-        assert!(nuggets.iter().all(|c| (1..=5).contains(c)), "{nuggets:?}");
-        assert!(gold.iter().all(|&c| c == 1));
-        assert!(flint.len() + nuggets.len() + gold.len() <= 3);
-        // A binomial count of 0 gives nothing, so a roll may hold fewer.
-        flint_picks += flint.len();
-        picks += flint.len() + gold.len();
-        // The 30% pool's alternatives: the diamond, as the shovel matches.
-        assert!(count_of(&with_shovel, "minecraft:coal").is_empty());
-        extra_pool += count_of(&with_shovel, "minecraft:diamond").len();
-        // Pearls only to the shovel: 40, split to their stack size.
-        assert_eq!(count_of(&with_shovel, "minecraft:ender_pearl"), [16, 16, 8]);
-        assert_eq!(
-            count_of(&with_shovel, "minecraft:gravel"),
-            [1],
-            "no Fortune"
-        );
+    game.with_turn(|game, lp| {
+        for seed in 0..400 {
+            *lp.common.lv.world.random = LegacyRandom::new(seed);
+            let with_shovel = game
+                .level_roll_loot(lp, level, "test:sift", ORIGIN, Some(&shovel), None)
+                .unwrap();
+            // The weighted pool: 1 to 3 picks, each one stack.
+            let flint = count_of(&with_shovel, "minecraft:flint");
+            let nuggets = count_of(&with_shovel, "minecraft:iron_nugget");
+            let gold = count_of(&with_shovel, "minecraft:gold_nugget");
+            assert!(flint.iter().all(|c| (1..=4).contains(c)), "{flint:?}");
+            assert!(nuggets.iter().all(|c| (1..=5).contains(c)), "{nuggets:?}");
+            assert!(gold.iter().all(|&c| c == 1));
+            assert!(flint.len() + nuggets.len() + gold.len() <= 3);
+            // A binomial count of 0 gives nothing, so a roll may hold fewer.
+            flint_picks += flint.len();
+            picks += flint.len() + gold.len();
+            // The 30% pool's alternatives: the diamond, as the shovel matches.
+            assert!(count_of(&with_shovel, "minecraft:coal").is_empty());
+            extra_pool += count_of(&with_shovel, "minecraft:diamond").len();
+            // Pearls only to the shovel: 40, split to their stack size.
+            assert_eq!(count_of(&with_shovel, "minecraft:ender_pearl"), [16, 16, 8]);
+            assert_eq!(
+                count_of(&with_shovel, "minecraft:gravel"),
+                [1],
+                "no Fortune"
+            );
 
-        // No tool: no diamond and no pearls; the alternatives give coal.
-        let bare = game
-            .level_roll_loot(level, "test:sift", ORIGIN, None, None)
-            .unwrap();
-        assert!(count_of(&bare, "minecraft:diamond").is_empty());
-        assert!(count_of(&bare, "minecraft:ender_pearl").is_empty());
-        assert!(count_of(&bare, "minecraft:coal").iter().all(|&c| c == 1));
+            // No tool: no diamond and no pearls; the alternatives give coal.
+            let bare = game
+                .level_roll_loot(lp, level, "test:sift", ORIGIN, None, None)
+                .unwrap();
+            assert!(count_of(&bare, "minecraft:diamond").is_empty());
+            assert!(count_of(&bare, "minecraft:ender_pearl").is_empty());
+            assert!(count_of(&bare, "minecraft:coal").iter().all(|&c| c == 1));
 
-        // Fortune III: 1 + nextInt(4) gravel.
-        let lucky = game
-            .level_roll_loot(level, "test:sift", ORIGIN, Some(&fortune), None)
-            .unwrap();
-        gravel_counts.extend(count_of(&lucky, "minecraft:gravel"));
-    }
-    assert_eq!(gravel_counts.into_iter().collect::<Vec<_>>(), [1, 2, 3, 4]);
-    // 400 rolls: about 120 pass the 30% pool, and flint is 6 of the 7 weights
-    // of the picks that aren't iron nuggets (whose count can be 0).
-    assert!((90..=150).contains(&extra_pool), "{extra_pool}");
-    let share = flint_picks as f64 / picks as f64;
-    assert!((0.8..0.92).contains(&share), "{share}");
+            // Fortune III: 1 + nextInt(4) gravel.
+            let lucky = game
+                .level_roll_loot(lp, level, "test:sift", ORIGIN, Some(&fortune), None)
+                .unwrap();
+            gravel_counts.extend(count_of(&lucky, "minecraft:gravel"));
+        }
+        assert_eq!(gravel_counts.into_iter().collect::<Vec<_>>(), [1, 2, 3, 4]);
+        // 400 rolls: about 120 pass the 30% pool, and flint is 6 of the 7 weights
+        // of the picks that aren't iron nuggets (whose count can be 0).
+        assert!((90..=150).contains(&extra_pool), "{extra_pool}");
+        let share = flint_picks as f64 / picks as f64;
+        assert!((0.8..0.92).contains(&share), "{share}");
+    });
 }
 
 #[test]
@@ -291,24 +297,26 @@ fn weighted_pools_conditions_and_functions_roll_as_the_table_says() {
 fn a_table_with_a_random_sequence_draws_from_it_not_the_level() {
     let mut resources = None;
     let (mut game, level) = game(&mut resources, "sequence");
-    let sequences = game.server.rand_sequences.clone();
-    *game.lv.world.random = LegacyRandom::new(7);
-    let rolled = game
-        .level_roll_loot(level, "test:sequence", ORIGIN, None, None)
-        .unwrap();
-    assert_eq!(
-        game.lv.world.random.next_long(),
-        LegacyRandom::new(7).next_long(),
-        "the level's random is untouched"
-    );
-    let n: u32 = rolled.iter().map(|s| s.count).sum();
-    assert!((1..=3).contains(&n));
-    // The command draws from the same sequence, from where it was.
-    game.server.rand_sequences = sequences;
-    assert_eq!(
-        lines(&rolled),
-        command_roll(&mut game, "test:sequence", "minecraft:stick")
-    );
+    game.with_turn(|game, lp| {
+        let sequences = game.server.rand_sequences.clone();
+        *lp.common.lv.world.random = LegacyRandom::new(7);
+        let rolled = game
+            .level_roll_loot(lp, level, "test:sequence", ORIGIN, None, None)
+            .unwrap();
+        assert_eq!(
+            lp.common.lv.world.random.next_long(),
+            LegacyRandom::new(7).next_long(),
+            "the level's random is untouched"
+        );
+        let n: u32 = rolled.iter().map(|s| s.count).sum();
+        assert!((1..=3).contains(&n));
+        // The command draws from the same sequence, from where it was.
+        game.server.rand_sequences = sequences;
+        assert_eq!(
+            lines(&rolled),
+            command_roll(game, lp, "test:sequence", "minecraft:stick")
+        );
+    });
 }
 
 #[test]
@@ -316,22 +324,24 @@ fn a_table_with_a_random_sequence_draws_from_it_not_the_level() {
 fn a_missing_table_and_a_stale_handle_are_none() {
     let mut resources = None;
     let (mut game, level) = game(&mut resources, "none");
-    assert_eq!(
-        game.level_roll_loot(level, "test:nothing_here", ORIGIN, None, None),
-        None
-    );
-    // A handle of an earlier open.
-    game.native_lifecycle
-        .begin_open(Some(Authority::IntegratedServer));
-    assert_eq!(
-        game.level_roll_loot(level, "test:sift", ORIGIN, None, None),
-        None
-    );
-    let level = game.level("minecraft:overworld").unwrap();
-    assert!(
-        game.level_roll_loot(level, "test:sift", ORIGIN, None, None)
-            .is_some()
-    );
+    game.with_turn(|game, lp| {
+        assert_eq!(
+            game.level_roll_loot(lp, level, "test:nothing_here", ORIGIN, None, None),
+            None
+        );
+        // A handle of an earlier open.
+        game.native_lifecycle
+            .begin_open(Some(Authority::IntegratedServer));
+        assert_eq!(
+            game.level_roll_loot(lp, level, "test:sift", ORIGIN, None, None),
+            None
+        );
+        let level = game.level(lp, "minecraft:overworld").unwrap();
+        assert!(
+            game.level_roll_loot(lp, level, "test:sift", ORIGIN, None, None)
+                .is_some()
+        );
+    });
 }
 
 #[test]
@@ -339,10 +349,12 @@ fn a_missing_table_and_a_stale_handle_are_none() {
 fn component_stack_capacity_is_preserved_on_every_split() {
     let mut resources = None;
     let (mut game, level) = game(&mut resources, "component-split");
-    let stacks = game
-        .level_roll_loot(level, "test:small", ORIGIN, None, None)
-        .unwrap();
-    assert_eq!(count_of(&stacks, "minecraft:ender_pearl"), [8, 8, 8, 8, 8]);
+    game.with_turn(|game, lp| {
+        let stacks = game
+            .level_roll_loot(lp, level, "test:small", ORIGIN, None, None)
+            .unwrap();
+        assert_eq!(count_of(&stacks, "minecraft:ender_pearl"), [8, 8, 8, 8, 8]);
+    });
 }
 
 use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;

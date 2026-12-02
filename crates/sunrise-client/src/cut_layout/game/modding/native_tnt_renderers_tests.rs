@@ -118,6 +118,7 @@ fn cube_flashing(remaining: f32) -> bool {
 /// `tnt_geometry`. Used so a deterministic change to the cube cannot pass by matching itself.
 fn expected_cube(
     game: &sunrise_client_gameplay::game::ClientGame<'_>,
+    lp: &sunrise_client_gameplay::game::ClientTurn,
     tnt: &sunrise_gameplay_common::game::tnt_common::PrimedTnt,
     camera: glam::DVec3,
     alpha: f64,
@@ -162,7 +163,7 @@ fn expected_cube(
         tnt.previous.z + (tnt.core.position.z - tnt.previous.z) * alpha,
     ) - camera;
     let o = base.as_vec3();
-    let light = game.lv.world.light(
+    let light = lp.common.lv.world.light(
         tnt.core.position.x.floor() as i32,
         (tnt.core.position.y + 0.5).floor() as i32,
         tnt.core.position.z.floor() as i32,
@@ -244,17 +245,19 @@ fn primed(id: u32, fuse: i32) -> sunrise_gameplay_common::game::tnt_common::Prim
 /// The vertices one frame of primed TNT draws for a single entity.
 fn tnt_frame(
     game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
+    lp: &mut sunrise_client_gameplay::game::ClientTurn,
     id: u32,
     fuse: i32,
 ) -> Vec<Vertex> {
-    game.lv.entities.tnts.clear();
-    game.lv.entities.tnts.push(primed(id, fuse));
+    lp.common.lv.entities.tnts.clear();
+    lp.common.lv.entities.tnts.push(primed(id, fuse));
     let mut out = Vec::new();
     game.tnt_geometry(
+        lp,
         CAMERA,
         ALPHA,
         &mut out,
-        0..game.lv.entities.tnts.len(),
+        0..lp.common.lv.entities.tnts.len(),
         game.tnt_face_sprites(),
     );
     out
@@ -347,8 +350,10 @@ fn in_scene(
                 sunrise_gameplay_common::game::execution_role::ExecutionRole::Client,
             );
             crate::game::server_side::native_entity_refs::tests::with_client_game(|game| {
-                game.resolve_entity_renderers();
-                check(game, &heard, &flaky);
+                game.with_here(|game, lp| {
+                    game.resolve_entity_renderers(lp);
+                    check(game, &heard, &flaky);
+                });
             });
         });
         return;
@@ -363,8 +368,10 @@ fn in_scene(
             sunrise_gameplay_common::game::execution_role::ExecutionRole::Client,
         );
         crate::game::server_side::native_entity_refs::tests::with_client_game(|game| {
-            game.resolve_entity_renderers();
-            check(game, &heard, &flaky);
+            game.with_here(|game, lp| {
+                game.resolve_entity_renderers(lp);
+                check(game, &heard, &flaky);
+            });
         });
     });
 }
@@ -375,51 +382,54 @@ fn a_registered_tnt_draws_its_renderer_in_place_of_the_cube() {
     in_scene(
         "a_registered_tnt_draws_its_renderer_in_place_of_the_cube",
         |game, heard, _| {
-            // Previous and current differ so the pose is the interpolated position, not the feet.
-            let mut tnt = primed(91, FUSE);
-            tnt.previous = Vec3::new(0.5, 64.0, 0.5);
-            tnt.core.position = Vec3::new(1.5, 65.0, 2.5);
-            tnt.ticks = 6;
-            game.lv.entities.tnts.clear();
-            game.lv.entities.tnts.push(tnt);
-            let mut drawn = Vec::new();
-            game.tnt_geometry(
-                CAMERA,
-                ALPHA,
-                &mut drawn,
-                0..game.lv.entities.tnts.len(),
-                game.tnt_face_sprites(),
-            );
-            assert_eq!(drawn.len(), 4, "one quad and no cube: {drawn:?}");
-            // Interpolated position [1.0, 64.5, 1.5] minus CAMERA [0.5, 64.0, -4.5] is
-            // [0.5, 0.5, 6.0]; the raised quad sits 100..101 above that origin, 0..1 in x, at z.
-            for v in &drawn {
-                assert!(
-                    (0.5..=1.5).contains(&v.pos[0]),
-                    "quad x at the interpolated pose: {v:?}"
+            game.with_here(|game, lp| {
+                // Previous and current differ so the pose is the interpolated position, not the feet.
+                let mut tnt = primed(91, FUSE);
+                tnt.previous = Vec3::new(0.5, 64.0, 0.5);
+                tnt.core.position = Vec3::new(1.5, 65.0, 2.5);
+                tnt.ticks = 6;
+                lp.common.lv.entities.tnts.clear();
+                lp.common.lv.entities.tnts.push(tnt);
+                let mut drawn = Vec::new();
+                game.tnt_geometry(
+                    lp,
+                    CAMERA,
+                    ALPHA,
+                    &mut drawn,
+                    0..lp.common.lv.entities.tnts.len(),
+                    game.tnt_face_sprites(),
                 );
-                assert!(
-                    (100.5..=101.5).contains(&v.pos[1]),
-                    "quad y 100 blocks above the interpolated pose: {v:?}"
-                );
-                assert!(
-                    (v.pos[2] - 6.0).abs() < 1e-5,
-                    "quad z at the interpolated pose: {v:?}"
-                );
-            }
-            let state = heard
-                .lock()
-                .unwrap()
-                .state
-                .take()
-                .expect("the renderer was asked");
-            assert_eq!(state.id, 91);
-            assert_eq!(state.partial, 0.5);
-            assert_eq!(state.age, 6.5);
-            assert_eq!(state.yaw, 90.0);
-            assert_eq!(state.pitch, -10.0);
-            assert_eq!(state.living, None);
-            assert_eq!(state.tnt_fuse, Some(80.5));
+                assert_eq!(drawn.len(), 4, "one quad and no cube: {drawn:?}");
+                // Interpolated position [1.0, 64.5, 1.5] minus CAMERA [0.5, 64.0, -4.5] is
+                // [0.5, 0.5, 6.0]; the raised quad sits 100..101 above that origin, 0..1 in x, at z.
+                for v in &drawn {
+                    assert!(
+                        (0.5..=1.5).contains(&v.pos[0]),
+                        "quad x at the interpolated pose: {v:?}"
+                    );
+                    assert!(
+                        (100.5..=101.5).contains(&v.pos[1]),
+                        "quad y 100 blocks above the interpolated pose: {v:?}"
+                    );
+                    assert!(
+                        (v.pos[2] - 6.0).abs() < 1e-5,
+                        "quad z at the interpolated pose: {v:?}"
+                    );
+                }
+                let state = heard
+                    .lock()
+                    .unwrap()
+                    .state
+                    .take()
+                    .expect("the renderer was asked");
+                assert_eq!(state.id, 91);
+                assert_eq!(state.partial, 0.5);
+                assert_eq!(state.age, 6.5);
+                assert_eq!(state.yaw, 90.0);
+                assert_eq!(state.pitch, -10.0);
+                assert_eq!(state.living, None);
+                assert_eq!(state.tnt_fuse, Some(80.5));
+            });
         },
     );
 }
@@ -445,40 +455,42 @@ fn an_unregistered_tnt_is_byte_identical_to_the_vanilla_route() {
         return;
     }
     crate::game::server_side::native_entity_refs::tests::with_client_game(|game| {
-        game.resolve_entity_renderers();
-        // fuse 79 + partial 0.5 → remaining 79.5: scale 1, not flashing.
-        // fuse 80 + partial 0.5 → remaining 80.5: scale 1, flashing.
-        // fuse 2 + partial 0.5 → remaining 2.5: late-fuse scale, flashing.
-        for (fuse, label, expect_flash, late) in [
-            (79, "normal", false, false),
-            (80, "flashing", true, false),
-            (2, "late-fuse scale", true, true),
-        ] {
-            let tnt = primed(92, fuse);
-            let drawn = tnt_frame(game, 92, fuse);
-            assert!(!drawn.is_empty(), "{label}: its vanilla cube");
-            assert!(
-                drawn
-                    .iter()
-                    .all(|v| above(v) < 2.0 || late && above(v) < 3.0),
-                "{label}: near the entity: {drawn:?}"
-            );
-            let remaining = remaining_fuse(fuse, ALPHA);
-            assert_eq!(cube_flashing(remaining), expect_flash, "{label}: flash");
-            assert_eq!(cube_scale(remaining) > 1.0, late, "{label}: scale");
+        game.with_here(|game, lp| {
+            game.resolve_entity_renderers(lp);
+            // fuse 79 + partial 0.5 → remaining 79.5: scale 1, not flashing.
+            // fuse 80 + partial 0.5 → remaining 80.5: scale 1, flashing.
+            // fuse 2 + partial 0.5 → remaining 2.5: late-fuse scale, flashing.
+            for (fuse, label, expect_flash, late) in [
+                (79, "normal", false, false),
+                (80, "flashing", true, false),
+                (2, "late-fuse scale", true, true),
+            ] {
+                let tnt = primed(92, fuse);
+                let drawn = tnt_frame(game, lp, 92, fuse);
+                assert!(!drawn.is_empty(), "{label}: its vanilla cube");
+                assert!(
+                    drawn
+                        .iter()
+                        .all(|v| above(v) < 2.0 || late && above(v) < 3.0),
+                    "{label}: near the entity: {drawn:?}"
+                );
+                let remaining = remaining_fuse(fuse, ALPHA);
+                assert_eq!(cube_flashing(remaining), expect_flash, "{label}: flash");
+                assert_eq!(cube_scale(remaining) > 1.0, late, "{label}: scale");
+                assert_eq!(
+                    verts(&drawn),
+                    verts(&expected_cube(game, lp, &tnt, CAMERA, ALPHA)),
+                    "{label}: matches the independent cube baseline"
+                );
+            }
+            let first = tnt_frame(game, lp, 92, FUSE);
+            let second = tnt_frame(game, lp, 92, FUSE);
             assert_eq!(
-                verts(&drawn),
-                verts(&expected_cube(game, &tnt, CAMERA, ALPHA)),
-                "{label}: matches the independent cube baseline"
+                verts(&first),
+                verts(&second),
+                "two frames of the same TNT match byte for byte"
             );
-        }
-        let first = tnt_frame(game, 92, FUSE);
-        let second = tnt_frame(game, 92, FUSE);
-        assert_eq!(
-            verts(&first),
-            verts(&second),
-            "two frames of the same TNT match byte for byte"
-        );
+        });
     });
 }
 
@@ -490,24 +502,28 @@ fn a_failed_tnt_renderer_falls_back_to_the_cube_for_that_frame_only() {
     in_scene(
         "a_failed_tnt_renderer_falls_back_to_the_cube_for_that_frame_only",
         |game, _, flaky| {
-            let drawn = tnt_frame(game, 93, FUSE);
-            assert!(!drawn.is_empty(), "the failing frame: its own cube");
-            assert!(
-                drawn.iter().all(|v| above(v) < 2.0),
-                "the failing frame: no quad kept: {drawn:?}"
-            );
-            assert_eq!(flaky.calls(), 1);
+            game.with_here(|game, lp| {
+                let drawn = tnt_frame(game, lp, 93, FUSE);
+                assert!(!drawn.is_empty(), "the failing frame: its own cube");
+                assert!(
+                    drawn.iter().all(|v| above(v) < 2.0),
+                    "the failing frame: no quad kept: {drawn:?}"
+                );
+                assert_eq!(flaky.calls(), 1);
 
-            let drawn = tnt_frame(game, 93, FUSE);
-            assert_eq!(flaky.calls(), 2, "asked again on the next frame");
-            assert_eq!(drawn.len(), 4, "one quad and no cube: {drawn:?}");
-            assert!(drawn.iter().all(|v| (400.0..=401.0).contains(&above(v))));
+                let drawn = tnt_frame(game, lp, 93, FUSE);
+                assert_eq!(flaky.calls(), 2, "asked again on the next frame");
+                assert_eq!(drawn.len(), 4, "one quad and no cube: {drawn:?}");
+                assert!(drawn.iter().all(|v| (400.0..=401.0).contains(&above(v))));
 
-            sunrise_client_gameplay::game::client_side::model_baking_completed_tests::reload(game);
-            let drawn = tnt_frame(game, 93, FUSE);
-            assert_eq!(flaky.calls(), 3, "the reload resolved it again");
-            assert_eq!(drawn.len(), 4, "one quad and no cube: {drawn:?}");
-            assert!(drawn.iter().all(|v| (400.0..=401.0).contains(&above(v))));
+                sunrise_client_gameplay::game::client_side::model_baking_completed_tests::reload(
+                    game, lp,
+                );
+                let drawn = tnt_frame(game, lp, 93, FUSE);
+                assert_eq!(flaky.calls(), 3, "the reload resolved it again");
+                assert_eq!(drawn.len(), 4, "one quad and no cube: {drawn:?}");
+                assert!(drawn.iter().all(|v| (400.0..=401.0).contains(&above(v))));
+            });
         },
     );
 }

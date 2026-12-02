@@ -17,60 +17,62 @@ pub(crate) fn with_enchantments(
     test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>),
 ) {
     with_game(|game| {
-        let root = std::env::temp_dir().join(format!(
-            "sunrise-projectile-spawned-{}-{}",
-            std::process::id(),
-            defs.iter()
-                .map(|(name, _)| *name)
-                .collect::<Vec<_>>()
-                .join("-")
-        ));
-        let pack = root.join("datapacks/spawned");
-        let definitions = pack.join("data/spawn_test/enchantment");
-        std::fs::create_dir_all(&definitions).unwrap();
-        std::fs::write(
-            pack.join("pack.mcmeta"),
-            r#"{"pack":{"description":"projectile_spawned fixture"}}"#,
-        )
-        .unwrap();
-        std::fs::write(
-            root.join("datapacks.json"),
-            r#"{"enabled":["file/spawned"],"disabled":[]}"#,
-        )
-        .unwrap();
-        for (name, effects) in defs {
-            let definition = json!({
-                "description": "fixture", "supported_items": "#minecraft:enchantable/bow",
-                "weight": 1, "max_level": 3,
-                "min_cost": {"base": 1, "per_level_above_first": 0},
-                "max_cost": {"base": 1, "per_level_above_first": 0},
-                "anvil_cost": 1, "slots": ["mainhand"],
-                "effects": {"minecraft:projectile_spawned": effects},
-            });
+        game.with_turn(|game, lp| {
+            let root = std::env::temp_dir().join(format!(
+                "sunrise-projectile-spawned-{}-{}",
+                std::process::id(),
+                defs.iter()
+                    .map(|(name, _)| *name)
+                    .collect::<Vec<_>>()
+                    .join("-")
+            ));
+            let pack = root.join("datapacks/spawned");
+            let definitions = pack.join("data/spawn_test/enchantment");
+            std::fs::create_dir_all(&definitions).unwrap();
             std::fs::write(
-                definitions.join(format!("{name}.json")),
-                serde_json::to_vec(&definition).unwrap(),
+                pack.join("pack.mcmeta"),
+                r#"{"pack":{"description":"projectile_spawned fixture"}}"#,
             )
             .unwrap();
-        }
-        game.server.world_root = root.clone();
-        let stack = game.reload_datapacks(false, &[]).unwrap();
-        let resources = game.options.resources.clone();
-        game.server.world_tables.0 = game
-            .stage_world_tables(&stack, false, &resources)
-            .unwrap()
-            .tables;
-        for (name, _) in defs {
-            assert!(
-                game.stations()
-                    .enchantments
-                    .get(&format!("spawn_test:{name}"))
-                    .is_some(),
-                "{name} did not load"
-            );
-        }
-        test(game);
-        let _ = std::fs::remove_dir_all(root);
+            std::fs::write(
+                root.join("datapacks.json"),
+                r#"{"enabled":["file/spawned"],"disabled":[]}"#,
+            )
+            .unwrap();
+            for (name, effects) in defs {
+                let definition = json!({
+                    "description": "fixture", "supported_items": "#minecraft:enchantable/bow",
+                    "weight": 1, "max_level": 3,
+                    "min_cost": {"base": 1, "per_level_above_first": 0},
+                    "max_cost": {"base": 1, "per_level_above_first": 0},
+                    "anvil_cost": 1, "slots": ["mainhand"],
+                    "effects": {"minecraft:projectile_spawned": effects},
+                });
+                std::fs::write(
+                    definitions.join(format!("{name}.json")),
+                    serde_json::to_vec(&definition).unwrap(),
+                )
+                .unwrap();
+            }
+            game.server.world_root = root.clone();
+            let stack = game.reload_datapacks(lp, false, &[]).unwrap();
+            let resources = game.options.resources.clone();
+            game.server.world_tables.0 = game
+                .stage_world_tables(lp, &stack, false, &resources)
+                .unwrap()
+                .tables;
+            for (name, _) in defs {
+                assert!(
+                    game.stations()
+                        .enchantments
+                        .get(&format!("spawn_test:{name}"))
+                        .is_some(),
+                    "{name} did not load"
+                );
+            }
+            test(game);
+            let _ = std::fs::remove_dir_all(root);
+        });
     });
 }
 
@@ -119,57 +121,63 @@ fn owner_launch_applies_the_supplied_stacks_effects() {
         ),
     ];
     with_enchantments(&defs, |game| {
-        sunrise_gameplay_common::game::test_fixtures::fixture_resident_column(
-            &mut game.lv.world,
-            (0, 0),
-        );
-        let kind = game
-            .res
-            .mob_types()
-            .get("minecraft:zombie")
-            .unwrap()
-            .clone();
-        game.lv
-            .entities
-            .mobs
-            .push(Mob::new(21, kind, Vec3::new(0.0, 64.0, 0.0), 0.0));
-        let source = game.entity(21).unwrap();
-        let owner = game.living(source).unwrap();
-        let snowball = Identifier::parse("minecraft:snowball").unwrap();
-        let stack = enchanted("minecraft:snowball", 16, &[("spawn_test:hot", 2)]);
-        let shot = game
-            .spawn_projectile_from_rotation(owner, &snowball, &stack, 0.0, 1.5, 1.0)
-            .unwrap();
-        let p = game
-            .lv
-            .entities
-            .projectiles
-            .iter()
-            .find(|p| p.core.id == shot.entity().id())
-            .unwrap();
-        // Ignite(4): 80 ticks, once for the stack, not per item in it.
-        assert_eq!(p.fire_ticks, 80);
-        assert_eq!(p.item.as_ref().unwrap().count, 1);
-        assert_eq!(stack.count, 16);
-        let boom = enchanted("minecraft:snowball", 1, &[("spawn_test:boom", 1)]);
-        let count = game.lv.entities.projectiles.len();
-        let mut before = game.lv.world.random.clone();
-        assert!(
-            game.spawn_projectile_from_rotation(owner, &snowball, &boom, 0.0, 1.5, 1.0)
-                .is_none()
-        );
-        assert_eq!(game.lv.entities.projectiles.len(), count);
-        assert_eq!(game.lv.world.random.next_long(), before.next_long());
-        for enchantment in ["spawn_test:flags", "spawn_test:bad_clamp"] {
-            let invalid = enchanted("minecraft:snowball", 1, &[(enchantment, 1)]);
-            let mut before = game.lv.world.random.clone();
+        game.with_turn(|game, lp| {
+            sunrise_gameplay_common::game::test_fixtures::fixture_resident_column(
+                &mut lp.common.lv.world,
+                (0, 0),
+            );
+            let kind = game
+                .res
+                .mob_types()
+                .get("minecraft:zombie")
+                .unwrap()
+                .clone();
+            lp.common
+                .lv
+                .entities
+                .mobs
+                .push(Mob::new(21, kind, Vec3::new(0.0, 64.0, 0.0), 0.0));
+            let source = game.entity(lp, 21).unwrap();
+            let owner = game.living(lp, source).unwrap();
+            let snowball = Identifier::parse("minecraft:snowball").unwrap();
+            let stack = enchanted("minecraft:snowball", 16, &[("spawn_test:hot", 2)]);
+            let shot = game
+                .spawn_projectile_from_rotation(lp, owner, &snowball, &stack, 0.0, 1.5, 1.0)
+                .unwrap();
+            let p = lp
+                .common
+                .lv
+                .entities
+                .projectiles
+                .iter()
+                .find(|p| p.core.id == shot.entity().id())
+                .unwrap();
+            // Ignite(4): 80 ticks, once for the stack, not per item in it.
+            assert_eq!(p.fire_ticks, 80);
+            assert_eq!(p.item.as_ref().unwrap().count, 1);
+            assert_eq!(stack.count, 16);
+            let boom = enchanted("minecraft:snowball", 1, &[("spawn_test:boom", 1)]);
+            let count = lp.common.lv.entities.projectiles.len();
+            let mut before = lp.common.lv.world.random.clone();
             assert!(
-                game.spawn_projectile_from_rotation(owner, &snowball, &invalid, 0.0, 1.5, 1.0)
+                game.spawn_projectile_from_rotation(lp, owner, &snowball, &boom, 0.0, 1.5, 1.0)
                     .is_none()
             );
-            assert_eq!(game.lv.entities.projectiles.len(), count);
-            assert_eq!(game.lv.world.random.next_long(), before.next_long());
-        }
+            assert_eq!(lp.common.lv.entities.projectiles.len(), count);
+            assert_eq!(lp.common.lv.world.random.next_long(), before.next_long());
+            for enchantment in ["spawn_test:flags", "spawn_test:bad_clamp"] {
+                let invalid = enchanted("minecraft:snowball", 1, &[(enchantment, 1)]);
+                let mut before = lp.common.lv.world.random.clone();
+                assert!(
+                    game.spawn_projectile_from_rotation(
+                        lp, owner, &snowball, &invalid, 0.0, 1.5, 1.0
+                    )
+                    .is_none()
+                );
+                assert_eq!(lp.common.lv.entities.projectiles.len(), count);
+                assert_eq!(lp.common.lv.world.random.next_long(), before.next_long());
+            }
+        })
     });
 }
 

@@ -45,35 +45,52 @@ pub(crate) mod tests {
             return;
         }
         with_game(|game| {
-            const AT: [i32; 3] = [1, 64, 1];
-            game.lv
-                .world
-                .chunks
-                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            let level = game.level("minecraft:overworld").unwrap();
-            let before = level.block_state(game, AT);
-            let stone = BlockStatesHost::block_state_id(game, "minecraft:stone").unwrap();
-            let (send, receive) = mpsc::channel();
-            // A real bounded LAN sender with no room left to reserve another packet.
-            let sender = PlayerSender::new(send, Arc::new(AtomicUsize::new(usize::MAX)));
-            let _packets = Scope::begin();
-            let result = game.transaction(|host, _| {
-                let child = host.transaction(|host, _| {
-                    assert_eq!(
-                        level.set_block(host, AT, stone, BlockUpdateFlags::NONE),
-                        Ok(true)
-                    );
-                    assert_eq!(level.block_state(host, AT), Some(stone));
-                    sender.send(vec![1]);
-                    Ok::<_, ()>(())
-                });
-                assert_eq!(child, Err(TransactionError::CommitRefused));
-                assert_eq!(level.block_state(host, AT), before);
-                Ok::<_, ()>(())
+            game.with_turn(|game, lp| {
+                const AT: [i32; 3] = [1, 64, 1];
+                lp.common
+                    .lv
+                    .world
+                    .chunks
+                    .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+                let level = game.level(lp, "minecraft:overworld").unwrap();
+                let before = level.block_state(
+                    &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                    AT,
+                );
+                let stone = BlockStatesHost::block_state_id(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    "minecraft:stone",
+                )
+                .unwrap();
+                let (send, receive) = mpsc::channel();
+                // A real bounded LAN sender with no room left to reserve another packet.
+                let sender = PlayerSender::new(send, Arc::new(AtomicUsize::new(usize::MAX)));
+                let _packets = Scope::begin();
+                let result = sunrise_gameplay::game::server_side::ServerAt { g: game, lp }
+                    .transaction(|host, _| {
+                        let child = host.transaction(|host, _| {
+                            assert_eq!(
+                                level.set_block(host, AT, stone, BlockUpdateFlags::NONE),
+                                Ok(true)
+                            );
+                            assert_eq!(level.block_state(host, AT), Some(stone));
+                            sender.send(vec![1]);
+                            Ok::<_, ()>(())
+                        });
+                        assert_eq!(child, Err(TransactionError::CommitRefused));
+                        assert_eq!(level.block_state(host, AT), before);
+                        Ok::<_, ()>(())
+                    });
+                assert_eq!(result, Err(TransactionError::CommitRefused));
+                assert_eq!(
+                    level.block_state(
+                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                        AT
+                    ),
+                    before
+                );
+                assert!(receive.try_recv().is_err());
             });
-            assert_eq!(result, Err(TransactionError::CommitRefused));
-            assert_eq!(level.block_state(game, AT), before);
-            assert!(receive.try_recv().is_err());
         });
     }
 
@@ -157,8 +174,9 @@ pub(crate) mod tests {
         .into();
         mod_platform::__private::install(mods);
         sunrise_gameplay::game::native_guest_turn_tests::with_guests(|game| {
+            game.with_turn(|game, lp| {
             let pos = [2, 64, 2];
-            game.lv
+            lp.common.lv
                 .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
@@ -177,21 +195,21 @@ pub(crate) mod tests {
                     properties: [("level".into(), "3".into())].into_iter().collect(),
                 })
                 .unwrap();
-            game.lv.world.set(pos[0], pos[1], pos[2], empty).unwrap();
-            game.as_guest(12, |game| {
-                game.pl.selected = 0;
-                game.pl.creative = false;
-                game.pl.inventory[0] = Some(ItemStack::new("minecraft:water_bucket", 1));
-                game.open_storage_transaction();
+            lp.common.lv.world.set(pos[0], pos[1], pos[2], empty).unwrap();
+            game.as_guest(lp, 12, |game, lp| {
+                lp.common.pl.selected = 0;
+                lp.common.pl.creative = false;
+                lp.common.pl.inventory[0] = Some(ItemStack::new("minecraft:water_bucket", 1));
+                game.open_storage_transaction(lp);
                 assert_eq!(
-                    game.use_on_cauldron(pos).unwrap(),
+                    game.use_on_cauldron(lp, pos).unwrap(),
                     sunrise_sim::cauldron::Outcome::Success
                 );
                 assert!(seen.lock().unwrap().is_empty());
-                game.close_storage_transaction(false);
+                game.close_storage_transaction(lp, false);
                 assert!(seen.lock().unwrap().is_empty());
                 assert_eq!(
-                    game.use_on_cauldron(pos).unwrap(),
+                    game.use_on_cauldron(lp, pos).unwrap(),
                     sunrise_sim::cauldron::Outcome::Success
                 );
                 assert_eq!(
@@ -201,15 +219,15 @@ pub(crate) mod tests {
                         Some("minecraft:bucket".into())
                     )]
                 );
-                game.lv.world.set(pos[0], pos[1], pos[2], empty).unwrap();
-                game.pl.inventory[0] = Some(ItemStack::new("minecraft:water_bucket", 1));
-                game.open_storage_transaction();
+                lp.common.lv.world.set(pos[0], pos[1], pos[2], empty).unwrap();
+                lp.common.pl.inventory[0] = Some(ItemStack::new("minecraft:water_bucket", 1));
+                game.open_storage_transaction(lp);
                 assert_eq!(
-                    game.use_on_cauldron(pos).unwrap(),
+                    game.use_on_cauldron(lp, pos).unwrap(),
                     sunrise_sim::cauldron::Outcome::Success
                 );
                 assert_eq!(seen.lock().unwrap().len(), 1);
-                game.close_storage_transaction(true);
+                game.close_storage_transaction(lp, true);
             })
             .unwrap();
             assert_eq!(
@@ -234,19 +252,19 @@ pub(crate) mod tests {
                     properties: [("level".into(), "2".into())].into_iter().collect(),
                 })
                 .unwrap();
-            game.as_guest(12, |game| {
-                let setup = |game: &mut sunrise_gameplay::game::ServerGame<'_>| {
-                    game.lv.world.set(pos[0], pos[1], pos[2], full).unwrap();
-                    game.pl
+            game.as_guest(lp, 12, |game, lp| {
+                let setup = |game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
+                    lp.common.lv.world.set(pos[0], pos[1], pos[2], full).unwrap();
+                    lp.common.pl
                         .inventory
                         .iter_mut()
                         .for_each(|s| *s = Some(ItemStack::new("minecraft:stone", 64)));
-                    game.pl.offhand = Some(ItemStack::new("minecraft:stone", 64));
-                    game.pl.inventory[0] = Some(ItemStack::new("minecraft:glass_bottle", 2));
+                    lp.common.pl.offhand = Some(ItemStack::new("minecraft:stone", 64));
+                    lp.common.pl.inventory[0] = Some(ItemStack::new("minecraft:glass_bottle", 2));
                 };
-                setup(game);
+                setup(game, lp);
                 assert_eq!(
-                    game.use_on_cauldron(pos).unwrap(),
+                    game.use_on_cauldron(lp, pos).unwrap(),
                     sunrise_sim::cauldron::Outcome::Success
                 );
                 assert_eq!(
@@ -257,21 +275,21 @@ pub(crate) mod tests {
                     ]
                 );
                 drops.lock().unwrap().clear();
-                setup(game);
-                game.open_storage_transaction();
+                setup(game, lp);
+                game.open_storage_transaction(lp);
                 assert_eq!(
-                    game.use_on_cauldron(pos).unwrap(),
+                    game.use_on_cauldron(lp, pos).unwrap(),
                     sunrise_sim::cauldron::Outcome::Success
                 );
                 assert!(drops.lock().unwrap().is_empty());
-                game.close_storage_transaction(false);
+                game.close_storage_transaction(lp, false);
                 assert!(drops.lock().unwrap().is_empty());
-                game.open_storage_transaction();
+                game.open_storage_transaction(lp);
                 assert_eq!(
-                    game.use_on_cauldron(pos).unwrap(),
+                    game.use_on_cauldron(lp, pos).unwrap(),
                     sunrise_sim::cauldron::Outcome::Success
                 );
-                game.close_storage_transaction(true);
+                game.close_storage_transaction(lp, true);
                 assert_eq!(
                     drops.lock().unwrap().as_slice(),
                     &[
@@ -289,22 +307,28 @@ pub(crate) mod tests {
                 0
             );
         });
+        });
     }
 
     #[test]
     #[ignore = "daily"]
     fn a_menu_write_outside_a_transaction_keeps_no_journal() {
         sunrise_gameplay::game::native_guest_turn_tests::with_guests(|game| {
-            let player = game.player(12).unwrap();
-            let menu = game.player_container_menu(player).unwrap();
-            let stone = ItemStack::new("minecraft:stone", 4);
-            game.journal_menus(player);
-            *game.native_menu_storage(menu, 1).unwrap() = Some(stone.clone());
-            assert!(game.transactions.is_empty());
-            assert_eq!(
-                menu.slot(game, 1),
-                Some(Some(stone.try_into_api().unwrap()))
-            );
+            game.with_turn(|game, lp| {
+                let player = game.player(lp, 12).unwrap();
+                let menu = game.player_container_menu(lp, player).unwrap();
+                let stone = ItemStack::new("minecraft:stone", 4);
+                game.journal_menus(lp, player);
+                *game.native_menu_storage(lp, menu, 1).unwrap() = Some(stone.clone());
+                assert!(game.transactions.is_empty());
+                assert_eq!(
+                    menu.slot(
+                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                        1
+                    ),
+                    Some(Some(stone.try_into_api().unwrap()))
+                );
+            });
         });
     }
 
@@ -312,27 +336,57 @@ pub(crate) mod tests {
     #[ignore = "daily"]
     fn menu_journals_keep_only_the_first_write_inside_a_transaction() {
         sunrise_gameplay::game::native_guest_turn_tests::with_guests(|game| {
-            let player = game.player(12).unwrap();
-            let menu = game.player_container_menu(player).unwrap();
-            let stone = ItemStack::new("minecraft:stone", 4);
-            *game.native_menu_storage(menu, 1).unwrap() = Some(stone.clone());
-            let place = mod_api::ItemPlace::MenuSlot { menu, slot: 1 };
-            let resource = ItemResource::of(&stone.try_into_api().unwrap());
-            let aborted: Result<(), ()> = game.storage_transaction(|game, tx| {
-                assert_eq!(place.insert(game, tx, &resource, 2), Ok(2));
-                assert_eq!(place.insert(game, tx, &resource, 3), Ok(3));
-                let journal = &game.transactions.last().unwrap().menus;
-                assert_eq!(journal.len(), 1);
-                assert_eq!(journal[&12].craft_grid[0], Some(stone.clone()));
-                assert_eq!(menu.slot(game, 1).unwrap().unwrap().count(), 9);
-                Err(())
+            game.with_turn(|game, lp| {
+                let player = game.player(lp, 12).unwrap();
+                let menu = game.player_container_menu(lp, player).unwrap();
+                let stone = ItemStack::new("minecraft:stone", 4);
+                *game.native_menu_storage(lp, menu, 1).unwrap() = Some(stone.clone());
+                let place = mod_api::ItemPlace::MenuSlot { menu, slot: 1 };
+                let resource = ItemResource::of(&stone.try_into_api().unwrap());
+                let aborted: Result<(), ()> = game.storage_transaction(lp, |game, lp, tx| {
+                    assert_eq!(
+                        place.insert(
+                            &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                            tx,
+                            &resource,
+                            2
+                        ),
+                        Ok(2)
+                    );
+                    assert_eq!(
+                        place.insert(
+                            &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                            tx,
+                            &resource,
+                            3
+                        ),
+                        Ok(3)
+                    );
+                    let journal = &game.transactions.last().unwrap().menus;
+                    assert_eq!(journal.len(), 1);
+                    assert_eq!(journal[&12].craft_grid[0], Some(stone.clone()));
+                    assert_eq!(
+                        menu.slot(
+                            &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                            1
+                        )
+                        .unwrap()
+                        .unwrap()
+                        .count(),
+                        9
+                    );
+                    Err(())
+                });
+                assert_eq!(aborted, Err(()));
+                assert!(game.transactions.is_empty());
+                assert_eq!(
+                    menu.slot(
+                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                        1
+                    ),
+                    Some(Some(stone.try_into_api().unwrap()))
+                );
             });
-            assert_eq!(aborted, Err(()));
-            assert!(game.transactions.is_empty());
-            assert_eq!(
-                menu.slot(game, 1),
-                Some(Some(stone.try_into_api().unwrap()))
-            );
         });
     }
 
@@ -398,8 +452,12 @@ pub(crate) mod tests {
         (taken > 0).then(|| resource.to_stack(taken))
     }
 
-    pub(crate) fn chest_items(game: &sunrise_gameplay::game::ServerGame<'_>) -> Vec<(usize, u32)> {
-        let Some(BlockEntity::Chest(items)) = game.lv.world.block_entities.get(&(0, 64, 0)) else {
+    pub(crate) fn chest_items(
+        game: &sunrise_gameplay::game::ServerGame<'_>,
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    ) -> Vec<(usize, u32)> {
+        let Some(BlockEntity::Chest(items)) = lp.common.lv.world.block_entities.get(&(0, 64, 0))
+        else {
             panic!("chest block entity missing")
         };
         let held = items.iter().enumerate();
@@ -411,193 +469,233 @@ pub(crate) mod tests {
     #[ignore = "daily"]
     fn container_limits_preserve_capacity_and_transaction_rollback() {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-            game.options.dedicated = Some(Vec::new());
-            game.lv
-                .world
-                .chunks
-                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            let level = game.level("minecraft:overworld").unwrap();
-            for (pos, id) in [
-                ([0, 64, 0], "minecraft:chest"),
-                ([4, 64, 0], "minecraft:jukebox"),
-            ] {
-                let state = game.pack.assets.registry.default_state(id).unwrap();
-                game.level_set_block(level, pos, state, BlockUpdateFlags::NEIGHBORS)
+            game.with_turn(|game, lp| {
+                game.options.dedicated = Some(Vec::new());
+                lp.common
+                    .lv
+                    .world
+                    .chunks
+                    .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+                let level = game.level(lp, "minecraft:overworld").unwrap();
+                for (pos, id) in [
+                    ([0, 64, 0], "minecraft:chest"),
+                    ([4, 64, 0], "minecraft:jukebox"),
+                ] {
+                    let state = game.pack.assets.registry.default_state(id).unwrap();
+                    game.level_set_block(lp, level, pos, state, BlockUpdateFlags::NEIGHBORS)
+                        .unwrap();
+                }
+                let mut large = ItemStack::new("minecraft:stick", 1);
+                large.data_mut().set_other(
+                    "minecraft:max_stack_size",
+                    Some(sunrise_core::nbt::Tag::Int(99)),
+                );
+                let large = ItemResource::of(&large.try_into_api().unwrap());
+                let handler = level
+                    .capability(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        &ITEMS,
+                        [0, 64, 0],
+                        None,
+                    )
                     .unwrap();
-            }
-            let mut large = ItemStack::new("minecraft:stick", 1);
-            large.data_mut().set_other(
-                "minecraft:max_stack_size",
-                Some(sunrise_core::nbt::Tag::Int(99)),
-            );
-            let large = ItemResource::of(&large.try_into_api().unwrap());
-            let handler = level.capability(game, &ITEMS, [0, 64, 0], None).unwrap();
-            assert_eq!(handler.capacity(game, 0, Some(&large)), 99);
-            assert_eq!(game.lv.world.container_stack_limit((0, 64, 0)), None);
-            let stick =
-                ItemResource::of(&ItemStack::new("minecraft:stick", 1).try_into_api().unwrap());
-            let host: &mut dyn ServerHost = game;
-            let handler = level
-                .capability(host, &mod_api::ITEMS, [0, 64, 0], None)
-                .unwrap();
-            let aborted = host.transaction(|host, tx| {
-                assert_eq!(handler.set_max_stack_size(host, tx, 10), Ok(true));
-                assert_eq!(handler.insert_at(host, tx, 0, &stick, 64), Ok(10));
+                assert_eq!(
+                    handler.capacity(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        0,
+                        Some(&large)
+                    ),
+                    99
+                );
+                assert_eq!(lp.common.lv.world.container_stack_limit((0, 64, 0)), None);
+                let stick =
+                    ItemResource::of(&ItemStack::new("minecraft:stick", 1).try_into_api().unwrap());
+                let host: &mut dyn ServerHost =
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
+                let handler = level
+                    .capability(host, &mod_api::ITEMS, [0, 64, 0], None)
+                    .unwrap();
+                let aborted = host.transaction(|host, tx| {
+                    assert_eq!(handler.set_max_stack_size(host, tx, 10), Ok(true));
+                    assert_eq!(handler.insert_at(host, tx, 0, &stick, 64), Ok(10));
+                    host.transaction(|host, tx| {
+                        assert_eq!(handler.set_max_stack_size(host, tx, 4), Ok(true));
+                        Ok::<_, ()>(())
+                    })
+                    .unwrap();
+                    assert_eq!(handler.capacity(host, 0, Some(&stick)), 4);
+                    Err::<(), ()>(())
+                });
+                assert_eq!(aborted, Err(TransactionError::Aborted(())));
+                assert_eq!(handler.capacity(host, 0, Some(&stick)), 64);
+                assert_eq!(handler.capacity(host, 0, Some(&large)), 99);
+                assert_eq!(handler.amount(host, 0), 0);
                 host.transaction(|host, tx| {
-                    assert_eq!(handler.set_max_stack_size(host, tx, 4), Ok(true));
+                    assert_eq!(handler.set_max_stack_size(host, tx, 10), Ok(true));
+                    let _ = host.transaction(|host, tx| {
+                        assert_eq!(handler.set_max_stack_size(host, tx, 4), Ok(true));
+                        Err::<(), ()>(())
+                    });
+                    assert_eq!(handler.capacity(host, 0, Some(&stick)), 10);
+                    for invalid in [0, 100, u32::MAX] {
+                        assert_eq!(handler.set_max_stack_size(host, tx, invalid), Ok(false));
+                        assert_eq!(handler.capacity(host, 0, Some(&stick)), 10);
+                    }
+                    assert_eq!(handler.set_max_stack_size(host, tx, 64), Ok(true));
+                    assert_eq!(handler.insert_at(host, tx, 0, &stick, 20), Ok(20));
+                    assert_eq!(handler.set_max_stack_size(host, tx, 10), Ok(true));
+                    assert_eq!(handler.amount(host, 0), 20);
+                    assert_eq!(handler.insert_at(host, tx, 0, &stick, 1), Ok(0));
+                    assert_eq!(handler.extract_at(host, tx, 0, &stick, 15), Ok(15));
+                    assert_eq!(handler.amount(host, 0), 5);
+                    assert_eq!(handler.insert_at(host, tx, 0, &stick, 64), Ok(5));
+                    Err::<(), ()>(())
+                })
+                .unwrap_err();
+
+                let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    let _: Result<(), TransactionError<()>> = host.transaction(|host, tx| {
+                        assert_eq!(handler.set_max_stack_size(host, tx, 10), Ok(true));
+                        assert_eq!(handler.insert_at(host, tx, 0, &stick, 64), Ok(10));
+                        panic!("abort container writes");
+                    });
+                }));
+                assert!(panic.is_err());
+                assert_eq!(handler.capacity(host, 0, Some(&stick)), 64);
+                assert_eq!(handler.capacity(host, 0, Some(&large)), 99);
+                assert_eq!(handler.amount(host, 0), 0);
+                host.transaction(|host, tx| {
+                    let pearl = ItemResource::of(
+                        &ItemStack::new("minecraft:ender_pearl", 1)
+                            .try_into_api()
+                            .unwrap(),
+                    );
+                    assert_eq!(handler.set_max_stack_size(host, tx, 32), Ok(true));
+                    assert_eq!(handler.insert_at(host, tx, 0, &pearl, 64), Ok(16));
+                    let disc = level.capability(host, &ITEMS, [4, 64, 0], None).unwrap();
+                    assert_eq!(disc.set_max_stack_size(host, tx, 10), Ok(true));
+                    let record = ItemResource::of(
+                        &ItemStack::new("minecraft:music_disc_13", 1)
+                            .try_into_api()
+                            .unwrap(),
+                    );
+                    assert_eq!(disc.insert_at(host, tx, 0, &record, 64), Ok(1));
+                    Err::<(), ()>(())
+                })
+                .unwrap_err();
+                // Player clicks and shift-clicks use the menu's separate slot rules.
+                let env = game.menu_env();
+                let mut menu = sunrise_sim::menu::Menu::new(sunrise_sim::menu::Kind::Chest(1));
+                menu.set_container_limits(vec![Some(10); 9]);
+                menu.carried = Some(ItemStack::new("minecraft:stick", 20));
+                menu.click(&env, 0, 0, sunrise_sim::menu::Input::Pickup)
+                    .unwrap();
+                assert_eq!(menu.slot(0).unwrap().count, 10);
+                assert_eq!(menu.carried.as_ref().unwrap().count, 10);
+                menu.carried = None;
+                menu.set_slot(&env, 9, Some(ItemStack::new("minecraft:stick", 20)));
+                menu.click(&env, 9, 0, sunrise_sim::menu::Input::QuickMove)
+                    .unwrap();
+                assert_eq!(menu.slot(1).unwrap().count, 10);
+                assert_eq!(menu.slot(2).unwrap().count, 10);
+                let hopper = sunrise_world::chunk::BlockState {
+                    name: "minecraft:hopper".into(),
+                    properties: [("facing".into(), "east".into())].into_iter().collect(),
+                };
+                let hopper = game.pack.assets.registry.resolve(&hopper).unwrap();
+                let chest = game
+                    .pack
+                    .assets
+                    .registry
+                    .default_state("minecraft:chest")
+                    .unwrap();
+                let flags = BlockUpdateFlags::NEIGHBORS;
+                game.level_set_block(lp, level, [0, 64, 4], hopper, flags)
+                    .unwrap();
+                if let Some(BlockEntity::Chest(items)) =
+                    lp.common.lv.world.block_entities.get_mut(&(0, 64, 4))
+                {
+                    items[0] = Some(ItemStack::new("minecraft:stick", 2));
+                }
+                let sticks = |count| ItemStack::new("minecraft:stick", count);
+                let slots = |game: &sunrise_gameplay::game::ServerGame<'_>, pos| match lp
+                    .common
+                    .lv
+                    .world
+                    .block_entities
+                    .get(&pos)
+                {
+                    Some(BlockEntity::Chest(items)) => {
+                        items.iter().flatten().map(|s| s.count).sum::<u32>()
+                    }
+                    _ => panic!("missing chest"),
+                };
+                assert_eq!(
+                    game.level_set_block(lp, level, [1, 64, 4], chest, flags),
+                    Ok(true)
+                );
+                if let Some(BlockEntity::Chest(items)) =
+                    lp.common.lv.world.block_entities.get_mut(&(1, 64, 4))
+                {
+                    items.fill(Some(sticks(10)));
+                    items[0] = Some(sticks(9));
+                }
+                let target = level
+                    .capability(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        &ITEMS,
+                        [1, 64, 4],
+                        None,
+                    )
+                    .unwrap();
+                game.storage_transaction(lp, |host, lp, tx| {
+                    assert_eq!(
+                        target.set_max_stack_size(
+                            &mut sunrise_gameplay::game::server_side::ServerAt { g: host, lp },
+                            tx,
+                            10
+                        ),
+                        Ok(true)
+                    );
                     Ok::<_, ()>(())
                 })
                 .unwrap();
-                assert_eq!(handler.capacity(host, 0, Some(&stick)), 4);
-                Err::<(), ()>(())
-            });
-            assert_eq!(aborted, Err(TransactionError::Aborted(())));
-            assert_eq!(handler.capacity(host, 0, Some(&stick)), 64);
-            assert_eq!(handler.capacity(host, 0, Some(&large)), 99);
-            assert_eq!(handler.amount(host, 0), 0);
-            host.transaction(|host, tx| {
-                assert_eq!(handler.set_max_stack_size(host, tx, 10), Ok(true));
-                let _ = host.transaction(|host, tx| {
-                    assert_eq!(handler.set_max_stack_size(host, tx, 4), Ok(true));
+                game.test_clear_hopper(lp, (0, 64, 4));
+                game.hopper_try_move_items(lp, (0, 64, 4));
+                assert_eq!(slots(game, (1, 64, 4)), 270);
+                let _ = game.storage_transaction(lp, |host, lp, tx| {
+                    assert_eq!(
+                        target.set_max_stack_size(
+                            &mut sunrise_gameplay::game::server_side::ServerAt { g: host, lp },
+                            tx,
+                            64
+                        ),
+                        Ok(true)
+                    );
                     Err::<(), ()>(())
                 });
-                assert_eq!(handler.capacity(host, 0, Some(&stick)), 10);
-                for invalid in [0, 100, u32::MAX] {
-                    assert_eq!(handler.set_max_stack_size(host, tx, invalid), Ok(false));
-                    assert_eq!(handler.capacity(host, 0, Some(&stick)), 10);
+                game.test_clear_hopper(lp, (0, 64, 4));
+                game.hopper_try_move_items(lp, (0, 64, 4));
+                assert_eq!(slots(game, (1, 64, 4)), 270);
+                assert_eq!(slots(game, (0, 64, 4)), 1);
+                // Dropper uses add_item, dispenser ejects into the world instead.
+                let dropper = sunrise_world::chunk::BlockState {
+                    name: "minecraft:dropper".into(),
+                    properties: [("facing".into(), "east".into())].into_iter().collect(),
+                };
+                let dropper = game.pack.assets.registry.resolve(&dropper).unwrap();
+                game.level_set_block(lp, level, [0, 64, 4], dropper, flags)
+                    .unwrap();
+                if let Some(BlockEntity::Chest(items)) =
+                    lp.common.lv.world.block_entities.get_mut(&(0, 64, 4))
+                {
+                    items[0] = Some(sticks(2));
                 }
-                assert_eq!(handler.set_max_stack_size(host, tx, 64), Ok(true));
-                assert_eq!(handler.insert_at(host, tx, 0, &stick, 20), Ok(20));
-                assert_eq!(handler.set_max_stack_size(host, tx, 10), Ok(true));
-                assert_eq!(handler.amount(host, 0), 20);
-                assert_eq!(handler.insert_at(host, tx, 0, &stick, 1), Ok(0));
-                assert_eq!(handler.extract_at(host, tx, 0, &stick, 15), Ok(15));
-                assert_eq!(handler.amount(host, 0), 5);
-                assert_eq!(handler.insert_at(host, tx, 0, &stick, 64), Ok(5));
-                Err::<(), ()>(())
-            })
-            .unwrap_err();
-
-            let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                let _: Result<(), TransactionError<()>> = host.transaction(|host, tx| {
-                    assert_eq!(handler.set_max_stack_size(host, tx, 10), Ok(true));
-                    assert_eq!(handler.insert_at(host, tx, 0, &stick, 64), Ok(10));
-                    panic!("abort container writes");
-                });
-            }));
-            assert!(panic.is_err());
-            assert_eq!(handler.capacity(host, 0, Some(&stick)), 64);
-            assert_eq!(handler.capacity(host, 0, Some(&large)), 99);
-            assert_eq!(handler.amount(host, 0), 0);
-            host.transaction(|host, tx| {
-                let pearl = ItemResource::of(
-                    &ItemStack::new("minecraft:ender_pearl", 1)
-                        .try_into_api()
-                        .unwrap(),
-                );
-                assert_eq!(handler.set_max_stack_size(host, tx, 32), Ok(true));
-                assert_eq!(handler.insert_at(host, tx, 0, &pearl, 64), Ok(16));
-                let disc = level.capability(host, &ITEMS, [4, 64, 0], None).unwrap();
-                assert_eq!(disc.set_max_stack_size(host, tx, 10), Ok(true));
-                let record = ItemResource::of(
-                    &ItemStack::new("minecraft:music_disc_13", 1)
-                        .try_into_api()
-                        .unwrap(),
-                );
-                assert_eq!(disc.insert_at(host, tx, 0, &record, 64), Ok(1));
-                Err::<(), ()>(())
-            })
-            .unwrap_err();
-            // Player clicks and shift-clicks use the menu's separate slot rules.
-            let env = game.menu_env();
-            let mut menu = sunrise_sim::menu::Menu::new(sunrise_sim::menu::Kind::Chest(1));
-            menu.set_container_limits(vec![Some(10); 9]);
-            menu.carried = Some(ItemStack::new("minecraft:stick", 20));
-            menu.click(&env, 0, 0, sunrise_sim::menu::Input::Pickup)
-                .unwrap();
-            assert_eq!(menu.slot(0).unwrap().count, 10);
-            assert_eq!(menu.carried.as_ref().unwrap().count, 10);
-            menu.carried = None;
-            menu.set_slot(&env, 9, Some(ItemStack::new("minecraft:stick", 20)));
-            menu.click(&env, 9, 0, sunrise_sim::menu::Input::QuickMove)
-                .unwrap();
-            assert_eq!(menu.slot(1).unwrap().count, 10);
-            assert_eq!(menu.slot(2).unwrap().count, 10);
-            let hopper = sunrise_world::chunk::BlockState {
-                name: "minecraft:hopper".into(),
-                properties: [("facing".into(), "east".into())].into_iter().collect(),
-            };
-            let hopper = game.pack.assets.registry.resolve(&hopper).unwrap();
-            let chest = game
-                .pack
-                .assets
-                .registry
-                .default_state("minecraft:chest")
-                .unwrap();
-            let flags = BlockUpdateFlags::NEIGHBORS;
-            game.level_set_block(level, [0, 64, 4], hopper, flags)
-                .unwrap();
-            if let Some(BlockEntity::Chest(items)) =
-                game.lv.world.block_entities.get_mut(&(0, 64, 4))
-            {
-                items[0] = Some(ItemStack::new("minecraft:stick", 2));
-            }
-            let sticks = |count| ItemStack::new("minecraft:stick", count);
-            let slots = |game: &sunrise_gameplay::game::ServerGame<'_>, pos| match game
-                .lv
-                .world
-                .block_entities
-                .get(&pos)
-            {
-                Some(BlockEntity::Chest(items)) => {
-                    items.iter().flatten().map(|s| s.count).sum::<u32>()
-                }
-                _ => panic!("missing chest"),
-            };
-            assert_eq!(
-                game.level_set_block(level, [1, 64, 4], chest, flags),
-                Ok(true)
-            );
-            if let Some(BlockEntity::Chest(items)) =
-                game.lv.world.block_entities.get_mut(&(1, 64, 4))
-            {
-                items.fill(Some(sticks(10)));
-                items[0] = Some(sticks(9));
-            }
-            let target = level.capability(game, &ITEMS, [1, 64, 4], None).unwrap();
-            game.storage_transaction(|host, tx| {
-                assert_eq!(target.set_max_stack_size(host, tx, 10), Ok(true));
-                Ok::<_, ()>(())
-            })
-            .unwrap();
-            game.test_clear_hopper((0, 64, 4));
-            game.hopper_try_move_items((0, 64, 4));
-            assert_eq!(slots(game, (1, 64, 4)), 270);
-            let _ = game.storage_transaction(|host, tx| {
-                assert_eq!(target.set_max_stack_size(host, tx, 64), Ok(true));
-                Err::<(), ()>(())
+                game.dispense_from(lp, sunrise_core::position::BlockPos::new(0, 64, 4), dropper)
+                    .unwrap();
+                assert_eq!(slots(game, (1, 64, 4)), 270);
+                assert_eq!(slots(game, (0, 64, 4)), 2);
             });
-            game.test_clear_hopper((0, 64, 4));
-            game.hopper_try_move_items((0, 64, 4));
-            assert_eq!(slots(game, (1, 64, 4)), 270);
-            assert_eq!(slots(game, (0, 64, 4)), 1);
-            // Dropper uses add_item, dispenser ejects into the world instead.
-            let dropper = sunrise_world::chunk::BlockState {
-                name: "minecraft:dropper".into(),
-                properties: [("facing".into(), "east".into())].into_iter().collect(),
-            };
-            let dropper = game.pack.assets.registry.resolve(&dropper).unwrap();
-            game.level_set_block(level, [0, 64, 4], dropper, flags)
-                .unwrap();
-            if let Some(BlockEntity::Chest(items)) =
-                game.lv.world.block_entities.get_mut(&(0, 64, 4))
-            {
-                items[0] = Some(sticks(2));
-            }
-            game.dispense_from(sunrise_core::position::BlockPos::new(0, 64, 4), dropper)
-                .unwrap();
-            assert_eq!(slots(game, (1, 64, 4)), 270);
-            assert_eq!(slots(game, (0, 64, 4)), 2);
         });
     }
 
@@ -637,537 +735,641 @@ pub(crate) mod tests {
             crate::game::profile_resolver,
         )
         .unwrap();
-        game.lv
-            .world
-            .chunks
-            .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        game.native_lifecycle
-            .begin_open(Some(Authority::IntegratedServer));
-        sunrise_gameplay::game::native_entity_refs::tests::resolve_parts(&game).unwrap();
-        // Pins the opaque backend: a real game always hands one out, so a None
-        // from Host::backend is a bug, never a fallback.
-        assert!(mod_api::Host::backend(&game).is_some());
-        assert!(ServerHost::backend_mut(&mut game).is_some());
-        let level = game.level("minecraft:overworld").unwrap();
-        let registry = &game.pack.assets.registry;
-        let chest = registry.default_state("minecraft:chest").unwrap();
-        let full = sunrise_world::chunk::BlockState {
-            name: "minecraft:water_cauldron".to_owned(),
-            properties: [("level".to_owned(), "3".to_owned())].into_iter().collect(),
-        };
-        let full = registry.resolve(&full).unwrap();
-        let empty = registry.default_state("minecraft:cauldron").unwrap();
-        let jukebox = registry.default_state("minecraft:jukebox").unwrap();
-        let flags = BlockUpdateFlags::NEIGHBORS;
-        assert_eq!(
-            game.level_set_block(level, [0, 64, 0], chest, flags),
-            Ok(true)
-        );
-        assert_eq!(
-            game.level_set_block(level, [2, 64, 0], full, flags),
-            Ok(true)
-        );
-        assert_eq!(
-            game.level_set_block(level, [4, 64, 0], jukebox, flags),
-            Ok(true)
-        );
-        let sticks = |count| ItemStack::new("minecraft:stick", count);
-        let stick = ItemResource::of(&sticks(1).try_into_api().unwrap());
-        let rod = ItemResource::of(
-            &ItemStack::new("minecraft:blaze_rod", 1)
-                .try_into_api()
-                .unwrap(),
-        );
-        let on = |pos, side| BlockSide { level, pos, side };
-        let host: &mut dyn ServerHost = &mut game;
+        game.with_turn(|game, lp| {
+            lp.common
+                .lv
+                .world
+                .chunks
+                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+            game.native_lifecycle
+                .begin_open(Some(Authority::IntegratedServer));
+            sunrise_gameplay::game::native_entity_refs::tests::resolve_parts(game, lp).unwrap();
+            // Pins the opaque backend: a real game always hands one out, so a None
+            // from Host::backend is a bug, never a fallback.
+            assert!(
+                mod_api::Host::backend(&sunrise_gameplay::game::server_side::ServerAtRef {
+                    g: game,
+                    lp: &*lp
+                })
+                .is_some()
+            );
+            assert!(
+                ServerHost::backend_mut(&mut sunrise_gameplay::game::server_side::ServerAt {
+                    g: game,
+                    lp
+                })
+                .is_some()
+            );
+            let level = game.level(lp, "minecraft:overworld").unwrap();
+            let registry = &game.pack.assets.registry;
+            let chest = registry.default_state("minecraft:chest").unwrap();
+            let full = sunrise_world::chunk::BlockState {
+                name: "minecraft:water_cauldron".to_owned(),
+                properties: [("level".to_owned(), "3".to_owned())].into_iter().collect(),
+            };
+            let full = registry.resolve(&full).unwrap();
+            let empty = registry.default_state("minecraft:cauldron").unwrap();
+            let jukebox = registry.default_state("minecraft:jukebox").unwrap();
+            let flags = BlockUpdateFlags::NEIGHBORS;
+            assert_eq!(
+                game.level_set_block(lp, level, [0, 64, 0], chest, flags),
+                Ok(true)
+            );
+            assert_eq!(
+                game.level_set_block(lp, level, [2, 64, 0], full, flags),
+                Ok(true)
+            );
+            assert_eq!(
+                game.level_set_block(lp, level, [4, 64, 0], jukebox, flags),
+                Ok(true)
+            );
+            let sticks = |count| ItemStack::new("minecraft:stick", count);
+            let stick = ItemResource::of(&sticks(1).try_into_api().unwrap());
+            let rod = ItemResource::of(
+                &ItemStack::new("minecraft:blaze_rod", 1)
+                    .try_into_api()
+                    .unwrap(),
+            );
+            let on = |pos, side| BlockSide { level, pos, side };
+            let host: &mut dyn ServerHost =
+                &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
 
-        // Five in, then a committed child takes two and an aborted one adds three: the
-        // outer abort puts all of it back, the cauldron's water too.
-        let refused: Result<(), TransactionError<()>> = host.transaction(|host, tx| {
-            assert!(insert(host, on([0, 64, 0], None), 0, sticks(5), tx).is_none());
-            let taken = host
-                .transaction(|host, tx| Ok::<_, ()>(extract(host, on([0, 64, 0], None), 0, 2, tx)));
-            assert_eq!(taken, Ok(Some(sticks(2).try_into_api().unwrap())));
-            let _ = host.transaction(|host, tx| {
-                insert(host, on([0, 64, 0], None), 1, sticks(3), tx);
-                Err::<(), ()>(())
+            // Five in, then a committed child takes two and an aborted one adds three: the
+            // outer abort puts all of it back, the cauldron's water too.
+            let refused: Result<(), TransactionError<()>> = host.transaction(|host, tx| {
+                assert!(insert(host, on([0, 64, 0], None), 0, sticks(5), tx).is_none());
+                let taken = host.transaction(|host, tx| {
+                    Ok::<_, ()>(extract(host, on([0, 64, 0], None), 0, 2, tx))
+                });
+                assert_eq!(taken, Ok(Some(sticks(2).try_into_api().unwrap())));
+                let _ = host.transaction(|host, tx| {
+                    insert(host, on([0, 64, 0], None), 1, sticks(3), tx);
+                    Err::<(), ()>(())
+                });
+                let water = extract_fluid(host, on([2, 64, 0], None), 0, 1000, tx);
+                assert_eq!(water.map(|w| w.amount), Some(1000));
+                Err(())
             });
-            let water = extract_fluid(host, on([2, 64, 0], None), 0, 1000, tx);
-            assert_eq!(water.map(|w| w.amount), Some(1000));
-            Err(())
-        });
-        assert_eq!(refused, Err(TransactionError::Aborted(())));
-        assert_eq!(chest_items(&game), []);
-        assert_eq!(game.lv.world.block(2, 64, 0), full);
-        assert!(game.transactions.is_empty());
+            assert_eq!(refused, Err(TransactionError::Aborted(())));
+            assert_eq!(chest_items(game, lp), []);
+            assert_eq!(lp.common.lv.world.block(2, 64, 0), full);
+            assert!(game.transactions.is_empty());
 
-        // The same, committed: what the children left stands, the cauldron is set for good.
-        let host: &mut dyn ServerHost = &mut game;
-        let done: Result<(), TransactionError<()>> = host.transaction(|host, tx| {
-            insert(host, on([0, 64, 0], None), 0, sticks(5), tx);
-            let _ = host.transaction(|host, tx| {
-                extract(host, on([0, 64, 0], None), 0, 2, tx);
-                Ok::<_, ()>(())
-            });
-            let _ = host.transaction(|host, tx| {
-                insert(host, on([0, 64, 0], None), 1, sticks(3), tx);
-                Err::<(), ()>(())
-            });
-            extract_fluid(host, on([2, 64, 0], None), 0, 1000, tx);
-            Ok(())
-        });
-        assert_eq!(done, Ok(()));
-        assert_eq!(chest_items(&game), [(0, 3)]);
-        assert_eq!(game.lv.world.block(2, 64, 0), empty);
-
-        // A transaction a mod opened through the helpers and never closed is aborted before
-        // the next tick.
-        game.open_storage_transaction();
-        let host: &mut dyn ServerHost = &mut game;
-        let _ = host.transaction(|host, tx| {
-            Ok::<_, ()>(insert(host, on([0, 64, 0], None), 0, sticks(1), tx))
-        });
-        game.abort_open_transactions();
-        assert_eq!(chest_items(&game), [(0, 3)]);
-
-        // A panic caught outside the root: what it changed is gone before the catch returns,
-        // and the transaction is closed.
-        let host: &mut dyn ServerHost = &mut game;
-        let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            host.transaction(|host, tx| -> Result<(), ()> {
-                insert(host, on([0, 64, 0], None), 0, sticks(1), tx);
-                panic!("a broken handler")
-            })
-        }));
-        assert!(caught.is_err());
-        assert_eq!(chest_items(&game), [(0, 3)]);
-        assert!(game.transactions.is_empty());
-
-        // `transaction_matches` checks the exact innermost open frame only, and passing an
-        // outer/ancestor `TransactionContext` to a write inside a nested transaction is refused
-        // cleanly without modifying state.
-        let host: &mut dyn ServerHost = &mut game;
-        assert!(host.transaction_matches(None));
-        let ancestor_check: Result<(), TransactionError<()>> = host.transaction(|host, outer| {
-            assert!(!host.transaction_matches(None));
-            assert!(host.transaction_matches(Some(outer)));
-            let inner_ok: Result<(), TransactionError<()>> = host.transaction(|host, inner| {
-                assert!(!host.transaction_matches(None));
-                assert!(!host.transaction_matches(Some(outer)));
-                assert!(host.transaction_matches(Some(inner)));
-                let handler = level
-                    .capability(host, &ITEMS, [0, 64, 0], None)
-                    .expect("item capability");
-                assert_eq!(
-                    handler.insert_at(
-                        host,
-                        outer,
-                        0,
-                        &ItemResource::of(&sticks(1).try_into_api().unwrap()),
-                        1,
-                    ),
-                    Err(TransactionError::InvalidContext)
-                );
+            // The same, committed: what the children left stands, the cauldron is set for good.
+            let host: &mut dyn ServerHost =
+                &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
+            let done: Result<(), TransactionError<()>> = host.transaction(|host, tx| {
+                insert(host, on([0, 64, 0], None), 0, sticks(5), tx);
+                let _ = host.transaction(|host, tx| {
+                    extract(host, on([0, 64, 0], None), 0, 2, tx);
+                    Ok::<_, ()>(())
+                });
+                let _ = host.transaction(|host, tx| {
+                    insert(host, on([0, 64, 0], None), 1, sticks(3), tx);
+                    Err::<(), ()>(())
+                });
+                extract_fluid(host, on([2, 64, 0], None), 0, 1000, tx);
                 Ok(())
             });
-            assert_eq!(inner_ok, Ok(()));
-            assert!(host.transaction_matches(Some(outer)));
-            Ok(())
-        });
-        assert_eq!(ancestor_check, Ok(()));
-        assert!(game.transaction_matches(None));
-        assert_eq!(chest_items(&game), [(0, 3)]);
-        assert!(game.transactions.is_empty());
+            assert_eq!(done, Ok(()));
+            assert_eq!(chest_items(game, lp), [(0, 3)]);
+            assert_eq!(lp.common.lv.world.block(2, 64, 0), empty);
 
-        // A panic inside a nested `storage_transaction` rolls back only the inner frame;
-        // the outer frame stays open and keeps its own writes until it closes.
-        let outer_aborted: Result<(), ()> = game.storage_transaction(|game, outer| {
-            assert!(insert(game, on([0, 64, 0], None), 0, sticks(1), outer).is_none());
-            assert_eq!(chest_items(game), [(0, 4)]);
-            let inner_panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                let _: Result<(), ()> = game.storage_transaction(|game, inner| {
-                    assert!(insert(game, on([0, 64, 0], None), 0, sticks(2), inner).is_none());
-                    assert_eq!(chest_items(game), [(0, 6)]);
-                    panic!("nested storage panic");
-                });
+            // A transaction a mod opened through the helpers and never closed is aborted before
+            // the next tick.
+            game.open_storage_transaction(lp);
+            let host: &mut dyn ServerHost =
+                &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
+            let _ = host.transaction(|host, tx| {
+                Ok::<_, ()>(insert(host, on([0, 64, 0], None), 0, sticks(1), tx))
+            });
+            game.abort_open_transactions(lp);
+            assert_eq!(chest_items(game, lp), [(0, 3)]);
+
+            // A panic caught outside the root: what it changed is gone before the catch returns,
+            // and the transaction is closed.
+            let host: &mut dyn ServerHost =
+                &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
+            let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                host.transaction(|host, tx| -> Result<(), ()> {
+                    insert(host, on([0, 64, 0], None), 0, sticks(1), tx);
+                    panic!("a broken handler")
+                })
             }));
-            assert!(inner_panic.is_err());
-            assert!(game.transaction_matches(Some(outer)));
-            assert_eq!(chest_items(game), [(0, 4)]);
-            Err(())
-        });
-        assert_eq!(outer_aborted, Err(()));
-        assert_eq!(chest_items(&game), [(0, 3)]);
-        assert!(game.transactions.is_empty());
+            assert!(caught.is_err());
+            assert_eq!(chest_items(game, lp), [(0, 3)]);
+            assert!(game.transactions.is_empty());
 
-        // An attachment map a write made inside an aborted transaction is gone with it.
-        let chest_holder = mod_api::Holder::BlockEntity([0, 64, 0]);
-        let chest_key = sunrise_mod_runtime::attachments::AttachmentType {
-            namespace: "transaction_test",
-            name: "chest",
-            default: || 0u32,
-            codec: None,
-            copy_on_death: false,
-            sync_codec: None,
-        };
-        // So is the unsaved mark it put on a clean chunk, through a committed child too.
-        assert!(
-            game.lv
+            // `transaction_matches` checks the exact innermost open frame only, and passing an
+            // outer/ancestor `TransactionContext` to a write inside a nested transaction is refused
+            // cleanly without modifying state.
+            let host: &mut dyn ServerHost =
+                &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
+            assert!(host.transaction_matches(None));
+            let ancestor_check: Result<(), TransactionError<()>> =
+                host.transaction(|host, outer| {
+                    assert!(!host.transaction_matches(None));
+                    assert!(host.transaction_matches(Some(outer)));
+                    let inner_ok: Result<(), TransactionError<()>> =
+                        host.transaction(|host, inner| {
+                            assert!(!host.transaction_matches(None));
+                            assert!(!host.transaction_matches(Some(outer)));
+                            assert!(host.transaction_matches(Some(inner)));
+                            let handler = level
+                                .capability(host, &ITEMS, [0, 64, 0], None)
+                                .expect("item capability");
+                            assert_eq!(
+                                handler.insert_at(
+                                    host,
+                                    outer,
+                                    0,
+                                    &ItemResource::of(&sticks(1).try_into_api().unwrap()),
+                                    1,
+                                ),
+                                Err(TransactionError::InvalidContext)
+                            );
+                            Ok(())
+                        });
+                    assert_eq!(inner_ok, Ok(()));
+                    assert!(host.transaction_matches(Some(outer)));
+                    Ok(())
+                });
+            assert_eq!(ancestor_check, Ok(()));
+            assert!(game.transaction_matches(None));
+            assert_eq!(chest_items(game, lp), [(0, 3)]);
+            assert!(game.transactions.is_empty());
+
+            // A panic inside a nested `storage_transaction` rolls back only the inner frame;
+            // the outer frame stays open and keeps its own writes until it closes.
+            let outer_aborted: Result<(), ()> = game.storage_transaction(lp, |game, lp, outer| {
+                assert!(
+                    insert(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        on([0, 64, 0], None),
+                        0,
+                        sticks(1),
+                        outer
+                    )
+                    .is_none()
+                );
+                assert_eq!(chest_items(game, lp), [(0, 4)]);
+                let inner_panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    let _: Result<(), ()> = game.storage_transaction(lp, |game, lp, inner| {
+                        assert!(
+                            insert(
+                                &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                                on([0, 64, 0], None),
+                                0,
+                                sticks(2),
+                                inner
+                            )
+                            .is_none()
+                        );
+                        assert_eq!(chest_items(game, lp), [(0, 6)]);
+                        panic!("nested storage panic");
+                    });
+                }));
+                assert!(inner_panic.is_err());
+                assert!(game.transaction_matches(Some(outer)));
+                assert_eq!(chest_items(game, lp), [(0, 4)]);
+                Err(())
+            });
+            assert_eq!(outer_aborted, Err(()));
+            assert_eq!(chest_items(game, lp), [(0, 3)]);
+            assert!(game.transactions.is_empty());
+
+            // An attachment map a write made inside an aborted transaction is gone with it.
+            let chest_holder = mod_api::Holder::BlockEntity([0, 64, 0]);
+            let chest_key = sunrise_mod_runtime::attachments::AttachmentType {
+                namespace: "transaction_test",
+                name: "chest",
+                default: || 0u32,
+                codec: None,
+                copy_on_death: false,
+                sync_codec: None,
+            };
+            // So is the unsaved mark it put on a clean chunk, through a committed child too.
+            assert!(
+                lp.common
+                    .lv
+                    .world
+                    .block_entities
+                    .attachments((0, 64, 0))
+                    .is_none()
+            );
+            lp.common.lv.world.modified.clear();
+            game.open_storage_transaction(lp);
+            game.open_storage_transaction(lp);
+            chest_key
+                .set(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    chest_holder,
+                    31,
+                )
+                .unwrap();
+            assert!(lp.common.lv.world.modified.contains(&(0, 0)));
+            game.close_storage_transaction(lp, true);
+            assert!(
+                lp.common
+                    .lv
+                    .world
+                    .block_entities
+                    .attachments((0, 64, 0))
+                    .is_some()
+            );
+            game.close_storage_transaction(lp, false);
+            assert!(
+                lp.common
+                    .lv
+                    .world
+                    .block_entities
+                    .attachments((0, 64, 0))
+                    .is_none()
+            );
+            assert!(
+                !lp.common.lv.world.modified.contains(&(0, 0)),
+                "clean again"
+            );
+            // A committed one keeps it.
+            game.open_storage_transaction(lp);
+            chest_key
+                .set(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    chest_holder,
+                    31,
+                )
+                .unwrap();
+            game.close_storage_transaction(lp, true);
+            assert!(lp.common.lv.world.modified.contains(&(0, 0)));
+            lp.common
+                .lv
                 .world
                 .block_entities
-                .attachments((0, 64, 0))
-                .is_none()
-        );
-        game.lv.world.modified.clear();
-        game.open_storage_transaction();
-        game.open_storage_transaction();
-        chest_key.set(&mut game, chest_holder, 31).unwrap();
-        assert!(game.lv.world.modified.contains(&(0, 0)));
-        game.close_storage_transaction(true);
-        assert!(
-            game.lv
-                .world
-                .block_entities
-                .attachments((0, 64, 0))
-                .is_some()
-        );
-        game.close_storage_transaction(false);
-        assert!(
-            game.lv
-                .world
-                .block_entities
-                .attachments((0, 64, 0))
-                .is_none()
-        );
-        assert!(!game.lv.world.modified.contains(&(0, 0)), "clean again");
-        // A committed one keeps it.
-        game.open_storage_transaction();
-        chest_key.set(&mut game, chest_holder, 31).unwrap();
-        game.close_storage_transaction(true);
-        assert!(game.lv.world.modified.contains(&(0, 0)));
-        game.lv
-            .world
-            .block_entities
-            .set_attachments((0, 64, 0), None);
+                .set_attachments((0, 64, 0), None);
 
-        // An aborted cauldron change leaves no write behind in the world's queues.
-        assert_eq!(
-            game.level_set_block(level, [2, 64, 0], full, flags),
-            Ok(true)
-        );
-        game.lv.world.block_log = Some(Vec::new());
-        game.lv.world.path_writes = Some(Vec::new());
-        let queues = |game: &sunrise_gameplay::game::ServerGame<'_>| {
-            let world = &game.lv.world;
-            (
-                world.block_log.as_ref().map(Vec::len),
-                world.path_writes.as_ref().map(Vec::len),
-                world.light_edits.len(),
-                world.dirty_light.len(),
-                world.watched_writes.len(),
-            )
-        };
-        let before = queues(&game);
-        let host: &mut dyn ServerHost = &mut game;
-        let _ = host.transaction(|host, tx| {
-            extract_fluid(host, on([2, 64, 0], None), 0, 1000, tx);
-            Err::<(), ()>(())
-        });
-        assert_eq!(game.lv.world.block(2, 64, 0), full);
-        assert_eq!(queues(&game), before);
+            // An aborted cauldron change leaves no write behind in the world's queues.
+            assert_eq!(
+                game.level_set_block(lp, level, [2, 64, 0], full, flags),
+                Ok(true)
+            );
+            lp.common.lv.world.block_log = Some(Vec::new());
+            lp.common.lv.world.path_writes = Some(Vec::new());
+            let queues =
+                |game: &sunrise_gameplay::game::ServerGame<'_>,
+                 lp: &sunrise_gameplay::game::server_side::ServerTurn| {
+                    let world = &lp.common.lv.world;
+                    (
+                        world.block_log.as_ref().map(Vec::len),
+                        world.path_writes.as_ref().map(Vec::len),
+                        world.light_edits.len(),
+                        world.dirty_light.len(),
+                        world.watched_writes.len(),
+                    )
+                };
+            let before = queues(game, lp);
+            let host: &mut dyn ServerHost =
+                &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
+            let _ = host.transaction(|host, tx| {
+                extract_fluid(host, on([2, 64, 0], None), 0, 1000, tx);
+                Err::<(), ()>(())
+            });
+            assert_eq!(lp.common.lv.world.block(2, 64, 0), full);
+            assert_eq!(queues(game, lp), before);
 
-        // A disc swapped for another in one transaction changes the song: the old one's
-        // stops and the new one's starts.
-        let disc = |item: &str| ItemStack::new(item, 1);
-        let host: &mut dyn ServerHost = &mut game;
-        let _ = host.transaction(|host, tx| {
-            let cat = disc("minecraft:music_disc_cat");
-            Ok::<_, ()>(insert(host, on([4, 64, 0], None), 0, cat, tx))
-        });
-        let Some(BlockEntity::Jukebox(j)) = game.lv.world.block_entities.get_mut(&(4, 64, 0))
-        else {
-            panic!("jukebox block entity missing")
-        };
-        assert!(j.playing, "a disc put in through a transfer plays");
-        j.ticks = 500;
-        let host: &mut dyn ServerHost = &mut game;
-        let swapped = host.transaction(|host, tx| {
-            extract(host, on([4, 64, 0], None), 0, 1, tx);
-            Ok::<_, ()>(insert(
-                host,
-                on([4, 64, 0], None),
-                0,
-                disc("minecraft:music_disc_13"),
-                tx,
-            ))
-        });
-        assert_eq!(swapped, Ok(None));
-        let Some(BlockEntity::Jukebox(j)) = game.lv.world.block_entities.get(&(4, 64, 0)) else {
-            panic!("jukebox block entity missing")
-        };
-        assert_eq!(
-            j.record().map(|r| &*r.item),
-            Some("minecraft:music_disc_13")
-        );
-        assert!(j.playing);
-        assert_eq!(j.ticks, 0, "the new disc's song starts from its beginning");
+            // A disc swapped for another in one transaction changes the song: the old one's
+            // stops and the new one's starts.
+            let disc = |item: &str| ItemStack::new(item, 1);
+            let host: &mut dyn ServerHost =
+                &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
+            let _ = host.transaction(|host, tx| {
+                let cat = disc("minecraft:music_disc_cat");
+                Ok::<_, ()>(insert(host, on([4, 64, 0], None), 0, cat, tx))
+            });
+            let Some(BlockEntity::Jukebox(j)) =
+                lp.common.lv.world.block_entities.get_mut(&(4, 64, 0))
+            else {
+                panic!("jukebox block entity missing")
+            };
+            assert!(j.playing, "a disc put in through a transfer plays");
+            j.ticks = 500;
+            let host: &mut dyn ServerHost =
+                &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
+            let swapped = host.transaction(|host, tx| {
+                extract(host, on([4, 64, 0], None), 0, 1, tx);
+                Ok::<_, ()>(insert(
+                    host,
+                    on([4, 64, 0], None),
+                    0,
+                    disc("minecraft:music_disc_13"),
+                    tx,
+                ))
+            });
+            assert_eq!(swapped, Ok(None));
+            let Some(BlockEntity::Jukebox(j)) = lp.common.lv.world.block_entities.get(&(4, 64, 0))
+            else {
+                panic!("jukebox block entity missing")
+            };
+            assert_eq!(
+                j.record().map(|r| &*r.item),
+                Some("minecraft:music_disc_13")
+            );
+            assert!(j.playing);
+            assert_eq!(j.ticks, 0, "the new disc's song starts from its beginning");
 
-        // A player's place: one of three buckets in the hand is exchanged for a filled one; the
-        // hand keeps two and the filled one goes to the inventory, and what doesn't fit would be
-        // thrown. Aborted, the hand and the inventory are as they were, and nothing was thrown.
-        game.pl.player = Some(Box::new(super::super::PlayerMotion::new(
-            game.motion,
-            sunrise_core::geometry::Vec3::new(0.5, 65.0, 3.5),
-        )));
-        let bucket = |item: &str, count| ItemStack::new(item, count);
-        game.pl
-            .inventory
-            .iter_mut()
-            .for_each(|slot| *slot = Some(bucket("minecraft:stone", 64)));
-        game.pl.selected = 0;
-        game.pl.inventory[0] = Some(bucket("minecraft:bucket", 3));
-        game.pl.carried = None;
-        let before = (
-            game.pl.inventory.clone(),
-            game.pl.offhand.clone(),
-            game.pl.carried.clone(),
-        );
-        let dropped = game.lv.entities.dropped.len();
-        let me = game.native_acting_id();
-        let hand = mod_api::ItemPlace::PlayerHand {
-            player: me,
-            hand: mod_api::Hand::Main,
-        };
-        let water = ItemResource::of(&bucket("minecraft:water_bucket", 1).try_into_api().unwrap());
-        let host: &mut dyn ServerHost = &mut game;
-        let _ = host.transaction(|host, tx| {
-            assert_eq!(hand.exchange(host, tx, &water, 1), Ok(1));
-            Err::<(), ()>(())
-        });
-        assert_eq!(
-            (
-                game.pl.inventory.clone(),
-                game.pl.offhand.clone(),
-                game.pl.carried.clone()
-            ),
-            before
-        );
-        assert_eq!(
-            game.lv.entities.dropped.len(),
-            dropped,
-            "a thrown bucket waits for the root commit"
-        );
+            // A player's place: one of three buckets in the hand is exchanged for a filled one; the
+            // hand keeps two and the filled one goes to the inventory, and what doesn't fit would be
+            // thrown. Aborted, the hand and the inventory are as they were, and nothing was thrown.
+            lp.common.pl.player = Some(Box::new(super::super::PlayerMotion::new(
+                game.motion,
+                sunrise_core::geometry::Vec3::new(0.5, 65.0, 3.5),
+            )));
+            let bucket = |item: &str, count| ItemStack::new(item, count);
+            lp.common
+                .pl
+                .inventory
+                .iter_mut()
+                .for_each(|slot| *slot = Some(bucket("minecraft:stone", 64)));
+            lp.common.pl.selected = 0;
+            lp.common.pl.inventory[0] = Some(bucket("minecraft:bucket", 3));
+            lp.common.pl.carried = None;
+            let before = (
+                lp.common.pl.inventory.clone(),
+                lp.common.pl.offhand.clone(),
+                lp.common.pl.carried.clone(),
+            );
+            let dropped = lp.common.lv.entities.dropped.len();
+            let me = game.native_acting_id(lp);
+            let hand = mod_api::ItemPlace::PlayerHand {
+                player: me,
+                hand: mod_api::Hand::Main,
+            };
+            let water =
+                ItemResource::of(&bucket("minecraft:water_bucket", 1).try_into_api().unwrap());
+            let host: &mut dyn ServerHost =
+                &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
+            let _ = host.transaction(|host, tx| {
+                assert_eq!(hand.exchange(host, tx, &water, 1), Ok(1));
+                Err::<(), ()>(())
+            });
+            assert_eq!(
+                (
+                    lp.common.pl.inventory.clone(),
+                    lp.common.pl.offhand.clone(),
+                    lp.common.pl.carried.clone()
+                ),
+                before
+            );
+            assert_eq!(
+                lp.common.lv.entities.dropped.len(),
+                dropped,
+                "a thrown bucket waits for the root commit"
+            );
 
-        // Committed, the split stands and the full inventory throws the filled bucket.
-        let host: &mut dyn ServerHost = &mut game;
-        let _ = host.transaction(|host, tx| hand.exchange(host, tx, &water, 1));
-        assert_eq!(game.pl.inventory[0], Some(bucket("minecraft:bucket", 2)));
-        assert_eq!(game.lv.entities.dropped.len(), dropped + 1);
-        let thrown = &game.lv.entities.dropped[game.lv.entities.dropped.len() - 1].stack;
-        assert_eq!(&*thrown.item, "minecraft:water_bucket");
+            // Committed, the split stands and the full inventory throws the filled bucket.
+            let host: &mut dyn ServerHost =
+                &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
+            let _ = host.transaction(|host, tx| hand.exchange(host, tx, &water, 1));
+            assert_eq!(
+                lp.common.pl.inventory[0],
+                Some(bucket("minecraft:bucket", 2))
+            );
+            assert_eq!(lp.common.lv.entities.dropped.len(), dropped + 1);
+            let thrown =
+                &lp.common.lv.entities.dropped[lp.common.lv.entities.dropped.len() - 1].stack;
+            assert_eq!(&*thrown.item, "minecraft:water_bucket");
 
-        // A chest minecart's, a chest boat's and a chested donkey's slots: an abort puts back
-        // what an insert changed; a commit keeps an exchange, whose new item goes into the next
-        // free slot.
-        let mut chested = sunrise_core::nbt::Compound::new();
-        chested.insert("ChestedHorse".into(), sunrise_core::nbt::Tag::Byte(1));
-        let vehicles = [
-            (
-                "minecraft:chest_minecart",
-                sunrise_core::nbt::Compound::new(),
-            ),
-            (
-                "minecraft:oak_chest_boat",
-                sunrise_core::nbt::Compound::new(),
-            ),
-            ("minecraft:donkey", chested),
-        ];
-        // An aborted write leaves a chested donkey's item list as long as it was.
-        let level = game.level("minecraft:overworld").unwrap();
-        let id = game
-            .level_summon(level, "minecraft:donkey", [8.5, 70.0, 8.5], {
-                let mut chested = sunrise_core::nbt::Compound::new();
-                chested.insert("ChestedHorse".into(), sunrise_core::nbt::Tag::Byte(1));
-                chested
-            })
-            .unwrap()
-            .unwrap()
-            .id();
-        let len = |game: &sunrise_gameplay::game::ServerGame<'_>| {
-            game.lv
+            // A chest minecart's, a chest boat's and a chested donkey's slots: an abort puts back
+            // what an insert changed; a commit keeps an exchange, whose new item goes into the next
+            // free slot.
+            let mut chested = sunrise_core::nbt::Compound::new();
+            chested.insert("ChestedHorse".into(), sunrise_core::nbt::Tag::Byte(1));
+            let vehicles = [
+                (
+                    "minecraft:chest_minecart",
+                    sunrise_core::nbt::Compound::new(),
+                ),
+                (
+                    "minecraft:oak_chest_boat",
+                    sunrise_core::nbt::Compound::new(),
+                ),
+                ("minecraft:donkey", chested),
+            ];
+            // An aborted write leaves a chested donkey's item list as long as it was.
+            let level = game.level(lp, "minecraft:overworld").unwrap();
+            let id = game
+                .level_summon(lp, level, "minecraft:donkey", [8.5, 70.0, 8.5], {
+                    let mut chested = sunrise_core::nbt::Compound::new();
+                    chested.insert("ChestedHorse".into(), sunrise_core::nbt::Tag::Byte(1));
+                    chested
+                })
+                .unwrap()
+                .unwrap()
+                .id();
+            let len = |game: &sunrise_gameplay::game::ServerGame<'_>,
+                       lp: &sunrise_gameplay::game::server_side::ServerTurn| {
+                lp.common
+                    .lv
+                    .entities
+                    .mobs
+                    .iter()
+                    .find(|m| m.core.id == id)
+                    .unwrap()
+                    .extra
+                    .items
+                    .len()
+            };
+            // Its list is short (none kept yet): reading it as slots grows it, and the abort puts
+            // that back too.
+            let mob = lp
+                .common
+                .lv
                 .entities
                 .mobs
-                .iter()
+                .iter_mut()
                 .find(|m| m.core.id == id)
-                .unwrap()
-                .extra
-                .items
-                .len()
-        };
-        // Its list is short (none kept yet): reading it as slots grows it, and the abort puts
-        // that back too.
-        let mob = game
-            .lv
-            .entities
-            .mobs
-            .iter_mut()
-            .find(|m| m.core.id == id)
-            .unwrap();
-        mob.extra.items.clear();
-        let host: &mut dyn ServerHost = &mut game;
-        let _ = host.transaction(|host, tx| {
+                .unwrap();
+            mob.extra.items.clear();
+            let host: &mut dyn ServerHost =
+                &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
+            let _ = host.transaction(|host, tx| {
+                let place = mod_api::ItemPlace::EntitySlot {
+                    entity: id,
+                    slot: 0,
+                };
+                assert!(place.with_stack(host, |_| ()).is_none());
+                assert_eq!(place.insert(host, tx, &stick, 1), Ok(1));
+                Err::<(), ()>(())
+            });
+            assert_eq!(len(game, lp), 0);
+            // Grown three transactions deep, the middle one committing: the root's abort still
+            // truncates it.
             let place = mod_api::ItemPlace::EntitySlot {
                 entity: id,
                 slot: 0,
             };
-            assert!(place.with_stack(host, |_| ()).is_none());
-            assert_eq!(place.insert(host, tx, &stick, 1), Ok(1));
-            Err::<(), ()>(())
-        });
-        assert_eq!(len(&game), 0);
-        // Grown three transactions deep, the middle one committing: the root's abort still
-        // truncates it.
-        let place = mod_api::ItemPlace::EntitySlot {
-            entity: id,
-            slot: 0,
-        };
-        let host: &mut dyn ServerHost = &mut game;
-        let result = host.transaction(|host, _| {
-            host.transaction(|host, _| {
-                host.transaction(|host, tx| {
-                    assert!(place.with_stack(host, |_| ()).is_none());
-                    assert_eq!(place.insert(host, tx, &stick, 1), Ok(1));
+            let host: &mut dyn ServerHost =
+                &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
+            let result = host.transaction(|host, _| {
+                host.transaction(|host, _| {
+                    host.transaction(|host, tx| {
+                        assert!(place.with_stack(host, |_| ()).is_none());
+                        assert_eq!(place.insert(host, tx, &stick, 1), Ok(1));
+                        Ok::<_, ()>(())
+                    })
+                    .unwrap();
                     Ok::<_, ()>(())
                 })
                 .unwrap();
-                Ok::<_, ()>(())
-            })
-            .unwrap();
-            Err::<(), ()>(())
-        });
-        assert!(result.is_err());
-        assert_eq!(len(&game), 0);
-
-        for (kind, nbt) in vehicles {
-            let id = game
-                .level_summon(level, kind, [8.5, 70.0, 8.5], nbt)
-                .unwrap()
-                .unwrap_or_else(|| panic!("{kind} not summoned"))
-                .id();
-            let place = |slot| mod_api::ItemPlace::EntitySlot { entity: id, slot };
-            let host: &mut dyn ServerHost = &mut game;
-            let went = host.transaction(|host, tx| place(0).insert(host, tx, &stick, 5));
-            assert_eq!(went, Ok(5), "{kind}");
-            let _ = host.transaction(|host, tx| {
-                assert_eq!(place(0).insert(host, tx, &stick, 4), Ok(4), "{kind}");
-                assert_eq!(place(1).insert(host, tx, &stick, 2), Ok(2), "{kind}");
                 Err::<(), ()>(())
             });
-            let host: &mut dyn ServerHost = &mut game;
-            assert_eq!(
-                place(0).with_stack(host, |stack| stack.project()).flatten(),
-                Some(sticks(5).try_into_api().unwrap()),
-                "{kind}"
-            );
-            assert_eq!(place(1).with_stack(host, |_| ()), None, "{kind}");
-            let _ = host.transaction(|host, tx| place(0).exchange(host, tx, &rod, 1));
-            let host: &mut dyn ServerHost = &mut game;
-            assert_eq!(
-                place(0).with_stack(host, |stack| stack.project()).flatten(),
-                Some(sticks(4).try_into_api().unwrap()),
-                "{kind}"
-            );
-            let rod =
-                place(1).with_stack(host, |s| mod_api::__private::item_key_id(s.item()).unwrap());
-            assert_eq!(rod, Some("minecraft:blaze_rod"), "{kind}");
-        }
+            assert!(result.is_err());
+            assert_eq!(len(game, lp), 0);
 
-        // An item entity: emptied in an aborted transaction, it's back whole; one of four
-        // exchanged in a committed one is dropped beside it at the commit; emptied in a
-        // committed one, it's gone.
-        game.spawn_item(sticks(4), [0.5, 70.0, 6.5], [0.0; 3], 10);
-        let id = game.lv.entities.dropped.last().unwrap().core.id;
-        let entity = mod_api::ItemPlace::ItemEntity { id };
-        let count = |game: &sunrise_gameplay::game::ServerGame<'_>| game.lv.entities.dropped.len();
-        let items = count(&game);
-        let host: &mut dyn ServerHost = &mut game;
-        let _ = host.transaction(|host, tx| {
-            assert_eq!(entity.extract(host, tx, &stick, 4), Ok(4));
-            assert!(entity.with_stack(host, |_| ()).is_none());
-            Err::<(), ()>(())
-        });
-        let host: &mut dyn ServerHost = &mut game;
-        assert_eq!(
-            entity.with_stack(host, |stack| stack.project()).flatten(),
-            Some(sticks(4).try_into_api().unwrap())
-        );
-        let _ = host.transaction(|host, tx| entity.exchange(host, tx, &rod, 1));
-        let host: &mut dyn ServerHost = &mut game;
-        assert_eq!(
-            entity.with_stack(host, |stack| stack.project()).flatten(),
-            Some(sticks(3).try_into_api().unwrap())
-        );
-        assert_eq!(count(&game), items + 1);
-        let host: &mut dyn ServerHost = &mut game;
-        let _ = host.transaction(|host, tx| entity.extract(host, tx, &stick, 3));
-        assert!(game.lv.entities.dropped.iter().all(|e| e.core.id != id));
-        assert_eq!(count(&game), items);
+            for (kind, nbt) in vehicles {
+                let id = game
+                    .level_summon(lp, level, kind, [8.5, 70.0, 8.5], nbt)
+                    .unwrap()
+                    .unwrap_or_else(|| panic!("{kind} not summoned"))
+                    .id();
+                let place = |slot| mod_api::ItemPlace::EntitySlot { entity: id, slot };
+                let host: &mut dyn ServerHost =
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
+                let went = host.transaction(|host, tx| place(0).insert(host, tx, &stick, 5));
+                assert_eq!(went, Ok(5), "{kind}");
+                let _ = host.transaction(|host, tx| {
+                    assert_eq!(place(0).insert(host, tx, &stick, 4), Ok(4), "{kind}");
+                    assert_eq!(place(1).insert(host, tx, &stick, 2), Ok(2), "{kind}");
+                    Err::<(), ()>(())
+                });
+                let host: &mut dyn ServerHost =
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
+                assert_eq!(
+                    place(0).with_stack(host, |stack| stack.project()).flatten(),
+                    Some(sticks(5).try_into_api().unwrap()),
+                    "{kind}"
+                );
+                assert_eq!(place(1).with_stack(host, |_| ()), None, "{kind}");
+                let _ = host.transaction(|host, tx| place(0).exchange(host, tx, &rod, 1));
+                let host: &mut dyn ServerHost =
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
+                assert_eq!(
+                    place(0).with_stack(host, |stack| stack.project()).flatten(),
+                    Some(sticks(4).try_into_api().unwrap()),
+                    "{kind}"
+                );
+                let rod = place(1)
+                    .with_stack(host, |s| mod_api::__private::item_key_id(s.item()).unwrap());
+                assert_eq!(rod, Some("minecraft:blaze_rod"), "{kind}");
+            }
 
-        // A hopper moving into a mod's part: a truthful part (a pipe into the chest east of
-        // it) takes the item; a part answering more than it was offered has its move undone,
-        // so the item stays in the hopper and the chest it wrote is as it was.
-        let hopper = sunrise_world::chunk::BlockState {
-            name: "minecraft:hopper".to_owned(),
-            properties: [("facing".to_owned(), "east".to_owned())]
-                .into_iter()
-                .collect(),
-        };
-        let hopper = game.pack.assets.registry.resolve(&hopper).unwrap();
-        let chest = game
-            .pack
-            .assets
-            .registry
-            .default_state("minecraft:chest")
-            .unwrap();
-        assert_eq!(
-            game.level_set_block(level, [0, 64, 4], hopper, flags),
-            Ok(true)
-        );
-        assert_eq!(
-            game.level_set_block(level, [2, 64, 4], chest, flags),
-            Ok(true)
-        );
-        let slots = |game: &sunrise_gameplay::game::ServerGame<'_>, pos| match game
-            .lv
-            .world
-            .block_entities
-            .get(&pos)
-        {
-            Some(BlockEntity::Chest(items)) => items.iter().flatten().map(|s| s.count).sum::<u32>(),
-            _ => panic!("no container at {pos:?}"),
-        };
-        for (id, moved) in [("test:pipe", 1), ("test:greedy", 0)] {
-            let state = game.pack.assets.registry.default_state(id).unwrap();
+            // An item entity: emptied in an aborted transaction, it's back whole; one of four
+            // exchanged in a committed one is dropped beside it at the commit; emptied in a
+            // committed one, it's gone.
+            game.spawn_item(lp, sticks(4), [0.5, 70.0, 6.5], [0.0; 3], 10);
+            let id = lp.common.lv.entities.dropped.last().unwrap().core.id;
+            let entity = mod_api::ItemPlace::ItemEntity { id };
+            let count =
+                |game: &sunrise_gameplay::game::ServerGame<'_>| lp.common.lv.entities.dropped.len();
+            let items = count(game);
+            let host: &mut dyn ServerHost =
+                &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
+            let _ = host.transaction(|host, tx| {
+                assert_eq!(entity.extract(host, tx, &stick, 4), Ok(4));
+                assert!(entity.with_stack(host, |_| ()).is_none());
+                Err::<(), ()>(())
+            });
+            let host: &mut dyn ServerHost =
+                &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
             assert_eq!(
-                game.level_set_block(level, [1, 64, 4], state, mod_api::BlockUpdateFlags::NONE),
+                entity.with_stack(host, |stack| stack.project()).flatten(),
+                Some(sticks(4).try_into_api().unwrap())
+            );
+            let _ = host.transaction(|host, tx| entity.exchange(host, tx, &rod, 1));
+            let host: &mut dyn ServerHost =
+                &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
+            assert_eq!(
+                entity.with_stack(host, |stack| stack.project()).flatten(),
+                Some(sticks(3).try_into_api().unwrap())
+            );
+            assert_eq!(count(game), items + 1);
+            let host: &mut dyn ServerHost =
+                &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
+            let _ = host.transaction(|host, tx| entity.extract(host, tx, &stick, 3));
+            assert!(
+                lp.common
+                    .lv
+                    .entities
+                    .dropped
+                    .iter()
+                    .all(|e| e.core.id != id)
+            );
+            assert_eq!(count(game), items);
+
+            // A hopper moving into a mod's part: a truthful part (a pipe into the chest east of
+            // it) takes the item; a part answering more than it was offered has its move undone,
+            // so the item stays in the hopper and the chest it wrote is as it was.
+            let hopper = sunrise_world::chunk::BlockState {
+                name: "minecraft:hopper".to_owned(),
+                properties: [("facing".to_owned(), "east".to_owned())]
+                    .into_iter()
+                    .collect(),
+            };
+            let hopper = game.pack.assets.registry.resolve(&hopper).unwrap();
+            let chest = game
+                .pack
+                .assets
+                .registry
+                .default_state("minecraft:chest")
+                .unwrap();
+            assert_eq!(
+                game.level_set_block(lp, level, [0, 64, 4], hopper, flags),
                 Ok(true)
             );
-            if let Some(BlockEntity::Chest(items)) =
-                game.lv.world.block_entities.get_mut(&(0, 64, 4))
+            assert_eq!(
+                game.level_set_block(lp, level, [2, 64, 4], chest, flags),
+                Ok(true)
+            );
+            let slots = |game: &sunrise_gameplay::game::ServerGame<'_>, pos| match lp
+                .common
+                .lv
+                .world
+                .block_entities
+                .get(&pos)
             {
-                items[0] = Some(sticks(2));
+                Some(BlockEntity::Chest(items)) => {
+                    items.iter().flatten().map(|s| s.count).sum::<u32>()
+                }
+                _ => panic!("no container at {pos:?}"),
+            };
+            for (id, moved) in [("test:pipe", 1), ("test:greedy", 0)] {
+                let state = game.pack.assets.registry.default_state(id).unwrap();
+                assert_eq!(
+                    game.level_set_block(
+                        lp,
+                        level,
+                        [1, 64, 4],
+                        state,
+                        mod_api::BlockUpdateFlags::NONE
+                    ),
+                    Ok(true)
+                );
+                if let Some(BlockEntity::Chest(items)) =
+                    lp.common.lv.world.block_entities.get_mut(&(0, 64, 4))
+                {
+                    items[0] = Some(sticks(2));
+                }
+                if let Some(BlockEntity::Chest(items)) =
+                    lp.common.lv.world.block_entities.get_mut(&(2, 64, 4))
+                {
+                    items.fill(None);
+                }
+                game.test_clear_hopper(lp, (0, 64, 4));
+                game.hopper_try_move_items(lp, (0, 64, 4));
+                assert_eq!(slots(game, (0, 64, 4)), 2 - moved, "{id}");
+                assert_eq!(slots(game, (2, 64, 4)), moved, "{id}");
+                assert!(game.transactions.is_empty());
             }
-            if let Some(BlockEntity::Chest(items)) =
-                game.lv.world.block_entities.get_mut(&(2, 64, 4))
-            {
-                items.fill(None);
-            }
-            game.test_clear_hopper((0, 64, 4));
-            game.hopper_try_move_items((0, 64, 4));
-            assert_eq!(slots(&game, (0, 64, 4)), 2 - moved, "{id}");
-            assert_eq!(slots(&game, (2, 64, 4)), moved, "{id}");
-            assert!(game.transactions.is_empty());
-        }
+        })
     }
 }
 
@@ -1201,67 +1403,72 @@ pub(crate) mod mod_capability_tests {
             return;
         };
         with_game_at(root, |game| {
-            game.options.dedicated = Some(Vec::new());
-            game.lv
-                .world
-                .chunks
-                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            let level = game.level("minecraft:overworld").unwrap();
-            let hydrogen = Chemical("test:hydrogen".into());
-            let mut nbt = Compound::new();
-            nbt.insert("chemical".into(), Tag::String("test:hydrogen".into()));
-            nbt.insert("amount".into(), Tag::Int(600));
-            for (x, id, nbt) in [
-                (0, "test:chem_tank", nbt),
-                (1, "test:chem_vat", Compound::new()),
-            ] {
-                let state = game.pack.assets.registry.default_state(id).unwrap();
-                game.lv.world.set(x, 64, 0, state).unwrap();
-                let fields = ModBlockEntityFields {
-                    nbt,
-                    ..Default::default()
+            game.with_turn(|game, lp| {
+                game.options.dedicated = Some(Vec::new());
+                lp.common
+                    .lv
+                    .world
+                    .chunks
+                    .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+                let level = game.level(lp, "minecraft:overworld").unwrap();
+                let hydrogen = Chemical("test:hydrogen".into());
+                let mut nbt = Compound::new();
+                nbt.insert("chemical".into(), Tag::String("test:hydrogen".into()));
+                nbt.insert("amount".into(), Tag::Int(600));
+                for (x, id, nbt) in [
+                    (0, "test:chem_tank", nbt),
+                    (1, "test:chem_vat", Compound::new()),
+                ] {
+                    let state = game.pack.assets.registry.default_state(id).unwrap();
+                    lp.common.lv.world.set(x, 64, 0, state).unwrap();
+                    let fields = ModBlockEntityFields {
+                        nbt,
+                        ..Default::default()
+                    };
+                    let entity = BlockEntity::Mod(Box::new(ModBlockEntity::new(id.into(), fields)));
+                    lp.common.lv.world.block_entities.insert((x, 64, 0), entity);
+                }
+                let host: &mut dyn ServerHost =
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
+                let tank = level
+                    .capability(host, &CHEMICALS, [0, 64, 0], None)
+                    .unwrap();
+                let vat = level
+                    .capability(host, &CHEMICALS, [1, 64, 0], None)
+                    .unwrap();
+                // Each answered by its own mod.
+                assert_ne!(tank.owner(), vat.owner());
+                assert!(![tank.owner(), vat.owner()].contains(&"the game".to_owned()));
+                let amounts = |host: &mut dyn ServerHost| {
+                    let side = |x| BlockSide {
+                        level,
+                        pos: [x, 64, 0],
+                        side: None,
+                    };
+                    (
+                        ChemTank(side(0)).amount(host, 0),
+                        ChemTank(side(1)).amount(host, 0),
+                    )
                 };
-                let entity = BlockEntity::Mod(Box::new(ModBlockEntity::new(id.into(), fields)));
-                game.lv.world.block_entities.insert((x, 64, 0), entity);
-            }
-            let host: &mut dyn ServerHost = game;
-            let tank = level
-                .capability(host, &CHEMICALS, [0, 64, 0], None)
-                .unwrap();
-            let vat = level
-                .capability(host, &CHEMICALS, [1, 64, 0], None)
-                .unwrap();
-            // Each answered by its own mod.
-            assert_ne!(tank.owner(), vat.owner());
-            assert!(![tank.owner(), vat.owner()].contains(&"the game".to_owned()));
-            let amounts = |host: &mut dyn ServerHost| {
-                let side = |x| BlockSide {
-                    level,
-                    pos: [x, 64, 0],
-                    side: None,
-                };
-                (
-                    ChemTank(side(0)).amount(host, 0),
-                    ChemTank(side(1)).amount(host, 0),
-                )
-            };
 
-            let moved = host.transaction(|host, tx| {
-                move_resources(host, &tank, &vat, |c| *c == hydrogen, 250, Some(tx)).map_err(drop)
-            });
-            assert_eq!(moved, Ok(250));
-            assert_eq!(amounts(host), (350, 250));
-            assert_eq!(vat.resource(host, 0), Some(hydrogen.clone()));
+                let moved = host.transaction(|host, tx| {
+                    move_resources(host, &tank, &vat, |c| *c == hydrogen, 250, Some(tx))
+                        .map_err(drop)
+                });
+                assert_eq!(moved, Ok(250));
+                assert_eq!(amounts(host), (350, 250));
+                assert_eq!(vat.resource(host, 0), Some(hydrogen.clone()));
 
-            let aborted = host.transaction(|host, tx| {
-                let moved = move_resources(host, &tank, &vat, |_| true, 100, Some(tx));
-                assert_eq!(moved.ok(), Some(100));
-                assert_eq!(amounts(host), (250, 350));
-                Err::<(), ()>(())
+                let aborted = host.transaction(|host, tx| {
+                    let moved = move_resources(host, &tank, &vat, |_| true, 100, Some(tx));
+                    assert_eq!(moved.ok(), Some(100));
+                    assert_eq!(amounts(host), (250, 350));
+                    Err::<(), ()>(())
+                });
+                assert!(aborted.is_err());
+                assert_eq!(amounts(host), (350, 250));
+                assert!(game.transactions.is_empty());
             });
-            assert!(aborted.is_err());
-            assert_eq!(amounts(host), (350, 250));
-            assert!(game.transactions.is_empty());
         });
     }
 
@@ -1294,138 +1501,144 @@ pub(crate) mod mod_capability_tests {
         .into();
         mod_platform::testing::with_mods(mods, || {
             with_game(|game| {
-                let energy_key = energy_slot
-                    .lock()
-                    .unwrap()
-                    .clone()
-                    .expect("EnergyMod registered");
-                game.options.dedicated = Some(Vec::new());
-                game.lv
-                    .world
-                    .chunks
-                    .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                game.common
-                    .lv
-                    .entities
-                    .armor_stands
-                    .push(ArmorStand::new(13, Vec3::ZERO, 0.0));
-                game.common
-                    .lv
-                    .entities
-                    .armor_stands
-                    .push(ArmorStand::new(14, Vec3::ZERO, 0.0));
-                let guest = 0x5eed_u128;
-                let config = sunrise_sim::lan::hub::HubConfig {
-                    default_game_mode: 0,
-                    guest_commands: false,
-                    force_game_mode: false,
-                    hardcore: false,
-                    view_distance: 10,
-                    simulation_distance: 10,
-                    dimension: "minecraft:overworld".into(),
-                    allow_flight: false,
-                    seed: 0,
-                    max_players: 20,
-                    integrated: false,
-                    levels: Default::default(),
-                    level_seeds: Default::default(),
-                };
-                game.lan_host(
-                    sunrise_gameplay::game::lan::LanSettings {
-                        port: 0,
+                game.with_turn(|game, lp| {
+                    let energy_key = energy_slot
+                        .lock()
+                        .unwrap()
+                        .clone()
+                        .expect("EnergyMod registered");
+                    game.options.dedicated = Some(Vec::new());
+                    lp.common
+                        .lv
+                        .world
+                        .chunks
+                        .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+                    lp.common
+                        .lv
+                        .entities
+                        .armor_stands
+                        .push(ArmorStand::new(13, Vec3::ZERO, 0.0));
+                    lp.common
+                        .lv
+                        .entities
+                        .armor_stands
+                        .push(ArmorStand::new(14, Vec3::ZERO, 0.0));
+                    let guest = 0x5eed_u128;
+                    let config = sunrise_sim::lan::hub::HubConfig {
+                        default_game_mode: 0,
                         guest_commands: false,
                         force_game_mode: false,
-                    },
-                    sunrise_sim::lan::NetConfig {
-                        announce: false,
-                        ..sunrise_sim::lan::NetConfig::lan(0, "test".into(), 2)
-                    },
-                    config,
-                )
-                .unwrap();
-                let level = game.level(game.lv.dim.id()).unwrap();
-                let player_ref = game.fake_player(level, guest, "test").unwrap();
-                let conn = game
-                    .server
-                    .lan
-                    .as_ref()
-                    .unwrap()
-                    .hub
-                    .guests
-                    .iter()
-                    .find(|g| g.entity_id as u32 == player_ref.entity().id())
-                    .unwrap()
-                    .conn;
-                let (stand, fresh, player) = (
-                    Holder::Entity(13),
-                    Holder::Entity(14),
-                    Holder::Player(guest),
-                );
-                let energy = |host: &mut dyn ServerHost, holder| {
-                    energy_key
-                        .get_existing(host, holder, |value| value.cloned())
+                        hardcore: false,
+                        view_distance: 10,
+                        simulation_distance: 10,
+                        dimension: "minecraft:overworld".into(),
+                        allow_flight: false,
+                        seed: 0,
+                        max_players: 20,
+                        integrated: false,
+                        levels: Default::default(),
+                        level_seeds: Default::default(),
+                    };
+                    game.lan_host(
+                        lp,
+                        sunrise_gameplay::game::lan::LanSettings {
+                            port: 0,
+                            guest_commands: false,
+                            force_game_mode: false,
+                        },
+                        sunrise_sim::lan::NetConfig {
+                            announce: false,
+                            ..sunrise_sim::lan::NetConfig::lan(0, "test".into(), 2)
+                        },
+                        config,
+                    )
+                    .unwrap();
+                    let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                    let player_ref = game.fake_player(lp, level, guest, "test").unwrap();
+                    let conn = game
+                        .server
+                        .lan
+                        .as_ref()
                         .unwrap()
-                };
-
-                let host: &mut dyn ServerHost = game;
-                let done = host.transaction(|host, _| {
-                    energy_key.set(host, stand, 100)?;
-                    energy_key.set(host, player, 40)
-                });
-                assert_eq!(done, Ok(()));
-                assert_eq!(
-                    (energy(host, stand), energy(host, player)),
-                    (Some(100), Some(40))
-                );
-
-                let aborted: Result<(), _> = host.transaction(|host, _| {
-                    energy_key.set(host, stand, 250)?;
-                    energy_key.set(host, player, 90)?;
-                    energy_key.set(host, fresh, 7)?;
-                    host.transaction(|host, _| energy_key.set(host, stand, 300))
-                        .unwrap();
-                    assert_eq!(energy(host, stand), Some(300));
-                    Err(mod_api::AttachmentError::MissingHolder)
-                });
-                assert!(aborted.is_err());
-                assert_eq!(
-                    (energy(host, stand), energy(host, player)),
-                    (Some(100), Some(40))
-                );
-                assert_eq!(energy(host, fresh), None);
-
-                game.storage_scope(|game, _| {
-                    game.server.pl.lan_acting_uuid = Some(guest);
-                    std::mem::swap(
-                        &mut game.common.pl.player_attachments,
-                        game.server
-                            .lan
-                            .as_mut()
-                            .unwrap()
-                            .hub
-                            .guests
-                            .attachments_mut(conn)
-                            .unwrap(),
+                        .hub
+                        .guests
+                        .iter()
+                        .find(|g| g.entity_id as u32 == player_ref.entity().id())
+                        .unwrap()
+                        .conn;
+                    let (stand, fresh, player) = (
+                        Holder::Entity(13),
+                        Holder::Entity(14),
+                        Holder::Player(guest),
                     );
-                    let host: &mut dyn ServerHost = game;
-                    energy_key.set(host, player, 70).unwrap();
-                    std::mem::swap(
-                        &mut game.common.pl.player_attachments,
-                        game.server
-                            .lan
-                            .as_mut()
+                    let energy = |host: &mut dyn ServerHost, holder| {
+                        energy_key
+                            .get_existing(host, holder, |value| value.cloned())
                             .unwrap()
-                            .hub
-                            .guests
-                            .attachments_mut(conn)
-                            .unwrap(),
+                    };
+
+                    let host: &mut dyn ServerHost =
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
+                    let done = host.transaction(|host, _| {
+                        energy_key.set(host, stand, 100)?;
+                        energy_key.set(host, player, 40)
+                    });
+                    assert_eq!(done, Ok(()));
+                    assert_eq!(
+                        (energy(host, stand), energy(host, player)),
+                        (Some(100), Some(40))
                     );
-                    game.server.pl.lan_acting_uuid = None;
-                    ((), false)
+
+                    let aborted: Result<(), _> = host.transaction(|host, _| {
+                        energy_key.set(host, stand, 250)?;
+                        energy_key.set(host, player, 90)?;
+                        energy_key.set(host, fresh, 7)?;
+                        host.transaction(|host, _| energy_key.set(host, stand, 300))
+                            .unwrap();
+                        assert_eq!(energy(host, stand), Some(300));
+                        Err(mod_api::AttachmentError::MissingHolder)
+                    });
+                    assert!(aborted.is_err());
+                    assert_eq!(
+                        (energy(host, stand), energy(host, player)),
+                        (Some(100), Some(40))
+                    );
+                    assert_eq!(energy(host, fresh), None);
+
+                    game.storage_scope(|game, _| {
+                        game.server.pl.lan_acting_uuid = Some(guest);
+                        std::mem::swap(
+                            &mut game.common.pl.player_attachments,
+                            game.server
+                                .lan
+                                .as_mut()
+                                .unwrap()
+                                .hub
+                                .guests
+                                .attachments_mut(conn)
+                                .unwrap(),
+                        );
+                        let host: &mut dyn ServerHost = game;
+                        energy_key.set(host, player, 70).unwrap();
+                        std::mem::swap(
+                            &mut game.common.pl.player_attachments,
+                            game.server
+                                .lan
+                                .as_mut()
+                                .unwrap()
+                                .hub
+                                .guests
+                                .attachments_mut(conn)
+                                .unwrap(),
+                        );
+                        game.server.pl.lan_acting_uuid = None;
+                        ((), false)
+                    });
+                    let host: &mut dyn ServerHost =
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
+                    assert_eq!(energy(host, player), Some(40));
+                    assert!(game.transactions.is_empty());
                 });
-                let host: &mut dyn ServerHost = game;
-                assert_eq!(energy(host, player), Some(40));
-                assert!(game.transactions.is_empty());
             });
         });
     }
@@ -1434,90 +1647,97 @@ pub(crate) mod mod_capability_tests {
     #[ignore = "daily"]
     fn cauldron_effects_wait_for_root_and_abort_with_inventory() {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-            let pos = [2, 64, 2];
-            game.lv
-                .world
-                .chunks
-                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            let empty = game
-                .pack
-                .assets
-                .registry
-                .default_state("minecraft:cauldron")
-                .unwrap();
-            game.lv.world.set(pos[0], pos[1], pos[2], empty).unwrap();
-            game.pl.player = Some(Box::new(super::super::PlayerMotion::new(
-                game.motion,
-                sunrise_core::geometry::Vec3::new(0.5, 65.0, 3.5),
-            )));
-            game.pl.selected = 0;
-            game.pl.creative = false;
-            game.pl.inventory[0] = Some(sunrise_items::items::ItemStack::new(
-                "minecraft:water_bucket",
-                1,
-            ));
-            let before = game.pl.stats.get("custom", "minecraft:fill_cauldron");
-            game.start_audio_capture();
-            game.open_storage_transaction();
-            assert_eq!(
-                game.use_on_cauldron(pos).unwrap(),
-                sunrise_sim::cauldron::Outcome::Success
-            );
-            assert_eq!(
-                game.pl.stats.get("custom", "minecraft:fill_cauldron"),
-                before
-            );
-            assert!(game.server.pending_sounds.is_empty());
-            game.close_storage_transaction(false);
-            assert_eq!(game.lv.world.block(pos[0], pos[1], pos[2]), empty);
-            assert_eq!(
-                &*game.pl.inventory[0].as_ref().unwrap().item,
-                "minecraft:water_bucket"
-            );
-            assert_eq!(
-                game.pl.stats.get("custom", "minecraft:fill_cauldron"),
-                before
-            );
-            assert!(game.server.pending_sounds.is_empty());
-            game.open_storage_transaction();
-            game.open_storage_transaction();
-            assert_eq!(
-                game.use_on_cauldron(pos).unwrap(),
-                sunrise_sim::cauldron::Outcome::Success
-            );
-            game.close_storage_transaction(false);
-            assert_eq!(game.lv.world.block(pos[0], pos[1], pos[2]), empty);
-            assert_eq!(
-                &*game.pl.inventory[0].as_ref().unwrap().item,
-                "minecraft:water_bucket"
-            );
-            game.close_storage_transaction(true);
-            assert_eq!(
-                game.pl.stats.get("custom", "minecraft:fill_cauldron"),
-                before
-            );
-            assert!(game.server.pending_sounds.is_empty());
-            assert_eq!(
-                game.use_on_cauldron(pos).unwrap(),
-                sunrise_sim::cauldron::Outcome::Success
-            );
-            assert_ne!(game.lv.world.block(pos[0], pos[1], pos[2]), empty);
-            assert_eq!(
-                &*game.pl.inventory[0].as_ref().unwrap().item,
-                "minecraft:bucket"
-            );
-            assert_eq!(
-                game.pl.stats.get("custom", "minecraft:fill_cauldron"),
-                before + 1
-            );
-            assert_eq!(
-                game.server
-                    .pending_sounds
-                    .iter()
-                    .map(|s| s.event.as_str())
-                    .collect::<Vec<_>>(),
-                ["minecraft:item.bucket.empty"]
-            );
+            game.with_turn(|game, lp| {
+                let pos = [2, 64, 2];
+                lp.common
+                    .lv
+                    .world
+                    .chunks
+                    .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+                let empty = game
+                    .pack
+                    .assets
+                    .registry
+                    .default_state("minecraft:cauldron")
+                    .unwrap();
+                lp.common
+                    .lv
+                    .world
+                    .set(pos[0], pos[1], pos[2], empty)
+                    .unwrap();
+                lp.common.pl.player = Some(Box::new(super::super::PlayerMotion::new(
+                    game.motion,
+                    sunrise_core::geometry::Vec3::new(0.5, 65.0, 3.5),
+                )));
+                lp.common.pl.selected = 0;
+                lp.common.pl.creative = false;
+                lp.common.pl.inventory[0] = Some(sunrise_items::items::ItemStack::new(
+                    "minecraft:water_bucket",
+                    1,
+                ));
+                let before = lp.common.pl.stats.get("custom", "minecraft:fill_cauldron");
+                game.start_audio_capture();
+                game.open_storage_transaction(lp);
+                assert_eq!(
+                    game.use_on_cauldron(lp, pos).unwrap(),
+                    sunrise_sim::cauldron::Outcome::Success
+                );
+                assert_eq!(
+                    lp.common.pl.stats.get("custom", "minecraft:fill_cauldron"),
+                    before
+                );
+                assert!(game.server.pending_sounds.is_empty());
+                game.close_storage_transaction(lp, false);
+                assert_eq!(lp.common.lv.world.block(pos[0], pos[1], pos[2]), empty);
+                assert_eq!(
+                    &*lp.common.pl.inventory[0].as_ref().unwrap().item,
+                    "minecraft:water_bucket"
+                );
+                assert_eq!(
+                    lp.common.pl.stats.get("custom", "minecraft:fill_cauldron"),
+                    before
+                );
+                assert!(game.server.pending_sounds.is_empty());
+                game.open_storage_transaction(lp);
+                game.open_storage_transaction(lp);
+                assert_eq!(
+                    game.use_on_cauldron(lp, pos).unwrap(),
+                    sunrise_sim::cauldron::Outcome::Success
+                );
+                game.close_storage_transaction(lp, false);
+                assert_eq!(lp.common.lv.world.block(pos[0], pos[1], pos[2]), empty);
+                assert_eq!(
+                    &*lp.common.pl.inventory[0].as_ref().unwrap().item,
+                    "minecraft:water_bucket"
+                );
+                game.close_storage_transaction(lp, true);
+                assert_eq!(
+                    lp.common.pl.stats.get("custom", "minecraft:fill_cauldron"),
+                    before
+                );
+                assert!(game.server.pending_sounds.is_empty());
+                assert_eq!(
+                    game.use_on_cauldron(lp, pos).unwrap(),
+                    sunrise_sim::cauldron::Outcome::Success
+                );
+                assert_ne!(lp.common.lv.world.block(pos[0], pos[1], pos[2]), empty);
+                assert_eq!(
+                    &*lp.common.pl.inventory[0].as_ref().unwrap().item,
+                    "minecraft:bucket"
+                );
+                assert_eq!(
+                    lp.common.pl.stats.get("custom", "minecraft:fill_cauldron"),
+                    before + 1
+                );
+                assert_eq!(
+                    game.server
+                        .pending_sounds
+                        .iter()
+                        .map(|s| s.event.as_str())
+                        .collect::<Vec<_>>(),
+                    ["minecraft:item.bucket.empty"]
+                );
+            });
         });
     }
 }

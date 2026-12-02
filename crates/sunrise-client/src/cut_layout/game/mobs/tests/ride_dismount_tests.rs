@@ -120,10 +120,13 @@ fn getting_off_a_pig_steps_to_the_block_beside_its_facing() {
 }
 
 /// The local player standing at 8.5 64 8.5, able to run commands.
-fn scene(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
+fn scene(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+) {
     game.build_registries();
     game.set_allow_commands(true);
-    game.pl.player = Some(Box::new(PlayerMotion::new(
+    lp.common.pl.player = Some(Box::new(PlayerMotion::new(
         game.motion,
         Vec3::new(8.5, 64.0, 8.5),
     )));
@@ -135,11 +138,16 @@ const PIG: &str = "0000ca3e-0000-0000-0000-000000000008";
 const RESOURCES: &str = "set SUNRISE_TEST_RESOURCES to prepared resources";
 
 /// Summons the happy ghast of `GHAST` at 8.5 64 8.5 and returns its id.
-fn ghast(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> u32 {
+fn ghast(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+) -> u32 {
     assert!(game.run_command(
+        lp,
         "summon minecraft:happy_ghast 8.5 64 8.5 {Tame:1b,NoAI:1b,UUID:[I;51774,0,0,7]}"
     ));
-    let m = game
+    let m = lp
+        .common
         .lv
         .entities
         .mobs
@@ -158,12 +166,17 @@ fn a_ride_mount_keeps_the_players_view() {
     let mut resources = None;
     let mut game =
         crate::game::server_side::mounts::tests::server_game(&mut resources).expect(RESOURCES);
-    scene(&mut game);
-    let id = ghast(&mut game);
-    game.pl.yaw = 90.0;
-    assert!(game.run_command(&format!("ride @s mount {GHAST}")));
-    assert_eq!(game.pl.riding, Some(id));
-    assert_eq!(game.pl.yaw, 90.0, "the mount's yaw is not the player's");
+    game.with_turn(|game, lp| {
+        scene(game, lp);
+        let id = ghast(game, lp);
+        lp.common.pl.yaw = 90.0;
+        assert!(game.run_command(lp, &format!("ride @s mount {GHAST}")));
+        assert_eq!(lp.common.pl.riding, Some(id));
+        assert_eq!(
+            lp.common.pl.yaw, 90.0,
+            "the mount's yaw is not the player's"
+        );
+    });
 }
 
 /// `HappyGhast.doPlayerRide` is `player.startRiding(this)` and nothing else,
@@ -175,22 +188,28 @@ fn a_click_on_a_harnessed_ghast_keeps_the_players_view() {
     let mut resources = None;
     let mut game =
         crate::game::server_side::mounts::tests::server_game(&mut resources).expect(RESOURCES);
-    scene(&mut game);
-    let id = ghast(&mut game);
-    let index = game
-        .lv
-        .entities
-        .mobs
-        .iter()
-        .position(|m| m.core.id == id)
-        .expect("the ghast");
-    game.lv.entities.mobs[index]
-        .extra
-        .set_body(Some("minecraft:white_harness".into()));
-    game.pl.yaw = 90.0;
-    assert!(game.interact_mount(index, "minecraft:air"));
-    assert_eq!(game.pl.riding, Some(id));
-    assert_eq!(game.pl.yaw, 90.0, "the ghast's yaw is not the player's");
+    game.with_turn(|game, lp| {
+        scene(game, lp);
+        let id = ghast(game, lp);
+        let index = lp
+            .common
+            .lv
+            .entities
+            .mobs
+            .iter()
+            .position(|m| m.core.id == id)
+            .expect("the ghast");
+        lp.common.lv.entities.mobs[index]
+            .extra
+            .set_body(Some("minecraft:white_harness".into()));
+        lp.common.pl.yaw = 90.0;
+        assert!(game.interact_mount(lp, index, "minecraft:air"));
+        assert_eq!(lp.common.pl.riding, Some(id));
+        assert_eq!(
+            lp.common.pl.yaw, 90.0,
+            "the ghast's yaw is not the player's"
+        );
+    });
 }
 
 /// `Entity.addPassenger`: the player is the first passenger, so the pig that
@@ -202,46 +221,60 @@ fn a_mob_that_boards_a_happy_ghast_after_its_player_takes_the_next_seat() {
     let mut resources = None;
     let mut game =
         crate::game::server_side::mounts::tests::server_game(&mut resources).expect(RESOURCES);
-    scene(&mut game);
-    let id = ghast(&mut game);
-    assert!(game.run_command(&format!("ride @s mount {GHAST}")));
-    assert!(game.run_command("summon minecraft:pig 4.5 64 8.5 {NoAI:1b,UUID:[I;51774,0,0,8]}"));
-    assert!(game.run_command(&format!("ride {PIG} mount {GHAST}")));
-    game.position_riders();
-    let pig = game
-        .lv
-        .entities
-        .mobs
-        .iter()
-        .find(|m| m.species() == Species::Pig)
-        .expect("the pig");
-    assert_eq!(pig.extra.mount, Some(id), "the pig rides the ghast");
-    let ghast = game
-        .lv
-        .entities
-        .mobs
-        .iter()
-        .find(|m| m.core.id == id)
-        .unwrap()
-        .core
-        .position;
-    assert_eq!(
-        pig.core.position.x,
-        ghast.x - 1.7,
-        "the left seat, not the player's"
-    );
-    assert_eq!(pig.core.position.z, ghast.z);
+    game.with_turn(|game, lp| {
+        scene(game, lp);
+        let id = ghast(game, lp);
+        assert!(game.run_command(lp, &format!("ride @s mount {GHAST}")));
+        assert!(game.run_command(
+            lp,
+            "summon minecraft:pig 4.5 64 8.5 {NoAI:1b,UUID:[I;51774,0,0,8]}"
+        ));
+        assert!(game.run_command(lp, &format!("ride {PIG} mount {GHAST}")));
+        game.position_riders(lp);
+        let pig = lp
+            .common
+            .lv
+            .entities
+            .mobs
+            .iter()
+            .find(|m| m.species() == Species::Pig)
+            .expect("the pig");
+        assert_eq!(pig.extra.mount, Some(id), "the pig rides the ghast");
+        let ghast = lp
+            .common
+            .lv
+            .entities
+            .mobs
+            .iter()
+            .find(|m| m.core.id == id)
+            .unwrap()
+            .core
+            .position;
+        assert_eq!(
+            pig.core.position.x,
+            ghast.x - 1.7,
+            "the left seat, not the player's"
+        );
+        assert_eq!(pig.core.position.z, ghast.z);
+    });
 }
 
 /// Boards the pigs of `PIG`'s UUID block (`UUID:[I;51774,0,0,n]`) one after another with `/ride`.
-fn ride_pigs(game: &mut sunrise_gameplay::game::ServerGame<'_>, count: u32) {
+fn ride_pigs(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    count: u32,
+) {
     for n in 0..count {
         let uuid = format!("0000ca3e-0000-0000-0000-{:012x}", 0x10 + n);
-        assert!(game.run_command(&format!(
-            "summon minecraft:pig 4.5 64 8.5 {{NoAI:1b,UUID:[I;51774,0,0,{}]}}",
-            0x10 + n
-        )));
-        assert!(game.run_command(&format!("ride {uuid} mount {GHAST}")));
+        assert!(game.run_command(
+            lp,
+            &format!(
+                "summon minecraft:pig 4.5 64 8.5 {{NoAI:1b,UUID:[I;51774,0,0,{}]}}",
+                0x10 + n
+            )
+        ));
+        assert!(game.run_command(lp, &format!("ride {uuid} mount {GHAST}")));
     }
 }
 
@@ -253,23 +286,30 @@ fn a_click_on_a_full_happy_ghast_seats_no_fifth_rider() {
     let mut resources = None;
     let mut game =
         crate::game::server_side::mounts::tests::server_game(&mut resources).expect(RESOURCES);
-    scene(&mut game);
-    let id = ghast(&mut game);
-    ride_pigs(&mut game, 4);
-    let index = game
-        .lv
-        .entities
-        .mobs
-        .iter()
-        .position(|m| m.core.id == id)
-        .expect("the ghast");
-    game.lv.entities.mobs[index]
-        .extra
-        .set_body(Some("minecraft:white_harness".into()));
-    assert_eq!(game.seated_passengers(id).len(), 4, "/ride is not capped");
-    assert!(game.interact_mount(index, "minecraft:air"));
-    assert_eq!(game.pl.riding, None, "the fifth rider is refused");
-    assert_eq!(game.seated_passengers(id).len(), 4);
+    game.with_turn(|game, lp| {
+        scene(game, lp);
+        let id = ghast(game, lp);
+        ride_pigs(game, lp, 4);
+        let index = lp
+            .common
+            .lv
+            .entities
+            .mobs
+            .iter()
+            .position(|m| m.core.id == id)
+            .expect("the ghast");
+        lp.common.lv.entities.mobs[index]
+            .extra
+            .set_body(Some("minecraft:white_harness".into()));
+        assert_eq!(
+            game.seated_passengers(lp, id).len(),
+            4,
+            "/ride is not capped"
+        );
+        assert!(game.interact_mount(lp, index, "minecraft:air"));
+        assert_eq!(lp.common.pl.riding, None, "the fifth rider is refused");
+        assert_eq!(game.seated_passengers(lp, id).len(), 4);
+    });
 }
 
 /// `HappyGhast.BABY_DIMENSIONS` scale the attachments by `0.2375F`: a pig in the second seat of a
@@ -280,12 +320,11 @@ fn a_mob_on_a_ghastling_sits_at_the_scaled_seat() {
     let mut resources = None;
     let mut game =
         crate::game::server_side::mounts::tests::server_game(&mut resources).expect(RESOURCES);
-    scene(&mut game);
+    game.with_turn(|game, lp| {scene(game, lp);
     assert!(game.run_command(
-        "summon minecraft:happy_ghast 8.5 64 8.5 {Tame:1b,NoAI:1b,Age:-24000,UUID:[I;51774,0,0,7]}"
+        lp, "summon minecraft:happy_ghast 8.5 64 8.5 {Tame:1b,NoAI:1b,Age:-24000,UUID:[I;51774,0,0,7]}"
     ));
-    let id = game
-        .lv
+    let id = lp.common.lv
         .entities
         .mobs
         .iter_mut()
@@ -296,18 +335,17 @@ fn a_mob_on_a_ghastling_sits_at_the_scaled_seat() {
         })
         .expect("the ghastling");
     assert!(
-        game.lv
+        lp.common.lv
             .entities
             .mobs
             .iter()
             .any(|m| m.core.id == id && m.is_baby())
     );
-    assert!(game.run_command(&format!("ride @s mount {GHAST}")));
-    assert!(game.run_command("summon minecraft:pig 4.5 64 8.5 {NoAI:1b,UUID:[I;51774,0,0,8]}"));
-    assert!(game.run_command(&format!("ride {PIG} mount {GHAST}")));
-    game.position_riders();
-    let ghast = game
-        .lv
+    assert!(game.run_command(lp, &format!("ride @s mount {GHAST}")));
+    assert!(game.run_command(lp, "summon minecraft:pig 4.5 64 8.5 {NoAI:1b,UUID:[I;51774,0,0,8]}"));
+    assert!(game.run_command(lp, &format!("ride {PIG} mount {GHAST}")));
+    game.position_riders(lp);
+    let ghast = lp.common.lv
         .entities
         .mobs
         .iter()
@@ -315,15 +353,14 @@ fn a_mob_on_a_ghastling_sits_at_the_scaled_seat() {
         .unwrap()
         .core
         .position;
-    let pig = game
-        .lv
+    let pig = lp.common.lv
         .entities
         .mobs
         .iter()
         .find(|m| m.species() == Species::Pig)
         .expect("the pig");
     assert_eq!(pig.core.position.x, ghast.x - 1.7 * f64::from(0.2375_f32));
-    assert_eq!(pig.core.position.z, ghast.z);
+    assert_eq!(pig.core.position.z, ghast.z);});
 }
 
 use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;

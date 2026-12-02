@@ -28,36 +28,44 @@ mod tests {
             sync_codec: None,
         };
         with_resident_game(|game| {
-            game.options.dedicated = Some(Vec::new());
-            let id = game.take_entity_id();
-            game.install_fishing_hook(Hook::remote(id, Vec3::ZERO, [1, 2, 3, 4]));
-            let entity = game.entity(id).unwrap();
-            let index = Arc::new(Mutex::new(AttachmentIndex::<u32>::default()));
-            let mut map = Attachments::default();
-            VALUE.set(&mut map, Holder::Level, 7).unwrap();
-            game.pl
-                .hook
-                .as_mut()
-                .unwrap()
-                .attachment_lifetime()
-                .bind(&mut map, &index, id);
-            let key = ("test".into(), "hook_lifetime".into());
-            let retained = index.lock().unwrap().snapshot(&key);
-            assert_eq!(retained[0].holder, id);
-            assert_eq!(retained[0].entry.read(&VALUE), Ok(&7));
-            let held = game.pl.hook.extract().unwrap();
-            assert_eq!(index.lock().unwrap().snapshot(&key).len(), 1);
-            game.pl.hook.put_back(held);
-            assert!(entity.discard(game));
-            assert!(game.pl.hook.is_some());
-            assert_eq!(index.lock().unwrap().snapshot(&key).len(), 1);
-            game.native_removals_flush();
-            assert!(game.pl.hook.is_none());
-            assert!(index.lock().unwrap().snapshot(&key).is_empty());
-            VALUE.set(&mut map, Holder::Level, 23).unwrap();
-            assert!(index.lock().unwrap().snapshot(&key).is_empty());
-            assert_eq!(VALUE.get(&mut map, Holder::Level), Ok(23));
-            assert_eq!(retained[0].entry.read(&VALUE), Ok(&7));
+            game.with_turn(|game, lp| {
+                game.options.dedicated = Some(Vec::new());
+                let id = game.take_entity_id();
+                game.install_fishing_hook(lp, Hook::remote(id, Vec3::ZERO, [1, 2, 3, 4]));
+                let entity = game.entity(lp, id).unwrap();
+                let index = Arc::new(Mutex::new(AttachmentIndex::<u32>::default()));
+                let mut map = Attachments::default();
+                VALUE.set(&mut map, Holder::Level, 7).unwrap();
+                lp.common
+                    .pl
+                    .hook
+                    .as_mut()
+                    .unwrap()
+                    .attachment_lifetime()
+                    .bind(&mut map, &index, id);
+                let key = ("test".into(), "hook_lifetime".into());
+                let retained = index.lock().unwrap().snapshot(&key);
+                assert_eq!(retained[0].holder, id);
+                assert_eq!(retained[0].entry.read(&VALUE), Ok(&7));
+                let held = lp.common.pl.hook.extract().unwrap();
+                assert_eq!(index.lock().unwrap().snapshot(&key).len(), 1);
+                lp.common.pl.hook.put_back(held);
+                assert!(
+                    entity.discard(&mut sunrise_gameplay::game::server_side::ServerAt {
+                        g: game,
+                        lp
+                    })
+                );
+                assert!(lp.common.pl.hook.is_some());
+                assert_eq!(index.lock().unwrap().snapshot(&key).len(), 1);
+                game.native_removals_flush(lp);
+                assert!(lp.common.pl.hook.is_none());
+                assert!(index.lock().unwrap().snapshot(&key).is_empty());
+                VALUE.set(&mut map, Holder::Level, 23).unwrap();
+                assert!(index.lock().unwrap().snapshot(&key).is_empty());
+                assert_eq!(VALUE.get(&mut map, Holder::Level), Ok(23));
+                assert_eq!(retained[0].entry.read(&VALUE), Ok(&7));
+            });
         });
     }
 
@@ -65,53 +73,91 @@ mod tests {
     #[ignore = "daily"]
     fn a_cast_hook_narrows_reads_its_catch_and_goes_when_discarded() {
         with_resident_game(|game| {
-            game.options.dedicated = Some(Vec::new());
-            let kind = game
-                .res
-                .mob_types()
-                .get("minecraft:zombie")
-                .unwrap()
-                .clone();
-            game.lv
-                .entities
-                .mobs
-                .push(Mob::new(99, kind, Vec3::ZERO, 0.0));
-            let mob = game.entity(99).unwrap();
-            assert!(game.fishing_hook(mob).is_none());
+            game.with_turn(|game, lp| {
+                game.options.dedicated = Some(Vec::new());
+                let kind = game
+                    .res
+                    .mob_types()
+                    .get("minecraft:zombie")
+                    .unwrap()
+                    .clone();
+                lp.common
+                    .lv
+                    .entities
+                    .mobs
+                    .push(Mob::new(99, kind, Vec3::ZERO, 0.0));
+                let mob = game.entity(lp, 99).unwrap();
+                assert!(game.fishing_hook(lp, mob).is_none());
 
-            let id = game.take_entity_id();
-            game.install_fishing_hook(Hook::remote(
-                id,
-                Vec3::new(3.0, 64.0, 3.0),
-                [0, 0, 0, id as i32],
-            ));
-            let entity = game.entity(id).unwrap();
-            let hook = game.fishing_hook(entity).unwrap();
-            assert_eq!(hook.entity(), entity);
-            assert_eq!(hook.hooked_in(game), None);
+                let id = game.take_entity_id();
+                game.install_fishing_hook(
+                    lp,
+                    Hook::remote(id, Vec3::new(3.0, 64.0, 3.0), [0, 0, 0, id as i32]),
+                );
+                let entity = game.entity(lp, id).unwrap();
+                let hook = game.fishing_hook(lp, entity).unwrap();
+                assert_eq!(hook.entity(), entity);
+                assert_eq!(
+                    hook.hooked_in(&sunrise_gameplay::game::server_side::ServerAtRef {
+                        g: game,
+                        lp: &*lp
+                    }),
+                    None
+                );
 
-            game.pl.hook.as_mut().unwrap().set_hooked_in(99);
-            assert_eq!(hook.hooked_in(game), Some(mob));
-            game.lv.entities.mobs.clear();
-            assert_eq!(hook.hooked_in(game), None);
+                lp.common.pl.hook.as_mut().unwrap().set_hooked_in(99);
+                assert_eq!(
+                    hook.hooked_in(&sunrise_gameplay::game::server_side::ServerAtRef {
+                        g: game,
+                        lp: &*lp
+                    }),
+                    Some(mob)
+                );
+                lp.common.lv.entities.mobs.clear();
+                assert_eq!(
+                    hook.hooked_in(&sunrise_gameplay::game::server_side::ServerAtRef {
+                        g: game,
+                        lp: &*lp
+                    }),
+                    None
+                );
 
-            // A box query finds it, as `Level.getEntities` does.
-            let level = game.level(game.lv.dim.id()).unwrap();
-            let found =
-                collect_game_entities_in(game, level, [0.0, 60.0, 0.0], [6.0, 70.0, 6.0]).unwrap();
-            assert_eq!(found, vec![entity]);
+                // A box query finds it, as `Level.getEntities` does.
+                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                let found =
+                    collect_game_entities_in(game, lp, level, [0.0, 60.0, 0.0], [6.0, 70.0, 6.0])
+                        .unwrap();
+                assert_eq!(found, vec![entity]);
 
-            let stale = FishingHookRef::new(EntityRef::new(
-                WorldEpoch::new(entity.epoch().get() + 1),
-                id,
-            ));
-            assert_eq!(stale.open_water(game), None);
+                let stale = FishingHookRef::new(EntityRef::new(
+                    WorldEpoch::new(entity.epoch().get() + 1),
+                    id,
+                ));
+                assert_eq!(
+                    stale.open_water(&sunrise_gameplay::game::server_side::ServerAtRef {
+                        g: game,
+                        lp: &*lp
+                    }),
+                    None
+                );
 
-            assert!(entity.discard(game));
-            assert!(game.fishing_hook(entity).is_none());
-            assert_eq!(hook.open_water(game), None);
-            game.native_removals_flush();
-            assert!(game.pl.hook.is_none());
+                assert!(
+                    entity.discard(&mut sunrise_gameplay::game::server_side::ServerAt {
+                        g: game,
+                        lp
+                    })
+                );
+                assert!(game.fishing_hook(lp, entity).is_none());
+                assert_eq!(
+                    hook.open_water(&sunrise_gameplay::game::server_side::ServerAtRef {
+                        g: game,
+                        lp: &*lp
+                    }),
+                    None
+                );
+                game.native_removals_flush(lp);
+                assert!(lp.common.pl.hook.is_none());
+            });
         });
     }
 
@@ -119,15 +165,17 @@ mod tests {
     #[ignore = "daily"]
     fn a_live_hook_keeps_its_uuid_across_memory_pruning() {
         with_resident_game(|game| {
-            game.options.dedicated = Some(Vec::new());
-            let id = game.take_entity_id();
-            game.install_fishing_hook(Hook::remote(id, Vec3::ZERO, [0, 0, 0, id as i32]));
-            let entity = game.entity(id).unwrap();
-            let before = game.entity_uuid(entity).unwrap();
-            assert_eq!(before, u128::from(id));
-            game.prune_entity_memory();
-            assert!(game.entity(id).is_some());
-            assert_eq!(game.entity_uuid(entity), Some(before));
+            game.with_turn(|game, lp| {
+                game.options.dedicated = Some(Vec::new());
+                let id = game.take_entity_id();
+                game.install_fishing_hook(lp, Hook::remote(id, Vec3::ZERO, [0, 0, 0, id as i32]));
+                let entity = game.entity(lp, id).unwrap();
+                let before = game.entity_uuid(lp, entity).unwrap();
+                assert_eq!(before, u128::from(id));
+                game.prune_entity_memory(lp);
+                assert!(game.entity(lp, id).is_some());
+                assert_eq!(game.entity_uuid(lp, entity), Some(before));
+            });
         });
     }
 
@@ -135,15 +183,31 @@ mod tests {
     #[ignore = "daily"]
     fn a_hook_belongs_to_the_player_who_cast_it() {
         with_resident_game(|game| {
-            game.options.dedicated = Some(Vec::new());
-            game.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
-            sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 20, 123);
-            let player = game.entity(20).unwrap();
-            let id = game.take_entity_id();
-            game.install_fishing_hook(Hook::remote(id, Vec3::ZERO, [0, 0, 0, id as i32]));
-            let hook = game.fishing_hook(game.entity(id).unwrap()).unwrap();
-            assert_eq!(hook.player_owner(game), Some(player));
-            assert_eq!(hook.open_water(game), Some(true));
+            game.with_turn(|game, lp| {
+                game.options.dedicated = Some(Vec::new());
+                lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+                sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(
+                    game, lp, 20, 123,
+                );
+                let player = game.entity(lp, 20).unwrap();
+                let id = game.take_entity_id();
+                game.install_fishing_hook(lp, Hook::remote(id, Vec3::ZERO, [0, 0, 0, id as i32]));
+                let hook = game.fishing_hook(lp, game.entity(lp, id).unwrap()).unwrap();
+                assert_eq!(
+                    hook.player_owner(&sunrise_gameplay::game::server_side::ServerAtRef {
+                        g: game,
+                        lp: &*lp
+                    }),
+                    Some(player)
+                );
+                assert_eq!(
+                    hook.open_water(&sunrise_gameplay::game::server_side::ServerAtRef {
+                        g: game,
+                        lp: &*lp
+                    }),
+                    Some(true)
+                );
+            });
         });
     }
 }

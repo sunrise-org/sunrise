@@ -19,82 +19,91 @@ mod tests {
     fn a_raised_shield_blocks_after_its_delay_for_a_player_and_a_mob() {
         use sunrise_items::equipment::OFFHAND;
         with_resident_game(|game| {
-            sunrise_gameplay::game::native_entity_refs::tests::resolve_parts(game).unwrap();
-            game.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                game.motion,
-                Vec3::ZERO,
-            )));
-            sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 20, 123);
-            game.server_set_acting_use(true);
-            let player = game.living(game.entity(20).unwrap()).unwrap();
-            let shield = ItemStack::new("minecraft:shield", 1);
-            let delay = game.blocks_attacks(&shield).unwrap().delay_seconds;
-            assert_eq!(delay, 0.25, "vanilla's shield");
+            game.with_turn(|game, lp| {
+                sunrise_gameplay::game::native_entity_refs::tests::resolve_parts(game, lp).unwrap();
+                lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+                    game.motion,
+                    Vec3::ZERO,
+                )));
+                sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(
+                    game, lp, 20, 123,
+                );
+                game.server_set_acting_use(lp, true);
+                let player = game.living(lp, game.entity(lp, 20).unwrap()).unwrap();
+                let shield = ItemStack::new("minecraft:shield", 1);
+                let delay = game.blocks_attacks(lp, &shield).unwrap().delay_seconds;
+                assert_eq!(delay, 0.25, "vanilla's shield");
 
-            for hand in [Hand::Main, Hand::Off] {
-                game.pl.selected = 0;
-                (game.pl.inventory[0], game.pl.offhand) = match hand {
-                    Hand::Main => (Some(shield.clone()), None),
-                    Hand::Off => (None, Some(shield.clone())),
-                };
-                assert_eq!(game.living_is_blocking(player), Some(false), "not raised");
-                assert!(game.living_start_using_item(player, hand));
-                for tick in 0..5 {
+                for hand in [Hand::Main, Hand::Off] {
+                    lp.common.pl.selected = 0;
+                    (lp.common.pl.inventory[0], lp.common.pl.offhand) = match hand {
+                        Hand::Main => (Some(shield.clone()), None),
+                        Hand::Off => (None, Some(shield.clone())),
+                    };
                     assert_eq!(
-                        game.living_is_blocking(player),
+                        game.living_is_blocking(lp, player),
                         Some(false),
-                        "{hand:?} {tick}"
+                        "not raised"
                     );
-                    game.tick_using_server();
+                    assert!(game.living_start_using_item(lp, player, hand));
+                    for tick in 0..5 {
+                        assert_eq!(
+                            game.living_is_blocking(lp, player),
+                            Some(false),
+                            "{hand:?} {tick}"
+                        );
+                        game.tick_using_server(lp);
+                    }
+                    assert_eq!(game.living_is_blocking(lp, player), Some(true), "{hand:?}");
+                    let hit = game.player_blocking(lp, None, "minecraft:mob_attack", false);
+                    assert!(hit.is_some(), "the damage path blocks too");
+                    assert!(game.living_release_using_item(lp, player));
+                    assert_eq!(game.living_is_blocking(lp, player), Some(false), "lowered");
                 }
-                assert_eq!(game.living_is_blocking(player), Some(true), "{hand:?}");
-                let hit = game.player_blocking(None, "minecraft:mob_attack", false);
-                assert!(hit.is_some(), "the damage path blocks too");
-                assert!(game.living_release_using_item(player));
-                assert_eq!(game.living_is_blocking(player), Some(false), "lowered");
-            }
-            game.pl.offhand = Some(ItemStack::new("minecraft:bow", 1));
-            assert!(game.living_start_using_item(player, Hand::Off));
-            for _ in 0..10 {
-                game.tick_using_server();
-            }
-            assert_eq!(
-                game.living_is_blocking(player),
-                Some(false),
-                "a bow blocks nothing"
-            );
+                lp.common.pl.offhand = Some(ItemStack::new("minecraft:bow", 1));
+                assert!(game.living_start_using_item(lp, player, Hand::Off));
+                for _ in 0..10 {
+                    game.tick_using_server(lp);
+                }
+                assert_eq!(
+                    game.living_is_blocking(lp, player),
+                    Some(false),
+                    "a bow blocks nothing"
+                );
 
-            let kind = game
-                .res
-                .mob_types()
-                .get("minecraft:zombie")
-                .unwrap()
-                .clone();
-            game.lv
-                .entities
-                .mobs
-                .push(Mob::new(12, kind, Vec3::ZERO, 0.0));
-            let zombie = game.living(game.entity(12).unwrap()).unwrap();
-            let mob = game.lv.entities.mobs.len() - 1;
-            game.lv.entities.mobs[mob]
-                .extra
-                .set_slot_stack(OFFHAND, Some(shield));
-            assert_eq!(game.living_is_blocking(zombie), Some(false));
-            assert!(game.living_start_using_item(zombie, Hand::Off));
-            game.lv.entities.mobs[mob].extra.using_item = 5;
-            assert_eq!(
-                game.living_is_blocking(zombie),
-                Some(false),
-                "4 ticks of use"
-            );
-            game.lv.entities.mobs[mob].extra.using_item = 6;
-            assert_eq!(
-                game.living_is_blocking(zombie),
-                Some(true),
-                "5 ticks of use"
-            );
-            assert!(game.living_release_using_item(zombie));
-            assert_eq!(game.living_is_blocking(zombie), Some(false));
+                let kind = game
+                    .res
+                    .mob_types()
+                    .get("minecraft:zombie")
+                    .unwrap()
+                    .clone();
+                lp.common
+                    .lv
+                    .entities
+                    .mobs
+                    .push(Mob::new(12, kind, Vec3::ZERO, 0.0));
+                let zombie = game.living(lp, game.entity(lp, 12).unwrap()).unwrap();
+                let mob = lp.common.lv.entities.mobs.len() - 1;
+                lp.common.lv.entities.mobs[mob]
+                    .extra
+                    .set_slot_stack(OFFHAND, Some(shield));
+                assert_eq!(game.living_is_blocking(lp, zombie), Some(false));
+                assert!(game.living_start_using_item(lp, zombie, Hand::Off));
+                lp.common.lv.entities.mobs[mob].extra.using_item = 5;
+                assert_eq!(
+                    game.living_is_blocking(lp, zombie),
+                    Some(false),
+                    "4 ticks of use"
+                );
+                lp.common.lv.entities.mobs[mob].extra.using_item = 6;
+                assert_eq!(
+                    game.living_is_blocking(lp, zombie),
+                    Some(true),
+                    "5 ticks of use"
+                );
+                assert!(game.living_release_using_item(lp, zombie));
+                assert_eq!(game.living_is_blocking(lp, zombie), Some(false));
+            });
         });
     }
 }

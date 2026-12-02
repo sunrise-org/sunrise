@@ -117,74 +117,78 @@ fn powder_snow_placement_uses_the_bucket_event_and_contextual_levels() {
         }
         mod_platform::testing::with_mods(mods.into(), || {
             with_interaction_server_game(|game| {
-                let registry = game.pack.assets.registry;
-                let stone = registry.default_state("minecraft:stone").unwrap();
-                let powder = registry.default_state("minecraft:powder_snow").unwrap();
-                game.lv.world.set(0, 64, 0, stone).unwrap();
-                game.set_test_forced_hit(Some(hit()));
-                let selected = game.pl.selected;
-                game.pl.inventory[selected] =
-                    Some(ItemStack::new("minecraft:powder_snow_bucket", 1));
-                game.start_audio_capture();
-                assert!(use_block(game));
-                assert_eq!(game.lv.world.block(0, 65, 0), powder);
-                let [sound] = game.server.pending_sounds.as_slice() else {
-                    panic!("expected one placement sound, client=false")
-                };
-                assert_eq!(sound.event, EMPTY_POWDER_SNOW);
-                assert_eq!(sound.source, SoundSource::Blocks.index());
-                assert_eq!((sound.volume, sound.pitch), (2.0, -1.0));
-                assert_eq!(sound.except_entity, Some(12));
+                game.with_turn(|game, lp| {
+                    let registry = game.pack.assets.registry;
+                    let stone = registry.default_state("minecraft:stone").unwrap();
+                    let powder = registry.default_state("minecraft:powder_snow").unwrap();
+                    lp.common.lv.world.set(0, 64, 0, stone).unwrap();
+                    game.set_test_forced_hit(Some(hit()));
+                    let selected = lp.common.pl.selected;
+                    lp.common.pl.inventory[selected] =
+                        Some(ItemStack::new("minecraft:powder_snow_bucket", 1));
+                    game.start_audio_capture();
+                    assert!(use_block(game));
+                    assert_eq!(lp.common.lv.world.block(0, 65, 0), powder);
+                    let [sound] = game.server.pending_sounds.as_slice() else {
+                        panic!("expected one placement sound, client=false")
+                    };
+                    assert_eq!(sound.event, EMPTY_POWDER_SNOW);
+                    assert_eq!(sound.source, SoundSource::Blocks.index());
+                    assert_eq!((sound.volume, sound.pitch), (2.0, -1.0));
+                    assert_eq!(sound.except_entity, Some(12));
 
-                let (other, rx) = guest(13, 13, [0.5, 65.0, 0.5]);
-                game.server.lan.as_mut().unwrap().hub.guests.push(other);
-                game.lan_broadcast_effects();
-                let id = game
-                    .server
-                    .lan
-                    .as_ref()
-                    .unwrap()
-                    .hub
-                    .sync_data()
-                    .id("minecraft:sound_event", EMPTY_POWDER_SNOW)
-                    .unwrap();
-                let sounds: Vec<_> = packets(&rx)
-                    .into_iter()
-                    .filter_map(|packet| {
-                        if let Clientbound::Sound(sound) = packet {
-                            Some(sound)
-                        } else {
-                            None
-                        }
-                    })
-                    .collect();
-                let [sound] = sounds.as_slice() else {
-                    panic!("expected one sound packet")
-                };
-                assert_eq!(sound.sound, (id, None), "use the registered bucket event");
-                assert_eq!(sound.source, SoundSource::Blocks as i32);
-                assert_eq!((sound.volume, sound.pitch), (2.0, -1.0));
+                    let (other, rx) = guest(13, 13, [0.5, 65.0, 0.5]);
+                    game.server.lan.as_mut().unwrap().hub.guests.push(other);
+                    game.lan_broadcast_effects(lp);
+                    let id = game
+                        .server
+                        .lan
+                        .as_ref()
+                        .unwrap()
+                        .hub
+                        .sync_data()
+                        .id("minecraft:sound_event", EMPTY_POWDER_SNOW)
+                        .unwrap();
+                    let sounds: Vec<_> = packets(&rx)
+                        .into_iter()
+                        .filter_map(|packet| {
+                            if let Clientbound::Sound(sound) = packet {
+                                Some(sound)
+                            } else {
+                                None
+                            }
+                        })
+                        .collect();
+                    let [sound] = sounds.as_slice() else {
+                        panic!("expected one sound packet")
+                    };
+                    assert_eq!(sound.sound, (id, None), "use the registered bucket event");
+                    assert_eq!(sound.source, SoundSource::Blocks as i32);
+                    assert_eq!((sound.volume, sound.pitch), (2.0, -1.0));
+                });
             });
             with_interaction_client_game(|game| {
-                let registry = game.pack.assets.registry;
-                let stone = registry.default_state("minecraft:stone").unwrap();
-                let powder = registry.default_state("minecraft:powder_snow").unwrap();
-                game.lv.world.set(0, 64, 0, stone).unwrap();
-                game.set_test_forced_hit(Some(hit()));
-                let selected = game.pl.selected;
-                game.pl.inventory[selected] =
-                    Some(ItemStack::new("minecraft:powder_snow_bucket", 1));
-                game.client.audio.0.capture = Some(Vec::new());
-                assert!(use_block(game));
-                assert_eq!(game.lv.world.block(0, 65, 0), powder);
-                let captured = game.client.audio.0.capture.as_ref().unwrap();
-                let [sound] = captured.as_slice() else {
-                    panic!("expected one placement sound, client=true")
-                };
-                assert_eq!(sound.event, EMPTY_POWDER_SNOW);
-                assert_eq!(sound.source, SoundSource::Blocks.index());
-                assert_eq!((sound.volume, sound.pitch), (2.0, -1.0));
-                assert_eq!(sound.except_entity, None);
+                game.with_here(|game, lp| {
+                    let registry = game.pack.assets.registry;
+                    let stone = registry.default_state("minecraft:stone").unwrap();
+                    let powder = registry.default_state("minecraft:powder_snow").unwrap();
+                    lp.common.lv.world.set(0, 64, 0, stone).unwrap();
+                    game.set_test_forced_hit(Some(hit()));
+                    let selected = lp.common.pl.selected;
+                    lp.common.pl.inventory[selected] =
+                        Some(ItemStack::new("minecraft:powder_snow_bucket", 1));
+                    game.client.audio.0.capture = Some(Vec::new());
+                    assert!(use_block(game));
+                    assert_eq!(lp.common.lv.world.block(0, 65, 0), powder);
+                    let captured = game.client.audio.0.capture.as_ref().unwrap();
+                    let [sound] = captured.as_slice() else {
+                        panic!("expected one placement sound, client=true")
+                    };
+                    assert_eq!(sound.event, EMPTY_POWDER_SNOW);
+                    assert_eq!(sound.source, SoundSource::Blocks.index());
+                    assert_eq!((sound.volume, sound.pitch), (2.0, -1.0));
+                    assert_eq!(sound.except_entity, None);
+                });
             });
         });
         assert_eq!(
@@ -256,7 +260,9 @@ fn a_successful_block_part_runs_once_per_click_on_both_sides() {
         with_interaction_server_game(|game| run(&observer, game, |g| assert!(use_block(g))));
         with_interaction_client_game(|game| {
             run(&observer, game, |g| {
-                g.remote_use(mod_api::InteractionAttempt::Press);
+                g.with_here(|g, lp| {
+                    g.remote_use(lp, mod_api::InteractionAttempt::Press);
+                });
             });
         });
     });
@@ -315,41 +321,57 @@ fn a_spectator_fires_right_click_block_on_the_client_and_its_cancel_answers() {
     sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
     mod_platform::testing::with_mods(mods, || {
         with_interaction_client_game(|game| {
-            game.set_local_mode(sunrise_command::args::GameMode::Spectator);
-            assert!(game.spectator());
-            let stone = game
-                .pack
-                .assets
-                .registry
-                .default_state("minecraft:stone")
-                .unwrap();
-            game.lv.world.set(0, 64, 0, stone).unwrap();
-            game.set_test_forced_hit(Some(hit()));
-            // Nobody answers: the event fired, and the spectator's click ends there, no swing.
-            *observer.0.lock().unwrap() = Controls::default();
-            let swings = game.pl.swings_started;
-            assert!(game.remote_use_item_on(Hand::Main, mod_api::InteractionAttempt::Press, None));
-            assert_eq!(observer.0.lock().unwrap().clicks, 1);
-            assert_eq!(game.pl.swings_started, swings);
-            for (answer, ends, swings_by) in [
-                (Answer::Success, true, 1),
-                (Answer::Consume, true, 0),
-                (Answer::Fail, true, 0),
-                (Answer::Pass, false, 0),
-            ] {
-                *observer.0.lock().unwrap() = Controls {
-                    click_answer: Some(answer),
-                    ..Controls::default()
-                };
-                let swings = game.pl.swings_started;
-                assert_eq!(
-                    game.remote_use_item_on(Hand::Main, mod_api::InteractionAttempt::Press, None),
-                    ends,
-                    "{answer:?}"
-                );
-                assert_eq!(game.pl.swings_started - swings, swings_by, "{answer:?}");
-                assert_eq!(observer.0.lock().unwrap().clicks, 1, "{answer:?}");
-            }
+            game.with_here(|game, lp| {
+                game.set_local_mode(lp, sunrise_command::args::GameMode::Spectator);
+                assert!(game.spectator(&lp.common));
+                let stone = game
+                    .pack
+                    .assets
+                    .registry
+                    .default_state("minecraft:stone")
+                    .unwrap();
+                lp.common.lv.world.set(0, 64, 0, stone).unwrap();
+                game.set_test_forced_hit(Some(hit()));
+                // Nobody answers: the event fired, and the spectator's click ends there, no swing.
+                *observer.0.lock().unwrap() = Controls::default();
+                let swings = lp.common.pl.swings_started;
+                assert!(game.remote_use_item_on(
+                    lp,
+                    Hand::Main,
+                    mod_api::InteractionAttempt::Press,
+                    None
+                ));
+                assert_eq!(observer.0.lock().unwrap().clicks, 1);
+                assert_eq!(lp.common.pl.swings_started, swings);
+                for (answer, ends, swings_by) in [
+                    (Answer::Success, true, 1),
+                    (Answer::Consume, true, 0),
+                    (Answer::Fail, true, 0),
+                    (Answer::Pass, false, 0),
+                ] {
+                    *observer.0.lock().unwrap() = Controls {
+                        click_answer: Some(answer),
+                        ..Controls::default()
+                    };
+                    let swings = lp.common.pl.swings_started;
+                    assert_eq!(
+                        game.remote_use_item_on(
+                            lp,
+                            Hand::Main,
+                            mod_api::InteractionAttempt::Press,
+                            None
+                        ),
+                        ends,
+                        "{answer:?}"
+                    );
+                    assert_eq!(
+                        lp.common.pl.swings_started - swings,
+                        swings_by,
+                        "{answer:?}"
+                    );
+                    assert_eq!(observer.0.lock().unwrap().clicks, 1, "{answer:?}");
+                }
+            })
         });
     });
 }
@@ -368,57 +390,64 @@ fn a_spectators_passing_block_click_skips_item_use_for_both_hands() {
     sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
     mod_platform::testing::with_mods(mods, || {
         with_interaction_client_game(|game| {
-            game.set_local_mode(sunrise_command::args::GameMode::Spectator);
-            assert!(game.spectator());
-            game.pl.offhand = Some(ItemStack::new("minecraft:shield", 1));
-            let stone = game
-                .pack
-                .assets
-                .registry
-                .default_state("minecraft:stone")
-                .unwrap();
-            game.lv.world.set(0, 64, 0, stone).unwrap();
-            game.set_test_forced_hit(Some(hit()));
-            *observer.0.lock().unwrap() = Controls {
-                click_answer: Some(Answer::Pass),
-                // Let an erroneous item event reach the Part, which would consume the click.
-                part_answer: Some(Answer::Success),
-                ..Controls::default()
-            };
-            let swings = game.pl.swings_started;
-            // The real target turn precedes remote_use_hands' item/off-hand sequence.
-            assert!(!game.remote_use_item_on(Hand::Main, mod_api::InteractionAttempt::Press, None));
-            game.remote_use_hands(Hand::Main, mod_api::InteractionAttempt::Press, None);
-            let state = observer.0.lock().unwrap();
-            assert_eq!(state.clicks, 2);
-            assert_eq!(state.click_hands, [Hand::Main, Hand::Off]);
-            assert_eq!(state.use_item_packets, 0);
-            assert_eq!(
-                state
-                    .steps
-                    .iter()
-                    .filter(|s| matches!(s, Step::Air(_, Hand::Main)))
-                    .count(),
-                0
-            );
-            assert_eq!(
-                state
-                    .steps
-                    .iter()
-                    .filter(|s| matches!(s, Step::Air(_, Hand::Off)))
-                    .count(),
-                0
-            );
-            assert_eq!(
-                state
-                    .steps
-                    .iter()
-                    .filter(|s| matches!(s, Step::ItemPart))
-                    .count(),
-                0
-            );
-            assert_eq!(game.pl.swings_started - swings, 0);
-            assert!(game.pl.using.is_none());
+            game.with_here(|game, lp| {
+                game.set_local_mode(lp, sunrise_command::args::GameMode::Spectator);
+                assert!(game.spectator(&lp.common));
+                lp.common.pl.offhand = Some(ItemStack::new("minecraft:shield", 1));
+                let stone = game
+                    .pack
+                    .assets
+                    .registry
+                    .default_state("minecraft:stone")
+                    .unwrap();
+                lp.common.lv.world.set(0, 64, 0, stone).unwrap();
+                game.set_test_forced_hit(Some(hit()));
+                *observer.0.lock().unwrap() = Controls {
+                    click_answer: Some(Answer::Pass),
+                    // Let an erroneous item event reach the Part, which would consume the click.
+                    part_answer: Some(Answer::Success),
+                    ..Controls::default()
+                };
+                let swings = lp.common.pl.swings_started;
+                // The real target turn precedes remote_use_hands' item/off-hand sequence.
+                assert!(!game.remote_use_item_on(
+                    lp,
+                    Hand::Main,
+                    mod_api::InteractionAttempt::Press,
+                    None
+                ));
+                game.remote_use_hands(lp, Hand::Main, mod_api::InteractionAttempt::Press, None);
+                let state = observer.0.lock().unwrap();
+                assert_eq!(state.clicks, 2);
+                assert_eq!(state.click_hands, [Hand::Main, Hand::Off]);
+                assert_eq!(state.use_item_packets, 0);
+                assert_eq!(
+                    state
+                        .steps
+                        .iter()
+                        .filter(|s| matches!(s, Step::Air(_, Hand::Main)))
+                        .count(),
+                    0
+                );
+                assert_eq!(
+                    state
+                        .steps
+                        .iter()
+                        .filter(|s| matches!(s, Step::Air(_, Hand::Off)))
+                        .count(),
+                    0
+                );
+                assert_eq!(
+                    state
+                        .steps
+                        .iter()
+                        .filter(|s| matches!(s, Step::ItemPart))
+                        .count(),
+                    0
+                );
+                assert_eq!(lp.common.pl.swings_started - swings, 0);
+                assert!(lp.common.pl.using.is_none());
+            });
         });
     });
 }
@@ -444,156 +473,160 @@ fn air_event_skips_the_item_and_consuming_results_end_the_click() {
     ];
     mod_platform::testing::with_mods(mods, || {
         with_interaction_server_game(|game| {
-            let side = LogicalSide::Server;
-            for (answer, consumes, _, server_swings) in answers {
-                *observer.0.lock().unwrap() = Controls {
-                    air_answer: Some(answer),
-                    ..Controls::default()
-                };
-                game.pl.swing = Default::default();
-                let swings = game.pl.swings_started;
-                assert_eq!(game.use_hand(None).unwrap(), consumes, "{answer:?}");
+            game.with_turn(|game, lp| {
+                let side = LogicalSide::Server;
+                for (answer, consumes, _, server_swings) in answers {
+                    *observer.0.lock().unwrap() = Controls {
+                        air_answer: Some(answer),
+                        ..Controls::default()
+                    };
+                    lp.common.pl.swing = Default::default();
+                    let swings = lp.common.pl.swings_started;
+                    assert_eq!(game.use_hand(lp, None).unwrap(), consumes, "{answer:?}");
+                    assert_eq!(
+                        lp.common.pl.swings_started - swings,
+                        server_swings,
+                        "{side:?} {answer:?}"
+                    );
+                    assert_eq!(
+                        observer.0.lock().unwrap().steps,
+                        [Step::Air(side, Hand::Main)],
+                        "{side:?} {answer:?}"
+                    );
+                }
+                *observer.0.lock().unwrap() = Controls::default();
+                assert!(game.use_hand(lp, None).unwrap());
                 assert_eq!(
-                    game.pl.swings_started - swings,
-                    server_swings,
-                    "{side:?} {answer:?}"
+                    observer.0.lock().unwrap().steps,
+                    [Step::Air(side, Hand::Main), Step::ItemPart]
+                );
+                *observer.0.lock().unwrap() = Controls::default();
+                let stone = game
+                    .pack
+                    .assets
+                    .registry
+                    .default_state("minecraft:stone")
+                    .unwrap();
+                lp.common.lv.world.set(0, 64, 0, stone).unwrap();
+                game.set_test_forced_hit(Some(hit()));
+                // A passing target permits the same hand's Item.use hook.
+                assert!(
+                    game.right_click_item(lp, Hand::Main, &ItemStack::new("minecraft:stick", 1))
+                        .is_none()
                 );
                 assert_eq!(
                     observer.0.lock().unwrap().steps,
-                    [Step::Air(side, Hand::Main)],
-                    "{side:?} {answer:?}"
+                    [Step::Air(side, Hand::Main)]
                 );
-            }
-            *observer.0.lock().unwrap() = Controls::default();
-            assert!(game.use_hand(None).unwrap());
-            assert_eq!(
-                observer.0.lock().unwrap().steps,
-                [Step::Air(side, Hand::Main), Step::ItemPart]
-            );
-            *observer.0.lock().unwrap() = Controls::default();
-            let stone = game
-                .pack
-                .assets
-                .registry
-                .default_state("minecraft:stone")
-                .unwrap();
-            game.lv.world.set(0, 64, 0, stone).unwrap();
-            game.set_test_forced_hit(Some(hit()));
-            // A passing target permits the same hand's Item.use hook.
-            assert!(
-                game.right_click_item(Hand::Main, &ItemStack::new("minecraft:stick", 1))
-                    .is_none()
-            );
-            assert_eq!(
-                observer.0.lock().unwrap().steps,
-                [Step::Air(side, Hand::Main)]
-            );
-            observer.0.lock().unwrap().steps.clear();
-            game.set_test_forced_hit(None);
-            let kind = game
-                .res
-                .mob_types()
-                .get("minecraft:zombie")
-                .unwrap()
-                .clone();
-            game.lv.entities.mobs.push(sunrise_sim::mobs::Mob::new(
-                42,
-                kind,
-                Vec3::new(0.5, 64.0, 5.5),
-                0.0,
-            ));
-            assert!(
-                game.right_click_item(Hand::Main, &ItemStack::new("minecraft:stick", 1))
-                    .is_none()
-            );
-            assert_eq!(
-                observer.0.lock().unwrap().steps,
-                [Step::Air(side, Hand::Main)]
-            );
+                observer.0.lock().unwrap().steps.clear();
+                game.set_test_forced_hit(None);
+                let kind = game
+                    .res
+                    .mob_types()
+                    .get("minecraft:zombie")
+                    .unwrap()
+                    .clone();
+                lp.common.lv.entities.mobs.push(sunrise_sim::mobs::Mob::new(
+                    42,
+                    kind,
+                    Vec3::new(0.5, 64.0, 5.5),
+                    0.0,
+                ));
+                assert!(
+                    game.right_click_item(lp, Hand::Main, &ItemStack::new("minecraft:stick", 1))
+                        .is_none()
+                );
+                assert_eq!(
+                    observer.0.lock().unwrap().steps,
+                    [Step::Air(side, Hand::Main)]
+                );
+            });
         });
         with_interaction_client_game(|game| {
-            let side = LogicalSide::Client;
-            game.pl.offhand = Some(ItemStack::new("minecraft:shield", 1));
-            for (answer, consumes, client_swings, _) in answers {
+            game.with_here(|game, lp| {
+                let side = LogicalSide::Client;
+                lp.common.pl.offhand = Some(ItemStack::new("minecraft:shield", 1));
+                for (answer, consumes, client_swings, _) in answers {
+                    *observer.0.lock().unwrap() = Controls {
+                        air_answer: Some(answer),
+                        ..Controls::default()
+                    };
+                    lp.common.pl.swing = Default::default();
+                    let swings = lp.common.pl.swings_started;
+                    let mut expected = vec![Step::Air(side, Hand::Main)];
+                    game.remote_use(lp, mod_api::InteractionAttempt::Press);
+                    if !consumes {
+                        expected.push(Step::Air(side, Hand::Off));
+                    }
+                    assert!(lp.common.pl.using.is_none(), "{answer:?}");
+                    assert_eq!(
+                        lp.common.pl.swings_started - swings,
+                        client_swings,
+                        "{side:?} {answer:?}"
+                    );
+                    assert_eq!(
+                        observer.0.lock().unwrap().steps,
+                        expected,
+                        "{side:?} {answer:?}"
+                    );
+                }
                 *observer.0.lock().unwrap() = Controls {
-                    air_answer: Some(answer),
+                    air_answer: Some(Answer::Pass),
+                    air_main_only: true,
+                    part_pass: true,
                     ..Controls::default()
                 };
-                game.pl.swing = Default::default();
-                let swings = game.pl.swings_started;
-                let mut expected = vec![Step::Air(side, Hand::Main)];
-                game.remote_use(mod_api::InteractionAttempt::Press);
-                if !consumes {
-                    expected.push(Step::Air(side, Hand::Off));
-                }
-                assert!(game.pl.using.is_none(), "{answer:?}");
-                assert_eq!(
-                    game.pl.swings_started - swings,
-                    client_swings,
-                    "{side:?} {answer:?}"
+                game.remote_use(lp, mod_api::InteractionAttempt::Press);
+                assert!(
+                    lp.common.pl.using.is_some(),
+                    "passing main hand must allow the shield to rise"
                 );
                 assert_eq!(
                     observer.0.lock().unwrap().steps,
-                    expected,
-                    "{side:?} {answer:?}"
+                    [
+                        Step::Air(side, Hand::Main),
+                        Step::Air(side, Hand::Off),
+                        Step::ItemPart
+                    ]
                 );
-            }
-            *observer.0.lock().unwrap() = Controls {
-                air_answer: Some(Answer::Pass),
-                air_main_only: true,
-                part_pass: true,
-                ..Controls::default()
-            };
-            game.remote_use(mod_api::InteractionAttempt::Press);
-            assert!(
-                game.pl.using.is_some(),
-                "passing main hand must allow the shield to rise"
-            );
-            assert_eq!(
-                observer.0.lock().unwrap().steps,
-                [
-                    Step::Air(side, Hand::Main),
-                    Step::Air(side, Hand::Off),
-                    Step::ItemPart
-                ]
-            );
-            *observer.0.lock().unwrap() = Controls::default();
-            let stone = game
-                .pack
-                .assets
-                .registry
-                .default_state("minecraft:stone")
-                .unwrap();
-            game.lv.world.set(0, 64, 0, stone).unwrap();
-            game.set_test_forced_hit(Some(hit()));
-            // A passing target permits the same hand's Item.use hook.
-            assert!(
-                game.right_click_item(Hand::Main, &ItemStack::new("minecraft:stick", 1))
-                    .is_none()
-            );
-            assert_eq!(
-                observer.0.lock().unwrap().steps,
-                [Step::Air(side, Hand::Main)]
-            );
-            observer.0.lock().unwrap().steps.clear();
-            game.set_test_forced_hit(None);
-            let kind = game
-                .res
-                .mob_types()
-                .get("minecraft:zombie")
-                .unwrap()
-                .clone();
-            game.spawn_entity(42, &kind.id, [0.5, 64.0, 5.5], [0.0; 3]);
-            game.refresh_client_pick(1.0);
-            assert!(game.entity_targeted());
-            assert!(
-                game.right_click_item(Hand::Main, &ItemStack::new("minecraft:stick", 1))
-                    .is_none()
-            );
-            assert_eq!(
-                observer.0.lock().unwrap().steps,
-                [Step::Air(side, Hand::Main)]
-            );
+                *observer.0.lock().unwrap() = Controls::default();
+                let stone = game
+                    .pack
+                    .assets
+                    .registry
+                    .default_state("minecraft:stone")
+                    .unwrap();
+                lp.common.lv.world.set(0, 64, 0, stone).unwrap();
+                game.set_test_forced_hit(Some(hit()));
+                // A passing target permits the same hand's Item.use hook.
+                assert!(
+                    game.right_click_item(lp, Hand::Main, &ItemStack::new("minecraft:stick", 1))
+                        .is_none()
+                );
+                assert_eq!(
+                    observer.0.lock().unwrap().steps,
+                    [Step::Air(side, Hand::Main)]
+                );
+                observer.0.lock().unwrap().steps.clear();
+                game.set_test_forced_hit(None);
+                let kind = game
+                    .res
+                    .mob_types()
+                    .get("minecraft:zombie")
+                    .unwrap()
+                    .clone();
+                game.spawn_entity(lp, 42, &kind.id, [0.5, 64.0, 5.5], [0.0; 3]);
+                game.refresh_client_pick(lp, 1.0);
+                assert!(game.entity_targeted(lp));
+                assert!(
+                    game.right_click_item(lp, Hand::Main, &ItemStack::new("minecraft:stick", 1))
+                        .is_none()
+                );
+                assert_eq!(
+                    observer.0.lock().unwrap().steps,
+                    [Step::Air(side, Hand::Main)]
+                );
+            });
         });
     });
 }
@@ -610,72 +643,75 @@ fn an_item_used_from_the_off_hand_reaches_the_use_hooks_on_the_server() {
     sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
     mod_platform::testing::with_mods(mods, || {
         with_interaction_server_game(|game| {
-            let side = LogicalSide::Server;
-            game.pl.offhand = Some(ItemStack::new("minecraft:stick", 1));
+            game.with_turn(|game, lp| {
+                let side = LogicalSide::Server;
+                lp.common.pl.offhand = Some(ItemStack::new("minecraft:stick", 1));
 
-            // An empty main hand passes, and the off hand uses its item.
-            game.common.pl.inventory[game.common.pl.selected] = None;
-            *observer.0.lock().unwrap() = Controls::default();
-            assert_eq!(game.use_item_as_player().unwrap(), Some(Hand::Off));
-            assert_eq!(
-                observer.0.lock().unwrap().steps,
-                [Step::Air(side, Hand::Off), Step::ItemPart]
-            );
-
-            // A main hand item nothing answers for passes too: both hands' hooks, in order.
-            game.common.pl.inventory[game.common.pl.selected] =
-                Some(ItemStack::new("minecraft:stone", 1));
-            *observer.0.lock().unwrap() = Controls::default();
-            assert_eq!(game.use_item_as_player().unwrap(), Some(Hand::Off));
-            assert_eq!(
-                observer.0.lock().unwrap().steps,
-                [
-                    Step::Air(side, Hand::Main),
-                    Step::Air(side, Hand::Off),
-                    Step::ItemPart
-                ]
-            );
-
-            // A guest's use packet names the off hand alone.
-            game.common.pl.inventory[game.common.pl.selected] = None;
-            *observer.0.lock().unwrap() = Controls::default();
-            game.server.guest_use = Some(sunrise_gameplay_common::game::GuestUse::Item(Hand::Off));
-            assert_eq!(game.use_item_as_player().unwrap(), Some(Hand::Off));
-            assert_eq!(
-                observer.0.lock().unwrap().steps,
-                [Step::Air(side, Hand::Off), Step::ItemPart]
-            );
-
-            // A block click: the off hand's `use_item_on_block` phases and its item Part's `use_on`,
-            // for the local player and for a guest's use-on-block packet.
-            let registry = game.pack.assets.registry;
-            let stone = registry.default_state("minecraft:stone").unwrap();
-            game.lv.world.set(0, 63, 0, stone).unwrap();
-            game.lv.world.set(0, 64, 0, stone).unwrap();
-            game.set_test_forced_hit(Some(hit()));
-            for guest in [
-                None,
-                Some(sunrise_gameplay_common::game::GuestUse::on_block(Hand::Off)),
-            ] {
-                game.common.pl.inventory[game.common.pl.selected] = None;
-                *observer.0.lock().unwrap() = Controls {
-                    hands: Some(Vec::new()),
-                    ..Controls::default()
-                };
-                game.server.guest_use = guest;
-                assert_eq!(game.use_item_as_player().unwrap(), Some(Hand::Off));
-                let state = observer.0.lock().unwrap();
-                assert!(
-                    state
-                        .hands
-                        .as_ref()
-                        .unwrap()
-                        .iter()
-                        .all(|h| *h == Hand::Off || guest.is_none())
+                // An empty main hand passes, and the off hand uses its item.
+                lp.common.pl.inventory[lp.common.pl.selected] = None;
+                *observer.0.lock().unwrap() = Controls::default();
+                assert_eq!(game.use_item_as_player(lp).unwrap(), Some(Hand::Off));
+                assert_eq!(
+                    observer.0.lock().unwrap().steps,
+                    [Step::Air(side, Hand::Off), Step::ItemPart]
                 );
-                assert_eq!(state.hands.as_ref().unwrap().last(), Some(&Hand::Off));
-                assert_eq!(state.steps.last(), Some(&Step::UseOnPart(side)));
-            }
+
+                // A main hand item nothing answers for passes too: both hands' hooks, in order.
+                lp.common.pl.inventory[lp.common.pl.selected] =
+                    Some(ItemStack::new("minecraft:stone", 1));
+                *observer.0.lock().unwrap() = Controls::default();
+                assert_eq!(game.use_item_as_player(lp).unwrap(), Some(Hand::Off));
+                assert_eq!(
+                    observer.0.lock().unwrap().steps,
+                    [
+                        Step::Air(side, Hand::Main),
+                        Step::Air(side, Hand::Off),
+                        Step::ItemPart
+                    ]
+                );
+
+                // A guest's use packet names the off hand alone.
+                lp.common.pl.inventory[lp.common.pl.selected] = None;
+                *observer.0.lock().unwrap() = Controls::default();
+                game.server.guest_use =
+                    Some(sunrise_gameplay_common::game::GuestUse::Item(Hand::Off));
+                assert_eq!(game.use_item_as_player(lp).unwrap(), Some(Hand::Off));
+                assert_eq!(
+                    observer.0.lock().unwrap().steps,
+                    [Step::Air(side, Hand::Off), Step::ItemPart]
+                );
+
+                // A block click: the off hand's `use_item_on_block` phases and its item Part's `use_on`,
+                // for the local player and for a guest's use-on-block packet.
+                let registry = game.pack.assets.registry;
+                let stone = registry.default_state("minecraft:stone").unwrap();
+                lp.common.lv.world.set(0, 63, 0, stone).unwrap();
+                lp.common.lv.world.set(0, 64, 0, stone).unwrap();
+                game.set_test_forced_hit(Some(hit()));
+                for guest in [
+                    None,
+                    Some(sunrise_gameplay_common::game::GuestUse::on_block(Hand::Off)),
+                ] {
+                    lp.common.pl.inventory[lp.common.pl.selected] = None;
+                    *observer.0.lock().unwrap() = Controls {
+                        hands: Some(Vec::new()),
+                        ..Controls::default()
+                    };
+                    game.server.guest_use = guest;
+                    assert_eq!(game.use_item_as_player(lp).unwrap(), Some(Hand::Off));
+                    let state = observer.0.lock().unwrap();
+                    assert!(
+                        state
+                            .hands
+                            .as_ref()
+                            .unwrap()
+                            .iter()
+                            .all(|h| *h == Hand::Off || guest.is_none())
+                    );
+                    assert_eq!(state.hands.as_ref().unwrap().last(), Some(&Hand::Off));
+                    assert_eq!(state.steps.last(), Some(&Step::UseOnPart(side)));
+                }
+            })
         });
     });
 }
@@ -890,16 +926,17 @@ fn item_use_overlap_matrix_on_the_server() {
     sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
     mod_platform::testing::with_mods(mods, || {
         with_interaction_server_game(|game| {
+            game.with_turn(|game, lp| {
             let stone = game
                 .pack
                 .assets
                 .registry
                 .default_state("minecraft:stone")
                 .unwrap();
-            game.lv.world.set(0, 64, 0, stone).unwrap();
+            lp.common.lv.world.set(0, 64, 0, stone).unwrap();
             game.set_test_forced_hit(Some(hit()));
-            Arc::make_mut(game.lv.world.chunks.get_mut(&(0, 0)).unwrap()).lit = true;
-            item_used_on_block_tests::install_criteria(game, &[0], "minecraft:air");
+            Arc::make_mut(lp.common.lv.world.chunks.get_mut(&(0, 0)).unwrap()).lit = true;
+            item_used_on_block_tests::install_criteria(game, lp, &[0], "minecraft:air");
             for hand in [Hand::Main, Hand::Off] {
                 for held in [false, true] {
                     for sneak in [false, true] {
@@ -908,18 +945,18 @@ fn item_use_overlap_matrix_on_the_server() {
                                 for after in
                                     [Answer::Success, Answer::Fail, Answer::Pass, Answer::Consume]
                                 {
-                                    game.common.pl.inventory[game.common.pl.selected] = None;
-                                    game.pl.offhand = None;
+                                    lp.common.pl.inventory[lp.common.pl.selected] = None;
+                                    lp.common.pl.offhand = None;
                                     if held {
                                         let stack = Some(ItemStack::new("minecraft:stick", 1));
                                         if hand == Hand::Main {
-                                            game.common.pl.inventory[game.common.pl.selected] =
+                                            lp.common.pl.inventory[lp.common.pl.selected] =
                                                 stack;
                                         } else {
-                                            game.pl.offhand = stack;
+                                            lp.common.pl.offhand = stack;
                                         }
                                     }
-                                    game.server_set_acting_sneak(sneak);
+                                    game.server_set_acting_sneak(lp, sneak);
                                     *observer.0.lock().unwrap() = Controls {
                                         expected_hand: Some(hand),
                                         record_first: true,
@@ -947,20 +984,20 @@ fn item_use_overlap_matrix_on_the_server() {
                                     game.server.guest_use = Some(
                                         sunrise_gameplay_common::game::GuestUse::on_block(hand),
                                     );
-                                    game.pl.adv_progress = Default::default();
-                                    let swings = game.pl.swings_started;
+                                    lp.common.pl.adv_progress = Default::default();
+                                    let swings = lp.common.pl.swings_started;
                                     let used =
-                                        game.with_hand(hand, |g| g.use_hand(Some(&hit())).unwrap());
+                                        game.with_hand(lp, hand, |g, lp| g.use_hand(Some(&hit())).unwrap());
                                     assert_eq!(
                                         used, expected,
                                         "{hand:?} held={held} sneak={sneak} {gate:?} {first:?} {after:?}"
                                     );
                                     assert_eq!(
-                                        game.pl.swings_started - swings,
+                                        lp.common.pl.swings_started - swings,
                                         u32::from(item_phase && after == Answer::Success)
                                     );
                                     assert_eq!(
-                                        game.pl.adv_progress.has("test:sticks0", "seen"),
+                                        lp.common.pl.adv_progress.has("test:sticks0", "seen"),
                                         item_phase
                                             && matches!(after, Answer::Success | Answer::Consume)
                                     );
@@ -985,6 +1022,7 @@ fn item_use_overlap_matrix_on_the_server() {
                     }
                 }
             }
+        })
         });
     });
 }
@@ -1492,8 +1530,10 @@ fn right_click_block_forced_item_use_reaches_empty_hand_on_both_sides() {
 
 pub(crate) fn setup_interaction_guest(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
 ) -> std::sync::mpsc::Receiver<sunrise_sim::lan::Out> {
     game.lan_host(
+        lp,
         LanSettings {
             port: 0,
             guest_commands: false,
@@ -1511,7 +1551,7 @@ pub(crate) fn setup_interaction_guest(
             hardcore: false,
             view_distance: 2,
             simulation_distance: 2,
-            dimension: game.lv.dim.id().to_owned(),
+            dimension: lp.common.lv.dim.id().to_owned(),
             allow_flight: true,
             seed: 0,
             max_players: 2,

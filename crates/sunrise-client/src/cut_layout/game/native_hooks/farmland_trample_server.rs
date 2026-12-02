@@ -34,7 +34,7 @@ pub(crate) mod tests {
                     )]
                     .into(),
                     || {
-                        with_game(|game| {
+                        with_game(|game| { game.with_turn(|game, lp2| {
                             game.options.dedicated = Some(Vec::new());
                             let (common, server) =
                                 sunrise_gameplay_common::game::SideGame::common_and_state_mut(game);
@@ -45,13 +45,13 @@ pub(crate) mod tests {
                             let registry = game.pack.assets.registry;
                             let farmland = registry.default_state("minecraft:farmland").unwrap();
                             let [x, y, z] = FIELD;
-                            game.lv.world.set(x, y, z, farmland).unwrap();
+                            lp2.common.lv.world.set(x, y, z, farmland).unwrap();
                             let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                            let mut lent = LentLevel::take(&mut game.lv.world);
+                            let mut lent = LentLevel::take(&mut lp2.common.lv.world);
                             {
-                                let view = game.mob_world_base(&[]);
+                                let view = sunrise_gameplay::game::server_side::ServerAtRef { g: &*game, lp: &*lp2 }.mob_world_base(&[]);
                                 let mut level = DamageLevel::lent(
-                                    &game.lv.world,
+                                    &lp2.common.lv.world,
                                     registry,
                                     &mut lent,
                                     Some(sunrise_gameplay_common::game::tables::GameItems::items(
@@ -96,7 +96,7 @@ pub(crate) mod tests {
                                     assert_eq!(mob.core.position.x > 1.5, walking);
                                 }
                             }
-                            lent.give_back(&mut game.lv.world);
+                            lent.give_back(&mut lp2.common.lv.world);
 
                             // The guest motion pass finishes a short fall by itself:
                             // `None` means no continuation and no return to the owning host.
@@ -104,7 +104,7 @@ pub(crate) mod tests {
                                 PlayerMotion::new(game.motion, Vec3::new(1.5, LANDING_Y, 1.5));
                             guest.fall_distance = 0.125;
                             let (player_uuid, level, session_lock) =
-                                sunrise_gameplay_common::game::side_ops::world::WorldSideGameExt::side_game_side_meta(game);
+                                sunrise_gameplay_common::game::side_ops::world::WorldSideGameExt::side_game_side_meta(game, lp2);
                             let side = game_side!(lp.common; 
                                 game.common,
                                 (player_uuid, level, session_lock),
@@ -123,7 +123,7 @@ pub(crate) mod tests {
                                 side: &side,
                                 entities: &[],
                                 player: &mut guest,
-                                scene: &mut game.common.lv.world,
+                                scene: &mut lp2.common.lv.world,
                                 assets: &game.common.pack.assets,
                                 collision_binding: game.common.collision,
                                 resources: game.common.motion,
@@ -145,9 +145,9 @@ pub(crate) mod tests {
                                     .is_none()
                             );
                             assert_eq!(guest.fall_distance, 0.0);
-                            assert_eq!(game.lv.world.block(x, y, z), farmland);
+                            assert_eq!(lp2.common.lv.world.block(x, y, z), farmland);
                             assert!(trace.lock().unwrap().is_empty());
-                        });
+                        });});
                     },
                 );
             },

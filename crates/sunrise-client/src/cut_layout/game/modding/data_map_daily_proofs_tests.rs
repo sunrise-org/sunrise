@@ -229,54 +229,58 @@ fn with_joined_data_map_pair(
             vec![ModEntry::new("proof", Box::new(probe))].into(),
             || {
                 with_client_game(|client| {
-                    with_game(|server| {
-                        server.load_world(request(scratch.path())).unwrap();
-                        for z in -PLAYER_SPAWN_RADIUS..=PLAYER_SPAWN_RADIUS {
-                            for x in -PLAYER_SPAWN_RADIUS..=PLAYER_SPAWN_RADIUS {
-                                let key = (x, z);
-                                fixture_resident_column(&mut server.lv.world, key);
-                                Arc::make_mut(server.lv.world.chunks.get_mut(&key).unwrap()).lit =
-                                    true;
-                            }
-                        }
-                        let mut saved = server.level.clone();
-                        saved.position = Some([0.5, 64.0, 0.5]);
-                        saved.dimension = server.lv.dim.id().to_owned();
-                        saved.player_extra = Some(saved.player_tag(server.res.items()));
-                        server
-                            .server
-                            .lv
-                            .chunk_ticking
-                            .tickets
-                            .add_spawn((0, 0), SpawnTicketKind::Player);
-                        open_fixture_hub(server);
-                        let owner = offline_uuid(PLAYER);
-                        let (tasks, receiver) = mpsc::channel();
-                        let mut integrated = Integrated::stopped_for_test();
-                        integrated.tasks = tasks;
-                        let mut serving = Serving::fixture(0);
-                        serving.flags = integrated.flags.clone();
-                        serving.tasks = receiver;
-                        serving.owner = owner;
-                        server.server.serving = Some(serving);
-                        let host = server.server.lan.as_mut().unwrap();
-                        host.hub.singleplayer_owner = Some(owner);
-                        host.owner = Some(Owner {
-                            uuid: owner,
-                            saved: Some(Box::new(saved)),
-                        });
-                        let pipe = host.hub.lan.connect_local().unwrap();
-                        client.join_world_rest().unwrap();
-                        client.connect_local(pipe, PLAYER).unwrap();
-                        client.client.integrated = Some(integrated);
+                    client.with_here(|client, lp| {
+                        with_game(|server| {
+                            server.with_turn(|server, lp2| {
+                                server.load_world(lp2, request(scratch.path())).unwrap();
+                                for z in -PLAYER_SPAWN_RADIUS..=PLAYER_SPAWN_RADIUS {
+                                    for x in -PLAYER_SPAWN_RADIUS..=PLAYER_SPAWN_RADIUS {
+                                        let key = (x, z);
+                                        fixture_resident_column(&mut lp2.common.lv.world, key);
+                                        Arc::make_mut(
+                                            lp2.common.lv.world.chunks.get_mut(&key).unwrap(),
+                                        )
+                                        .lit = true;
+                                    }
+                                }
+                                let mut saved = server.level.clone();
+                                saved.position = Some([0.5, 64.0, 0.5]);
+                                saved.dimension = lp2.common.lv.dim.id().to_owned();
+                                saved.player_extra = Some(saved.player_tag(server.res.items()));
+                                lp2.lv
+                                    .chunk_ticking
+                                    .tickets
+                                    .add_spawn((0, 0), SpawnTicketKind::Player);
+                                open_fixture_hub(server, lp2);
+                                let owner = offline_uuid(PLAYER);
+                                let (tasks, receiver) = mpsc::channel();
+                                let mut integrated = Integrated::stopped_for_test();
+                                integrated.tasks = tasks;
+                                let mut serving = Serving::fixture(0);
+                                serving.flags = integrated.flags.clone();
+                                serving.tasks = receiver;
+                                serving.owner = owner;
+                                server.server.serving = Some(serving);
+                                let host = server.server.lan.as_mut().unwrap();
+                                host.hub.singleplayer_owner = Some(owner);
+                                host.owner = Some(Owner {
+                                    uuid: owner,
+                                    saved: Some(Box::new(saved)),
+                                });
+                                let pipe = host.hub.lan.connect_local().unwrap();
+                                client.join_world_rest().unwrap();
+                                client.connect_local(lp, pipe, PLAYER).unwrap();
+                                client.client.integrated = Some(integrated);
 
-                        pump_until(server, client, |client| {
-                            client.client.remote.as_ref().is_some_and(|remote| {
-                                remote.logged_in && remote.client_data_maps_received
-                            }) && client.pl.player.is_some()
-                        });
+                                pump_until(server, client, |client| {
+                                    client.client.remote.as_ref().is_some_and(|remote| {
+                                        remote.logged_in && remote.client_data_maps_received
+                                    }) && lp.common.pl.player.is_some()
+                                });
 
-                        test(&pack, server, client, &client_syncs);
+                                test(&pack, server, client, &client_syncs);
+                            });
+                        });
                     });
                 });
             },

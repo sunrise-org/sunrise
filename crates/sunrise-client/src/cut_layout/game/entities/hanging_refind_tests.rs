@@ -14,14 +14,20 @@ fn a_frame_the_listener_removed_does_not_break() {
             );
         },
         |game, gate| {
-            assert!(game.run_command("summon minecraft:item_frame 8 100 8 {Facing:3b}"));
-            assert!(game.run_command("summon minecraft:item_frame 12 100 8 {Facing:3b}"));
-            let dropped = game.lv.entities.dropped.len();
-            gate.arm();
-            assert!(!game.break_frame_by(1, None), "the frame was gone");
-            assert!(gate.fired());
-            assert!(game.lv.entities.item_frames.is_empty());
-            assert_eq!(game.lv.entities.dropped.len(), dropped, "nothing dropped");
+            game.with_turn(|game, lp| {
+                assert!(game.run_command(lp, "summon minecraft:item_frame 8 100 8 {Facing:3b}"));
+                assert!(game.run_command(lp, "summon minecraft:item_frame 12 100 8 {Facing:3b}"));
+                let dropped = lp.common.lv.entities.dropped.len();
+                gate.arm();
+                assert!(!game.break_frame_by(lp, 1, None), "the frame was gone");
+                assert!(gate.fired());
+                assert!(lp.common.lv.entities.item_frames.is_empty());
+                assert_eq!(
+                    lp.common.lv.entities.dropped.len(),
+                    dropped,
+                    "nothing dropped"
+                );
+            });
         },
     );
 }
@@ -37,15 +43,17 @@ fn a_painting_the_listener_removed_is_not_removed_again() {
             );
         },
         |game, gate| {
-            assert!(game.run_command("summon minecraft:painting 8 100 8 {facing:0b}"));
-            assert!(game.run_command("summon minecraft:painting 20 100 8 {facing:0b}"));
-            gate.arm();
-            assert!(
-                !game.break_painting_by(1, false, None),
-                "the painting was gone"
-            );
-            assert!(gate.fired());
-            assert!(game.lv.entities.paintings.is_empty());
+            game.with_turn(|game, lp| {
+                assert!(game.run_command(lp, "summon minecraft:painting 8 100 8 {facing:0b}"));
+                assert!(game.run_command(lp, "summon minecraft:painting 20 100 8 {facing:0b}"));
+                gate.arm();
+                assert!(
+                    !game.break_painting_by(lp, 1, false, None),
+                    "the painting was gone"
+                );
+                assert!(gate.fired());
+                assert!(lp.common.lv.entities.paintings.is_empty());
+            });
         },
     );
 }
@@ -61,14 +69,24 @@ fn a_frame_the_listener_filled_does_not_break_by_a_kill() {
             assert!(host.commands().run_command(FILL));
         },
         |game, gate| {
-            assert!(game.run_command("summon minecraft:item_frame 8 100 8 {Facing:3b}"));
-            let dropped = game.lv.entities.dropped.len();
-            gate.arm();
-            assert!(!game.break_frame_by(0, None), "the frame was filled");
-            assert!(gate.fired());
-            assert_eq!(game.lv.entities.item_frames.len(), 1, "the frame stays");
-            assert!(game.lv.entities.item_frames[0].item.is_some());
-            assert_eq!(game.lv.entities.dropped.len(), dropped, "nothing dropped");
+            game.with_turn(|game, lp| {
+                assert!(game.run_command(lp, "summon minecraft:item_frame 8 100 8 {Facing:3b}"));
+                let dropped = lp.common.lv.entities.dropped.len();
+                gate.arm();
+                assert!(!game.break_frame_by(lp, 0, None), "the frame was filled");
+                assert!(gate.fired());
+                assert_eq!(
+                    lp.common.lv.entities.item_frames.len(),
+                    1,
+                    "the frame stays"
+                );
+                assert!(lp.common.lv.entities.item_frames[0].item.is_some());
+                assert_eq!(
+                    lp.common.lv.entities.dropped.len(),
+                    dropped,
+                    "nothing dropped"
+                );
+            });
         },
     );
 }
@@ -81,20 +99,30 @@ fn a_frame_the_listener_filled_survives_the_loss_of_its_support() {
             assert!(host.commands().run_command(FILL));
         },
         |game, gate| {
-            game.lv.world.chunks.insert(
-                (0, 0),
-                std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
-            );
-            // No wall behind it: the survival check fails when its interval is up.
-            assert!(game.run_command("summon minecraft:item_frame 8 100 8 {Facing:3b}"));
-            game.lv.entities.item_frames[0].check_interval = 99;
-            let dropped = game.lv.entities.dropped.len();
-            gate.arm();
-            game.tick_item_frames();
-            assert!(gate.fired());
-            assert_eq!(game.lv.entities.item_frames.len(), 1, "the frame stays");
-            assert!(game.lv.entities.item_frames[0].item.is_some());
-            assert_eq!(game.lv.entities.dropped.len(), dropped, "nothing dropped");
+            game.with_turn(|game, lp| {
+                lp.common.lv.world.chunks.insert(
+                    (0, 0),
+                    std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
+                );
+                // No wall behind it: the survival check fails when its interval is up.
+                assert!(game.run_command(lp, "summon minecraft:item_frame 8 100 8 {Facing:3b}"));
+                lp.common.lv.entities.item_frames[0].check_interval = 99;
+                let dropped = lp.common.lv.entities.dropped.len();
+                gate.arm();
+                game.tick_item_frames(lp);
+                assert!(gate.fired());
+                assert_eq!(
+                    lp.common.lv.entities.item_frames.len(),
+                    1,
+                    "the frame stays"
+                );
+                assert!(lp.common.lv.entities.item_frames[0].item.is_some());
+                assert_eq!(
+                    lp.common.lv.entities.dropped.len(),
+                    dropped,
+                    "nothing dropped"
+                );
+            });
         },
     );
 }

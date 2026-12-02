@@ -21,74 +21,80 @@ mod nested_spawn_tests {
     fn impact_handoff_balances_the_pass(park: bool) {
         use sunrise_sim::join_seq::residency::{Change, Journal, Kind, Owner};
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-            if park {
-                game.enter_level(sunrise_gameplay_common::game::Dim::Nether)
-                    .unwrap();
-            }
-            let journal = Journal::default();
-            let owner = Owner {
-                dimension: game.lv.dim.key(),
-                kind: Kind::Projectile,
-            };
-            game.lv
-                .entities
-                .projectiles
-                .bind_residency(&journal, owner, |p| (p.core.id, p.core.join));
-            let mut shot = Projectile::new(
-                sunrise_sim::projectiles::ProjectileKind::Egg,
-                Vec3::new(3.5, 80.0, 3.5),
-                None,
-            );
-            shot.core.id = 71;
-            game.lv.entities.projectiles.push(shot);
-            let join = game.lv.entities.projectiles[0].core.join;
-            let mut pass = game.lv.entities.projectiles.lift();
-            let mut child = pass[0].clone();
-            child.core.id = 72;
-            child.core.join = sunrise_sim::join_seq::JoinSeq::UNJOINED;
-            game.lv.entities.projectiles.push(child);
-            let child_join = game.lv.entities.projectiles[0].core.join;
-            game.native_settle_impacts(
-                &mut pass,
-                Vec::new(),
-                &mut Vec::new(),
-                &mut Vec::new(),
-                &mut Vec::new(),
-            );
-            assert_eq!(pass.iter().map(|p| p.core.id).collect::<Vec<_>>(), [71, 72]);
-            game.lv
-                .entities
-                .projectiles
-                .restore(pass, sunrise_sim::join_seq::RestoreOrder::SpawnsFirst);
-            if park {
-                game.enter_level(sunrise_gameplay_common::game::Dim::Overworld)
-                    .unwrap();
-            }
-            let mut events = Vec::new();
-            journal.drain_into(&mut events);
-            assert!(events.iter().all(|event| event.owner == owner));
-            let balance: i32 = events
-                .iter()
-                .map(|event| match event.change {
-                    Change::Lifted => 1,
-                    Change::Restored => -1,
-                    _ => 0,
-                })
-                .sum();
-            assert_eq!(balance, 0, "impact exposure left an unmatched lifted pass");
-            if park {
-                game.enter_level(sunrise_gameplay_common::game::Dim::Nether)
-                    .unwrap();
-            }
-            assert_eq!(
-                game.lv
+            game.with_turn(|game, lp| {
+                if park {
+                    game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+                        .unwrap();
+                }
+                let journal = Journal::default();
+                let owner = Owner {
+                    dimension: lp.common.lv.dim.key(),
+                    kind: Kind::Projectile,
+                };
+                lp.common
+                    .lv
                     .entities
                     .projectiles
+                    .bind_residency(&journal, owner, |p| (p.core.id, p.core.join));
+                let mut shot = Projectile::new(
+                    sunrise_sim::projectiles::ProjectileKind::Egg,
+                    Vec3::new(3.5, 80.0, 3.5),
+                    None,
+                );
+                shot.core.id = 71;
+                lp.common.lv.entities.projectiles.push(shot);
+                let join = lp.common.lv.entities.projectiles[0].core.join;
+                let mut pass = lp.common.lv.entities.projectiles.lift();
+                let mut child = pass[0].clone();
+                child.core.id = 72;
+                child.core.join = sunrise_sim::join_seq::JoinSeq::UNJOINED;
+                lp.common.lv.entities.projectiles.push(child);
+                let child_join = lp.common.lv.entities.projectiles[0].core.join;
+                game.native_settle_impacts(
+                    lp,
+                    &mut pass,
+                    Vec::new(),
+                    &mut Vec::new(),
+                    &mut Vec::new(),
+                    &mut Vec::new(),
+                );
+                assert_eq!(pass.iter().map(|p| p.core.id).collect::<Vec<_>>(), [71, 72]);
+                lp.common
+                    .lv
+                    .entities
+                    .projectiles
+                    .restore(pass, sunrise_sim::join_seq::RestoreOrder::SpawnsFirst);
+                if park {
+                    game.enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
+                        .unwrap();
+                }
+                let mut events = Vec::new();
+                journal.drain_into(&mut events);
+                assert!(events.iter().all(|event| event.owner == owner));
+                let balance: i32 = events
                     .iter()
-                    .map(|p| (p.core.id, p.core.join))
-                    .collect::<Vec<_>>(),
-                [(71, join), (72, child_join)]
-            );
+                    .map(|event| match event.change {
+                        Change::Lifted => 1,
+                        Change::Restored => -1,
+                        _ => 0,
+                    })
+                    .sum();
+                assert_eq!(balance, 0, "impact exposure left an unmatched lifted pass");
+                if park {
+                    game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+                        .unwrap();
+                }
+                assert_eq!(
+                    lp.common
+                        .lv
+                        .entities
+                        .projectiles
+                        .iter()
+                        .map(|p| (p.core.id, p.core.join))
+                        .collect::<Vec<_>>(),
+                    [(71, join), (72, child_join)]
+                );
+            });
         });
     }
 
@@ -127,62 +133,68 @@ mod nested_spawn_tests {
             return;
         }
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-            fn shot(id: u32) -> Projectile {
-                let mut p = Projectile::new(
-                    sunrise_sim::projectiles::ProjectileKind::Egg,
-                    sunrise_core::geometry::Vec3::new(3.5, 80.0, 3.5),
-                    None,
+            game.with_turn(|game, lp| {
+                fn shot(id: u32) -> Projectile {
+                    let mut p = Projectile::new(
+                        sunrise_sim::projectiles::ProjectileKind::Egg,
+                        sunrise_core::geometry::Vec3::new(3.5, 80.0, 3.5),
+                        None,
+                    );
+                    p.core.id = id;
+                    p
+                }
+                lp.common.lv.world.chunks.insert(
+                    (0, 0),
+                    std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
                 );
-                p.core.id = id;
-                p
-            }
-            game.lv.world.chunks.insert(
-                (0, 0),
-                std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
-            );
-            game.lv
-                .block_ticks
-                .add_empty_chunk(sunrise_core::position::ChunkPos::new(0, 0))
-                .unwrap();
-            let mut taken = JoinList::default();
-            for id in [71, 73, 74] {
-                taken.push(shot(id));
-            }
-            let _ = taken.remove(1);
-            let mut expected: Vec<_> = taken.iter().map(|p| (p.core.id, p.core.join)).collect();
-            game.lv.entities.projectiles.push(shot(72));
-            let join = game.lv.entities.projectiles[0].core.join;
-            expected.push((72, join));
-            game.native_settle_impacts(
-                &mut taken,
-                Vec::new(),
-                &mut Vec::new(),
-                &mut Vec::new(),
-                &mut Vec::new(),
-            );
-            assert_eq!(
-                taken
+                lp.common
+                    .lv
+                    .block_ticks
+                    .add_empty_chunk(sunrise_core::position::ChunkPos::new(0, 0))
+                    .unwrap();
+                let mut taken = JoinList::default();
+                for id in [71, 73, 74] {
+                    taken.push(shot(id));
+                }
+                let _ = taken.remove(1);
+                let mut expected: Vec<_> = taken.iter().map(|p| (p.core.id, p.core.join)).collect();
+                lp.common.lv.entities.projectiles.push(shot(72));
+                let join = lp.common.lv.entities.projectiles[0].core.join;
+                expected.push((72, join));
+                game.native_settle_impacts(
+                    lp,
+                    &mut taken,
+                    Vec::new(),
+                    &mut Vec::new(),
+                    &mut Vec::new(),
+                    &mut Vec::new(),
+                );
+                assert_eq!(
+                    taken
+                        .iter()
+                        .map(|p| (p.core.id, p.core.join))
+                        .collect::<Vec<_>>(),
+                    expected
+                );
+                assert_eq!(taken[2].age, 0);
+                assert_eq!(taken[2].core.join, join);
+                lp.common
+                    .lv
+                    .entities
+                    .projectiles
+                    .restore(taken, sunrise_sim::join_seq::RestoreOrder::SpawnsFirst);
+                game.tick_projectiles(lp).unwrap();
+                let spawned = lp
+                    .common
+                    .lv
+                    .entities
+                    .projectiles
                     .iter()
-                    .map(|p| (p.core.id, p.core.join))
-                    .collect::<Vec<_>>(),
-                expected
-            );
-            assert_eq!(taken[2].age, 0);
-            assert_eq!(taken[2].core.join, join);
-            game.lv
-                .entities
-                .projectiles
-                .restore(taken, sunrise_sim::join_seq::RestoreOrder::SpawnsFirst);
-            game.tick_projectiles().unwrap();
-            let spawned = game
-                .lv
-                .entities
-                .projectiles
-                .iter()
-                .find(|p| p.core.id == 72)
-                .unwrap();
-            assert_eq!(spawned.age, 1);
-            assert_eq!(spawned.core.join, join);
+                    .find(|p| p.core.id == 72)
+                    .unwrap();
+                assert_eq!(spawned.age, 1);
+                assert_eq!(spawned.core.join, join);
+            });
         });
     }
 }
@@ -199,23 +211,25 @@ mod pearl_hit_tests {
     #[ignore = "daily"]
     fn a_pearl_tells_the_block_face_or_the_entity_it_hit() {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-            let wall = Hit::Block {
-                pos: [4, 70, -2],
-                at: Vec3::new(4.0, 70.5, -1.5),
-                face: [-1, 0, 0],
-            };
-            assert_eq!(
-                game.pearl_hit(wall),
-                (None, [4, 70, -2], [-1, 0, 0], [4.0, 70.5, -1.5])
-            );
-            let cow = Hit::Entity {
-                who: Who::Mob(42),
-                at: Vec3::new(1.25, 64.5, -0.5),
-            };
-            assert_eq!(
-                game.pearl_hit(cow),
-                (Some(42), [1, 64, -1], [0; 3], [1.25, 64.5, -0.5])
-            );
+            game.with_turn(|game, lp| {
+                let wall = Hit::Block {
+                    pos: [4, 70, -2],
+                    at: Vec3::new(4.0, 70.5, -1.5),
+                    face: [-1, 0, 0],
+                };
+                assert_eq!(
+                    game.pearl_hit(lp, wall),
+                    (None, [4, 70, -2], [-1, 0, 0], [4.0, 70.5, -1.5])
+                );
+                let cow = Hit::Entity {
+                    who: Who::Mob(42),
+                    at: Vec3::new(1.25, 64.5, -0.5),
+                };
+                assert_eq!(
+                    game.pearl_hit(lp, cow),
+                    (Some(42), [1, 64, -1], [0; 3], [1.25, 64.5, -0.5])
+                );
+            });
         });
     }
 
@@ -225,25 +239,27 @@ mod pearl_hit_tests {
     fn a_pearl_names_the_dragon_for_a_part_and_the_local_player_by_its_own_id() {
         use sunrise_gameplay_common::game::dragon_common::Dragon;
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-            let mut dragon = Dragon::new(Vec3::ZERO, 0.0, 0);
-            dragon.id = 225009;
-            game.lv.entities.dragon.replace(dragon);
-            let at = Vec3::new(1.5, 64.5, -0.5);
-            let part = Hit::Entity {
-                who: Who::Mob(SPECIAL + 2),
-                at,
-            };
-            assert_eq!(
-                game.pearl_hit(part),
-                (Some(225009), [1, 64, -1], [0; 3], [1.5, 64.5, -0.5])
-            );
-            let player = Hit::Entity {
-                who: Who::Player,
-                at,
-            };
-            // The local player is the entity the game gives it, here as the game reports it.
-            let own = game.own_entity_id() as u32;
-            assert_eq!(game.pearl_hit(player).0, Some(own));
+            game.with_turn(|game, lp| {
+                let mut dragon = Dragon::new(Vec3::ZERO, 0.0, 0);
+                dragon.id = 225009;
+                lp.common.lv.entities.dragon.replace(dragon);
+                let at = Vec3::new(1.5, 64.5, -0.5);
+                let part = Hit::Entity {
+                    who: Who::Mob(SPECIAL + 2),
+                    at,
+                };
+                assert_eq!(
+                    game.pearl_hit(lp, part),
+                    (Some(225009), [1, 64, -1], [0; 3], [1.5, 64.5, -0.5])
+                );
+                let player = Hit::Entity {
+                    who: Who::Player,
+                    at,
+                };
+                // The local player is the entity the game gives it, here as the game reports it.
+                let own = game.own_entity_id(lp) as u32;
+                assert_eq!(game.pearl_hit(lp, player).0, Some(own));
+            });
         });
     }
 
@@ -275,24 +291,27 @@ mod pearl_hit_tests {
         let mods: mod_api::Mods = vec![ModEntry::new("hear", Box::new(Hear(heard.clone())))].into();
         mod_platform::testing::with_mods(mods, || {
             sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-                let mut dragon = Dragon::new(Vec3::ZERO, 0.0, 0);
-                dragon.id = 225009;
-                game.lv.entities.dragon.replace(dragon);
-                let owner = mod_api::EntityRef::new(mod_api::WorldEpoch::new(1), 7);
-                let hit = Hit::Entity {
-                    who: Who::Mob(SPECIAL + 2),
-                    at: Vec3::new(1.5, 64.5, -0.5),
-                };
-                let (target, damage, cancel) = game.native_pearl_teleport(
-                    owner,
-                    9,
-                    Vec3::ZERO,
-                    Vec3::new(8.0, 70.0, 8.0),
-                    0.0,
-                    hit,
-                );
-                assert_eq!((target, damage, cancel), ([1.0, 2.0, 3.0], 0.0, false));
-                assert_eq!(*heard.lock().unwrap(), [(Some(225009), [1, 64, -1])]);
+                game.with_turn(|game, lp| {
+                    let mut dragon = Dragon::new(Vec3::ZERO, 0.0, 0);
+                    dragon.id = 225009;
+                    lp.common.lv.entities.dragon.replace(dragon);
+                    let owner = mod_api::EntityRef::new(mod_api::WorldEpoch::new(1), 7);
+                    let hit = Hit::Entity {
+                        who: Who::Mob(SPECIAL + 2),
+                        at: Vec3::new(1.5, 64.5, -0.5),
+                    };
+                    let (target, damage, cancel) = game.native_pearl_teleport(
+                        lp,
+                        owner,
+                        9,
+                        Vec3::ZERO,
+                        Vec3::new(8.0, 70.0, 8.0),
+                        0.0,
+                        hit,
+                    );
+                    assert_eq!((target, damage, cancel), ([1.0, 2.0, 3.0], 0.0, false));
+                    assert_eq!(*heard.lock().unwrap(), [(Some(225009), [1, 64, -1])]);
+                });
             });
         });
     }

@@ -282,246 +282,256 @@ pub(crate) mod tests {
         }
         mod_platform::testing::with_mods(mods.into(), || {
             with_game(|game| {
-                if player || choice == Choice::MoveBystander {
-                    // The live-bounds case needs a server console for its teleport.
-                    open_to_lan(game);
-                } else {
-                    game.options.dedicated = Some(Vec::new());
-                }
-                let (common, server) =
-                    sunrise_gameplay_common::game::SideGame::common_and_state_mut(game);
-                server
-                    .lv
-                    .streaming
-                    .insert_remote(&mut common.lv.world, Chunk::empty(0, 0));
-                let reg = game.pack.assets.registry;
-                let [farmland, dirt, wheat, air] = [
-                    "minecraft:farmland",
-                    "minecraft:dirt",
-                    "minecraft:wheat",
-                    "minecraft:air",
-                ]
-                .map(|name| reg.default_state(name).unwrap());
-                let [x, y, z] = FIELD;
-                game.lv.world.set(x, y, z, farmland).unwrap();
-                game.lv.world.set(x, y + 1, z, wheat).unwrap();
-                let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                let initial_health = if let Body::Guest { sneaking } = body {
-                    let mut player = guest(1);
-                    player.loaded = true;
-                    player.loading = false;
-                    // A real client has reported that it loaded the level.
-                    // Otherwise ServerPlayer.isInvulnerableTo refuses fall damage.
-                    player.load_timeout = 0;
-                    player.sneaking = sneaking;
-                    let start = [1.5, LANDING_Y + 0.25, 1.5];
-                    player.place(start);
-                    player.first_good = start;
-                    let mut body =
-                        PlayerMotion::new(game.motion, Vec3::new(start[0], start[1], start[2]));
-                    body.fall_distance = 6.0;
-                    player.motion = Some(Box::new(body));
-                    let health = player.health;
-                    player.inbox.push_back(InboxItem::Packet(
-                        S::MovePlayerPos(play::MovePlayerPos {
-                            x: 1.5,
-                            y: LANDING_Y,
-                            z: 1.5,
-                            flags: 1,
-                        }),
-                        None,
-                    ));
-                    player
-                        .inbox
-                        .push_back(InboxItem::Packet(S::ClientTickEnd(Empty), None));
-                    if let Some(packet) = later.clone() {
-                        player.inbox.push_back(InboxItem::Packet(packet, None));
+                game.with_turn(|game, lp| {
+                    if player || choice == Choice::MoveBystander {
+                        // The live-bounds case needs a server console for its teleport.
+                        open_to_lan(game, lp);
+                    } else {
+                        game.options.dedicated = Some(Vec::new());
+                    }
+                    let (common, server) =
+                        sunrise_gameplay_common::game::SideGame::common_and_state_mut(game);
+                    server
+                        .lv
+                        .streaming
+                        .insert_remote(&mut common.lv.world, Chunk::empty(0, 0));
+                    let reg = game.pack.assets.registry;
+                    let [farmland, dirt, wheat, air] = [
+                        "minecraft:farmland",
+                        "minecraft:dirt",
+                        "minecraft:wheat",
+                        "minecraft:air",
+                    ]
+                    .map(|name| reg.default_state(name).unwrap());
+                    let [x, y, z] = FIELD;
+                    lp.common.lv.world.set(x, y, z, farmland).unwrap();
+                    lp.common.lv.world.set(x, y + 1, z, wheat).unwrap();
+                    let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
+                    let initial_health = if let Body::Guest { sneaking } = body {
+                        let mut player = guest(1);
+                        player.loaded = true;
+                        player.loading = false;
+                        // A real client has reported that it loaded the level.
+                        // Otherwise ServerPlayer.isInvulnerableTo refuses fall damage.
+                        player.load_timeout = 0;
+                        player.sneaking = sneaking;
+                        let start = [1.5, LANDING_Y + 0.25, 1.5];
+                        player.place(start);
+                        player.first_good = start;
+                        let mut body =
+                            PlayerMotion::new(game.motion, Vec3::new(start[0], start[1], start[2]));
+                        body.fall_distance = 6.0;
+                        player.motion = Some(Box::new(body));
+                        let health = player.health;
+                        player.inbox.push_back(InboxItem::Packet(
+                            S::MovePlayerPos(play::MovePlayerPos {
+                                x: 1.5,
+                                y: LANDING_Y,
+                                z: 1.5,
+                                flags: 1,
+                            }),
+                            None,
+                        ));
                         player
                             .inbox
                             .push_back(InboxItem::Packet(S::ClientTickEnd(Empty), None));
-                    }
-                    game.server.lan.as_mut().unwrap().hub.guests.push(player);
-                    game.entity_section_joined(LANDING, start);
-                    health
-                } else {
-                    let mob_kind = if matches!(body, Body::Cat { .. }) {
-                        game.res.mob_types().get("minecraft:cat").unwrap().clone()
-                    } else {
-                        kind.clone()
-                    };
-                    let mut mob = sunrise_sim::mobs::Mob::new(
-                        LANDING,
-                        mob_kind,
-                        Vec3::new(1.5, 64.125, 1.5),
-                        0.0,
-                    );
-                    // The subject falls vertically; no goal steers it off the field.
-                    mob.ai.goals = Default::default();
-                    mob.ai.targets = Default::default();
-                    if let Body::Cat { crouching } = body {
-                        // A normal cat cannot trample; a scaled one can. The
-                        // cat's AI selects its stalking pose at move speed 0.6.
-                        mob.extra.model_scale = 2.0;
-                        if crouching {
-                            mob.ai.mov.set_wanted(1.5, 64.125, 1.5, 0.6);
+                        if let Some(packet) = later.clone() {
+                            player.inbox.push_back(InboxItem::Packet(packet, None));
+                            player
+                                .inbox
+                                .push_back(InboxItem::Packet(S::ClientTickEnd(Empty), None));
                         }
+                        game.server.lan.as_mut().unwrap().hub.guests.push(player);
+                        game.entity_section_joined(lp, LANDING, start);
+                        health
+                    } else {
+                        let mob_kind = if matches!(body, Body::Cat { .. }) {
+                            game.res.mob_types().get("minecraft:cat").unwrap().clone()
+                        } else {
+                            kind.clone()
+                        };
+                        let mut mob = sunrise_sim::mobs::Mob::new(
+                            LANDING,
+                            mob_kind,
+                            Vec3::new(1.5, 64.125, 1.5),
+                            0.0,
+                        );
+                        // The subject falls vertically; no goal steers it off the field.
+                        mob.ai.goals = Default::default();
+                        mob.ai.targets = Default::default();
+                        if let Body::Cat { crouching } = body {
+                            // A normal cat cannot trample; a scaled one can. The
+                            // cat's AI selects its stalking pose at move speed 0.6.
+                            mob.extra.model_scale = 2.0;
+                            if crouching {
+                                mob.ai.mov.set_wanted(1.5, 64.125, 1.5, 0.6);
+                            }
+                        }
+                        mob.fall_distance = 6.0;
+                        mob.core.velocity.y = -0.5;
+                        let health = mob.health;
+                        lp.common.lv.entities.mobs.push(mob);
+                        game.entity_section_joined(lp, LANDING, [1.5, 64.125, 1.5]);
+                        health
+                    };
+                    for (id, x) in [(OTHER, 1.8), (OUTSIDE, 3.5)] {
+                        let mut other = sunrise_sim::mobs::Mob::new(
+                            id,
+                            kind.clone(),
+                            Vec3::new(x, LANDING_Y, 1.5),
+                            0.0,
+                        );
+                        other.no_ai = true;
+                        lp.common.lv.entities.mobs.push(other);
+                        game.entity_section_joined(lp, id, [x, LANDING_Y, 1.5]);
                     }
-                    mob.fall_distance = 6.0;
-                    mob.core.velocity.y = -0.5;
-                    let health = mob.health;
-                    game.lv.entities.mobs.push(mob);
-                    game.entity_section_joined(LANDING, [1.5, 64.125, 1.5]);
-                    health
-                };
-                for (id, x) in [(OTHER, 1.8), (OUTSIDE, 3.5)] {
-                    let mut other = sunrise_sim::mobs::Mob::new(
-                        id,
-                        kind.clone(),
-                        Vec3::new(x, LANDING_Y, 1.5),
-                        0.0,
-                    );
-                    other.no_ai = true;
-                    game.lv.entities.mobs.push(other);
-                    game.entity_section_joined(id, [x, LANDING_Y, 1.5]);
-                }
-                let drops = game.lv.entities.dropped.len();
-                if player {
-                    game.tick_lan_packets();
-                    let guest = game.server.lan.as_ref().unwrap().hub.guest(1).unwrap();
-                    assert_eq!(
-                        guest.moves.len(),
-                        usize::from(!converted),
-                        "only a committed lift discards the saved landing travel"
-                    );
-                    if matches!(later, Some(S::PlayerInput(_))) {
-                        assert!(!guest.sneaking, "the later release still runs");
-                    }
-                    if matches!(later, Some(S::MovePlayerPos(_))) {
-                        // ServerPlayer.teleportRelative lifts the player onto dirt. A
-                        // later move without its teleport confirmation cannot move them.
+                    let drops = lp.common.lv.entities.dropped.len();
+                    if player {
+                        game.tick_lan_packets(lp);
+                        let guest = game.server.lan.as_ref().unwrap().hub.guest(1).unwrap();
                         assert_eq!(
-                            guest.awaiting_teleport.map(|(_, at)| at),
-                            Some([1.5, 64.0, 1.5])
+                            guest.moves.len(),
+                            usize::from(!converted),
+                            "only a committed lift discards the saved landing travel"
+                        );
+                        if matches!(later, Some(S::PlayerInput(_))) {
+                            assert!(!guest.sneaking, "the later release still runs");
+                        }
+                        if matches!(later, Some(S::MovePlayerPos(_))) {
+                            // ServerPlayer.teleportRelative lifts the player onto dirt. A
+                            // later move without its teleport confirmation cannot move them.
+                            assert_eq!(
+                                guest.awaiting_teleport.map(|(_, at)| at),
+                                Some([1.5, 64.0, 1.5])
+                            );
+                        }
+                    } else {
+                        game.tick_creature_entities(lp).unwrap();
+                    }
+                    if choice == Choice::Cancel {
+                        assert_eq!(lp.common.lv.entities.dropped.len(), drops);
+                    } else if choice == Choice::CancelAndBreakCrop {
+                        assert!(
+                            lp.common.lv.entities.dropped.len() > drops,
+                            "destroying the crop in a cancelling trample listener spawns its drops"
+                        );
+                        assert!(
+                            lp.common.lv.entities.dropped[drops..]
+                                .iter()
+                                .any(|item| item.stack.item.as_ref() == "minecraft:wheat_seeds")
                         );
                     }
-                } else {
-                    game.tick_creature_entities().unwrap();
-                }
-                if choice == Choice::Cancel {
-                    assert_eq!(game.lv.entities.dropped.len(), drops);
-                } else if choice == Choice::CancelAndBreakCrop {
-                    assert!(
-                        game.lv.entities.dropped.len() > drops,
-                        "destroying the crop in a cancelling trample listener spawns its drops"
-                    );
-                    assert!(
-                        game.lv.entities.dropped[drops..].iter().any(|item| item
-                            .stack
-                            .item
-                            .as_ref()
-                            == "minecraft:wheat_seeds")
-                    );
-                }
-                let (landing_y, health) = if player {
-                    let g = game.server.lan.as_ref().unwrap().hub.guest(1).unwrap();
-                    (g.position[1], g.health)
-                } else {
-                    let m = game.mob_object(LANDING).unwrap();
-                    (m.core.position.y, m.health)
-                };
-                let stone = reg.default_state("minecraft:stone").unwrap();
-                let floor = if converted {
-                    dirt
-                } else if choice == Choice::Replace {
-                    stone
-                } else {
-                    farmland
-                };
-                let y_after = if converted { 64.0 } else { LANDING_Y };
-                assert_eq!(game.lv.world.block(x, y, z), floor);
-                if choice == Choice::CancelAndBreakCrop {
-                    assert_eq!(game.lv.world.block(x, y + 1, z), air);
-                } else if !converted {
-                    assert_eq!(game.lv.world.block(x, y + 1, z), wheat);
-                }
-                let [wx, wy, wz] = LISTENER_WRITE;
-                let expected_write =
-                    if matches!(choice, Choice::CancelAndBreakCrop | Choice::Replace) {
-                        stone
+                    let (landing_y, health) = if player {
+                        let g = game.server.lan.as_ref().unwrap().hub.guest(1).unwrap();
+                        (g.position[1], g.health)
                     } else {
-                        air
+                        let m = game.mob_object(&lp.common, LANDING).unwrap();
+                        (m.core.position.y, m.health)
                     };
-                assert_eq!(
-                    game.lv.world.block(wx, wy, wz),
-                    expected_write,
-                    "completed listener writes stay; trapped writes roll back"
-                );
-                if choice == Choice::Trap {
-                    let [wx, wy, wz] = HEALTHY_WRITE;
-                    assert_eq!(
-                        game.lv.world.block(wx, wy, wz),
-                        stone,
-                        "the later listener's successful write still commits"
-                    );
-                }
-                assert_eq!(landing_y, y_after);
-                assert_eq!(game.mob_object(OTHER).unwrap().core.position.y, y_after);
-                assert_eq!(game.mob_object(OUTSIDE).unwrap().core.position.y, LANDING_Y);
-                assert_eq!(
-                    health,
-                    initial_health - damage,
-                    "trace: {:?}",
-                    *trace.lock().unwrap()
-                );
-
-                let api_state =
-                    |state: sunrise_world::registry::BlockStateId| -> mod_api::BlockState {
-                        use sunrise_gameplay_common::game::api_values::TryIntoApi;
-                        state.try_into_api().unwrap()
-                    };
-                // With no trample listener, this pins the 26.3 order from
-                // FarmlandBlock.turnToBaseBlock and fallOn. The farmland's top is
-                // 15/16 high; replacing it with a full cube raises both bodies to 64.
-                let mut expected = Vec::new();
-                if listens {
-                    expected.push(Moment::Hook {
-                        y: LANDING_Y,
-                        health: initial_health,
-                    });
-                }
-                if choice == Choice::CancelAndBreakCrop {
-                    expected.push(Moment::CropRemoved(api_state(air)));
-                    expected.push(Moment::DestroyGameEvent(
-                        [1.5, 64.5, 1.5],
-                        Some(LANDING),
-                        Some(api_state(wheat)),
-                    ));
-                }
-                if converted || choice == Choice::ReplaceDuringLift {
-                    let following = if choice == Choice::ReplaceDuringLift {
+                    let stone = reg.default_state("minecraft:stone").unwrap();
+                    let floor = if converted {
+                        dirt
+                    } else if choice == Choice::Replace {
                         stone
                     } else {
                         farmland
                     };
-                    expected.extend([
-                        Moment::Lift(LANDING, 64.0, Some(api_state(farmland))),
-                        Moment::Lift(OTHER, 64.0, Some(api_state(following))),
-                    ]);
-                }
-                if converted || choice == Choice::Replace {
-                    expected.push(Moment::Write(api_state(floor)));
-                }
-                if converted {
-                    expected.push(Moment::GameEvent(
-                        [1.5, 63.5, 1.5],
-                        Some(LANDING),
-                        Some(api_state(floor)),
-                    ));
-                }
-                if damage != 0.0 {
-                    expected.push(Moment::Fall(damage, y_after, api_state(floor)));
-                }
-                assert_eq!(*trace.lock().unwrap(), expected);
+                    let y_after = if converted { 64.0 } else { LANDING_Y };
+                    assert_eq!(lp.common.lv.world.block(x, y, z), floor);
+                    if choice == Choice::CancelAndBreakCrop {
+                        assert_eq!(lp.common.lv.world.block(x, y + 1, z), air);
+                    } else if !converted {
+                        assert_eq!(lp.common.lv.world.block(x, y + 1, z), wheat);
+                    }
+                    let [wx, wy, wz] = LISTENER_WRITE;
+                    let expected_write =
+                        if matches!(choice, Choice::CancelAndBreakCrop | Choice::Replace) {
+                            stone
+                        } else {
+                            air
+                        };
+                    assert_eq!(
+                        lp.common.lv.world.block(wx, wy, wz),
+                        expected_write,
+                        "completed listener writes stay; trapped writes roll back"
+                    );
+                    if choice == Choice::Trap {
+                        let [wx, wy, wz] = HEALTHY_WRITE;
+                        assert_eq!(
+                            lp.common.lv.world.block(wx, wy, wz),
+                            stone,
+                            "the later listener's successful write still commits"
+                        );
+                    }
+                    assert_eq!(landing_y, y_after);
+                    assert_eq!(
+                        game.mob_object(&lp.common, OTHER).unwrap().core.position.y,
+                        y_after
+                    );
+                    assert_eq!(
+                        game.mob_object(&lp.common, OUTSIDE)
+                            .unwrap()
+                            .core
+                            .position
+                            .y,
+                        LANDING_Y
+                    );
+                    assert_eq!(
+                        health,
+                        initial_health - damage,
+                        "trace: {:?}",
+                        *trace.lock().unwrap()
+                    );
+
+                    let api_state =
+                        |state: sunrise_world::registry::BlockStateId| -> mod_api::BlockState {
+                            use sunrise_gameplay_common::game::api_values::TryIntoApi;
+                            state.try_into_api().unwrap()
+                        };
+                    // With no trample listener, this pins the 26.3 order from
+                    // FarmlandBlock.turnToBaseBlock and fallOn. The farmland's top is
+                    // 15/16 high; replacing it with a full cube raises both bodies to 64.
+                    let mut expected = Vec::new();
+                    if listens {
+                        expected.push(Moment::Hook {
+                            y: LANDING_Y,
+                            health: initial_health,
+                        });
+                    }
+                    if choice == Choice::CancelAndBreakCrop {
+                        expected.push(Moment::CropRemoved(api_state(air)));
+                        expected.push(Moment::DestroyGameEvent(
+                            [1.5, 64.5, 1.5],
+                            Some(LANDING),
+                            Some(api_state(wheat)),
+                        ));
+                    }
+                    if converted || choice == Choice::ReplaceDuringLift {
+                        let following = if choice == Choice::ReplaceDuringLift {
+                            stone
+                        } else {
+                            farmland
+                        };
+                        expected.extend([
+                            Moment::Lift(LANDING, 64.0, Some(api_state(farmland))),
+                            Moment::Lift(OTHER, 64.0, Some(api_state(following))),
+                        ]);
+                    }
+                    if converted || choice == Choice::Replace {
+                        expected.push(Moment::Write(api_state(floor)));
+                    }
+                    if converted {
+                        expected.push(Moment::GameEvent(
+                            [1.5, 63.5, 1.5],
+                            Some(LANDING),
+                            Some(api_state(floor)),
+                        ));
+                    }
+                    if damage != 0.0 {
+                        expected.push(Moment::Fall(damage, y_after, api_state(floor)));
+                    }
+                    assert_eq!(*trace.lock().unwrap(), expected);
+                });
             });
         });
         std::mem::take(&mut *trace.lock().unwrap())
@@ -772,70 +782,93 @@ pub(crate) mod tests {
             || {
                 mod_platform::testing::with_mods(mods.into(), || {
                     with_game(|game| {
-                        game.options.dedicated = Some(Vec::new());
-                        let check_catalog = sunrise_client::creative::Creative::from_json(&catalog)
-                            .unwrap()
-                            .catalog()
-                            .clone();
-                        game.test_set_creative_catalog(check_catalog);
-                        assert_eq!(ItemsHost::built_creative_tabs(game), Ok(None));
+                        game.with_turn(|game, lp| {
+                            game.options.dedicated = Some(Vec::new());
+                            let check_catalog =
+                                sunrise_client::creative::Creative::from_json(&catalog)
+                                    .unwrap()
+                                    .catalog()
+                                    .clone();
+                            game.test_set_creative_catalog(check_catalog);
+                            assert_eq!(
+                                ItemsHost::built_creative_tabs(
+                                    &mut sunrise_gameplay::game::server_side::ServerAt {
+                                        g: game,
+                                        lp
+                                    }
+                                ),
+                                Ok(None)
+                            );
 
-                        let (common, server) =
-                            sunrise_gameplay_common::game::SideGame::common_and_state_mut(game);
-                        server
-                            .lv
-                            .streaming
-                            .insert_remote(&mut common.lv.world, Chunk::empty(0, 0));
-                        let reg = game.pack.assets.registry;
-                        let [farmland, dirt, stone, wheat] = [
-                            "minecraft:farmland",
-                            "minecraft:dirt",
-                            "minecraft:stone",
-                            "minecraft:wheat",
-                        ]
-                        .map(|name| reg.default_state(name).unwrap());
-                        let [x, y, z] = FIELD;
-                        game.lv.world.set(x, y, z, farmland).unwrap();
-                        game.lv.world.set(x, y + 1, z, wheat).unwrap();
-                        let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                        let mut mob = sunrise_sim::mobs::Mob::new(
-                            LANDING,
-                            kind,
-                            Vec3::new(1.5, 64.125, 1.5),
-                            0.0,
-                        );
-                        mob.ai.goals = Default::default();
-                        mob.ai.targets = Default::default();
-                        mob.fall_distance = 6.0;
-                        mob.core.velocity.y = -0.5;
-                        let initial_health = mob.health;
-                        game.lv.entities.mobs.push(mob);
-                        game.entity_section_joined(LANDING, [1.5, 64.125, 1.5]);
+                            let (common, server) =
+                                sunrise_gameplay_common::game::SideGame::common_and_state_mut(game);
+                            server
+                                .lv
+                                .streaming
+                                .insert_remote(&mut common.lv.world, Chunk::empty(0, 0));
+                            let reg = game.pack.assets.registry;
+                            let [farmland, dirt, stone, wheat] = [
+                                "minecraft:farmland",
+                                "minecraft:dirt",
+                                "minecraft:stone",
+                                "minecraft:wheat",
+                            ]
+                            .map(|name| reg.default_state(name).unwrap());
+                            let [x, y, z] = FIELD;
+                            lp.common.lv.world.set(x, y, z, farmland).unwrap();
+                            lp.common.lv.world.set(x, y + 1, z, wheat).unwrap();
+                            let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
+                            let mut mob = sunrise_sim::mobs::Mob::new(
+                                LANDING,
+                                kind,
+                                Vec3::new(1.5, 64.125, 1.5),
+                                0.0,
+                            );
+                            mob.ai.goals = Default::default();
+                            mob.ai.targets = Default::default();
+                            mob.fall_distance = 6.0;
+                            mob.core.velocity.y = -0.5;
+                            let initial_health = mob.health;
+                            lp.common.lv.entities.mobs.push(mob);
+                            game.entity_section_joined(lp, LANDING, [1.5, 64.125, 1.5]);
 
-                        game.tick_creature_entities().unwrap();
+                            game.tick_creature_entities(lp).unwrap();
 
-                        assert!(built.load(Ordering::Relaxed));
-                        assert_eq!(broken_calls.load(Ordering::Relaxed), 1);
-                        assert_eq!(*healthy_tabs.lock().unwrap(), ["test:first", "test:second"]);
-                        assert_eq!(
-                            mod_api::__private::poisoned_listeners(
-                                mod_api::HookId::BuildCreativeModeTabContents
-                            ),
-                            1
-                        );
-                        assert_eq!(
-                            mod_api::__private::poisoned_listeners(
-                                mod_api::HookId::FarmlandTrample
-                            ),
-                            0
-                        );
-                        assert!(ItemsHost::built_creative_tabs(game).unwrap().is_some());
-                        assert_eq!(game.lv.world.block(x, y, z), dirt);
-                        let [wx, wy, wz] = LISTENER_WRITE;
-                        assert_eq!(game.lv.world.block(wx, wy, wz), stone);
-                        let landed = game.mob_object(LANDING).unwrap();
-                        assert_eq!(landed.core.position.y, 64.0);
-                        assert_eq!(landed.health, initial_health - 3.0);
+                            assert!(built.load(Ordering::Relaxed));
+                            assert_eq!(broken_calls.load(Ordering::Relaxed), 1);
+                            assert_eq!(
+                                *healthy_tabs.lock().unwrap(),
+                                ["test:first", "test:second"]
+                            );
+                            assert_eq!(
+                                mod_api::__private::poisoned_listeners(
+                                    mod_api::HookId::BuildCreativeModeTabContents
+                                ),
+                                1
+                            );
+                            assert_eq!(
+                                mod_api::__private::poisoned_listeners(
+                                    mod_api::HookId::FarmlandTrample
+                                ),
+                                0
+                            );
+                            assert!(
+                                ItemsHost::built_creative_tabs(
+                                    &mut sunrise_gameplay::game::server_side::ServerAt {
+                                        g: game,
+                                        lp
+                                    }
+                                )
+                                .unwrap()
+                                .is_some()
+                            );
+                            assert_eq!(lp.common.lv.world.block(x, y, z), dirt);
+                            let [wx, wy, wz] = LISTENER_WRITE;
+                            assert_eq!(lp.common.lv.world.block(wx, wy, wz), stone);
+                            let landed = game.mob_object(&lp.common, LANDING).unwrap();
+                            assert_eq!(landed.core.position.y, 64.0);
+                            assert_eq!(landed.health, initial_health - 3.0);
+                        });
                     })
                 })
             },

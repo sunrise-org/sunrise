@@ -172,214 +172,285 @@ fn generic_entries_follow_real_server_tables_and_atomic_reload() {
         || {
             let mut wire = None;
             with_game(|game| {
-                game.load_world(request(scratch.path())).unwrap();
-                check_rejected_sync_tags(game);
-                wire = game.registry_sync();
-                let step = host(game)
-                    .registry_entry("minecraft:game_event", "minecraft:step")
-                    .unwrap();
-                assert_eq!(
-                    host(game).registry_entry_in_tag(&step, "minecraft:vibrations"),
-                    Some(true)
-                );
-                assert_eq!(
-                    host(game).registry_entry_in_tag(&step, "registry_entry_test:absent"),
-                    Some(false)
-                );
-                let speed = host(game)
-                    .registry_entry("minecraft:mob_effect", "minecraft:speed")
-                    .unwrap();
-                assert_eq!(
-                    host(game).registry_entry_in_tag(&speed, "registry_entry_test:rejected"),
-                    Some(false)
-                );
-                assert_eq!(
-                    host(game).registry_entry("minecraft:game_event", "minecraft:nope"),
-                    None
-                );
-                assert_eq!(
-                    host(game).registry_entry("minecraft:nope", "minecraft:step"),
-                    None
-                );
-                assert_eq!(
-                    host(game).visit_registry_entries(
-                        "registry_entry_test:not_a_registry",
-                        &mut |_| panic!("unavailable registry visited")
-                    ),
-                    Err(mod_api::RegistryReadError::UnknownRegistry)
-                );
-                assert_eq!(
-                    host(game).visit_registry_entries("minecraft:biome", &mut |_| panic!(
-                        "unavailable registry visited"
-                    )),
-                    Err(mod_api::RegistryReadError::UnknownRegistry),
-                    "no synthetic registry aliases"
-                );
-                assert_eq!(
-                    host(game).registry_entry(
+                game.with_turn(|game, lp| {
+                    game.load_world(lp, request(scratch.path())).unwrap();
+                    check_rejected_sync_tags(&mut sunrise_gameplay::game::server_side::ServerAt {
+                        g: game,
+                        lp,
+                    });
+                    wire = game.registry_sync();
+                    let step =
+                        host(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp })
+                            .registry_entry("minecraft:game_event", "minecraft:step")
+                            .unwrap();
+                    assert_eq!(
+                        host(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp })
+                            .registry_entry_in_tag(&step, "minecraft:vibrations"),
+                        Some(true)
+                    );
+                    assert_eq!(
+                        host(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp })
+                            .registry_entry_in_tag(&step, "registry_entry_test:absent"),
+                        Some(false)
+                    );
+                    let speed =
+                        host(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp })
+                            .registry_entry("minecraft:mob_effect", "minecraft:speed")
+                            .unwrap();
+                    assert_eq!(
+                        host(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp })
+                            .registry_entry_in_tag(&speed, "registry_entry_test:rejected"),
+                        Some(false)
+                    );
+                    assert_eq!(
+                        host(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp })
+                            .registry_entry("minecraft:game_event", "minecraft:nope"),
+                        None
+                    );
+                    assert_eq!(
+                        host(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp })
+                            .registry_entry("minecraft:nope", "minecraft:step"),
+                        None
+                    );
+                    assert_eq!(
+                        host(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp })
+                            .visit_registry_entries(
+                                "registry_entry_test:not_a_registry",
+                                &mut |_| panic!("unavailable registry visited")
+                            ),
+                        Err(mod_api::RegistryReadError::UnknownRegistry)
+                    );
+                    assert_eq!(
+                        host(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp })
+                            .visit_registry_entries("minecraft:biome", &mut |_| panic!(
+                                "unavailable registry visited"
+                            )),
+                        Err(mod_api::RegistryReadError::UnknownRegistry),
+                        "no synthetic registry aliases"
+                    );
+                    assert_eq!(
+                        host(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp })
+                            .registry_entry(
+                                "minecraft:worldgen/noise_settings",
+                                "registry_entry_test:broken"
+                            ),
+                        None,
+                        "an unused resource is not an accepted noise-settings definition",
+                    );
+                    assert!(!registry_lists(
+                        host(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }),
                         "minecraft:worldgen/noise_settings",
                         "registry_entry_test:broken"
-                    ),
-                    None,
-                    "an unused resource is not an accepted noise-settings definition",
-                );
-                assert!(!registry_lists(
-                    host(game),
-                    "minecraft:worldgen/noise_settings",
-                    "registry_entry_test:broken"
-                ));
-                assert!(!registry_lists(
-                    host(game),
-                    "minecraft:worldgen/noise_settings",
-                    "registry_entry_test:overflow"
-                ));
-                let village = host(game)
-                    .registry_entry("minecraft:worldgen/structure", "minecraft:village_plains")
-                    .unwrap();
-                assert_eq!(
-                    host(game).registry_entry_in_tag(&village, "registry_entry_test:towns"),
-                    Some(true),
-                    "an accepted structure in a loaded structure tag"
-                );
-                assert_eq!(
-                    host(game).registry_entry_in_tag(&village, "registry_entry_test:rejected"),
-                    Some(false),
-                    "a required missing holder rejects the whole tag"
-                );
-                assert_eq!(
-                    host(game).registry_entry_in_tag(&village, "registry_entry_test:absent"),
-                    Some(false)
-                );
-                let stone = host(game)
-                    .registry_entry("minecraft:block", "minecraft:stone")
-                    .unwrap();
-                assert_eq!(
-                    stone.as_block_key(host(game)),
-                    game.block_key("minecraft:stone")
-                );
-                assert_eq!(stone.as_item_key(host(game)), None);
-                for (registry, entry) in [
-                    ("minecraft:damage_type", "minecraft:fall"),
-                    ("minecraft:villager_type", "minecraft:plains"),
-                    ("minecraft:painting_variant", "minecraft:alban"),
-                    ("minecraft:instrument", "minecraft:ponder_goat_horn"),
-                    ("minecraft:worldgen/noise", "minecraft:aquifer_barrier"),
-                    ("minecraft:trade_set", "minecraft:armorer/level_1"),
-                    (
-                        "minecraft:context_int_provider",
-                        "minecraft:cooking/normal_burn_time_reduction_factor",
-                    ),
-                ] {
-                    assert!(
-                        host(game).registry_entry(registry, entry).is_some(),
-                        "{registry} / {entry}"
+                    ));
+                    assert!(!registry_lists(
+                        host(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }),
+                        "minecraft:worldgen/noise_settings",
+                        "registry_entry_test:overflow"
+                    ));
+                    let village =
+                        host(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp })
+                            .registry_entry(
+                                "minecraft:worldgen/structure",
+                                "minecraft:village_plains",
+                            )
+                            .unwrap();
+                    assert_eq!(
+                        host(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp })
+                            .registry_entry_in_tag(&village, "registry_entry_test:towns"),
+                        Some(true),
+                        "an accepted structure in a loaded structure tag"
                     );
-                    assert!(registry_lists(host(game), registry, entry), "{registry}");
-                }
-                assert_eq!(
-                    {
-                        let mut ids = Vec::new();
-                        assert_eq!(
-                            host(game).visit_registry_entries(
-                                "registry_entry_test:spell",
-                                &mut |id| {
-                                    ids.push(id.to_owned());
-                                    ControlFlow::Continue(())
-                                }
-                            ),
-                            Ok(ControlFlow::Continue(()))
+                    assert_eq!(
+                        host(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp })
+                            .registry_entry_in_tag(&village, "registry_entry_test:rejected"),
+                        Some(false),
+                        "a required missing holder rejects the whole tag"
+                    );
+                    assert_eq!(
+                        host(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp })
+                            .registry_entry_in_tag(&village, "registry_entry_test:absent"),
+                        Some(false)
+                    );
+                    let stone =
+                        host(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp })
+                            .registry_entry("minecraft:block", "minecraft:stone")
+                            .unwrap();
+                    assert_eq!(
+                        stone.as_block_key(host(
+                            &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }
+                        )),
+                        game.block_key("minecraft:stone")
+                    );
+                    assert_eq!(
+                        stone.as_item_key(host(
+                            &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }
+                        )),
+                        None
+                    );
+                    for (registry, entry) in [
+                        ("minecraft:damage_type", "minecraft:fall"),
+                        ("minecraft:villager_type", "minecraft:plains"),
+                        ("minecraft:painting_variant", "minecraft:alban"),
+                        ("minecraft:instrument", "minecraft:ponder_goat_horn"),
+                        ("minecraft:worldgen/noise", "minecraft:aquifer_barrier"),
+                        ("minecraft:trade_set", "minecraft:armorer/level_1"),
+                        (
+                            "minecraft:context_int_provider",
+                            "minecraft:cooking/normal_burn_time_reduction_factor",
+                        ),
+                    ] {
+                        assert!(
+                            host(&mut sunrise_gameplay::game::server_side::ServerAt {
+                                g: game,
+                                lp
+                            })
+                            .registry_entry(registry, entry)
+                            .is_some(),
+                            "{registry} / {entry}"
                         );
-                        ids
-                    },
-                    ["registry_entry_test:fire"]
-                );
-                let held = host(game)
-                    .registry_entry("registry_entry_test:spell", "registry_entry_test:fire")
-                    .unwrap();
-                assert_eq!(
-                    host(game).registry_entry_in_tag(&held, "registry_entry_test:hot"),
-                    Some(true)
-                );
-                assert!(
-                    host(game)
-                        .registry_entry("registry_entry_test:secret", "registry_entry_test:shadow")
-                        .is_some()
-                );
-                write(&fire, "{bad json");
-                assert!(!game.run_command("reload"));
-                assert_eq!(
-                    host(game).registry_entry_in_tag(&held, "registry_entry_test:hot"),
-                    Some(true),
-                    "failed candidate keeps the published entries and tags"
-                );
-                std::fs::remove_file(&fire).unwrap();
-                write(
-                    &pack.join("data/addon/registry_entry_test/spell/ice.json"),
-                    r#"{"power":4}"#,
-                );
-                write(&tag, r#"{"replace":true,"values":["addon:ice"]}"#);
-                write(
-                    &pack.join("data/registry_entry_test/damage_type/late.json"),
-                    r#"{"message_id":"fall","scaling":"never","exhaustion":0.0}"#,
-                );
-                write(
-                    &pack.join("data/registry_entry_test/worldgen/noise/late.json"),
-                    r#"{"base_octave":-3,"octave_count":1}"#,
-                );
-                assert!(game.run_command("reload"));
-                assert_eq!(
-                    host(game)
-                        .registry_entry("registry_entry_test:spell", "registry_entry_test:fire"),
-                    None
-                );
-                assert_eq!(
-                    host(game).registry_entry_in_tag(&held, "registry_entry_test:hot"),
-                    None,
-                    "plain values are re-resolved after reload"
-                );
-                let ice = host(game)
-                    .registry_entry("registry_entry_test:spell", "addon:ice")
-                    .unwrap();
-                assert_eq!(
-                    host(game).registry_entry_in_tag(&ice, "registry_entry_test:hot"),
-                    Some(true)
-                );
-                assert_eq!(
-                    {
-                        let mut ids = Vec::new();
-                        assert_eq!(
-                            host(game).visit_registry_entries(
-                                "registry_entry_test:spell",
-                                &mut |id| {
-                                    ids.push(id.to_owned());
-                                    ControlFlow::Continue(())
-                                }
+                        assert!(
+                            registry_lists(
+                                host(&mut sunrise_gameplay::game::server_side::ServerAt {
+                                    g: game,
+                                    lp
+                                }),
+                                registry,
+                                entry
                             ),
-                            Ok(ControlFlow::Continue(()))
+                            "{registry}"
                         );
-                        ids
-                    },
-                    ["addon:ice"]
-                );
-                assert_eq!(
-                    host(game).registry_entry("minecraft:damage_type", "registry_entry_test:late"),
-                    None,
-                    "frozen registry is not a raw reload-file inventory"
-                );
-                assert_eq!(
-                    host(game)
-                        .registry_entry("minecraft:worldgen/noise", "registry_entry_test:late"),
-                    None
-                );
+                    }
+                    assert_eq!(
+                        {
+                            let mut ids = Vec::new();
+                            assert_eq!(
+                                host(&mut sunrise_gameplay::game::server_side::ServerAt {
+                                    g: game,
+                                    lp
+                                })
+                                .visit_registry_entries(
+                                    "registry_entry_test:spell",
+                                    &mut |id| {
+                                        ids.push(id.to_owned());
+                                        ControlFlow::Continue(())
+                                    }
+                                ),
+                                Ok(ControlFlow::Continue(()))
+                            );
+                            ids
+                        },
+                        ["registry_entry_test:fire"]
+                    );
+                    let held =
+                        host(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp })
+                            .registry_entry("registry_entry_test:spell", "registry_entry_test:fire")
+                            .unwrap();
+                    assert_eq!(
+                        host(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp })
+                            .registry_entry_in_tag(&held, "registry_entry_test:hot"),
+                        Some(true)
+                    );
+                    assert!(
+                        host(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp })
+                            .registry_entry(
+                                "registry_entry_test:secret",
+                                "registry_entry_test:shadow"
+                            )
+                            .is_some()
+                    );
+                    write(&fire, "{bad json");
+                    assert!(!game.run_command(lp, "reload"));
+                    assert_eq!(
+                        host(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp })
+                            .registry_entry_in_tag(&held, "registry_entry_test:hot"),
+                        Some(true),
+                        "failed candidate keeps the published entries and tags"
+                    );
+                    std::fs::remove_file(&fire).unwrap();
+                    write(
+                        &pack.join("data/addon/registry_entry_test/spell/ice.json"),
+                        r#"{"power":4}"#,
+                    );
+                    write(&tag, r#"{"replace":true,"values":["addon:ice"]}"#);
+                    write(
+                        &pack.join("data/registry_entry_test/damage_type/late.json"),
+                        r#"{"message_id":"fall","scaling":"never","exhaustion":0.0}"#,
+                    );
+                    write(
+                        &pack.join("data/registry_entry_test/worldgen/noise/late.json"),
+                        r#"{"base_octave":-3,"octave_count":1}"#,
+                    );
+                    assert!(game.run_command(lp, "reload"));
+                    assert_eq!(
+                        host(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp })
+                            .registry_entry(
+                                "registry_entry_test:spell",
+                                "registry_entry_test:fire"
+                            ),
+                        None
+                    );
+                    assert_eq!(
+                        host(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp })
+                            .registry_entry_in_tag(&held, "registry_entry_test:hot"),
+                        None,
+                        "plain values are re-resolved after reload"
+                    );
+                    let ice =
+                        host(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp })
+                            .registry_entry("registry_entry_test:spell", "addon:ice")
+                            .unwrap();
+                    assert_eq!(
+                        host(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp })
+                            .registry_entry_in_tag(&ice, "registry_entry_test:hot"),
+                        Some(true)
+                    );
+                    assert_eq!(
+                        {
+                            let mut ids = Vec::new();
+                            assert_eq!(
+                                host(&mut sunrise_gameplay::game::server_side::ServerAt {
+                                    g: game,
+                                    lp
+                                })
+                                .visit_registry_entries(
+                                    "registry_entry_test:spell",
+                                    &mut |id| {
+                                        ids.push(id.to_owned());
+                                        ControlFlow::Continue(())
+                                    }
+                                ),
+                                Ok(ControlFlow::Continue(()))
+                            );
+                            ids
+                        },
+                        ["addon:ice"]
+                    );
+                    assert_eq!(
+                        host(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp })
+                            .registry_entry("minecraft:damage_type", "registry_entry_test:late"),
+                        None,
+                        "frozen registry is not a raw reload-file inventory"
+                    );
+                    assert_eq!(
+                        host(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp })
+                            .registry_entry("minecraft:worldgen/noise", "registry_entry_test:late"),
+                        None
+                    );
+                });
             });
             with_client_game(|game| {
-                let (client, _server) = sunrise_protocol::connection::Pipe::pair();
-                game.connect_local(client, "Generic registries").unwrap();
-                let wire = wire.unwrap();
-                let mut received = wire.dynamic.clone();
-                received.add_tags(&wire.tags);
-                game.client.remote.as_mut().unwrap().registries = Arc::new(received);
-                check_rejected_sync_tags(game);
+                game.with_here(|game, lp| {
+                    let (client, _server) = sunrise_protocol::connection::Pipe::pair();
+                    game.connect_local(lp, client, "Generic registries")
+                        .unwrap();
+                    let wire = wire.unwrap();
+                    let mut received = wire.dynamic.clone();
+                    received.add_tags(&wire.tags);
+                    game.client.remote.as_mut().unwrap().registries = Arc::new(received);
+                    check_rejected_sync_tags(
+                        &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
+                    );
+                });
             });
         },
     );
@@ -393,209 +464,294 @@ fn generic_client_entries_use_only_builtin_synced_and_negotiated_tables() {
         vec![ModEntry::new("registry_entry_test", Box::new(RegistryMod))].into(),
         || {
             with_client_game(|game| {
-                use sunrise_protocol::{
-                    connection::Pipe,
-                    packets::configuration::{RegistryTags, UpdateTags},
-                };
-                assert_eq!(
-                    host(game).registry_entry("minecraft:game_event", "minecraft:step"),
-                    None
-                );
-                assert_eq!(
-                    host(game).visit_registry_entries("minecraft:game_event", &mut |_| {
-                        panic!("visited without a registry session")
-                    }),
-                    Err(mod_api::RegistryReadError::Unavailable)
-                );
-                let (client, _server) = Pipe::pair();
-                game.connect_local(client, "Generic registries").unwrap();
-                assert_eq!(
-                    host(game).registry_entry("minecraft:damage_type", "minecraft:fall"),
-                    None,
-                    "not synchronized yet"
-                );
-                assert_eq!(
-                    host(game).visit_registry_entries("minecraft:worldgen/noise", &mut |_| panic!(
-                        "unavailable registry visited"
-                    )),
-                    Err(mod_api::RegistryReadError::UnknownRegistry),
-                    "prepared server-only data must not leak"
-                );
-                for registry in [
-                    "minecraft:worldgen/feature",
-                    "minecraft:worldgen/placed_feature",
-                    "minecraft:worldgen/block_state_provider",
-                ] {
+                game.with_here(|game, lp| {
+                    use sunrise_protocol::{
+                        connection::Pipe,
+                        packets::configuration::{RegistryTags, UpdateTags},
+                    };
                     assert_eq!(
-                        host(game).visit_registry_entries(registry, &mut |_| panic!(
+                        host(&mut sunrise_client_gameplay::game::client_side::ClientAt {
+                            g: game,
+                            lp
+                        })
+                        .registry_entry("minecraft:game_event", "minecraft:step"),
+                        None
+                    );
+                    assert_eq!(
+                        host(&mut sunrise_client_gameplay::game::client_side::ClientAt {
+                            g: game,
+                            lp
+                        })
+                        .visit_registry_entries("minecraft:game_event", &mut |_| {
+                            panic!("visited without a registry session")
+                        }),
+                        Err(mod_api::RegistryReadError::Unavailable)
+                    );
+                    let (client, _server) = Pipe::pair();
+                    game.connect_local(lp, client, "Generic registries")
+                        .unwrap();
+                    assert_eq!(
+                        host(&mut sunrise_client_gameplay::game::client_side::ClientAt {
+                            g: game,
+                            lp
+                        })
+                        .registry_entry("minecraft:damage_type", "minecraft:fall"),
+                        None,
+                        "not synchronized yet"
+                    );
+                    assert_eq!(
+                        host(&mut sunrise_client_gameplay::game::client_side::ClientAt {
+                            g: game,
+                            lp
+                        })
+                        .visit_registry_entries("minecraft:worldgen/noise", &mut |_| panic!(
+                            "unavailable registry visited"
+                        )),
+                        Err(mod_api::RegistryReadError::UnknownRegistry),
+                        "prepared server-only data must not leak"
+                    );
+                    for registry in [
+                        "minecraft:worldgen/feature",
+                        "minecraft:worldgen/placed_feature",
+                        "minecraft:worldgen/block_state_provider",
+                    ] {
+                        assert_eq!(
+                            host(&mut sunrise_client_gameplay::game::client_side::ClientAt {
+                                g: game,
+                                lp
+                            })
+                            .visit_registry_entries(registry, &mut |_| panic!(
+                                "unavailable registry visited"
+                            )),
+                            Err(mod_api::RegistryReadError::UnknownRegistry)
+                        );
+                        assert_eq!(
+                            host(&mut sunrise_client_gameplay::game::client_side::ClientAt {
+                                g: game,
+                                lp
+                            })
+                            .registry_entry(registry, "minecraft:oak"),
+                            None
+                        );
+                    }
+                    let sync = sunrise_gameplay::game::lan::sync::sync_data(
+                        &game.options.resources,
+                        &game.res.core.item_data,
+                        game.items(),
+                        &game.pack_files(),
+                    )
+                    .unwrap();
+                    let mut received = sync.dynamic.clone();
+                    received.add_tags(&sync.tags);
+                    game.client.remote.as_mut().unwrap().registries = Arc::new(received);
+                    let step = host(&mut sunrise_client_gameplay::game::client_side::ClientAt {
+                        g: game,
+                        lp,
+                    })
+                    .registry_entry("minecraft:game_event", "minecraft:step")
+                    .unwrap();
+                    assert_eq!(
+                        host(&mut sunrise_client_gameplay::game::client_side::ClientAt {
+                            g: game,
+                            lp
+                        })
+                        .registry_entry_in_tag(&step, "minecraft:vibrations"),
+                        Some(true)
+                    );
+                    let fall = host(&mut sunrise_client_gameplay::game::client_side::ClientAt {
+                        g: game,
+                        lp,
+                    })
+                    .registry_entry("minecraft:damage_type", "minecraft:fall")
+                    .unwrap();
+                    assert!(registry_lists(
+                        host(&mut sunrise_client_gameplay::game::client_side::ClientAt {
+                            g: game,
+                            lp
+                        }),
+                        "minecraft:damage_type",
+                        "minecraft:fall"
+                    ));
+                    let stone = host(&mut sunrise_client_gameplay::game::client_side::ClientAt {
+                        g: game,
+                        lp,
+                    })
+                    .registry_entry("minecraft:block", "minecraft:stone")
+                    .unwrap();
+                    assert_eq!(
+                        stone.as_block_key(host(
+                            &mut sunrise_client_gameplay::game::client_side::ClientAt {
+                                g: game,
+                                lp
+                            }
+                        )),
+                        game.block_key("minecraft:stone")
+                    );
+                    assert!(
+                        host(&mut sunrise_client_gameplay::game::client_side::ClientAt {
+                            g: game,
+                            lp
+                        })
+                        .registry_entry("minecraft:painting_variant", "minecraft:alban")
+                        .is_some()
+                    );
+                    assert_eq!(
+                        host(&mut sunrise_client_gameplay::game::client_side::ClientAt {
+                            g: game,
+                            lp
+                        })
+                        .registry_entry("minecraft:game_event", "minecraft:nope"),
+                        None
+                    );
+                    assert_eq!(
+                        host(&mut sunrise_client_gameplay::game::client_side::ClientAt {
+                            g: game,
+                            lp
+                        })
+                        .visit_registry_entries("minecraft:context_int_provider", &mut |_| panic!(
                             "unavailable registry visited"
                         )),
                         Err(mod_api::RegistryReadError::UnknownRegistry)
                     );
-                    assert_eq!(host(game).registry_entry(registry, "minecraft:oak"), None);
-                }
-                let sync = sunrise_gameplay::game::lan::sync::sync_data(
-                    &game.options.resources,
-                    &game.res.core.item_data,
-                    game.items(),
-                    &game.pack_files(),
-                )
-                .unwrap();
-                let mut received = sync.dynamic.clone();
-                received.add_tags(&sync.tags);
-                game.client.remote.as_mut().unwrap().registries = Arc::new(received);
-                let step = host(game)
-                    .registry_entry("minecraft:game_event", "minecraft:step")
-                    .unwrap();
-                assert_eq!(
-                    host(game).registry_entry_in_tag(&step, "minecraft:vibrations"),
-                    Some(true)
-                );
-                let fall = host(game)
-                    .registry_entry("minecraft:damage_type", "minecraft:fall")
-                    .unwrap();
-                assert!(registry_lists(
-                    host(game),
-                    "minecraft:damage_type",
-                    "minecraft:fall"
-                ));
-                let stone = host(game)
-                    .registry_entry("minecraft:block", "minecraft:stone")
-                    .unwrap();
-                assert_eq!(
-                    stone.as_block_key(host(game)),
-                    game.block_key("minecraft:stone")
-                );
-                assert!(
-                    host(game)
-                        .registry_entry("minecraft:painting_variant", "minecraft:alban")
-                        .is_some()
-                );
-                assert_eq!(
-                    host(game).registry_entry("minecraft:game_event", "minecraft:nope"),
-                    None
-                );
-                assert_eq!(
-                    host(game)
-                        .visit_registry_entries("minecraft:context_int_provider", &mut |_| panic!(
-                            "unavailable registry visited"
-                        )),
-                    Err(mod_api::RegistryReadError::UnknownRegistry)
-                );
-                let declarations = mod_api::__private::datapack_registry_declarations();
-                let mut candidate = mod_api::DatapackCandidate::build(
-                    declarations,
-                    &[
-                        (
-                            "data/addon/registry_entry_test/spell/remote.json".into(),
-                            vec![("fixture".into(), br#"{"power":8}"#.to_vec())],
-                        ),
-                        (
-                            "data/addon/registry_entry_test/secret/hidden.json".into(),
-                            vec![("fixture".into(), br#"{"power":9}"#.to_vec())],
-                        ),
-                    ],
-                    &mut mod_api::__private::NoVanillaValueDecoder,
-                )
-                .unwrap();
-                candidate
-                    .bind_tags(
-                        "registry_entry_test:spell",
-                        [("addon:hot".into(), vec!["addon:remote".into()])].into(),
+                    let declarations = mod_api::__private::datapack_registry_declarations();
+                    let mut candidate = mod_api::DatapackCandidate::build(
+                        declarations,
+                        &[
+                            (
+                                "data/addon/registry_entry_test/spell/remote.json".into(),
+                                vec![("fixture".into(), br#"{"power":8}"#.to_vec())],
+                            ),
+                            (
+                                "data/addon/registry_entry_test/secret/hidden.json".into(),
+                                vec![("fixture".into(), br#"{"power":9}"#.to_vec())],
+                            ),
+                        ],
+                        &mut mod_api::__private::NoVanillaValueDecoder,
                     )
                     .unwrap();
-                let server_set = mod_api::DatapackRegistrySet::from_candidate(candidate);
-                // A same-process server snapshot is deliberately present on the client Game too.
-                game.mods.datapack_registries = Some(Arc::new(server_set.clone()));
-                sunrise_sim::datapack_net::serve(Some(Arc::new(server_set)));
-                let offer = sunrise_sim::datapack_net::offer()
-                    .unwrap()
-                    .expect("synchronized registry offer required");
-                let sunrise_sim::datapack_net::Step::Send(bytes) =
-                    sunrise_sim::datapack_net::server_step(true, Some(&offer))
-                else {
-                    panic!("expected negotiated snapshot");
-                };
-                let receiver = &mut game.client.remote.as_mut().unwrap().datapacks;
-                for chunk in sunrise_sim::datapack_net::chunks(&bytes).unwrap() {
-                    receiver.accept_chunk(&chunk).unwrap();
-                }
-                let remote = host(game)
+                    candidate
+                        .bind_tags(
+                            "registry_entry_test:spell",
+                            [("addon:hot".into(), vec!["addon:remote".into()])].into(),
+                        )
+                        .unwrap();
+                    let server_set = mod_api::DatapackRegistrySet::from_candidate(candidate);
+                    // A same-process server snapshot is deliberately present on the client Game too.
+                    game.mods.datapack_registries = Some(Arc::new(server_set.clone()));
+                    sunrise_sim::datapack_net::serve(Some(Arc::new(server_set)));
+                    let offer = sunrise_sim::datapack_net::offer()
+                        .unwrap()
+                        .expect("synchronized registry offer required");
+                    let sunrise_sim::datapack_net::Step::Send(bytes) =
+                        sunrise_sim::datapack_net::server_step(true, Some(&offer))
+                    else {
+                        panic!("expected negotiated snapshot");
+                    };
+                    let receiver = &mut game.client.remote.as_mut().unwrap().datapacks;
+                    for chunk in sunrise_sim::datapack_net::chunks(&bytes).unwrap() {
+                        receiver.accept_chunk(&chunk).unwrap();
+                    }
+                    let remote = host(&mut sunrise_client_gameplay::game::client_side::ClientAt {
+                        g: game,
+                        lp,
+                    })
                     .registry_entry("registry_entry_test:spell", "addon:remote")
                     .unwrap();
-                assert_eq!(
-                    host(game).registry_entry_in_tag(&remote, "addon:hot"),
-                    Some(true)
-                );
-                assert_eq!(
-                    host(game)
+                    assert_eq!(
+                        host(&mut sunrise_client_gameplay::game::client_side::ClientAt {
+                            g: game,
+                            lp
+                        })
+                        .registry_entry_in_tag(&remote, "addon:hot"),
+                        Some(true)
+                    );
+                    assert_eq!(
+                        host(&mut sunrise_client_gameplay::game::client_side::ClientAt {
+                            g: game,
+                            lp
+                        })
                         .visit_registry_entries("registry_entry_test:secret", &mut |_| panic!(
                             "unavailable registry visited"
                         )),
-                    Err(mod_api::RegistryReadError::UnknownRegistry)
-                );
-                assert_eq!(
-                    host(game).registry_entry("registry_entry_test:secret", "addon:hidden"),
-                    None
-                );
-                let mut replacement = game
-                    .client
-                    .remote
-                    .as_ref()
-                    .unwrap()
-                    .registries
-                    .as_ref()
-                    .clone();
-                replacement.registries.remove("minecraft:damage_type");
-                replacement
-                    .registries
-                    .insert("test:empty".into(), Vec::new());
-                replacement.registries.insert(
-                    "test:protocol_order".into(),
-                    vec![("test:z".into(), None), ("test:a".into(), None)],
-                );
-                replacement.add_tags(&UpdateTags {
-                    registries: vec![RegistryTags {
-                        registry: "minecraft:game_event".into(),
-                        tags: vec![],
-                    }],
-                });
-                let remote_state = game.client.remote.as_mut().unwrap();
-                remote_state.registries = Arc::new(replacement);
-                Arc::make_mut(&mut remote_state.builtin).registries.insert(
-                    "test:sparse".into(),
-                    sunrise_protocol::registry::Ids::from_names(vec![
-                        String::new(),
-                        "test:z".into(),
-                        String::new(),
-                        "test:a".into(),
-                    ]),
-                );
-                let h = host(game);
-                assert_eq!(
-                    h.visit_registry_entries("test:empty", &mut |_| panic!(
-                        "empty registry visited"
-                    )),
-                    Ok(ControlFlow::Continue(()))
-                );
-                for registry in ["test:protocol_order", "test:sparse"] {
-                    let mut names = Vec::new();
+                        Err(mod_api::RegistryReadError::UnknownRegistry)
+                    );
                     assert_eq!(
-                        h.visit_registry_entries(registry, &mut |id| {
-                            names.push(id.to_owned());
-                            ControlFlow::Continue(())
-                        }),
+                        host(&mut sunrise_client_gameplay::game::client_side::ClientAt {
+                            g: game,
+                            lp
+                        })
+                        .registry_entry("registry_entry_test:secret", "addon:hidden"),
+                        None
+                    );
+                    let mut replacement = game
+                        .client
+                        .remote
+                        .as_ref()
+                        .unwrap()
+                        .registries
+                        .as_ref()
+                        .clone();
+                    replacement.registries.remove("minecraft:damage_type");
+                    replacement
+                        .registries
+                        .insert("test:empty".into(), Vec::new());
+                    replacement.registries.insert(
+                        "test:protocol_order".into(),
+                        vec![("test:z".into(), None), ("test:a".into(), None)],
+                    );
+                    replacement.add_tags(&UpdateTags {
+                        registries: vec![RegistryTags {
+                            registry: "minecraft:game_event".into(),
+                            tags: vec![],
+                        }],
+                    });
+                    let remote_state = game.client.remote.as_mut().unwrap();
+                    remote_state.registries = Arc::new(replacement);
+                    Arc::make_mut(&mut remote_state.builtin).registries.insert(
+                        "test:sparse".into(),
+                        sunrise_protocol::registry::Ids::from_names(vec![
+                            String::new(),
+                            "test:z".into(),
+                            String::new(),
+                            "test:a".into(),
+                        ]),
+                    );
+                    let h = host(&mut sunrise_client_gameplay::game::client_side::ClientAt {
+                        g: game,
+                        lp,
+                    });
+                    assert_eq!(
+                        h.visit_registry_entries("test:empty", &mut |_| panic!(
+                            "empty registry visited"
+                        )),
                         Ok(ControlFlow::Continue(()))
                     );
-                    assert_eq!(names, ["test:z", "test:a"]);
-                }
-                assert_eq!(h.registry_entry_in_tag(&fall, "minecraft:is_fall"), None);
-                assert_eq!(
-                    h.registry_entry_in_tag(&step, "minecraft:vibrations"),
-                    Some(false)
-                );
-                game.client.remote.as_mut().unwrap().datapacks = Default::default();
-                assert_eq!(host(game).registry_entry_in_tag(&remote, "addon:hot"), None);
+                    for registry in ["test:protocol_order", "test:sparse"] {
+                        let mut names = Vec::new();
+                        assert_eq!(
+                            h.visit_registry_entries(registry, &mut |id| {
+                                names.push(id.to_owned());
+                                ControlFlow::Continue(())
+                            }),
+                            Ok(ControlFlow::Continue(()))
+                        );
+                        assert_eq!(names, ["test:z", "test:a"]);
+                    }
+                    assert_eq!(h.registry_entry_in_tag(&fall, "minecraft:is_fall"), None);
+                    assert_eq!(
+                        h.registry_entry_in_tag(&step, "minecraft:vibrations"),
+                        Some(false)
+                    );
+                    game.client.remote.as_mut().unwrap().datapacks = Default::default();
+                    assert_eq!(
+                        host(&mut sunrise_client_gameplay::game::client_side::ClientAt {
+                            g: game,
+                            lp
+                        })
+                        .registry_entry_in_tag(&remote, "addon:hot"),
+                        None
+                    );
+                });
             });
         },
     );
@@ -610,7 +766,8 @@ fn generic_worldgen_entries_use_published_decoded_owner_without_terrain_locator(
     let _publication = sunrise_sim::datapack_net::isolate_server_publication();
     let scratch = tempfile::tempdir().unwrap();
     with_game(|game| {
-        game.load_world(request(scratch.path())).unwrap();
+        game.with_turn(|game, lp| {
+        game.load_world(lp, request(scratch.path())).unwrap();
         let mut overrides = WorldgenOverrides::default();
         overrides.set(
             "features",
@@ -707,8 +864,8 @@ fn generic_worldgen_entries_use_published_decoded_owner_without_terrain_locator(
             );
         }
         game.res.behaviours().set_live_features(features);
-        game.lv.end.set_locator(None);
-        assert!(game.lv.end.locator().is_none());
+        lp.common.lv.end.set_locator(None);
+        assert!(lp.common.lv.end.locator().is_none());
         for registry in [
             "minecraft:worldgen/feature",
             "minecraft:worldgen/placed_feature",
@@ -716,25 +873,25 @@ fn generic_worldgen_entries_use_published_decoded_owner_without_terrain_locator(
             "minecraft:worldgen/carver",
             "minecraft:worldgen/material_condition",
         ] {
-            let accepted = host(game)
+            let accepted = host(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp })
                 .registry_entry(registry, "registry_entry_test:accepted")
                 .unwrap_or_else(|| {
                     panic!("{registry}: decoded entry must not depend on a terrain locator")
                 });
             assert!(
-                registry_lists(host(game), registry, "registry_entry_test:accepted"),
+                registry_lists(host(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }), registry, "registry_entry_test:accepted"),
                 "{registry}"
             );
             assert!(
-                !registry_lists(host(game), registry, "registry_entry_test:rejected"),
+                !registry_lists(host(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }), registry, "registry_entry_test:rejected"),
                 "{registry}"
             );
             assert_eq!(
-                host(game).registry_entry(registry, "registry_entry_test:rejected"),
+                host(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }).registry_entry(registry, "registry_entry_test:rejected"),
                 None
             );
             assert_eq!(
-                host(game).registry_entry_in_tag(&accepted, "registry_entry_test:missing"),
+                host(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }).registry_entry_in_tag(&accepted, "registry_entry_test:missing"),
                 Some(false)
             );
             if matches!(
@@ -742,14 +899,14 @@ fn generic_worldgen_entries_use_published_decoded_owner_without_terrain_locator(
                 "minecraft:worldgen/feature" | "minecraft:worldgen/placed_feature"
             ) {
                 assert_eq!(
-                    host(game).registry_entry_in_tag(&accepted, "registry_entry_test:accepted"),
+                    host(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }).registry_entry_in_tag(&accepted, "registry_entry_test:accepted"),
                     Some(true),
                     "{registry}: an admitted member of the registry's own tag"
                 );
             }
             if registry == "minecraft:worldgen/placed_feature" {
                 assert_eq!(
-                    host(game).registry_entry_in_tag(&accepted, "registry_entry_test:mixed"),
+                    host(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }).registry_entry_in_tag(&accepted, "registry_entry_test:mixed"),
                     Some(false),
                     "a required placed feature rejected by its codec cannot bind the tag"
                 );
@@ -779,35 +936,36 @@ fn generic_worldgen_entries_use_published_decoded_owner_without_terrain_locator(
             "minecraft:worldgen/material_condition",
         ] {
             assert_eq!(
-                host(game).registry_entry(registry, "registry_entry_test:accepted"),
+                host(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }).registry_entry(registry, "registry_entry_test:accepted"),
                 None
             );
             assert!(
-                !registry_lists(host(game), registry, "registry_entry_test:accepted"),
+                !registry_lists(host(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }), registry, "registry_entry_test:accepted"),
                 "{registry}"
             );
             let retired =
                 mod_api::RegistryEntry::new(id(registry), id("registry_entry_test:accepted"));
             assert_eq!(
-                host(game).registry_entry_in_tag(&retired, "registry_entry_test:accepted"),
+                host(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }).registry_entry_in_tag(&retired, "registry_entry_test:accepted"),
                 None
             );
         }
-        let replacement_entry = host(game)
+        let replacement_entry = host(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp })
             .registry_entry(
                 "minecraft:worldgen/material_condition",
                 "registry_entry_test:replacement",
             )
             .unwrap();
         assert!(registry_lists(
-            host(game),
+            host(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }),
             "minecraft:worldgen/material_condition",
             "registry_entry_test:replacement"
         ));
         assert_eq!(
-            host(game).registry_entry_in_tag(&replacement_entry, "registry_entry_test:missing"),
+            host(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }).registry_entry_in_tag(&replacement_entry, "registry_entry_test:missing"),
             Some(false)
         );
+    });
     });
 }
 

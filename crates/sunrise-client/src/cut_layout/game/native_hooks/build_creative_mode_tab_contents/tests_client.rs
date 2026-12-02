@@ -182,93 +182,111 @@ fn creative_catalog_builds_lazily_and_edits_before_filtering_on_both_sides() {
         mod_platform::testing::with_mods(setups, || {
             let mut dedicated = None;
             with_game_role(fixture_root(), ExecutionRole::DedicatedServer, |game| {
-                install_dedicated_holders(game, 2);
-                let creative = Creative::from_json(&catalog).unwrap();
-                game.test_set_creative_catalog(creative.catalog().clone());
-                assert!(game.creative_contents.published.is_none());
-                dedicated = Some(check(
-                    game,
-                    LogicalSide::Server,
-                    &seen,
-                    |game, flags| game.level.enabled_features = flags.into(),
-                    |game| {
-                        assert_eq!(
-                            creative.stock_order(&game.stock_creative_lists()).of(
-                                "minecraft:stick",
-                                sunrise_items::items::ItemStack::new("minecraft:stick", 1)
-                                    .merge_kind()
-                            ),
-                            Some(0)
-                        );
-                    },
-                    |game| {
-                        assert_eq!(
-                            creative.stock_order(&game.stock_creative_lists()).of(
-                                "minecraft:torch",
-                                sunrise_items::items::ItemStack::new("minecraft:torch", 1)
-                                    .merge_kind()
-                            ),
-                            Some(0)
-                        );
-                    },
-                ));
+                game.with_turn(|game, lp| {
+                    install_dedicated_holders(game, lp, 2);
+                    let creative = Creative::from_json(&catalog).unwrap();
+                    game.test_set_creative_catalog(creative.catalog().clone());
+                    assert!(game.creative_contents.published.is_none());
+                    dedicated = Some(check(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        LogicalSide::Server,
+                        &seen,
+                        |game, flags| game.level.enabled_features = flags.into(),
+                        |game| {
+                            assert_eq!(
+                                creative.stock_order(&game.stock_creative_lists()).of(
+                                    "minecraft:stick",
+                                    sunrise_items::items::ItemStack::new("minecraft:stick", 1)
+                                        .merge_kind()
+                                ),
+                                Some(0)
+                            );
+                        },
+                        |game| {
+                            assert_eq!(
+                                creative.stock_order(&game.stock_creative_lists()).of(
+                                    "minecraft:torch",
+                                    sunrise_items::items::ItemStack::new("minecraft:torch", 1)
+                                        .merge_kind()
+                                ),
+                                Some(0)
+                            );
+                        },
+                    ));
+                });
             });
             with_game_role(fixture_root(), ExecutionRole::DedicatedServer, |game| {
-                install_dedicated_holders(game, 4);
-                game.test_set_creative_catalog(
-                    Creative::from_json(&catalog).unwrap().catalog().clone(),
-                );
-                check_replacement(game, dedicated.as_deref().unwrap(), &seen);
+                game.with_turn(|game, lp| {
+                    install_dedicated_holders(game, lp, 4);
+                    game.test_set_creative_catalog(
+                        Creative::from_json(&catalog).unwrap().catalog().clone(),
+                    );
+                    check_replacement(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        dedicated.as_deref().unwrap(),
+                        &seen,
+                    );
+                });
             });
             with_client_game(|game| {
-                let _server = logged_client(game);
-                game.native_lifecycle.begin_open(None);
-                replace_client_definition(game, 2);
-                game.client.creative_screen.0 = Creative::from_json(&catalog).unwrap();
-                assert!(!game.client.creative_screen.0.has_contents());
-                let old = check(
-                    game,
-                    LogicalSide::Client,
-                    &seen,
-                    |game, flags| {
-                        if let Some(remote) = &mut game.client.remote {
-                            remote.features = flags.into();
-                        } else {
-                            game.level.enabled_features = flags.into();
-                        }
-                    },
-                    |game| {
-                        assert_eq!(
-                            game.stock_sort_order().of(
-                                "minecraft:stick",
-                                sunrise_items::items::ItemStack::new("minecraft:stick", 1)
-                                    .merge_kind()
-                            ),
-                            Some(0)
-                        );
-                    },
-                    |game| {
-                        assert_eq!(
-                            game.stock_sort_order().of(
-                                "minecraft:torch",
-                                sunrise_items::items::ItemStack::new("minecraft:torch", 1)
-                                    .merge_kind()
-                            ),
-                            Some(0)
-                        );
-                    },
-                );
-                replace_client_definition(game, 4);
-                check_replacement(game, &old, &seen);
-                game.native_lifecycle.begin_close();
-                game.native_lifecycle_world_closed();
-                assert!(game.native_lifecycle.epoch().is_none());
-                assert!(game.creative_contents.published.is_some());
-                let host: &dyn mod_api::Host = game;
-                assert_eq!(
-                    host.built_creative_tabs(),
-                    Err(CreativeTabReadError::Unavailable)
-                );
+                game.with_here(|game, lp| {
+                    let _server = logged_client(game, lp);
+                    game.native_lifecycle.begin_open(None);
+                    replace_client_definition(game, lp, 2);
+                    game.client.creative_screen.0 = Creative::from_json(&catalog).unwrap();
+                    assert!(!game.client.creative_screen.0.has_contents());
+                    let old = check(
+                        &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
+                        LogicalSide::Client,
+                        &seen,
+                        |game, flags| {
+                            if let Some(remote) = &mut game.client.remote {
+                                remote.features = flags.into();
+                            } else {
+                                game.level.enabled_features = flags.into();
+                            }
+                        },
+                        |game| {
+                            assert_eq!(
+                                game.stock_sort_order().of(
+                                    "minecraft:stick",
+                                    sunrise_items::items::ItemStack::new("minecraft:stick", 1)
+                                        .merge_kind()
+                                ),
+                                Some(0)
+                            );
+                        },
+                        |game| {
+                            assert_eq!(
+                                game.stock_sort_order().of(
+                                    "minecraft:torch",
+                                    sunrise_items::items::ItemStack::new("minecraft:torch", 1)
+                                        .merge_kind()
+                                ),
+                                Some(0)
+                            );
+                        },
+                    );
+                    replace_client_definition(game, lp, 4);
+                    check_replacement(
+                        &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
+                        &old,
+                        &seen,
+                    );
+                    game.native_lifecycle.begin_close();
+                    game.native_lifecycle_world_closed(lp);
+                    assert!(game.native_lifecycle.epoch().is_none());
+                    assert!(game.creative_contents.published.is_some());
+                    let host: &dyn mod_api::Host =
+                        &sunrise_client_gameplay::game::client_side::ClientAtRef {
+                            g: game,
+                            lp: &*lp,
+                        };
+                    assert_eq!(
+                        host.built_creative_tabs(),
+                        Err(CreativeTabReadError::Unavailable)
+                    );
+                });
             });
         })
     };

@@ -36,26 +36,58 @@ mod tests {
     #[ignore = "daily"]
     fn a_converted_mob_keeps_its_serializable_attachments() {
         with_game(|game| {
-            game.options.dedicated = Some(Vec::new());
-            let kind = game
-                .res
-                .mob_types()
-                .get("minecraft:villager")
-                .unwrap()
-                .clone();
-            let villager = Mob::new(500, kind, Vec3::new(0.5, 64.0, 0.5), 0.0);
-            game.lv.entities.mobs.push(villager.clone());
-            MARK.set(game, Holder::Entity(500), 7).unwrap();
-            LOOSE.set(game, Holder::Entity(500), 3).unwrap();
-            let params = Params {
-                keep_equipment: false,
-                preserve_can_pick_up_loot: false,
-            };
-            let witch = game
-                .convert_to(&villager, "minecraft:witch", params, false, |_, _| {})
+            game.with_turn(|game, lp| {
+                game.options.dedicated = Some(Vec::new());
+                let kind = game
+                    .res
+                    .mob_types()
+                    .get("minecraft:villager")
+                    .unwrap()
+                    .clone();
+                let villager = Mob::new(500, kind, Vec3::new(0.5, 64.0, 0.5), 0.0);
+                lp.common.lv.entities.mobs.push(villager.clone());
+                MARK.set(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    Holder::Entity(500),
+                    7,
+                )
                 .unwrap();
-            assert_eq!(MARK.get_existing(game, Holder::Entity(witch)), Ok(Some(7)));
-            assert_eq!(LOOSE.get_existing(game, Holder::Entity(witch)), Ok(None));
+                LOOSE
+                    .set(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        Holder::Entity(500),
+                        3,
+                    )
+                    .unwrap();
+                let params = Params {
+                    keep_equipment: false,
+                    preserve_can_pick_up_loot: false,
+                };
+                let witch = game
+                    .convert_to(
+                        lp,
+                        &villager,
+                        "minecraft:witch",
+                        params,
+                        false,
+                        |_, lp, _| {},
+                    )
+                    .unwrap();
+                assert_eq!(
+                    MARK.get_existing(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        Holder::Entity(witch)
+                    ),
+                    Ok(Some(7))
+                );
+                assert_eq!(
+                    LOOSE.get_existing(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        Holder::Entity(witch)
+                    ),
+                    Ok(None)
+                );
+            });
         });
     }
 }

@@ -43,202 +43,316 @@ fn last_hurt_mob_follows_the_attacking_entity() {
         return;
     }
     with_game(|game| {
-        game.enter_level(Dim::Overworld).unwrap();
-        game.options.dedicated = Some(Vec::new());
-        game.lv
-            .world
-            .chunks
-            .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        assert!(game.entity_ticking_area()(1, 0));
-        game.lv.world.game_time = 6000;
-        game.pl.player = Some(Box::new(PlayerMotion::new(
-            game.motion,
-            Vec3::new(0.5, 80.0, 0.5),
-        )));
-        bind_local_player(game, PLAYER, 123);
-        game.pl.player.as_mut().unwrap().health.tick_count = PLAYER_AGE;
-        add_mob(game, PIG, "minecraft:pig", 4.0);
-        let player = living(game, PLAYER);
-        let pig = game.entity(PIG).unwrap();
-        assert_eq!(player.entity().tick_count(game), Some(PLAYER_AGE));
-        assert_eq!(player.last_hurt_mob(game), None);
-        assert_eq!(living(game, PIG).last_hurt_mob(game), None);
+        game.with_turn(|game, lp| {
+            game.enter_level(lp, Dim::Overworld).unwrap();
+            game.options.dedicated = Some(Vec::new());
+            lp.common
+                .lv
+                .world
+                .chunks
+                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+            assert!(game.entity_ticking_area(lp)(1, 0));
+            lp.common.lv.world.game_time = 6000;
+            lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+                game.motion,
+                Vec3::new(0.5, 80.0, 0.5),
+            )));
+            bind_local_player(game, lp, PLAYER, 123);
+            lp.common.pl.player.as_mut().unwrap().health.tick_count = PLAYER_AGE;
+            add_mob(game, lp, PIG, "minecraft:pig", 4.0);
+            let player = living(game, lp, PLAYER);
+            let pig = game.entity(lp, PIG).unwrap();
+            assert_eq!(
+                player
+                    .entity()
+                    .tick_count(&sunrise_gameplay::game::server_side::ServerAtRef {
+                        g: game,
+                        lp: &*lp
+                    }),
+                Some(PLAYER_AGE)
+            );
+            assert_eq!(
+                player.last_hurt_mob(&sunrise_gameplay::game::server_side::ServerAtRef {
+                    g: game,
+                    lp: &*lp
+                }),
+                None
+            );
+            assert_eq!(
+                living(game, lp, PIG).last_hurt_mob(
+                    &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }
+                ),
+                None
+            );
 
-        match std::env::var(CASE).unwrap().as_str() {
-            "arrow" => {
-                game.lv.entities.mobs[0].invulnerable_flag = true;
-                let health = game.lv.entities.mobs[0].health;
-                shoot(game, Who::Player, arrow());
-                assert_eq!(
-                    game.lv.entities.mobs[0].health, health,
-                    "the pig refused damage"
-                );
-                assert_eq!(player.last_hurt_mob(game), Some((pig, PLAYER_AGE)));
-                game.pl.player.as_mut().unwrap().health.tick_count += 200;
-                game.tick_mob_effects();
-                assert_eq!(
-                    player.last_hurt_mob(game),
-                    Some((pig, PLAYER_AGE)),
-                    "no expiry"
-                );
-                game.lv.entities.mobs[0].health = 0.0;
-                assert_eq!(
-                    player.last_hurt_mob(game),
-                    None,
-                    "dead targets read as absent immediately"
-                );
-                game.tick_mob_effects();
-                game.lv.entities.mobs[0].health = health;
-                assert_eq!(
-                    player.last_hurt_mob(game),
-                    None,
-                    "the player's base tick cleared it"
-                );
-                let stale = LivingRef::new(EntityRef::new(player.entity().epoch(), 111));
-                assert_eq!(stale.last_hurt_mob(game), None);
-            }
-            "wind_charge" => {
-                add_mob(game, MOB, "minecraft:breeze", 2.0);
-                game.lv.entities.mobs[1].age = MOB_AGE;
-                game.lv.entities.mobs[0].invulnerable_flag = true;
-                let health = game.lv.entities.mobs[0].health;
-                shoot(game, Who::Mob(MOB), ProjectileKind::BreezeWindCharge);
-                let breeze = living(game, MOB);
-                assert_eq!(
-                    game.lv.entities.mobs[0].health, health,
-                    "the pig refused damage"
-                );
-                assert_eq!(breeze.entity().tick_count(game), Some(MOB_AGE as i32));
-                assert_eq!(breeze.last_hurt_mob(game), Some((pig, MOB_AGE as i32)));
-                assert_eq!(
-                    player.last_hurt_mob(game),
-                    None,
-                    "the shooter was the breeze"
-                );
-                game.lv.entities.mobs[0].health = 0.0;
-                assert_eq!(breeze.last_hurt_mob(game), None);
-                game.tick_creature_entities().unwrap();
-                let breeze = game
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == MOB)
-                    .unwrap();
-                assert_eq!(breeze.last_hurt_mob, None, "the mob's base tick cleared it");
-            }
-            "melee" => {
-                game.lv.entities.mobs[0].invulnerable_flag = true;
-                game.server.pl.attack_ticks = 20;
-                game.attack_mob(0);
-                assert_eq!(
-                    player.last_hurt_mob(game),
-                    None,
-                    "a refused hit cannot set it"
-                );
-                game.lv.entities.mobs[0].invulnerable_flag = false;
-                game.server.pl.attack_ticks = 20;
-                game.attack_mob(0);
-                assert_eq!(player.last_hurt_mob(game), Some((pig, PLAYER_AGE)));
+            match std::env::var(CASE).unwrap().as_str() {
+                "arrow" => {
+                    lp.common.lv.entities.mobs[0].invulnerable_flag = true;
+                    let health = lp.common.lv.entities.mobs[0].health;
+                    shoot(game, lp, Who::Player, arrow());
+                    assert_eq!(
+                        lp.common.lv.entities.mobs[0].health, health,
+                        "the pig refused damage"
+                    );
+                    assert_eq!(
+                        player.last_hurt_mob(&sunrise_gameplay::game::server_side::ServerAtRef {
+                            g: game,
+                            lp: &*lp
+                        }),
+                        Some((pig, PLAYER_AGE))
+                    );
+                    lp.common.pl.player.as_mut().unwrap().health.tick_count += 200;
+                    game.tick_mob_effects(lp);
+                    assert_eq!(
+                        player.last_hurt_mob(&sunrise_gameplay::game::server_side::ServerAtRef {
+                            g: game,
+                            lp: &*lp
+                        }),
+                        Some((pig, PLAYER_AGE)),
+                        "no expiry"
+                    );
+                    lp.common.lv.entities.mobs[0].health = 0.0;
+                    assert_eq!(
+                        player.last_hurt_mob(&sunrise_gameplay::game::server_side::ServerAtRef {
+                            g: game,
+                            lp: &*lp
+                        }),
+                        None,
+                        "dead targets read as absent immediately"
+                    );
+                    game.tick_mob_effects(lp);
+                    lp.common.lv.entities.mobs[0].health = health;
+                    assert_eq!(
+                        player.last_hurt_mob(&sunrise_gameplay::game::server_side::ServerAtRef {
+                            g: game,
+                            lp: &*lp
+                        }),
+                        None,
+                        "the player's base tick cleared it"
+                    );
+                    let stale = LivingRef::new(EntityRef::new(player.entity().epoch(), 111));
+                    assert_eq!(
+                        stale.last_hurt_mob(&sunrise_gameplay::game::server_side::ServerAtRef {
+                            g: game,
+                            lp: &*lp
+                        }),
+                        None
+                    );
+                }
+                "wind_charge" => {
+                    add_mob(game, lp, MOB, "minecraft:breeze", 2.0);
+                    lp.common.lv.entities.mobs[1].age = MOB_AGE;
+                    lp.common.lv.entities.mobs[0].invulnerable_flag = true;
+                    let health = lp.common.lv.entities.mobs[0].health;
+                    shoot(game, lp, Who::Mob(MOB), ProjectileKind::BreezeWindCharge);
+                    let breeze = living(game, lp, MOB);
+                    assert_eq!(
+                        lp.common.lv.entities.mobs[0].health, health,
+                        "the pig refused damage"
+                    );
+                    assert_eq!(
+                        breeze.entity().tick_count(
+                            &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }
+                        ),
+                        Some(MOB_AGE as i32)
+                    );
+                    assert_eq!(
+                        breeze.last_hurt_mob(&sunrise_gameplay::game::server_side::ServerAtRef {
+                            g: game,
+                            lp: &*lp
+                        }),
+                        Some((pig, MOB_AGE as i32))
+                    );
+                    assert_eq!(
+                        player.last_hurt_mob(&sunrise_gameplay::game::server_side::ServerAtRef {
+                            g: game,
+                            lp: &*lp
+                        }),
+                        None,
+                        "the shooter was the breeze"
+                    );
+                    lp.common.lv.entities.mobs[0].health = 0.0;
+                    assert_eq!(
+                        breeze.last_hurt_mob(&sunrise_gameplay::game::server_side::ServerAtRef {
+                            g: game,
+                            lp: &*lp
+                        }),
+                        None
+                    );
+                    game.tick_creature_entities(lp).unwrap();
+                    let breeze = lp
+                        .common
+                        .lv
+                        .entities
+                        .mobs
+                        .iter()
+                        .find(|m| m.core.id == MOB)
+                        .unwrap();
+                    assert_eq!(breeze.last_hurt_mob, None, "the mob's base tick cleared it");
+                }
+                "melee" => {
+                    lp.common.lv.entities.mobs[0].invulnerable_flag = true;
+                    lp.pl.attack_ticks = 20;
+                    game.attack_mob(lp, 0);
+                    assert_eq!(
+                        player.last_hurt_mob(&sunrise_gameplay::game::server_side::ServerAtRef {
+                            g: game,
+                            lp: &*lp
+                        }),
+                        None,
+                        "a refused hit cannot set it"
+                    );
+                    lp.common.lv.entities.mobs[0].invulnerable_flag = false;
+                    lp.pl.attack_ticks = 20;
+                    game.attack_mob(lp, 0);
+                    assert_eq!(
+                        player.last_hurt_mob(&sunrise_gameplay::game::server_side::ServerAtRef {
+                            g: game,
+                            lp: &*lp
+                        }),
+                        Some((pig, PLAYER_AGE))
+                    );
 
-                add_mob(game, MOB, "minecraft:zombie", 3.0);
-                game.lv.entities.mobs[1].age = MOB_AGE;
-                let zombie = living(game, MOB);
-                let swing = MobEvent::AttackMob {
-                    target: PIG,
-                    amount: 1.0,
-                    source: Damage::mob(MOB, [3.0, 80.0, 0.5]),
-                    remember_target: true,
-                };
-                game.lv.entities.mobs[0].invulnerable_flag = true;
-                game.handle_mob_events(vec![swing.clone()]).unwrap();
-                assert_eq!(zombie.last_hurt_mob(game), None);
-                game.lv.entities.mobs[0].invulnerable_flag = false;
-                game.lv.entities.mobs[0].invulnerable = 0;
-                game.handle_mob_events(vec![swing]).unwrap();
-                assert_eq!(zombie.last_hurt_mob(game), Some((pig, MOB_AGE as i32)));
-            }
-            "spear_order" => {
-                add_mob(game, MOB, "minecraft:zombie", 3.0);
-                game.lv.entities.mobs[1].age = MOB_AGE;
-                let zombie = living(game, MOB);
-                let stab = |target, contact, attempted_damage, otherwise_affected| {
-                    vec![MobEvent::StabMemory {
-                        attacker: MOB,
-                        target,
-                        contact,
-                        attempted_damage,
-                        otherwise_affected,
-                    }]
-                };
-                // The pig was the second contact; the player's row, the first contact, is
-                // delivered after it with that player's actions and must not overwrite it.
-                game.handle_mob_events(stab(Who::Mob(PIG), 1, false, true))
-                    .unwrap();
-                game.handle_mob_events(stab(Who::Player, 0, false, true))
-                    .unwrap();
-                assert_eq!(zombie.last_hurt_mob(game), Some((pig, MOB_AGE as i32)));
-                // A later contact whose only effect was a refused hurt writes nothing.
-                game.server.pl.combat.0.hit_landed = false;
-                game.handle_mob_events(stab(Who::Player, 2, true, false))
-                    .unwrap();
-                assert_eq!(zombie.last_hurt_mob(game), Some((pig, MOB_AGE as i32)));
-                // A later contact that pushed the player is the last one.
-                game.handle_mob_events(stab(Who::Player, 2, false, true))
-                    .unwrap();
-                assert_eq!(
-                    zombie.last_hurt_mob(game),
-                    Some((player.entity(), MOB_AGE as i32))
-                );
-            }
-            "other_level" => {
-                game.server.pl.attack_ticks = 20;
-                game.attack_mob(0);
-                assert_eq!(player.last_hurt_mob(game), Some((pig, PLAYER_AGE)));
-                game.enter_level(Dim::Nether).unwrap();
-                game.tick_mob_effects();
-                assert_eq!(
-                    game.pl.player.as_ref().unwrap().health.last_hurt_mob,
-                    Some((PIG, PLAYER_AGE)),
-                    "the pig is alive in the level the player left"
-                );
-                game.enter_level(Dim::Overworld).unwrap();
-                assert_eq!(player.last_hurt_mob(game), Some((pig, PLAYER_AGE)));
-            }
-            "wolf" => {
-                add_mob(game, WOLF, "minecraft:wolf", 1.5);
-                let owner = game.acting_uuid();
-                let wolf = &mut game.lv.entities.mobs[1];
-                sunrise_sim::mobs::tame::set_tame(wolf, true);
-                wolf.extra.owner = Some(owner);
-                wolf.no_ai = false;
-                game.tick_creature_entities().unwrap();
-                assert!(
-                    game.lv
+                    add_mob(game, lp, MOB, "minecraft:zombie", 3.0);
+                    lp.common.lv.entities.mobs[1].age = MOB_AGE;
+                    let zombie = living(game, lp, MOB);
+                    let swing = MobEvent::AttackMob {
+                        target: PIG,
+                        amount: 1.0,
+                        source: Damage::mob(MOB, [3.0, 80.0, 0.5]),
+                        remember_target: true,
+                    };
+                    lp.common.lv.entities.mobs[0].invulnerable_flag = true;
+                    game.handle_mob_events(lp, vec![swing.clone()]).unwrap();
+                    assert_eq!(
+                        zombie.last_hurt_mob(&sunrise_gameplay::game::server_side::ServerAtRef {
+                            g: game,
+                            lp: &*lp
+                        }),
+                        None
+                    );
+                    lp.common.lv.entities.mobs[0].invulnerable_flag = false;
+                    lp.common.lv.entities.mobs[0].invulnerable = 0;
+                    game.handle_mob_events(lp, vec![swing]).unwrap();
+                    assert_eq!(
+                        zombie.last_hurt_mob(&sunrise_gameplay::game::server_side::ServerAtRef {
+                            g: game,
+                            lp: &*lp
+                        }),
+                        Some((pig, MOB_AGE as i32))
+                    );
+                }
+                "spear_order" => {
+                    add_mob(game, lp, MOB, "minecraft:zombie", 3.0);
+                    lp.common.lv.entities.mobs[1].age = MOB_AGE;
+                    let zombie = living(game, lp, MOB);
+                    let stab = |target, contact, attempted_damage, otherwise_affected| {
+                        vec![MobEvent::StabMemory {
+                            attacker: MOB,
+                            target,
+                            contact,
+                            attempted_damage,
+                            otherwise_affected,
+                        }]
+                    };
+                    // The pig was the second contact; the player's row, the first contact, is
+                    // delivered after it with that player's actions and must not overwrite it.
+                    game.handle_mob_events(lp, stab(Who::Mob(PIG), 1, false, true))
+                        .unwrap();
+                    game.handle_mob_events(lp, stab(Who::Player, 0, false, true))
+                        .unwrap();
+                    assert_eq!(
+                        zombie.last_hurt_mob(&sunrise_gameplay::game::server_side::ServerAtRef {
+                            g: game,
+                            lp: &*lp
+                        }),
+                        Some((pig, MOB_AGE as i32))
+                    );
+                    // A later contact whose only effect was a refused hurt writes nothing.
+                    lp.pl.combat.0.hit_landed = false;
+                    game.handle_mob_events(lp, stab(Who::Player, 2, true, false))
+                        .unwrap();
+                    assert_eq!(
+                        zombie.last_hurt_mob(&sunrise_gameplay::game::server_side::ServerAtRef {
+                            g: game,
+                            lp: &*lp
+                        }),
+                        Some((pig, MOB_AGE as i32))
+                    );
+                    // A later contact that pushed the player is the last one.
+                    game.handle_mob_events(lp, stab(Who::Player, 2, false, true))
+                        .unwrap();
+                    assert_eq!(
+                        zombie.last_hurt_mob(&sunrise_gameplay::game::server_side::ServerAtRef {
+                            g: game,
+                            lp: &*lp
+                        }),
+                        Some((player.entity(), MOB_AGE as i32))
+                    );
+                }
+                "other_level" => {
+                    lp.pl.attack_ticks = 20;
+                    game.attack_mob(lp, 0);
+                    assert_eq!(
+                        player.last_hurt_mob(&sunrise_gameplay::game::server_side::ServerAtRef {
+                            g: game,
+                            lp: &*lp
+                        }),
+                        Some((pig, PLAYER_AGE))
+                    );
+                    game.enter_level(lp, Dim::Nether).unwrap();
+                    game.tick_mob_effects(lp);
+                    assert_eq!(
+                        lp.common.pl.player.as_ref().unwrap().health.last_hurt_mob,
+                        Some((PIG, PLAYER_AGE)),
+                        "the pig is alive in the level the player left"
+                    );
+                    game.enter_level(lp, Dim::Overworld).unwrap();
+                    assert_eq!(
+                        player.last_hurt_mob(&sunrise_gameplay::game::server_side::ServerAtRef {
+                            g: game,
+                            lp: &*lp
+                        }),
+                        Some((pig, PLAYER_AGE))
+                    );
+                }
+                "wolf" => {
+                    add_mob(game, lp, WOLF, "minecraft:wolf", 1.5);
+                    let owner = game.acting_uuid(lp);
+                    let wolf = &mut lp.common.lv.entities.mobs[1];
+                    sunrise_sim::mobs::tame::set_tame(wolf, true);
+                    wolf.extra.owner = Some(owner);
+                    wolf.no_ai = false;
+                    game.tick_creature_entities(lp).unwrap();
+                    assert!(
+                        lp.common
+                            .lv
+                            .entities
+                            .mobs
+                            .iter()
+                            .find(|m| m.core.id == WOLF)
+                            .unwrap()
+                            .ai
+                            .target
+                            .is_none()
+                    );
+                    shoot(game, lp, Who::Player, arrow());
+                    for _ in 0..2 {
+                        game.tick_creature_entities(lp).unwrap();
+                    }
+                    let wolf = lp
+                        .common
+                        .lv
                         .entities
                         .mobs
                         .iter()
                         .find(|m| m.core.id == WOLF)
-                        .unwrap()
-                        .ai
-                        .target
-                        .is_none()
-                );
-                shoot(game, Who::Player, arrow());
-                for _ in 0..2 {
-                    game.tick_creature_entities().unwrap();
+                        .unwrap();
+                    assert_eq!(wolf.ai.target, Some(Who::Mob(PIG)));
                 }
-                let wolf = game
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == WOLF)
-                    .unwrap();
-                assert_eq!(wolf.ai.target, Some(Who::Mob(PIG)));
+                case => panic!("unexpected fixture case {case}"),
             }
-            case => panic!("unexpected fixture case {case}"),
-        }
+        })
     });
 }
 

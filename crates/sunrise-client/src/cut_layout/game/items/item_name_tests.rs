@@ -68,9 +68,10 @@ fn with_item_name_pair(test: impl FnOnce(&mut IntegratedPair<'_, '_, '_>)) {
 
 fn with_command_player<T>(
     game: &mut ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     run: impl FnOnce(&mut ServerGame<'_>) -> T,
 ) -> T {
-    game.with_guest_swap(owner_connection(game), game.lv.dim, run)
+    game.with_guest_swap(lp, owner_connection(game), lp.common.lv.dim, run)
         .expect("the connected owner's command turn")
 }
 
@@ -80,8 +81,10 @@ fn command_feedback(pair: &mut IntegratedPair<'_, '_, '_>, line: &str) -> String
     pair.call_with_client(
         move |game, observe| {
             with_command_player(game, |game| {
-                game.execute_line(&command, game.player_source())
-                    .unwrap_or_else(|e| panic!("{command}: {}", e.message.plain()));
+                game.with_turn(|game, lp| {
+                    game.execute_line(lp, &command, game.player_source(lp))
+                        .unwrap_or_else(|e| panic!("{command}: {}", e.message.plain()));
+                });
             });
             observe(game);
         },
@@ -204,13 +207,13 @@ fn a_part_names_its_stacks_everywhere_the_game_names_them() {
 
             pair.call({
                 let named = named.clone();
-                move |game| {
+                move |game| { game.with_turn(|game, lp| {
                     with_command_player(game, |game| {
                         // GiveCommand's refused count still links the one-item prototype, with its patch.
                         let refusal = game
                             .execute_line(
-                                r#"give @s minecraft:paper[minecraft:custom_name={text:"Diary"}] 6401"#,
-                                game.player_source(),
+                                lp, r#"give @s minecraft:paper[minecraft:custom_name={text:"Diary"}] 6401"#,
+                                game.player_source(lp),
                             )
                             .unwrap_err();
                         let message = refusal.message.component();
@@ -223,23 +226,23 @@ fn a_part_names_its_stacks_everywhere_the_game_names_them() {
                         assert_eq!(shown.custom_name().as_deref(), Some("Diary"));
 
                         // EnchantCommand's refusal names the held stack by `getHoverName().getString()`.
-                        game.common.pl.inventory[game.common.pl.selected] = Some(named.clone());
+                        lp.common.pl.inventory[lp.common.pl.selected] = Some(named.clone());
                         let refusal = game
-                            .execute_line("enchant @s minecraft:sharpness", game.player_source())
+                            .execute_line(lp, "enchant @s minecraft:sharpness", game.player_source(lp))
                             .unwrap_err();
                         let message = refusal.message.component();
                         assert_eq!(message["translate"], "commands.enchant.failed.incompatible");
                         assert!(refusal.message.plain().contains(KEY), "{message}");
-                        game.common.pl.inventory[game.common.pl.selected] = None;
+                        lp.common.pl.inventory[lp.common.pl.selected] = None;
                     });
 
                     // ItemEntity.getName: the dropped item takes its name from the Part, not the
                     // stack's custom hover name. Command feedback and `name=` selectors agree.
-                    game.lv.world.chunks.insert(
+                    lp.common.lv.world.chunks.insert(
                         (0, 0),
                         std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
                     );
-                }
+                });}
             });
             let run = command_feedback;
             let summoned = run(
@@ -282,23 +285,30 @@ fn a_part_names_its_stacks_everywhere_the_game_names_them() {
                 let named = named.clone();
                 move |game| {
                     with_command_player(game, |game| {
-                        let zombie = game
-                            .lv
-                            .entities
-                            .mobs
-                            .iter_mut()
-                            .find(|m| m.kind.id == "minecraft:zombie")
-                            .expect("the summoned zombie");
-                        zombie.extra.set_main_hand_stack(Some(named.clone()));
-                        let refusal = game
-                            .execute_line(
-                                "enchant @e[type=zombie,limit=1] minecraft:sharpness",
-                                game.player_source(),
-                            )
-                            .unwrap_err();
-                        let message = refusal.message.component();
-                        assert_eq!(message["translate"], "commands.enchant.failed.incompatible");
-                        assert!(refusal.message.plain().contains(KEY), "{message}");
+                        game.with_turn(|game, lp| {
+                            let zombie = lp
+                                .common
+                                .lv
+                                .entities
+                                .mobs
+                                .iter_mut()
+                                .find(|m| m.kind.id == "minecraft:zombie")
+                                .expect("the summoned zombie");
+                            zombie.extra.set_main_hand_stack(Some(named.clone()));
+                            let refusal = game
+                                .execute_line(
+                                    lp,
+                                    "enchant @e[type=zombie,limit=1] minecraft:sharpness",
+                                    game.player_source(lp),
+                                )
+                                .unwrap_err();
+                            let message = refusal.message.component();
+                            assert_eq!(
+                                message["translate"],
+                                "commands.enchant.failed.incompatible"
+                            );
+                            assert!(refusal.message.plain().contains(KEY), "{message}");
+                        });
                     });
                 }
             });
@@ -342,53 +352,59 @@ fn a_client_anvil_click_fills_the_rename_box_with_the_parts_name() {
         sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
         crate::entry::install_client_hooks();
         with_client_game(|game| {
-            game.resolve_parts().unwrap();
-            let (client, _server) = sunrise_protocol::connection::Pipe::pair();
-            game.connect_local(client, "AnvilTest").unwrap();
-            game.remote_set_menu(Some((1, "minecraft:anvil".into())), None);
-            game.open_station_client(Station::new_kind(Kind::Anvil, [0, 64, 0]));
-            let rename_box = |game: &sunrise_client_gameplay::game::ClientGame<'_>| {
-                game.station_rename_box_for_test()
-            };
-            // One left click on the input slot: puts the carried stack in, or takes it out.
-            let click = |game: &mut sunrise_client_gameplay::game::ClientGame<'_>| {
-                assert!(game.remote_menu_ops(&[(Some(INPUT), 0, Input::Pickup)]));
-            };
-            let input = |game: &sunrise_client_gameplay::game::ClientGame<'_>| {
-                game.pl.station.as_ref().unwrap().inputs[0].clone()
-            };
+            game.with_here(|game, lp| {
+                game.resolve_parts(lp).unwrap();
+                let (client, _server) = sunrise_protocol::connection::Pipe::pair();
+                game.connect_local(lp, client, "AnvilTest").unwrap();
+                game.remote_set_menu(lp, Some((1, "minecraft:anvil".into())), None);
+                game.open_station_client(lp, Station::new_kind(Kind::Anvil, [0, 64, 0]));
+                let rename_box = |game: &sunrise_client_gameplay::game::ClientGame<'_>| {
+                    game.station_rename_box_for_test()
+                };
+                // One left click on the input slot: puts the carried stack in, or takes it out.
+                let click =
+                    |game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
+                     lp: &mut sunrise_client_gameplay::game::ClientTurn| {
+                        assert!(game.remote_menu_ops(lp, &[(Some(INPUT), 0, Input::Pickup)]));
+                    };
+                let input =
+                    |game: &sunrise_client_gameplay::game::ClientGame<'_>,
+                     lp: &sunrise_client_gameplay::game::ClientTurn| {
+                        lp.common.pl.station.as_ref().unwrap().inputs[0].clone()
+                    };
 
-            // The Part names a stack of two: the box shows its name, as the anvil menu compares.
-            let notes = ItemStack::new("minecraft:paper", 2);
-            game.pl.carried = Some(notes.clone());
-            click(game);
-            assert_eq!(input(game), Some(notes.clone()));
-            assert_eq!(rename_box(game), (KEY.to_owned(), true));
+                // The Part names a stack of two: the box shows its name, as the anvil menu compares.
+                let notes = ItemStack::new("minecraft:paper", 2);
+                lp.common.pl.carried = Some(notes.clone());
+                click(game, lp);
+                assert_eq!(input(game, lp), Some(notes.clone()));
+                assert_eq!(rename_box(game), (KEY.to_owned(), true));
 
-            // Taken out again: `setValue("")`, read-only.
-            click(game);
-            assert_eq!(input(game), None);
-            assert_eq!(game.pl.carried, Some(notes.clone()));
-            assert_eq!(rename_box(game), (String::new(), false));
+                // Taken out again: `setValue("")`, read-only.
+                click(game, lp);
+                assert_eq!(input(game, lp), None);
+                assert_eq!(lp.common.pl.carried, Some(notes.clone()));
+                assert_eq!(rename_box(game), (String::new(), false));
 
-            // `ItemStack.getHoverName`: the custom name wins over the Part's name.
-            let mut diary = notes.clone();
-            diary.data_mut().custom_name = Some(Tag::String("Diary".into()));
-            game.pl.carried = Some(diary);
-            click(game);
-            assert_eq!(rename_box(game), ("Diary".to_owned(), true));
-            click(game);
-            assert_eq!(rename_box(game), (String::new(), false));
+                // `ItemStack.getHoverName`: the custom name wins over the Part's name.
+                let mut diary = notes.clone();
+                diary.data_mut().custom_name = Some(Tag::String("Diary".into()));
+                lp.common.pl.carried = Some(diary);
+                click(game, lp);
+                assert_eq!(rename_box(game), ("Diary".to_owned(), true));
+                click(game, lp);
+                assert_eq!(rename_box(game), (String::new(), false));
 
-            // One sheet, which the Part leaves: vanilla's name, as a vanilla client sends it.
-            let sheet = ItemStack::new("minecraft:paper", 1);
-            let vanilla = sunrise_game_data::lang::returned_to_server(|| {
-                sunrise_sim::stations::hover_name_text(&game.pack.names, &sheet).plain()
+                // One sheet, which the Part leaves: vanilla's name, as a vanilla client sends it.
+                let sheet = ItemStack::new("minecraft:paper", 1);
+                let vanilla = sunrise_game_data::lang::returned_to_server(|| {
+                    sunrise_sim::stations::hover_name_text(&game.pack.names, &sheet).plain()
+                });
+                assert_eq!(vanilla, "Paper");
+                lp.common.pl.carried = Some(sheet);
+                click(game, lp);
+                assert_eq!(rename_box(game), (vanilla, true));
             });
-            assert_eq!(vanilla, "Paper");
-            game.pl.carried = Some(sheet);
-            click(game);
-            assert_eq!(rename_box(game), (vanilla, true));
         });
     });
 }

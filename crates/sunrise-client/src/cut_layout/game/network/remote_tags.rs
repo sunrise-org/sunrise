@@ -212,45 +212,49 @@ pub(crate) mod tests {
         mod_platform::testing::with_mods(mods, || {
             let mut packets = Vec::new();
             with_game(|game| {
-                let mut request = WorldRequest::new(
-                    "test",
-                    Some("test"),
-                    Some(1),
-                    true,
-                    None,
-                    Arc::new(sunrise_game_data::gamerules::RuleRegistry::vanilla()),
-                )
-                .unwrap();
-                request.save_root = save.path().to_owned();
-                game.load_world(request).unwrap();
-                let packet = |game: &sunrise_gameplay::game::ServerGame<'_>| {
-                    sync::sync_data(
-                        &game.options.resources,
-                        &game.res.core.item_data,
-                        GameItems::items(game),
-                        &game.pack_files(),
+                game.with_turn(|game, lp| {
+                    let mut request = WorldRequest::new(
+                        "test",
+                        Some("test"),
+                        Some(1),
+                        true,
+                        None,
+                        Arc::new(sunrise_game_data::gamerules::RuleRegistry::vanilla()),
                     )
-                    .unwrap()
-                    .tags
-                    .clone()
-                };
-                packets.push(packet(game));
-                std::fs::remove_file(tags.join("old.json")).unwrap();
-                write("new.json", &["minecraft:stick"]);
-                game.reload_datapacks(true, &game.level.enabled_features.clone())
                     .unwrap();
-                packets.push(packet(game));
+                    request.save_root = save.path().to_owned();
+                    game.load_world(lp, request).unwrap();
+                    let packet = |game: &sunrise_gameplay::game::ServerGame<'_>| {
+                        sync::sync_data(
+                            &game.options.resources,
+                            &game.res.core.item_data,
+                            GameItems::items(game),
+                            &game.pack_files(),
+                        )
+                        .unwrap()
+                        .tags
+                        .clone()
+                    };
+                    packets.push(packet(game));
+                    std::fs::remove_file(tags.join("old.json")).unwrap();
+                    write("new.json", &["minecraft:stick"]);
+                    game.reload_datapacks(lp, true, &game.level.enabled_features.clone())
+                        .unwrap();
+                    packets.push(packet(game));
+                });
             });
             with_client_game(|game| {
-                let (pipe, _server) = sunrise_protocol::connection::Pipe::pair();
-                game.connect_local(pipe, "Steve").unwrap();
-                game.handle_packet(login()).unwrap();
-                let stick = mod_api::__private::item_key("minecraft:stick").unwrap();
-                assert_eq!(game.item_tags(stick), None);
-                assert_eq!(game.item_tag_names(), None);
-                for packet in packets {
-                    game.handle_packet(C::UpdateTags(packet)).unwrap();
-                }
+                game.with_here(|game, lp| {
+                    let (pipe, _server) = sunrise_protocol::connection::Pipe::pair();
+                    game.connect_local(lp, pipe, "Steve").unwrap();
+                    game.handle_packet(lp, login()).unwrap();
+                    let stick = mod_api::__private::item_key("minecraft:stick").unwrap();
+                    assert_eq!(game.item_tags(stick), None);
+                    assert_eq!(game.item_tag_names(), None);
+                    for packet in packets {
+                        game.handle_packet(lp, C::UpdateTags(packet)).unwrap();
+                    }
+                })
             });
         });
         let received = TagsUpdateCause::ClientPacketReceived {
@@ -273,181 +277,218 @@ pub(crate) mod tests {
         let mods = vec![ModEntry::new("tags_probe", Box::new(Probe(seen.clone())))].into();
         mod_platform::testing::with_mods(mods, || {
             with_client_game(|game| {
-                let (pipe, _server) = sunrise_protocol::connection::Pipe::pair();
-                game.connect_local(pipe, "Steve").unwrap();
-                let builtin = game.client.remote.as_ref().unwrap().builtin.clone();
+                game.with_here(|game, lp| {
+                    let (pipe, _server) = sunrise_protocol::connection::Pipe::pair();
+                    game.connect_local(lp, pipe, "Steve").unwrap();
+                    let builtin = game.client.remote.as_ref().unwrap().builtin.clone();
 
-                use mod_api::LoopContext;
-                use sunrise_level::api_context::LoopReader;
-                let tag = mod_api::__private::tag_key(&Identifier::parse("test:items").unwrap())
-                    .unwrap()
-                    .typed();
-                let stick = mod_api::__private::item_key("minecraft:stick").unwrap();
-                let potion = mod_api::__private::item_key("minecraft:potion").unwrap();
-                let empty_tag =
-                    mod_api::__private::tag_key(&Identifier::parse("test:empty_items").unwrap())
-                        .unwrap()
-                        .typed();
-                assert_eq!(mod_api::Tags::items(game, tag), TagMembers::Unavailable);
-                let item_reads = |game: &sunrise_client_gameplay::game::ClientGame<'_>| {
-                    let reader = LoopReader(&game.loop_context);
-                    let view = reader.context();
-                    (
-                        view.is_in_tag(stick, tag),
-                        view.items_in_tag(tag).map(<[_]>::to_vec),
-                    )
-                };
-
-                // Configuration's tags wait for the login, which binds the client's blocks.
-                let registries = &mut game.client.remote.as_mut().unwrap().registries;
-                Arc::make_mut(registries).add_tags(&update(
-                    &builtin,
-                    &[
-                        (
-                            "minecraft:block",
-                            "test:blocks",
-                            &["minecraft:stone", "minecraft:dirt"],
-                        ),
-                        ("minecraft:fluid", "test:fluids", &["minecraft:lava"]),
-                    ],
-                ));
-                assert!(seen.lock().unwrap().is_empty());
-                assert!(game.native_tag_items().is_none());
-
-                game.handle_packet(login()).unwrap();
-                let lava = mod_api::__private::fluid_key("minecraft:lava").unwrap();
-                let received = TagsUpdateCause::ClientPacketReceived {
-                    integrated_server: false,
-                };
-                assert_eq!(seen.lock().unwrap()[0].stone_in_block_tag, Some(true));
-                assert_eq!(seen.lock().unwrap()[0].items, TagMembers::Unavailable);
-                assert_eq!(seen.lock().unwrap()[0].stick_in_item_tag, None);
-                assert_eq!(item_reads(game), (None, None));
-
-                game.handle_packet(C::UpdateTags(UpdateTags {
-                    registries: vec![RegistryTags {
-                        registry: "minecraft:item".into(),
-                        tags: Vec::new(),
-                    }],
-                }))
-                .unwrap();
-                assert_eq!(item_reads(game), (Some(false), Some(vec![])));
-                assert_eq!(seen.lock().unwrap()[1].items, TagMembers::Missing);
-                assert_eq!(seen.lock().unwrap()[1].stick_in_item_tag, Some(false));
-
-                let mut files: Vec<_> =
-                    sunrise_gameplay_common::game::native_tags::PACK_BINDING_CASES
-                        .iter()
-                        .map(|(path, bytes, _)| {
-                            (format!("tags/binding:item/{path}"), vec![bytes.to_vec()])
-                        })
-                        .collect();
-                files.extend([
-                    (
-                        "tags/test:item/items".into(),
-                        vec![br#"{"values":["minecraft:potion","minecraft:stick"]}"#.to_vec()],
-                    ),
-                    (
-                        "tags/test:item/empty_items".into(),
-                        vec![br#"{"values":[]}"#.to_vec()],
-                    ),
-                ]);
-                let overlay = sunrise_world::loot::PackOverlay::new(&files);
-                let root = &game.options.resources;
-                let item_data = &game.res.core.item_data;
-                // Build the server's item catalog from its packs, not the client table whose
-                // item tags were intentionally replaced by the preceding empty update.
-                let server_items =
-                    sunrise_items::items::Items::catalog(root, &overlay, item_data.defaults())
-                        .unwrap();
-                let sources = sunrise_gameplay_common::game::lan_common::sync::server_sources(
-                    root,
-                    item_data,
-                    &server_items,
-                    &overlay,
-                )
-                .unwrap();
-                let wire = sunrise_sim::lan::data::SyncData::load(
-                    root,
-                    &overlay,
-                    item_data.defaults(),
-                    &sources,
-                )
-                .unwrap();
-                // Deliver just the item table: the block/fluid snapshots above are independent.
-                let registries = wire
-                    .tags
-                    .registries
-                    .into_iter()
-                    .filter(|tags| tags.registry == "minecraft:item")
-                    .collect();
-                game.handle_packet(C::UpdateTags(UpdateTags { registries }))
-                    .unwrap();
-                for (path, _, is_bound) in
-                    sunrise_gameplay_common::game::native_tags::PACK_BINDING_CASES
-                {
-                    let key = mod_api::__private::tag_key(
-                        &Identifier::parse(&format!("binding:{path}")).unwrap(),
+                    use mod_api::LoopContext;
+                    use sunrise_level::api_context::LoopReader;
+                    let tag =
+                        mod_api::__private::tag_key(&Identifier::parse("test:items").unwrap())
+                            .unwrap()
+                            .typed();
+                    let stick = mod_api::__private::item_key("minecraft:stick").unwrap();
+                    let potion = mod_api::__private::item_key("minecraft:potion").unwrap();
+                    let empty_tag = mod_api::__private::tag_key(
+                        &Identifier::parse("test:empty_items").unwrap(),
                     )
                     .unwrap()
                     .typed();
                     assert_eq!(
-                        mod_api::Tags::items(game, key),
-                        if is_bound {
-                            TagMembers::Members(vec![])
-                        } else {
-                            TagMembers::Missing
+                        mod_api::Tags::items(
+                            &mut sunrise_client_gameplay::game::client_side::ClientAt {
+                                g: game,
+                                lp
+                            },
+                            tag
+                        ),
+                        TagMembers::Unavailable
+                    );
+                    let item_reads = |game: &sunrise_client_gameplay::game::ClientGame<'_>| {
+                        let reader = LoopReader(&game.loop_context);
+                        let view = reader.context();
+                        (
+                            view.is_in_tag(stick, tag),
+                            view.items_in_tag(tag).map(<[_]>::to_vec),
+                        )
+                    };
+
+                    // Configuration's tags wait for the login, which binds the client's blocks.
+                    let registries = &mut game.client.remote.as_mut().unwrap().registries;
+                    Arc::make_mut(registries).add_tags(&update(
+                        &builtin,
+                        &[
+                            (
+                                "minecraft:block",
+                                "test:blocks",
+                                &["minecraft:stone", "minecraft:dirt"],
+                            ),
+                            ("minecraft:fluid", "test:fluids", &["minecraft:lava"]),
+                        ],
+                    ));
+                    assert!(seen.lock().unwrap().is_empty());
+                    assert!(game.native_tag_items().is_none());
+
+                    game.handle_packet(lp, login()).unwrap();
+                    let lava = mod_api::__private::fluid_key("minecraft:lava").unwrap();
+                    let received = TagsUpdateCause::ClientPacketReceived {
+                        integrated_server: false,
+                    };
+                    assert_eq!(seen.lock().unwrap()[0].stone_in_block_tag, Some(true));
+                    assert_eq!(seen.lock().unwrap()[0].items, TagMembers::Unavailable);
+                    assert_eq!(seen.lock().unwrap()[0].stick_in_item_tag, None);
+                    assert_eq!(item_reads(game), (None, None));
+
+                    game.handle_packet(
+                        lp,
+                        C::UpdateTags(UpdateTags {
+                            registries: vec![RegistryTags {
+                                registry: "minecraft:item".into(),
+                                tags: Vec::new(),
+                            }],
+                        }),
+                    )
+                    .unwrap();
+                    assert_eq!(item_reads(game), (Some(false), Some(vec![])));
+                    assert_eq!(seen.lock().unwrap()[1].items, TagMembers::Missing);
+                    assert_eq!(seen.lock().unwrap()[1].stick_in_item_tag, Some(false));
+
+                    let mut files: Vec<_> =
+                        sunrise_gameplay_common::game::native_tags::PACK_BINDING_CASES
+                            .iter()
+                            .map(|(path, bytes, _)| {
+                                (format!("tags/binding:item/{path}"), vec![bytes.to_vec()])
+                            })
+                            .collect();
+                    files.extend([
+                        (
+                            "tags/test:item/items".into(),
+                            vec![br#"{"values":["minecraft:potion","minecraft:stick"]}"#.to_vec()],
+                        ),
+                        (
+                            "tags/test:item/empty_items".into(),
+                            vec![br#"{"values":[]}"#.to_vec()],
+                        ),
+                    ]);
+                    let overlay = sunrise_world::loot::PackOverlay::new(&files);
+                    let root = &game.options.resources;
+                    let item_data = &game.res.core.item_data;
+                    // Build the server's item catalog from its packs, not the client table whose
+                    // item tags were intentionally replaced by the preceding empty update.
+                    let server_items =
+                        sunrise_items::items::Items::catalog(root, &overlay, item_data.defaults())
+                            .unwrap();
+                    let sources = sunrise_gameplay_common::game::lan_common::sync::server_sources(
+                        root,
+                        item_data,
+                        &server_items,
+                        &overlay,
+                    )
+                    .unwrap();
+                    let wire = sunrise_sim::lan::data::SyncData::load(
+                        root,
+                        &overlay,
+                        item_data.defaults(),
+                        &sources,
+                    )
+                    .unwrap();
+                    // Deliver just the item table: the block/fluid snapshots above are independent.
+                    let registries = wire
+                        .tags
+                        .registries
+                        .into_iter()
+                        .filter(|tags| tags.registry == "minecraft:item")
+                        .collect();
+                    game.handle_packet(lp, C::UpdateTags(UpdateTags { registries }))
+                        .unwrap();
+                    for (path, _, is_bound) in
+                        sunrise_gameplay_common::game::native_tags::PACK_BINDING_CASES
+                    {
+                        let key = mod_api::__private::tag_key(
+                            &Identifier::parse(&format!("binding:{path}")).unwrap(),
+                        )
+                        .unwrap()
+                        .typed();
+                        assert_eq!(
+                            mod_api::Tags::items(
+                                &mut sunrise_client_gameplay::game::client_side::ClientAt {
+                                    g: game,
+                                    lp
+                                },
+                                key
+                            ),
+                            if is_bound {
+                                TagMembers::Members(vec![])
+                            } else {
+                                TagMembers::Missing
+                            }
+                        );
+                    }
+                    assert_eq!(item_reads(game), (Some(true), Some(vec![potion, stick])));
+                    assert_eq!(
+                        seen.lock().unwrap()[2],
+                        Seen {
+                            cause: received,
+                            items: TagMembers::Members(vec![potion, stick]),
+                            empty_items: TagMembers::Members(vec![]),
+                            fluids: TagMembers::Members(vec![lava]),
+                            stone_in_block_tag: Some(true),
+                            dirt_in_block_tag: Some(true),
+                            stick_in_item_tag: Some(true),
+                            lava_in_fluid_tag: Some(true),
                         }
                     );
-                }
-                assert_eq!(item_reads(game), (Some(true), Some(vec![potion, stick])));
-                assert_eq!(
-                    seen.lock().unwrap()[2],
-                    Seen {
-                        cause: received,
-                        items: TagMembers::Members(vec![potion, stick]),
-                        empty_items: TagMembers::Members(vec![]),
-                        fluids: TagMembers::Members(vec![lava]),
-                        stone_in_block_tag: Some(true),
-                        dirt_in_block_tag: Some(true),
-                        stick_in_item_tag: Some(true),
-                        lava_in_fluid_tag: Some(true),
-                    }
-                );
 
-                game.handle_packet(C::UpdateTags(update(
-                    &builtin,
-                    &[("minecraft:block", "test:blocks", &["minecraft:stone"])],
-                )))
-                .unwrap();
-                assert_eq!(item_reads(game), (Some(true), Some(vec![potion, stick])));
+                    game.handle_packet(
+                        lp,
+                        C::UpdateTags(update(
+                            &builtin,
+                            &[("minecraft:block", "test:blocks", &["minecraft:stone"])],
+                        )),
+                    )
+                    .unwrap();
+                    assert_eq!(item_reads(game), (Some(true), Some(vec![potion, stick])));
 
-                // An update in play replaces the registries it names and keeps the others.
-                game.handle_packet(C::UpdateTags(update(
-                    &builtin,
-                    &[
-                        ("minecraft:block", "test:blocks", &["minecraft:dirt"]),
-                        ("minecraft:item", "test:other", &["minecraft:stick"]),
-                    ],
-                )))
-                .unwrap();
-                assert_eq!(item_reads(game), (Some(false), Some(vec![])));
-                assert_eq!(mod_api::Tags::items(game, empty_tag), TagMembers::Missing);
-                let seen = seen.lock().unwrap();
-                assert_eq!(seen.len(), 5);
-                assert_eq!(
-                    seen[4],
-                    Seen {
-                        cause: received,
-                        items: TagMembers::Missing,
-                        empty_items: TagMembers::Missing,
-                        fluids: TagMembers::Members(vec![lava]),
-                        stone_in_block_tag: Some(false),
-                        dirt_in_block_tag: Some(true),
-                        stick_in_item_tag: Some(false),
-                        lava_in_fluid_tag: Some(true),
-                    }
-                );
+                    // An update in play replaces the registries it names and keeps the others.
+                    game.handle_packet(
+                        lp,
+                        C::UpdateTags(update(
+                            &builtin,
+                            &[
+                                ("minecraft:block", "test:blocks", &["minecraft:dirt"]),
+                                ("minecraft:item", "test:other", &["minecraft:stick"]),
+                            ],
+                        )),
+                    )
+                    .unwrap();
+                    assert_eq!(item_reads(game), (Some(false), Some(vec![])));
+                    assert_eq!(
+                        mod_api::Tags::items(
+                            &mut sunrise_client_gameplay::game::client_side::ClientAt {
+                                g: game,
+                                lp
+                            },
+                            empty_tag
+                        ),
+                        TagMembers::Missing
+                    );
+                    let seen = seen.lock().unwrap();
+                    assert_eq!(seen.len(), 5);
+                    assert_eq!(
+                        seen[4],
+                        Seen {
+                            cause: received,
+                            items: TagMembers::Missing,
+                            empty_items: TagMembers::Missing,
+                            fluids: TagMembers::Members(vec![lava]),
+                            stone_in_block_tag: Some(false),
+                            dirt_in_block_tag: Some(true),
+                            stick_in_item_tag: Some(false),
+                            lava_in_fluid_tag: Some(true),
+                        }
+                    );
+                });
             });
         });
     }
@@ -460,36 +501,42 @@ pub(crate) mod tests {
         };
         mod_platform::testing::with_mods(Vec::new().into(), || {
             with_client_game(|game| {
-                let (pipe, _server) = sunrise_protocol::connection::Pipe::pair();
-                game.connect_local(pipe, "PowerTags").unwrap();
-                game.handle_packet(login()).unwrap();
-                game.lv
-                    .world
-                    .chunks
-                    .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-                place(game, [0, 0, 0], "minecraft:enchanting_table");
-                place(game, [-2, 0, -1], "minecraft:bookshelf");
-                let builtin = game.client.remote.as_ref().unwrap().builtin.clone();
-                let mut send = |providers: &[&str], transmitters: &[&str]| {
-                    game.handle_packet(C::UpdateTags(power_update(
-                        &builtin,
-                        &[
-                            ("minecraft:enchantment_power_provider", providers),
-                            ("minecraft:enchantment_power_transmitter", transmitters),
-                        ],
-                    )))
-                    .unwrap();
-                    enchant_particles(game)
-                };
-                assert!(send(&["minecraft:bookshelf"], &["minecraft:air"]) > 0);
-                assert_eq!(send(&[], &["minecraft:air"]), 0, "provider tag removed");
-                assert!(send(&["minecraft:bookshelf"], &["minecraft:air"]) > 0);
-                assert_eq!(
-                    send(&["minecraft:bookshelf"], &[]),
-                    0,
-                    "transmitter tag removed"
-                );
-                assert!(send(&["minecraft:bookshelf"], &["minecraft:air"]) > 0);
+                game.with_here(|game, lp| {
+                    let (pipe, _server) = sunrise_protocol::connection::Pipe::pair();
+                    game.connect_local(lp, pipe, "PowerTags").unwrap();
+                    game.handle_packet(lp, login()).unwrap();
+                    lp.common
+                        .lv
+                        .world
+                        .chunks
+                        .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
+                    place(game, [0, 0, 0], "minecraft:enchanting_table");
+                    place(game, [-2, 0, -1], "minecraft:bookshelf");
+                    let builtin = game.client.remote.as_ref().unwrap().builtin.clone();
+                    let mut send = |providers: &[&str], transmitters: &[&str]| {
+                        game.handle_packet(
+                            lp,
+                            C::UpdateTags(power_update(
+                                &builtin,
+                                &[
+                                    ("minecraft:enchantment_power_provider", providers),
+                                    ("minecraft:enchantment_power_transmitter", transmitters),
+                                ],
+                            )),
+                        )
+                        .unwrap();
+                        enchant_particles(game, lp)
+                    };
+                    assert!(send(&["minecraft:bookshelf"], &["minecraft:air"]) > 0);
+                    assert_eq!(send(&[], &["minecraft:air"]), 0, "provider tag removed");
+                    assert!(send(&["minecraft:bookshelf"], &["minecraft:air"]) > 0);
+                    assert_eq!(
+                        send(&["minecraft:bookshelf"], &[]),
+                        0,
+                        "transmitter tag removed"
+                    );
+                    assert!(send(&["minecraft:bookshelf"], &["minecraft:air"]) > 0);
+                });
             });
         });
     }
@@ -564,67 +611,73 @@ pub(crate) mod tests {
         crate::entry::install_client_hooks();
         mod_platform::testing::with_mods(mods, || {
             with_client_game(|game| {
-                let (pipe, _server) = sunrise_protocol::connection::Pipe::pair();
-                game.connect_local(pipe, "PowerCallbacks").unwrap();
-                game.handle_packet(login()).unwrap();
-                game.lv
-                    .world
-                    .chunks
-                    .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-                place(game, [0, 0, 0], "minecraft:enchanting_table");
-                place(game, [-2, 0, -1], "minecraft:glass");
-                let builtin = game.client.remote.as_ref().unwrap().builtin.clone();
-                let mut send = |attached: bool, enabled: bool| {
-                    let calls = CALLS.load(Ordering::Relaxed);
-                    let notices = NOTICES.load(Ordering::Relaxed);
-                    game.handle_packet(C::UpdateTags(power_update(
-                        &builtin,
-                        &[
-                            ("minecraft:enchantment_power_provider", &[]),
-                            (
-                                "minecraft:enchantment_power_transmitter",
-                                &["minecraft:air"],
-                            ),
-                            (
-                                "power_test:providers",
-                                if attached { &["minecraft:glass"] } else { &[] },
-                            ),
-                            (
-                                "power_test:enabled",
-                                if enabled { &["minecraft:glass"] } else { &[] },
-                            ),
-                        ],
-                    )))
-                    .unwrap();
-                    assert_eq!(NOTICES.load(Ordering::Relaxed), notices + 1);
-                    assert_eq!(
-                        CALLS.load(Ordering::Relaxed),
-                        calls + usize::from(attached),
-                        "one snapshot after publication, never before the callback"
+                game.with_here(|game, lp| {
+                    let (pipe, _server) = sunrise_protocol::connection::Pipe::pair();
+                    game.connect_local(lp, pipe, "PowerCallbacks").unwrap();
+                    game.handle_packet(lp, login()).unwrap();
+                    lp.common
+                        .lv
+                        .world
+                        .chunks
+                        .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
+                    place(game, [0, 0, 0], "minecraft:enchanting_table");
+                    place(game, [-2, 0, -1], "minecraft:glass");
+                    let builtin = game.client.remote.as_ref().unwrap().builtin.clone();
+                    let mut send = |attached: bool, enabled: bool| {
+                        let calls = CALLS.load(Ordering::Relaxed);
+                        let notices = NOTICES.load(Ordering::Relaxed);
+                        game.handle_packet(
+                            lp,
+                            C::UpdateTags(power_update(
+                                &builtin,
+                                &[
+                                    ("minecraft:enchantment_power_provider", &[]),
+                                    (
+                                        "minecraft:enchantment_power_transmitter",
+                                        &["minecraft:air"],
+                                    ),
+                                    (
+                                        "power_test:providers",
+                                        if attached { &["minecraft:glass"] } else { &[] },
+                                    ),
+                                    (
+                                        "power_test:enabled",
+                                        if enabled { &["minecraft:glass"] } else { &[] },
+                                    ),
+                                ],
+                            )),
+                        )
+                        .unwrap();
+                        assert_eq!(NOTICES.load(Ordering::Relaxed), notices + 1);
+                        assert_eq!(
+                            CALLS.load(Ordering::Relaxed),
+                            calls + usize::from(attached),
+                            "one snapshot after publication, never before the callback"
+                        );
+                        let particles = enchant_particles(game, lp);
+                        assert_eq!(
+                            CALLS.load(Ordering::Relaxed),
+                            calls + usize::from(attached),
+                            "particle frames must not query parts"
+                        );
+                        particles
+                    };
+                    assert!(
+                        send(true, true) > 0,
+                        "new tags visible to both callback and part"
                     );
-                    let particles = enchant_particles(game);
                     assert_eq!(
-                        CALLS.load(Ordering::Relaxed),
-                        calls + usize::from(attached),
-                        "particle frames must not query parts"
+                        send(true, false),
+                        0,
+                        "callback answer changed before snapshot"
                     );
-                    particles
-                };
-                assert!(
-                    send(true, true) > 0,
-                    "new tags visible to both callback and part"
-                );
-                assert_eq!(
-                    send(true, false),
-                    0,
-                    "callback answer changed before snapshot"
-                );
-                assert!(send(true, true) > 0);
-                assert_eq!(
-                    send(false, true),
-                    0,
-                    "tag-bound part detached before snapshot"
-                );
+                    assert!(send(true, true) > 0);
+                    assert_eq!(
+                        send(false, true),
+                        0,
+                        "tag-bound part detached before snapshot"
+                    );
+                });
             });
         });
     }
@@ -638,69 +691,79 @@ pub(crate) mod tests {
     fn a_shader_packs_tag_ids_follow_the_servers_tags() {
         use sunrise_items::items::TagRegistry;
         with_client_game(|game| {
-            let (pipe, _server) = sunrise_protocol::connection::Pipe::pair();
-            game.connect_local(pipe, "Steve").unwrap();
-            let builtin = game.client.remote.as_ref().unwrap().builtin.clone();
-            game.handle_packet(login()).unwrap();
-            game.client.pack_ids = Some(
-                sunrise_client_gameplay::game::client_side::shader_packs::PackIds::of_files(
-                    game,
-                    "block.42=%test:signs\n",
-                    "item.10=%test:blades\nitem.11=minecraft:iron_sword\n",
-                    "entity.20=%test:bones\nentity.21=minecraft:stray\n",
-                ),
-            );
-            let registry = game.pack.assets.registry;
-            let oak_sign = registry.default_state("minecraft:oak_sign").unwrap().0;
-            let reads = |game: &sunrise_client_gameplay::game::ClientGame<'_>| {
-                game.client.entity_spans.borrow_mut().clear();
-                game.mark_block_entity(0, oak_sign);
-                let sign = game.client.entity_spans.borrow()[0].id;
-                [
-                    game.entity_part_span(0, "minecraft:skeleton", false)
-                        .unwrap()
-                        .id,
-                    game.entity_part_span(0, "minecraft:stray", false)
-                        .unwrap()
-                        .id,
-                    game.rendered_item_id("minecraft:iron_sword"),
-                    game.rendered_item_id("minecraft:golden_sword"),
-                    sign,
-                ]
-            };
-            // No such tags yet: the names' own entries, and the ids of names the files lack.
-            assert_eq!(reads(game), [65535, 21, 11, 65535, 65535]);
-            let send = |game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
-                        bones: &[&str],
-                        blades: &[&str],
-                        signs| {
-                let update = update(
-                    &builtin,
-                    &[
-                        ("minecraft:entity_type", "test:bones", bones),
-                        ("minecraft:item", "test:blades", blades),
-                        ("minecraft:block", "test:signs", signs),
-                    ],
+            game.with_here(|game, lp| {
+                let (pipe, _server) = sunrise_protocol::connection::Pipe::pair();
+                game.connect_local(lp, pipe, "Steve").unwrap();
+                let builtin = game.client.remote.as_ref().unwrap().builtin.clone();
+                game.handle_packet(lp, login()).unwrap();
+                game.client.pack_ids = Some(
+                    sunrise_client_gameplay::game::client_side::shader_packs::PackIds::of_files(
+                        game,
+                        "block.42=%test:signs\n",
+                        "item.10=%test:blades\nitem.11=minecraft:iron_sword\n",
+                        "entity.20=%test:bones\nentity.21=minecraft:stray\n",
+                    ),
                 );
-                game.handle_packet(C::UpdateTags(update)).unwrap();
-            };
-            send(
-                game,
-                &["minecraft:skeleton", "minecraft:stray"],
-                &["minecraft:golden_sword", "minecraft:iron_sword"],
-                &["minecraft:oak_sign"],
-            );
-            assert_eq!(reads(game), [20, 21, 11, 10, 42]);
-            // Block and item tables that don't hold the tags the server sent: the ids still
-            // read the sent tags.
-            let mut window = game.items().clone();
-            window.set_tags(TagRegistry::Block, Default::default());
-            window.set_tags(TagRegistry::Item, Default::default());
-            game.server_items = Some(Arc::new(window));
-            game.sync_pack_ids();
-            assert_eq!(reads(game), [20, 21, 11, 10, 42], "the sent tags");
-            send(game, &["minecraft:stray"], &["minecraft:iron_sword"], &[]);
-            assert_eq!(reads(game), [65535, 21, 11, 65535, 65535]);
+                let registry = game.pack.assets.registry;
+                let oak_sign = registry.default_state("minecraft:oak_sign").unwrap().0;
+                let reads = |game: &sunrise_client_gameplay::game::ClientGame<'_>| {
+                    game.client.entity_spans.borrow_mut().clear();
+                    game.mark_block_entity(0, oak_sign);
+                    let sign = game.client.entity_spans.borrow()[0].id;
+                    [
+                        game.entity_part_span(0, "minecraft:skeleton", false)
+                            .unwrap()
+                            .id,
+                        game.entity_part_span(0, "minecraft:stray", false)
+                            .unwrap()
+                            .id,
+                        game.rendered_item_id("minecraft:iron_sword"),
+                        game.rendered_item_id("minecraft:golden_sword"),
+                        sign,
+                    ]
+                };
+                // No such tags yet: the names' own entries, and the ids of names the files lack.
+                assert_eq!(reads(game), [65535, 21, 11, 65535, 65535]);
+                let send = |game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
+                            lp: &mut sunrise_client_gameplay::game::ClientTurn,
+                            bones: &[&str],
+                            blades: &[&str],
+                            signs| {
+                    let update = update(
+                        &builtin,
+                        &[
+                            ("minecraft:entity_type", "test:bones", bones),
+                            ("minecraft:item", "test:blades", blades),
+                            ("minecraft:block", "test:signs", signs),
+                        ],
+                    );
+                    game.handle_packet(lp, C::UpdateTags(update)).unwrap();
+                };
+                send(
+                    game,
+                    lp,
+                    &["minecraft:skeleton", "minecraft:stray"],
+                    &["minecraft:golden_sword", "minecraft:iron_sword"],
+                    &["minecraft:oak_sign"],
+                );
+                assert_eq!(reads(game), [20, 21, 11, 10, 42]);
+                // Block and item tables that don't hold the tags the server sent: the ids still
+                // read the sent tags.
+                let mut window = game.items().clone();
+                window.set_tags(TagRegistry::Block, Default::default());
+                window.set_tags(TagRegistry::Item, Default::default());
+                game.server_items = Some(Arc::new(window));
+                game.sync_pack_ids();
+                assert_eq!(reads(game), [20, 21, 11, 10, 42], "the sent tags");
+                send(
+                    game,
+                    lp,
+                    &["minecraft:stray"],
+                    &["minecraft:iron_sword"],
+                    &[],
+                );
+                assert_eq!(reads(game), [65535, 21, 11, 65535, 65535]);
+            });
         });
     }
 
@@ -753,18 +816,20 @@ pub(crate) mod tests {
                 }],
             }],
         };
-        let predicting = |game: &mut sunrise_client_gameplay::game::ClientGame<'_>| {
-            let hooks = game.damage_hooks.client_side();
-            let mut lent = sunrise_sim::health::LentLevel::take(&mut game.lv.world);
-            let seen = {
-                let hit = sunrise_gameplay_common::game::native_hooks::HitLevel(
-                    game.predicting_damage_level(&mut lent, &hooks),
-                );
-                reads(hit.tags())
+        let predicting =
+            |game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
+             lp: &mut sunrise_client_gameplay::game::ClientTurn| {
+                let hooks = game.damage_hooks.client_side();
+                let mut lent = sunrise_sim::health::LentLevel::take(&mut lp.common.lv.world);
+                let seen = {
+                    let hit = sunrise_gameplay_common::game::native_hooks::HitLevel(
+                        game.predicting_damage_level(lp, &mut lent, &hooks),
+                    );
+                    reads(hit.tags())
+                };
+                lent.give_back(&mut lp.common.lv.world);
+                seen
             };
-            lent.give_back(&mut game.lv.world);
-            seen
-        };
         let seen = Arc::new(Mutex::new(Vec::new()));
         let mods = vec![ModEntry::new(
             "damage_tag_probe",
@@ -773,43 +838,77 @@ pub(crate) mod tests {
         .into();
         mod_platform::testing::with_mods(mods, || {
             with_client_game(|game| {
-                let (pipe, _server) = sunrise_protocol::connection::Pipe::pair();
-                game.connect_local(pipe, "Steve").unwrap();
-                let registries =
-                    Arc::make_mut(&mut game.client.remote.as_mut().unwrap().registries);
-                registries.registries.insert(
-                    "minecraft:damage_type".into(),
-                    TYPES.map(|name| (name.to_owned(), None)).to_vec(),
-                );
-                if case == "no_group" {
-                    // A registry sent with no damage type tags: its types are known and
-                    // in no tag; an unknown type stays unanswered.
-                    game.handle_packet(login()).unwrap();
-                    let joined = [Some(false), Some(false), None];
-                    assert_eq!(reads(game), joined, "at join with no tag group");
-                    assert_eq!(predicting(game), joined, "the predicting hit host");
-                    assert_eq!(*seen.lock().unwrap(), [joined]);
-                    return;
-                }
-                registries.add_tags(&projectiles(vec![0]));
-                assert_eq!(reads(game), [None; 3], "before the login installs them");
-                assert_eq!(predicting(game), [None; 3]);
+                game.with_here(|game, lp| {
+                    let (pipe, _server) = sunrise_protocol::connection::Pipe::pair();
+                    game.connect_local(lp, pipe, "Steve").unwrap();
+                    let registries =
+                        Arc::make_mut(&mut game.client.remote.as_mut().unwrap().registries);
+                    registries.registries.insert(
+                        "minecraft:damage_type".into(),
+                        TYPES.map(|name| (name.to_owned(), None)).to_vec(),
+                    );
+                    if case == "no_group" {
+                        // A registry sent with no damage type tags: its types are known and
+                        // in no tag; an unknown type stays unanswered.
+                        game.handle_packet(lp, login()).unwrap();
+                        let joined = [Some(false), Some(false), None];
+                        assert_eq!(
+                            reads(&sunrise_client_gameplay::game::client_side::ClientAtRef {
+                                g: game,
+                                lp: &*lp
+                            }),
+                            joined,
+                            "at join with no tag group"
+                        );
+                        assert_eq!(predicting(game, lp), joined, "the predicting hit host");
+                        assert_eq!(*seen.lock().unwrap(), [joined]);
+                        return;
+                    }
+                    registries.add_tags(&projectiles(vec![0]));
+                    assert_eq!(
+                        reads(&sunrise_client_gameplay::game::client_side::ClientAtRef {
+                            g: game,
+                            lp: &*lp
+                        }),
+                        [None; 3],
+                        "before the login installs them"
+                    );
+                    assert_eq!(predicting(game, lp), [None; 3]);
 
-                game.handle_packet(login()).unwrap();
-                let joined = [Some(true), Some(false), None];
-                assert_eq!(reads(game), joined, "at join");
-                assert_eq!(predicting(game), joined, "the predicting hit host at join");
+                    game.handle_packet(lp, login()).unwrap();
+                    let joined = [Some(true), Some(false), None];
+                    assert_eq!(
+                        reads(&sunrise_client_gameplay::game::client_side::ClientAtRef {
+                            g: game,
+                            lp: &*lp
+                        }),
+                        joined,
+                        "at join"
+                    );
+                    assert_eq!(
+                        predicting(game, lp),
+                        joined,
+                        "the predicting hit host at join"
+                    );
 
-                game.handle_packet(C::UpdateTags(projectiles(vec![1])))
-                    .unwrap();
-                let updated = [Some(false), Some(true), None];
-                assert_eq!(reads(game), updated, "after a tag update");
-                assert_eq!(
-                    predicting(game),
-                    updated,
-                    "the predicting hit host after it"
-                );
-                assert_eq!(*seen.lock().unwrap(), [joined, updated]);
+                    game.handle_packet(lp, C::UpdateTags(projectiles(vec![1])))
+                        .unwrap();
+                    let updated = [Some(false), Some(true), None];
+                    assert_eq!(
+                        reads(&sunrise_client_gameplay::game::client_side::ClientAtRef {
+                            g: game,
+                            lp: &*lp
+                        }),
+                        updated,
+                        "after a tag update"
+                    );
+                    assert_eq!(
+                        predicting(game, lp),
+                        updated,
+                        "the predicting hit host after it"
+                    );
+                    assert_eq!(*seen.lock().unwrap(), [joined, updated]);
+                });
             });
         });
     }

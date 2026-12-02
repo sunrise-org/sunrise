@@ -11,9 +11,10 @@ use crate::game::creatures::loaded_arrow_shot_tests::with_game;
 #[ignore = "daily"]
 fn a_falling_rocket_hits_the_ground_and_one_in_water_splashes() {
     with_game(|game| {
-        assert!(game.run_command("setblock 20 200 10 water"));
+        game.with_turn(|game, lp| {
+        assert!(game.run_command(lp, "setblock 20 200 10 water"));
         for x in [6, 20] {
-            assert!(game.run_command(&format!(
+            assert!(game.run_command(lp, &format!(
             "summon firework_rocket {x}.5 202 10.5 {{LifeTime:100,HasBeenShot:1b,ShotAtAngle:1b,Motion:[0d,-0.5d,0d]}}"
         )));
         }
@@ -21,8 +22,8 @@ fn a_falling_rocket_hits_the_ground_and_one_in_water_splashes() {
         start_events();
         let mut falls = Vec::new();
         for _ in 0..6 {
-            game.tick_rockets();
-            falls.push(game.lv.entities.rockets[0].fall_distance);
+            game.tick_rockets(lp);
+            falls.push(lp.common.lv.entities.rockets[0].fall_distance);
         }
         let events: Vec<_> = sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS
             .with(|v| {
@@ -35,7 +36,7 @@ fn a_falling_rocket_hits_the_ground_and_one_in_water_splashes() {
         stop_events();
         // The fourth move ends on the stone without a collision; the fifth lands.
         assert_eq!(falls, [0.5, 1.0, 1.5, 2.0, 0.0, 0.0]);
-        assert_eq!(game.lv.entities.rockets[1].fall_distance, 0.0);
+        assert_eq!(lp.common.lv.entities.rockets[1].fall_distance, 0.0);
         assert_eq!(
             events,
             [("minecraft:splash", 20), ("minecraft:hit_ground", 6)]
@@ -50,6 +51,7 @@ fn a_falling_rocket_hits_the_ground_and_one_in_water_splashes() {
         );
         game.stop_audio_capture();
     });
+    });
 }
 
 /// `projectile_shoot` on its first tick, once; one loaded shot posts none.
@@ -58,42 +60,54 @@ fn a_falling_rocket_hits_the_ground_and_one_in_water_splashes() {
 #[ignore = "daily"]
 fn a_rocket_posts_its_shot_once_and_a_silent_one_launches_quietly() {
     with_game(|game| {
-        let launch = "minecraft:entity.firework_rocket.launch";
-        assert!(game.run_command(
-            "summon firework_rocket 6.5 201.5 10.5 {LifeTime:100,Silent:1b,NoGravity:1b}"
-        ));
-        assert!(
-            game.run_command("summon firework_rocket 9.5 201.5 10.5 {LifeTime:100,HasBeenShot:1b}")
-        );
-        assert!(
-            game.lv
-                .entities
-                .rockets
-                .iter()
-                .all(|r| r.has_been_shot == (r.core.position.x == 9.5))
-        );
-        game.start_audio_capture();
-        start_events();
-        game.tick_rockets();
-        let first = take_shots();
-        game.tick_rockets();
-        let second = take_shots();
-        stop_events();
-        assert_eq!(
-            first,
-            vec![("minecraft:projectile_shoot", [6.5, 201.5, 10.5], None)]
-        );
-        assert!(second.is_empty());
-        assert!(game.lv.entities.rockets.iter().all(|r| r.has_been_shot));
-        // Only the rocket that isn't silent launches with a sound.
-        assert_eq!(
-            game.server
-                .pending_sounds
-                .iter()
-                .filter(|s| s.event == launch)
-                .count(),
-            1
-        );
-        game.stop_audio_capture();
+        game.with_turn(|game, lp| {
+            let launch = "minecraft:entity.firework_rocket.launch";
+            assert!(game.run_command(
+                lp,
+                "summon firework_rocket 6.5 201.5 10.5 {LifeTime:100,Silent:1b,NoGravity:1b}"
+            ));
+            assert!(game.run_command(
+                lp,
+                "summon firework_rocket 9.5 201.5 10.5 {LifeTime:100,HasBeenShot:1b}"
+            ));
+            assert!(
+                lp.common
+                    .lv
+                    .entities
+                    .rockets
+                    .iter()
+                    .all(|r| r.has_been_shot == (r.core.position.x == 9.5))
+            );
+            game.start_audio_capture();
+            start_events();
+            game.tick_rockets(lp);
+            let first = take_shots();
+            game.tick_rockets(lp);
+            let second = take_shots();
+            stop_events();
+            assert_eq!(
+                first,
+                vec![("minecraft:projectile_shoot", [6.5, 201.5, 10.5], None)]
+            );
+            assert!(second.is_empty());
+            assert!(
+                lp.common
+                    .lv
+                    .entities
+                    .rockets
+                    .iter()
+                    .all(|r| r.has_been_shot)
+            );
+            // Only the rocket that isn't silent launches with a sound.
+            assert_eq!(
+                game.server
+                    .pending_sounds
+                    .iter()
+                    .filter(|s| s.event == launch)
+                    .count(),
+                1
+            );
+            game.stop_audio_capture();
+        });
     });
 }

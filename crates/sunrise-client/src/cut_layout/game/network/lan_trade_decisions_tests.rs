@@ -238,6 +238,7 @@ pub(crate) fn with_both(test: impl FnOnce()) {
 
 pub(crate) fn open(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     payment: u32,
 ) -> ContainerClick {
     use {
@@ -245,8 +246,8 @@ pub(crate) fn open(
         sunrise_gameplay_common::game::server_side::native_merchant_refs::tests::offer,
         sunrise_gameplay_common::game::trading_common::MerchantState,
     };
-    spawn(game, 40, "minecraft:villager");
-    game.lv.entities.mobs[0].extra.profession =
+    spawn(game, lp, 40, "minecraft:villager");
+    lp.common.lv.entities.mobs[0].extra.profession =
         sunrise_sim::mobs::villager::ProfessionState::from_index(5);
     let mut offer = offer("minecraft:wheat", "minecraft:emerald");
     offer.base_cost_a.stack.count = 1;
@@ -255,16 +256,17 @@ pub(crate) fn open(
     offer.demand = 0;
     offer.special_price_diff = 0;
     offer.price_multiplier = 0.0;
-    game.lv.entities.mobs[0].extra.trade = Some(Box::new(Trader {
+    lp.common.lv.entities.mobs[0].extra.trade = Some(Box::new(Trader {
         offers: vec![offer.clone()],
         ..Trader::default()
     }));
-    game.lv.entities.mobs[0].extra.flag2 = true;
+    lp.common.lv.entities.mobs[0].extra.flag2 = true;
     let mut session = Session::new(vec![offer], true);
     // Avoid a level-up changing the one-offer test while still awarding real trade XP.
     session.level = 5;
     session.profession = "minecraft:farmer".to_owned();
     game.lan_open_merchant(
+        lp,
         12,
         MerchantState {
             session: Box::new(session),
@@ -278,7 +280,7 @@ pub(crate) fn open(
     game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
         g.inventory[9] = Some(ItemStack::new("minecraft:wheat", payment));
     });
-    game.lan_select_trade(12, 0);
+    game.lan_select_trade(lp, 12, 0);
     let window = game.server.lan.as_ref().unwrap().menus[&12]
         .merchant
         .as_ref()
@@ -299,20 +301,21 @@ pub(crate) const WORK_TICK: i64 = 3_000;
 /// A loaded composter with an adult farmer close enough to start work on its next AI tick.
 pub(crate) fn prepare_work(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     save: &std::path::Path,
 ) {
     use sunrise_core::{geometry::Vec3, random::LegacyRandom};
     use sunrise_sim::mobs::villager_brain;
 
     game.server.world_root = save.to_path_buf();
-    game.enter_level(sunrise_gameplay_common::game::Dim::Overworld)
+    game.enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
         .unwrap();
     game.options.dedicated = Some(Vec::new());
-    game.server.lv.streaming.insert_remote(
-        &mut game.common.lv.world,
+    lp.lv.streaming.insert_remote(
+        &mut lp.common.lv.world,
         sunrise_level::chunk::Chunk::empty(0, 0),
     );
-    assert!(game.entity_ticking_area()(0, 0));
+    assert!(game.entity_ticking_area(lp)(0, 0));
     let composter = game
         .pack
         .assets
@@ -320,14 +323,15 @@ pub(crate) fn prepare_work(
         .default_state("minecraft:composter")
         .unwrap();
     let site = [1, 80, 1];
-    game.lv
+    lp.common
+        .lv
         .world
         .set(site[0], site[1], site[2], composter)
         .unwrap();
-    game.lv.world.game_time = WORK_TICK;
-    game.lv.world.day_time = WORK_TICK;
-    *game.lv.world.random = LegacyRandom::new(4096);
-    let mob = &mut game.lv.entities.mobs[0];
+    lp.common.lv.world.game_time = WORK_TICK;
+    lp.common.lv.world.day_time = WORK_TICK;
+    *lp.common.lv.world.random = LegacyRandom::new(4096);
+    let mob = &mut lp.common.lv.entities.mobs[0];
     mob.core.position = Vec3::new(1.5, 80.0, 0.5);
     mob.previous = mob.core.position;
     mob.no_gravity = true;
@@ -335,9 +339,13 @@ pub(crate) fn prepare_work(
     villager_brain::init(mob, WORK_TICK, WORK_TICK, 40);
 }
 
-pub(crate) fn tick_work(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
-    let worked_at = |game: &sunrise_gameplay::game::ServerGame<'_>| {
-        sunrise_sim::mobs::villager::ext(game.mob_object(40).unwrap())
+pub(crate) fn tick_work(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+) {
+    let worked_at = |game: &sunrise_gameplay::game::ServerGame<'_>,
+                     lp: &sunrise_gameplay::game::server_side::ServerTurn| {
+        sunrise_sim::mobs::villager::ext(game.mob_object(&lp.common, 40).unwrap())
             .unwrap()
             .brain
             .as_ref()
@@ -346,9 +354,9 @@ pub(crate) fn tick_work(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
             .last_worked_at_poi
             .value()
     };
-    assert_eq!(worked_at(game), None);
-    game.tick_creature_entities().unwrap();
-    assert_eq!(worked_at(game), Some(WORK_TICK));
+    assert_eq!(worked_at(game, lp), None);
+    game.tick_creature_entities(lp).unwrap();
+    assert_eq!(worked_at(game, lp), Some(WORK_TICK));
 }
 
 pub(crate) fn work_screen<'a>(
@@ -375,9 +383,12 @@ pub(crate) fn work_screen_mut<'a>(
         .unwrap()
 }
 
-pub(crate) fn reloaded_trader(game: &sunrise_gameplay::game::ServerGame<'_>) -> Box<Trader> {
+pub(crate) fn reloaded_trader(
+    game: &sunrise_gameplay::game::ServerGame<'_>,
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+) -> Box<Trader> {
     let saved = sunrise_sim::entity_nbt::mob_to_nbt(
-        game.mob_object(40).unwrap(),
+        game.mob_object(&lp.common, 40).unwrap(),
         [1, 2, 3, 4],
         None,
         Some(game.pack.assets.registry),
@@ -404,52 +415,54 @@ fn a_restock_while_a_guest_trades_reaches_the_screen_the_save_and_the_mob() {
         "cut_layout::game::server_side::lan_trade_decisions_tests::a_restock_while_a_guest_trades_reaches_the_screen_the_save_and_the_mob",
         || {
             with_guests(|game| {
-                let save = tempfile::tempdir().unwrap();
-                open(game, 2);
-                prepare_work(game, save.path());
-                work_screen_mut(game).merchant.session.offers[0].uses = 10;
-                let trader = game.lv.entities.mobs[0].extra.trade.as_mut().unwrap();
-                trader.offers[0].uses = 10;
-                trader.last_restock = -13_000;
-                trader.restocks_today = 2;
+                game.with_turn(|game, lp| {
+                    let save = tempfile::tempdir().unwrap();
+                    open(game, lp, 2);
+                    prepare_work(game, lp, save.path());
+                    work_screen_mut(game).merchant.session.offers[0].uses = 10;
+                    let trader = lp.common.lv.entities.mobs[0].extra.trade.as_mut().unwrap();
+                    trader.offers[0].uses = 10;
+                    trader.last_restock = -13_000;
+                    trader.restocks_today = 2;
 
-                let rx = record_packets(game);
-                tick_work(game);
-                let sent = packets(&rx);
-                let uses: Vec<_> = sent
-                    .iter()
-                    .filter_map(|p| match p {
-                        Clientbound::MerchantOffers(o) => Some(o.offers[0].uses),
-                        _ => None,
-                    })
-                    .collect();
-                assert_eq!(uses, [10, 0]);
-                assert!(
-                    sent.iter()
-                        .any(|p| matches!(p, Clientbound::ContainerSetContent(_)))
-                );
-                let offer = &work_screen(game).merchant.session.offers[0];
-                assert_eq!((offer.uses, offer.demand), (0, 10));
-                let loaded = reloaded_trader(game);
-                assert_eq!(
-                    (
-                        loaded.offers[0].uses,
-                        loaded.offers[0].demand,
-                        loaded.restocks_today
-                    ),
-                    (0, 10, 1)
-                );
+                    let rx = record_packets(game);
+                    tick_work(game, lp);
+                    let sent = packets(&rx);
+                    let uses: Vec<_> = sent
+                        .iter()
+                        .filter_map(|p| match p {
+                            Clientbound::MerchantOffers(o) => Some(o.offers[0].uses),
+                            _ => None,
+                        })
+                        .collect();
+                    assert_eq!(uses, [10, 0]);
+                    assert!(
+                        sent.iter()
+                            .any(|p| matches!(p, Clientbound::ContainerSetContent(_)))
+                    );
+                    let offer = &work_screen(game).merchant.session.offers[0];
+                    assert_eq!((offer.uses, offer.demand), (0, 10));
+                    let loaded = reloaded_trader(game, lp);
+                    assert_eq!(
+                        (
+                            loaded.offers[0].uses,
+                            loaded.offers[0].demand,
+                            loaded.restocks_today
+                        ),
+                        (0, 10, 1)
+                    );
 
-                game.guest_close_all(12);
-                let trader = game.lv.entities.mobs[0].extra.trade.as_ref().unwrap();
-                assert_eq!(
-                    (
-                        trader.offers[0].uses,
-                        trader.offers[0].demand,
-                        trader.restocks_today
-                    ),
-                    (0, 10, 1)
-                );
+                    game.guest_close_all(lp, 12);
+                    let trader = lp.common.lv.entities.mobs[0].extra.trade.as_ref().unwrap();
+                    assert_eq!(
+                        (
+                            trader.offers[0].uses,
+                            trader.offers[0].demand,
+                            trader.restocks_today
+                        ),
+                        (0, 10, 1)
+                    );
+                });
             })
         },
     );
@@ -522,57 +535,65 @@ fn restock_after_hero_change(test: &str, before_work: bool) {
         .into();
         mod_platform::testing::with_mods(mods, || {
             with_guests(|game| {
-                let save = tempfile::tempdir().unwrap();
-                open(game, 1);
-                prepare_work(game, save.path());
-                game.as_guest(12, |g| {
-                    g.pl.potion_effects
-                        .add(EffectInstance::new("hero_of_the_village", 1000, 0));
-                });
-                let screen = work_screen_mut(game);
-                screen.slots = [Some(ItemStack::new("minecraft:wheat", 4)), None, None];
-                let offer = &mut screen.merchant.session.offers[0];
-                (offer.base_cost_a.stack.count, offer.uses) = (5, 10);
-                let trader = game.lv.entities.mobs[0].extra.trade.as_mut().unwrap();
-                (
-                    trader.offers[0].base_cost_a.stack.count,
-                    trader.offers[0].uses,
-                ) = (5, 10);
-                // The voice from opening the screen has finished its cooldown by work time.
-                game.lv.entities.mobs[0].ambient_timer = 0;
-                game.start_audio_capture();
+                game.with_turn(|game, lp| {
+                    let save = tempfile::tempdir().unwrap();
+                    open(game, lp, 1);
+                    prepare_work(game, lp, save.path());
+                    game.as_guest(lp, 12, |g, lp| {
+                        lp.common.pl.potion_effects.add(EffectInstance::new(
+                            "hero_of_the_village",
+                            1000,
+                            0,
+                        ));
+                    });
+                    let screen = work_screen_mut(game);
+                    screen.slots = [Some(ItemStack::new("minecraft:wheat", 4)), None, None];
+                    let offer = &mut screen.merchant.session.offers[0];
+                    (offer.base_cost_a.stack.count, offer.uses) = (5, 10);
+                    let trader = lp.common.lv.entities.mobs[0].extra.trade.as_mut().unwrap();
+                    (
+                        trader.offers[0].base_cost_a.stack.count,
+                        trader.offers[0].uses,
+                    ) = (5, 10);
+                    // The voice from opening the screen has finished its cooldown by work time.
+                    lp.common.lv.entities.mobs[0].ambient_timer = 0;
+                    game.start_audio_capture();
 
-                tick_work(game);
+                    tick_work(game, lp);
 
-                game.as_guest(12, |g| {
-                    assert_eq!(g.pl.potion_effects.amplifier("hero_of_the_village"), None);
+                    game.as_guest(lp, 12, |g, lp| {
+                        assert_eq!(
+                            lp.common.pl.potion_effects.amplifier("hero_of_the_village"),
+                            None
+                        );
+                    });
+                    let screen = work_screen(game);
+                    assert_eq!(
+                        screen.slots[2],
+                        (!before_work).then(|| ItemStack::new("minecraft:emerald", 1))
+                    );
+                    assert_eq!(screen.merchant.session.hero, (!before_work).then_some(0));
+                    let feedback: Vec<_> = game
+                        .server
+                        .pending_sounds
+                        .iter()
+                        .map(|sound| sound.event.as_str())
+                        .filter(|&event| {
+                            matches!(
+                                event,
+                                "minecraft:entity.villager.yes" | "minecraft:entity.villager.no"
+                            )
+                        })
+                        .collect();
+                    assert_eq!(
+                        feedback,
+                        [if before_work {
+                            "minecraft:entity.villager.no"
+                        } else {
+                            "minecraft:entity.villager.yes"
+                        }]
+                    );
                 });
-                let screen = work_screen(game);
-                assert_eq!(
-                    screen.slots[2],
-                    (!before_work).then(|| ItemStack::new("minecraft:emerald", 1))
-                );
-                assert_eq!(screen.merchant.session.hero, (!before_work).then_some(0));
-                let feedback: Vec<_> = game
-                    .server
-                    .pending_sounds
-                    .iter()
-                    .map(|sound| sound.event.as_str())
-                    .filter(|&event| {
-                        matches!(
-                            event,
-                            "minecraft:entity.villager.yes" | "minecraft:entity.villager.no"
-                        )
-                    })
-                    .collect();
-                assert_eq!(
-                    feedback,
-                    [if before_work {
-                        "minecraft:entity.villager.no"
-                    } else {
-                        "minecraft:entity.villager.yes"
-                    }]
-                );
             })
         });
     });
@@ -610,26 +631,28 @@ fn an_offer_edit_after_the_work_step_survives_the_restock() {
             let mods: Mods = vec![ModEntry::new("edit-in-post", Box::new(EditInPost))].into();
             mod_platform::testing::with_mods(mods, || {
                 with_guests(|game| {
-                    let save = tempfile::tempdir().unwrap();
-                    open(game, 1);
-                    prepare_work(game, save.path());
-                    work_screen_mut(game).merchant.session.offers[0].uses = 10;
-                    game.lv.entities.mobs[0]
-                        .extra
-                        .trade
-                        .as_mut()
-                        .unwrap()
-                        .offers[0]
-                        .uses = 10;
+                    game.with_turn(|game, lp| {
+                        let save = tempfile::tempdir().unwrap();
+                        open(game, lp, 1);
+                        prepare_work(game, lp, save.path());
+                        work_screen_mut(game).merchant.session.offers[0].uses = 10;
+                        lp.common.lv.entities.mobs[0]
+                            .extra
+                            .trade
+                            .as_mut()
+                            .unwrap()
+                            .offers[0]
+                            .uses = 10;
 
-                    tick_work(game);
+                        tick_work(game, lp);
 
-                    let got = |o: &sunrise_sim::merchant::MerchantOffer| {
-                        (o.result.clone(), o.uses, o.demand)
-                    };
-                    let want = (ItemStack::new("minecraft:diamond", 1), 3, 17);
-                    assert_eq!(got(&work_screen(game).merchant.session.offers[0]), want);
-                    assert_eq!(got(&reloaded_trader(game).offers[0]), want);
+                        let got = |o: &sunrise_sim::merchant::MerchantOffer| {
+                            (o.result.clone(), o.uses, o.demand)
+                        };
+                        let want = (ItemStack::new("minecraft:diamond", 1), 3, 17);
+                        assert_eq!(got(&work_screen(game).merchant.session.offers[0]), want);
+                        assert_eq!(got(&reloaded_trader(game, lp).offers[0]), want);
+                    });
                 })
             });
         },
@@ -643,28 +666,30 @@ fn a_silent_trade_edit_keeps_the_mob_clock_and_rng_when_the_threshold_wraps() {
         "cut_layout::game::server_side::lan_trade_decisions_tests::a_silent_trade_edit_keeps_the_mob_clock_and_rng_when_the_threshold_wraps",
         || {
             with_guests(|game| {
-                open(game, 1);
-                let mob = &mut game.lv.entities.mobs[0];
-                Arc::make_mut(&mut mob.kind).ambient_interval = -i32::MAX;
-                mob.ambient_timer = 17;
-                let random = <(u64, Option<f64>)>::from(&mob.random);
-                let rx = record_packets(game);
+                game.with_turn(|game, lp| {
+                    open(game, lp, 1);
+                    let mob = &mut lp.common.lv.entities.mobs[0];
+                    Arc::make_mut(&mut mob.kind).ambient_interval = -i32::MAX;
+                    mob.ambient_timer = 17;
+                    let random = <(u64, Option<f64>)>::from(&mob.random);
+                    let rx = record_packets(game);
 
-                assert!(game.lan_trade_edit(12, |session| {
-                    session.offers[0].result = ItemStack::new("minecraft:diamond", 1);
-                }));
+                    assert!(game.lan_trade_edit(lp, 12, |session| {
+                        session.offers[0].result = ItemStack::new("minecraft:diamond", 1);
+                    }));
 
-                let result = work_screen(game).slots[2].as_ref().unwrap();
-                assert_eq!(result.item.as_ref(), "minecraft:diamond");
-                assert_eq!(game.lv.entities.mobs[0].ambient_timer, 17);
-                assert_eq!(
-                    <(u64, Option<f64>)>::from(&game.lv.entities.mobs[0].random),
-                    random
-                );
-                assert!(!packets(&rx).iter().any(|packet| matches!(
-                    packet,
-                    Clientbound::Sound(_) | Clientbound::SoundEntity(_)
-                )));
+                    let result = work_screen(game).slots[2].as_ref().unwrap();
+                    assert_eq!(result.item.as_ref(), "minecraft:diamond");
+                    assert_eq!(lp.common.lv.entities.mobs[0].ambient_timer, 17);
+                    assert_eq!(
+                        <(u64, Option<f64>)>::from(&lp.common.lv.entities.mobs[0].random),
+                        random
+                    );
+                    assert!(!packets(&rx).iter().any(|packet| matches!(
+                        packet,
+                        Clientbound::Sound(_) | Clientbound::SoundEntity(_)
+                    )));
+                });
             });
         },
     );
@@ -677,28 +702,30 @@ fn an_unused_offer_stays_unchanged_when_the_villager_starts_work() {
         "cut_layout::game::server_side::lan_trade_decisions_tests::an_unused_offer_stays_unchanged_when_the_villager_starts_work",
         || {
             with_guests(|game| {
-                let save = tempfile::tempdir().unwrap();
-                open(game, 1);
-                prepare_work(game, save.path());
-                let offer = work_screen(game).merchant.session.offers[0].clone();
-                let result = work_screen(game).slots[2].clone();
-                let trader = game.lv.entities.mobs[0].extra.trade.as_mut().unwrap();
-                // Signed int from RestocksToday: no Java subtraction on this same-day check.
-                trader.restocks_today = i32::MIN;
-                let rx = record_packets(game);
+                game.with_turn(|game, lp| {
+                    let save = tempfile::tempdir().unwrap();
+                    open(game, lp, 1);
+                    prepare_work(game, lp, save.path());
+                    let offer = work_screen(game).merchant.session.offers[0].clone();
+                    let result = work_screen(game).slots[2].clone();
+                    let trader = lp.common.lv.entities.mobs[0].extra.trade.as_mut().unwrap();
+                    // Signed int from RestocksToday: no Java subtraction on this same-day check.
+                    trader.restocks_today = i32::MIN;
+                    let rx = record_packets(game);
 
-                tick_work(game);
+                    tick_work(game, lp);
 
-                assert!(
-                    !packets(&rx)
-                        .iter()
-                        .any(|p| matches!(p, Clientbound::MerchantOffers(_)))
-                );
-                let screen = work_screen(game);
-                assert_eq!(screen.merchant.session.offers[0], offer);
-                assert_eq!(screen.slots[2], result);
-                let trader = game.lv.entities.mobs[0].extra.trade.as_ref().unwrap();
-                assert_eq!((trader.last_restock, trader.restocks_today), (0, i32::MIN));
+                    assert!(
+                        !packets(&rx)
+                            .iter()
+                            .any(|p| matches!(p, Clientbound::MerchantOffers(_)))
+                    );
+                    let screen = work_screen(game);
+                    assert_eq!(screen.merchant.session.offers[0], offer);
+                    assert_eq!(screen.slots[2], result);
+                    let trader = lp.common.lv.entities.mobs[0].extra.trade.as_ref().unwrap();
+                    assert_eq!((trader.last_restock, trader.restocks_today), (0, i32::MIN));
+                });
             })
         },
     );
@@ -735,49 +762,51 @@ fn an_earlier_restock_does_not_skip_a_paused_mobs_first_action() {
             .into();
             mod_platform::testing::with_mods(mods, || {
                 with_guests(|game| {
-                    let save = tempfile::tempdir().unwrap();
-                    open(game, 1);
-                    prepare_work(game, save.path());
-                    work_screen_mut(game).merchant.session.offers[0].uses = 10;
-                    game.lv.entities.mobs[0]
-                        .extra
-                        .trade
-                        .as_mut()
-                        .unwrap()
-                        .offers[0]
-                        .uses = 10;
-                    let make = |id, kind, x| {
-                        let mut mob = Mob::new(
-                            id,
-                            game.res.mob_types().get(kind).unwrap().clone(),
-                            Vec3::new(x, 80.0, 1.5),
-                            0.0,
+                    game.with_turn(|game, lp| {
+                        let save = tempfile::tempdir().unwrap();
+                        open(game, lp, 1);
+                        prepare_work(game, lp, save.path());
+                        work_screen_mut(game).merchant.session.offers[0].uses = 10;
+                        lp.common.lv.entities.mobs[0]
+                            .extra
+                            .trade
+                            .as_mut()
+                            .unwrap()
+                            .offers[0]
+                            .uses = 10;
+                        let make = |id, kind, x| {
+                            let mut mob = Mob::new(
+                                id,
+                                game.res.mob_types().get(kind).unwrap().clone(),
+                                Vec3::new(x, 80.0, 1.5),
+                                0.0,
+                            );
+                            mob.no_ai = true;
+                            mob.no_gravity = true;
+                            mob
+                        };
+                        let mut fish = make(41, "minecraft:pufferfish", 7.5);
+                        fish.extra.size = 2;
+                        // Outside normal body collision so a push cannot precede the sting,
+                        // but inside Pufferfish.aiStep's 0.3-block inflated hitbox.
+                        let pig = make(42, "minecraft:pig", 8.45);
+                        assert!(!fish.bounds().intersects(pig.bounds()));
+                        assert!(
+                            fish.bounds()
+                                .inflate(Vec3::new(0.3, 0.3, 0.3))
+                                .intersects(pig.bounds())
                         );
-                        mob.no_ai = true;
-                        mob.no_gravity = true;
-                        mob
-                    };
-                    let mut fish = make(41, "minecraft:pufferfish", 7.5);
-                    fish.extra.size = 2;
-                    // Outside normal body collision so a push cannot precede the sting,
-                    // but inside Pufferfish.aiStep's 0.3-block inflated hitbox.
-                    let pig = make(42, "minecraft:pig", 8.45);
-                    assert!(!fish.bounds().intersects(pig.bounds()));
-                    assert!(
-                        fish.bounds()
-                            .inflate(Vec3::new(0.3, 0.3, 0.3))
-                            .intersects(pig.bounds())
-                    );
-                    let health = pig.health;
-                    game.lv.entities.mobs.push(fish);
-                    game.lv.entities.mobs.push(pig);
+                        let health = pig.health;
+                        lp.common.lv.entities.mobs.push(fish);
+                        lp.common.lv.entities.mobs.push(pig);
 
-                    tick_work(game);
+                        tick_work(game, lp);
 
-                    assert!(breathed.load(Ordering::Relaxed));
-                    let pig = game.mob_object(42).unwrap();
-                    assert_eq!(pig.health, health - 3.0);
-                    assert!(pig.has_effect("minecraft:poison"));
+                        assert!(breathed.load(Ordering::Relaxed));
+                        let pig = game.mob_object(&lp.common, 42).unwrap();
+                        assert_eq!(pig.health, health - 3.0);
+                        assert!(pig.has_effect("minecraft:poison"));
+                    });
                 })
             });
         },
@@ -790,46 +819,48 @@ fn refusal_restores_crafted_score_and_another_merchants_offers() {
     use mod_api::{ObjectiveRenderType, prelude::ScoreboardServerHost};
     with_mod(|| {
         with_guests(|game| {
-            let click = open(game, 2);
-            use {
-                sunrise_gameplay::game::server_side::native_merchant_refs::tests::spawn,
-                sunrise_gameplay_common::game::server_side::native_merchant_refs::tests::offer,
-            };
-            spawn(game, 41, "minecraft:villager");
-            game.lv.entities.mobs[1].extra.trade = Some(Box::new(Trader {
-                offers: vec![offer("minecraft:stick", "minecraft:emerald")],
-                ..Trader::default()
-            }));
-            ScoreboardServerHost::add_objective(
-                game,
-                "crafted",
-                "minecraft.crafted:minecraft.emerald",
-                mod_api::Text::literal("Crafted"),
-                ObjectiveRenderType::Integer,
-            )
-            .unwrap();
-            let player = game
-                .server
-                .lan
-                .as_ref()
-                .unwrap()
-                .hub
-                .guest(12)
-                .unwrap()
-                .name
-                .clone();
-            script(Script {
-                edit_other_merchant_and_board: true,
-                panic_on: Some(1),
-                ..Script::default()
+            game.with_turn(|game, lp| {
+                let click = open(game, lp, 2);
+                use {
+                    sunrise_gameplay::game::server_side::native_merchant_refs::tests::spawn,
+                    sunrise_gameplay_common::game::server_side::native_merchant_refs::tests::offer,
+                };
+                spawn(game, lp, 41, "minecraft:villager");
+                lp.common.lv.entities.mobs[1].extra.trade = Some(Box::new(Trader {
+                    offers: vec![offer("minecraft:stick", "minecraft:emerald")],
+                    ..Trader::default()
+                }));
+                ScoreboardServerHost::add_objective(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    "crafted",
+                    "minecraft.crafted:minecraft.emerald",
+                    mod_api::Text::literal("Crafted"),
+                    ObjectiveRenderType::Integer,
+                )
+                .unwrap();
+                let player = game
+                    .server
+                    .lan
+                    .as_ref()
+                    .unwrap()
+                    .hub
+                    .guest(12)
+                    .unwrap()
+                    .name
+                    .clone();
+                script(Script {
+                    edit_other_merchant_and_board: true,
+                    panic_on: Some(1),
+                    ..Script::default()
+                });
+                assert!(game.lan_merchant_click(lp, 12, &click));
+                unchanged(game, lp, 2);
+                assert_eq!(CALLS.get(), 1);
+                assert!(game.score.board.objective("temporary").is_none());
+                assert!(game.score.board.score(&player, "crafted").is_none());
+                let other = lp.common.lv.entities.mobs[1].extra.trade.as_ref().unwrap();
+                assert_eq!(other.offers[0].uses, 1);
             });
-            assert!(game.lan_merchant_click(12, &click));
-            unchanged(game, 2);
-            assert_eq!(CALLS.get(), 1);
-            assert!(game.score.board.objective("temporary").is_none());
-            assert!(game.score.board.score(&player, "crafted").is_none());
-            let other = game.lv.entities.mobs[1].extra.trade.as_ref().unwrap();
-            assert_eq!(other.offers[0].uses, 1);
         })
     });
 }
@@ -839,36 +870,39 @@ fn refusal_restores_crafted_score_and_another_merchants_offers() {
 fn an_invalid_offer_restores_another_merchants_effects_and_modifiers() {
     with_mod(|| {
         with_guests(|game| {
-            let click = open(game, 2);
-            sunrise_gameplay::game::server_side::native_merchant_refs::tests::spawn(
-                game,
-                41,
-                "minecraft:villager",
-            );
-            let mob = &mut game.lv.entities.mobs[1];
-            mob.add_effect("minecraft:slowness", 300, 0);
-            mob.effects_dirty = false;
-            let speed = mob.movement_speed().to_bits();
-            script(Script {
-                invalid: true,
-                effect_write: Some(EffectWrite::ReplaceSlowness),
-                ..Script::default()
+            game.with_turn(|game, lp| {
+                let click = open(game, lp, 2);
+                sunrise_gameplay::game::server_side::native_merchant_refs::tests::spawn(
+                    game,
+                    lp,
+                    41,
+                    "minecraft:villager",
+                );
+                let mob = &mut lp.common.lv.entities.mobs[1];
+                mob.add_effect("minecraft:slowness", 300, 0);
+                mob.effects_dirty = false;
+                let speed = mob.movement_speed().to_bits();
+                script(Script {
+                    invalid: true,
+                    effect_write: Some(EffectWrite::ReplaceSlowness),
+                    ..Script::default()
+                });
+                assert!(game.lan_merchant_click(lp, 12, &click));
+                assert_eq!(CALLS.get(), 1);
+                assert!(
+                    STAGED_WRITES.get(),
+                    "effect writes must succeed before refusing the trade"
+                );
+                unchanged(game, lp, 2);
+                let other = &lp.common.lv.entities.mobs[1];
+                assert_eq!(other.extra.effects.len(), 1);
+                assert_eq!(other.extra.effects[0].id, "minecraft:slowness");
+                assert_eq!(other.extra.effects[0].duration, 300);
+                assert_eq!(other.movement_speed().to_bits(), speed);
+                assert_eq!(other.absorption, 0.0);
+                assert!(!other.effects_dirty);
+                assert!(game.transactions.is_empty());
             });
-            assert!(game.lan_merchant_click(12, &click));
-            assert_eq!(CALLS.get(), 1);
-            assert!(
-                STAGED_WRITES.get(),
-                "effect writes must succeed before refusing the trade"
-            );
-            unchanged(game, 2);
-            let other = &game.lv.entities.mobs[1];
-            assert_eq!(other.extra.effects.len(), 1);
-            assert_eq!(other.extra.effects[0].id, "minecraft:slowness");
-            assert_eq!(other.extra.effects[0].duration, 300);
-            assert_eq!(other.movement_speed().to_bits(), speed);
-            assert_eq!(other.absorption, 0.0);
-            assert!(!other.effects_dirty);
-            assert!(game.transactions.is_empty());
         });
     });
 }
@@ -876,8 +910,9 @@ fn an_invalid_offer_restores_another_merchants_effects_and_modifiers() {
 /// Observe the order from gameplay's store and independently through the mod API's live map.
 pub(crate) fn speed_modifier_ids(
     game: &sunrise_gameplay::game::ServerGame<'_>,
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
 ) -> [Vec<String>; 2] {
-    let attrs = game.lv.entities.mobs[1]
+    let attrs = lp.common.lv.entities.mobs[1]
         .extra
         .attributes
         .as_deref()
@@ -889,13 +924,17 @@ pub(crate) fn speed_modifier_ids(
         .filter(|row| row.attr == Attr::MovementSpeed)
         .map(|row| row.id.to_string())
         .collect();
-    let other = game.living(game.entity(41).unwrap()).unwrap();
+    let other = game.living(lp, game.entity(lp, 41).unwrap()).unwrap();
     let mut live = Vec::new();
     assert_eq!(
-        other.visit_attribute_modifiers(game, SPEED, &mut |row| {
-            live.push(row.id.to_owned());
-            std::ops::ControlFlow::Continue(())
-        }),
+        other.visit_attribute_modifiers(
+            &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+            SPEED,
+            &mut |row| {
+                live.push(row.id.to_owned());
+                std::ops::ControlFlow::Continue(())
+            }
+        ),
         Ok(std::ops::ControlFlow::Continue(()))
     );
     [legacy, live]
@@ -906,44 +945,60 @@ pub(crate) fn speed_modifier_ids(
 fn a_refused_trade_restores_modifier_order_after_reapplying_the_same_effect() {
     with_mod(|| {
         with_guests(|game| {
-            let click = open(game, 2);
-            sunrise_gameplay::game::server_side::native_merchant_refs::tests::spawn(
-                game,
-                41,
-                "minecraft:villager",
-            );
-            let mob = &mut game.lv.entities.mobs[1];
-            mob.add_effect("minecraft:speed", 300, 0);
-            finalize::add_modifier(
-                mob,
-                Attr::MovementSpeed,
-                "test:survivor",
-                0.25,
-                Op::AddMultipliedTotal,
-            );
-            let other = game.living(game.entity(41).unwrap()).unwrap();
-            assert!(game.living_set_equipment(
-                other,
-                mod_api::EquipmentSlot::Head,
-                Some(ItemStack::new("minecraft:diamond_helmet", 1)),
-            ));
-            assert_eq!(other.attribute_value(game, "minecraft:armor"), Some(3.0));
-            let expected = ["minecraft:effect.speed", "test:survivor"];
-            for ids in speed_modifier_ids(game) {
-                assert_eq!(ids, expected);
-            }
-            script(Script {
-                invalid: true,
-                effect_write: Some(EffectWrite::ReapplySpeed),
-                ..Script::default()
+            game.with_turn(|game, lp| {
+                let click = open(game, lp, 2);
+                sunrise_gameplay::game::server_side::native_merchant_refs::tests::spawn(
+                    game,
+                    lp,
+                    41,
+                    "minecraft:villager",
+                );
+                let mob = &mut lp.common.lv.entities.mobs[1];
+                mob.add_effect("minecraft:speed", 300, 0);
+                finalize::add_modifier(
+                    mob,
+                    Attr::MovementSpeed,
+                    "test:survivor",
+                    0.25,
+                    Op::AddMultipliedTotal,
+                );
+                let other = game.living(lp, game.entity(lp, 41).unwrap()).unwrap();
+                assert!(game.living_set_equipment(
+                    lp,
+                    other,
+                    mod_api::EquipmentSlot::Head,
+                    Some(ItemStack::new("minecraft:diamond_helmet", 1)),
+                ));
+                assert_eq!(
+                    other.attribute_value(
+                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                        "minecraft:armor"
+                    ),
+                    Some(3.0)
+                );
+                let expected = ["minecraft:effect.speed", "test:survivor"];
+                for ids in speed_modifier_ids(game, lp) {
+                    assert_eq!(ids, expected);
+                }
+                script(Script {
+                    invalid: true,
+                    effect_write: Some(EffectWrite::ReapplySpeed),
+                    ..Script::default()
+                });
+                assert!(game.lan_merchant_click(lp, 12, &click));
+                assert!(STAGED_WRITES.get(), "Speed was removed and re-added");
+                unchanged(game, lp, 2);
+                for ids in speed_modifier_ids(game, lp) {
+                    assert_eq!(ids, expected);
+                }
+                assert_eq!(
+                    other.attribute_value(
+                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                        "minecraft:armor"
+                    ),
+                    Some(3.0)
+                );
             });
-            assert!(game.lan_merchant_click(12, &click));
-            assert!(STAGED_WRITES.get(), "Speed was removed and re-added");
-            unchanged(game, 2);
-            for ids in speed_modifier_ids(game) {
-                assert_eq!(ids, expected);
-            }
-            assert_eq!(other.attribute_value(game, "minecraft:armor"), Some(3.0));
         });
     });
 }
@@ -953,44 +1008,47 @@ fn a_refused_trade_restores_modifier_order_after_reapplying_the_same_effect() {
 fn a_refused_trade_restores_modifier_order_after_a_nested_effect_clear() {
     with_mod(|| {
         with_guests(|game| {
-            let click = open(game, 2);
-            sunrise_gameplay::game::server_side::native_merchant_refs::tests::spawn(
-                game,
-                41,
-                "minecraft:villager",
-            );
-            let mob = &mut game.lv.entities.mobs[1];
-            mob.add_effect("minecraft:speed", 300, 0);
-            mob.add_effect("minecraft:slowness", 400, 0);
-            finalize::add_modifier(
-                mob,
-                Attr::MovementSpeed,
-                "test:survivor",
-                0.25,
-                Op::AddMultipliedTotal,
-            );
-            let expected = [
-                "minecraft:effect.speed",
-                "minecraft:effect.slowness",
-                "test:survivor",
-            ];
-            for ids in speed_modifier_ids(game) {
-                assert_eq!(ids, expected);
-            }
-            script(Script {
-                invalid: true,
-                effect_write: Some(EffectWrite::Clear),
-                ..Script::default()
-            });
-            assert!(game.lan_merchant_click(12, &click));
-            assert!(
-                STAGED_WRITES.get(),
-                "the nested clear committed inside the refused trade"
-            );
-            unchanged(game, 2);
-            for ids in speed_modifier_ids(game) {
-                assert_eq!(ids, expected);
-            }
+            game.with_turn(|game, lp| {
+                let click = open(game, lp, 2);
+                sunrise_gameplay::game::server_side::native_merchant_refs::tests::spawn(
+                    game,
+                    lp,
+                    41,
+                    "minecraft:villager",
+                );
+                let mob = &mut lp.common.lv.entities.mobs[1];
+                mob.add_effect("minecraft:speed", 300, 0);
+                mob.add_effect("minecraft:slowness", 400, 0);
+                finalize::add_modifier(
+                    mob,
+                    Attr::MovementSpeed,
+                    "test:survivor",
+                    0.25,
+                    Op::AddMultipliedTotal,
+                );
+                let expected = [
+                    "minecraft:effect.speed",
+                    "minecraft:effect.slowness",
+                    "test:survivor",
+                ];
+                for ids in speed_modifier_ids(game, lp) {
+                    assert_eq!(ids, expected);
+                }
+                script(Script {
+                    invalid: true,
+                    effect_write: Some(EffectWrite::Clear),
+                    ..Script::default()
+                });
+                assert!(game.lan_merchant_click(lp, 12, &click));
+                assert!(
+                    STAGED_WRITES.get(),
+                    "the nested clear committed inside the refused trade"
+                );
+                unchanged(game, lp, 2);
+                for ids in speed_modifier_ids(game, lp) {
+                    assert_eq!(ids, expected);
+                }
+            })
         });
     });
 }
@@ -1000,55 +1058,58 @@ fn a_refused_trade_restores_modifier_order_after_a_nested_effect_clear() {
 fn a_refused_trade_restores_a_replaced_transient_in_place() {
     with_mod(|| {
         with_guests(|game| {
-            let click = open(game, 2);
-            sunrise_gameplay::game::server_side::native_merchant_refs::tests::spawn(
-                game,
-                41,
-                "minecraft:villager",
-            );
-            let mob = &mut game.lv.entities.mobs[1];
-            finalize::add_transient_modifier(
-                mob,
-                Attr::MovementSpeed,
-                "minecraft:effect.speed",
-                0.125,
-                Op::AddValue,
-            );
-            finalize::add_transient_modifier(
-                mob,
-                Attr::MovementSpeed,
-                "test:survivor",
-                0.25,
-                Op::AddValue,
-            );
-            for ids in speed_modifier_ids(game) {
-                assert_eq!(ids, ["minecraft:effect.speed", "test:survivor"]);
-            }
-            script(Script {
-                invalid: true,
-                effect_write: Some(EffectWrite::ReplaceTransient),
-                ..Script::default()
-            });
-            assert!(game.lan_merchant_click(12, &click));
-            assert!(
-                STAGED_WRITES.get(),
-                "the colliding effect and the explicit write must succeed"
-            );
-            unchanged(game, 2);
-            for ids in speed_modifier_ids(game) {
-                assert_eq!(
-                    ids,
-                    ["minecraft:effect.speed", "test:survivor", "test:explicit"]
+            game.with_turn(|game, lp| {
+                let click = open(game, lp, 2);
+                sunrise_gameplay::game::server_side::native_merchant_refs::tests::spawn(
+                    game,
+                    lp,
+                    41,
+                    "minecraft:villager",
                 );
-            }
-            assert_eq!(
-                finalize::transient_modifier_amount(
-                    &game.lv.entities.mobs[1],
+                let mob = &mut lp.common.lv.entities.mobs[1];
+                finalize::add_transient_modifier(
+                    mob,
                     Attr::MovementSpeed,
-                    "minecraft:effect.speed"
-                ),
-                Some(0.125)
-            );
+                    "minecraft:effect.speed",
+                    0.125,
+                    Op::AddValue,
+                );
+                finalize::add_transient_modifier(
+                    mob,
+                    Attr::MovementSpeed,
+                    "test:survivor",
+                    0.25,
+                    Op::AddValue,
+                );
+                for ids in speed_modifier_ids(game, lp) {
+                    assert_eq!(ids, ["minecraft:effect.speed", "test:survivor"]);
+                }
+                script(Script {
+                    invalid: true,
+                    effect_write: Some(EffectWrite::ReplaceTransient),
+                    ..Script::default()
+                });
+                assert!(game.lan_merchant_click(lp, 12, &click));
+                assert!(
+                    STAGED_WRITES.get(),
+                    "the colliding effect and the explicit write must succeed"
+                );
+                unchanged(game, lp, 2);
+                for ids in speed_modifier_ids(game, lp) {
+                    assert_eq!(
+                        ids,
+                        ["minecraft:effect.speed", "test:survivor", "test:explicit"]
+                    );
+                }
+                assert_eq!(
+                    finalize::transient_modifier_amount(
+                        &lp.common.lv.entities.mobs[1],
+                        Attr::MovementSpeed,
+                        "minecraft:effect.speed"
+                    ),
+                    Some(0.125)
+                );
+            });
         });
     });
 }
@@ -1167,14 +1228,18 @@ pub(crate) fn stat(game: &sunrise_gameplay::game::ServerGame<'_>) -> i32 {
         .copied()
         .unwrap_or(0)
 }
-pub(crate) fn unchanged(game: &mut sunrise_gameplay::game::ServerGame<'_>, payment: u32) {
+pub(crate) fn unchanged(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    payment: u32,
+) {
     assert_eq!(result(game), 0);
     assert_eq!(dirt(game), 0);
     assert_eq!(stat(game), 0);
     let session = game.lan_trade_session(12).unwrap();
     assert_eq!(session.offers[0].uses, 0);
     assert_eq!(session.xp, 0);
-    assert!(game.lv.entities.orbs.is_empty());
+    assert!(lp.common.lv.entities.orbs.is_empty());
     let host = game.server.lan.as_ref().unwrap();
     let slots = &host.menus[&12].merchant.as_ref().unwrap().slots;
     assert_eq!(count(slots[0].as_ref()), payment);
@@ -1186,52 +1251,54 @@ pub(crate) fn unchanged(game: &mut sunrise_gameplay::game::ServerGame<'_>, payme
 fn accepted_trade_keeps_the_collect_answer() {
     with_mod(|| {
         with_guests(|game| {
-            let click = open(game, 2);
-            let rx = record_packets(game);
-            script(Script {
-                answer: true,
-                ..Script::default()
+            game.with_turn(|game, lp| {
+                let click = open(game, lp, 2);
+                let rx = record_packets(game);
+                script(Script {
+                    answer: true,
+                    ..Script::default()
+                });
+                assert!(game.lan_merchant_click(lp, 12, &click));
+                assert_eq!(CALLS.get(), 1);
+                assert_eq!(
+                    sunrise_gameplay::game::server_side::decided_action::DECIDED.get(),
+                    1
+                );
+                assert_eq!(IN_ACTION.with(|a| a.borrow().clone()), [true]);
+                assert_eq!(result(game), 1);
+                assert_eq!(dirt(game), 0);
+                assert_eq!(stat(game), 1);
+                let session = game.lan_trade_session(12).unwrap();
+                assert_eq!(session.xp, 7);
+                let offer = &session.offers[0];
+                assert_eq!(
+                    (
+                        offer.uses,
+                        offer.max_uses,
+                        offer.demand,
+                        offer.special_price_diff,
+                        offer.xp
+                    ),
+                    (6, 19, -7, -4, 11)
+                );
+                assert_eq!(offer.price_multiplier, 0.25);
+                let received = packets(&rx);
+                let [
+                    Clientbound::MerchantOffers(offers),
+                    Clientbound::ContainerSetContent(content),
+                ] = received.as_slice()
+                else {
+                    panic!("an edited offer must refresh before the new contents");
+                };
+                assert_eq!(
+                    (offers.container, content.container),
+                    (click.container, click.container)
+                );
+                assert_eq!(offers.offers[0].uses, 6);
+                assert_eq!(content.carried.as_ref().unwrap().count, 1);
+                assert!(!lp.common.lv.entities.orbs.is_empty());
+                assert!(game.transactions.is_empty());
             });
-            assert!(game.lan_merchant_click(12, &click));
-            assert_eq!(CALLS.get(), 1);
-            assert_eq!(
-                sunrise_gameplay::game::server_side::decided_action::DECIDED.get(),
-                1
-            );
-            assert_eq!(IN_ACTION.with(|a| a.borrow().clone()), [true]);
-            assert_eq!(result(game), 1);
-            assert_eq!(dirt(game), 0);
-            assert_eq!(stat(game), 1);
-            let session = game.lan_trade_session(12).unwrap();
-            assert_eq!(session.xp, 7);
-            let offer = &session.offers[0];
-            assert_eq!(
-                (
-                    offer.uses,
-                    offer.max_uses,
-                    offer.demand,
-                    offer.special_price_diff,
-                    offer.xp
-                ),
-                (6, 19, -7, -4, 11)
-            );
-            assert_eq!(offer.price_multiplier, 0.25);
-            let received = packets(&rx);
-            let [
-                Clientbound::MerchantOffers(offers),
-                Clientbound::ContainerSetContent(content),
-            ] = received.as_slice()
-            else {
-                panic!("an edited offer must refresh before the new contents");
-            };
-            assert_eq!(
-                (offers.container, content.container),
-                (click.container, click.container)
-            );
-            assert_eq!(offers.offers[0].uses, 6);
-            assert_eq!(content.carried.as_ref().unwrap().count, 1);
-            assert!(!game.lv.entities.orbs.is_empty());
-            assert!(game.transactions.is_empty());
         })
     });
 }
@@ -1241,34 +1308,36 @@ fn accepted_trade_keeps_the_collect_answer() {
 fn a_committed_take_publishes_success_packets() {
     with_mod(|| {
         with_guests(|game| {
-            let click = open(game, 2);
-            let rx = record_packets(game);
-            script(Script {
-                answer: true,
-                ..Script::default()
+            game.with_turn(|game, lp| {
+                let click = open(game, lp, 2);
+                let rx = record_packets(game);
+                script(Script {
+                    answer: true,
+                    ..Script::default()
+                });
+                game.storage_scope(|game, _| {
+                    assert!(game.lan_merchant_click(12, &click));
+                    assert!(packets(&rx).is_empty());
+                    ((), true)
+                });
+                assert_eq!((result(game), stat(game)), (1, 1));
+                assert_eq!(game.lan_trade_session(12).unwrap().offers[0].uses, 6);
+                let received = packets(&rx);
+                let [
+                    Clientbound::MerchantOffers(offers),
+                    Clientbound::ContainerSetContent(content),
+                ] = received.as_slice()
+                else {
+                    panic!("expected committed offers and content packets");
+                };
+                assert_eq!(
+                    (offers.container, content.container),
+                    (click.container, click.container)
+                );
+                assert_eq!(offers.offers[0].uses, 6);
+                assert_eq!(content.carried.as_ref().unwrap().count, 1);
+                assert!(game.transactions.is_empty());
             });
-            game.storage_scope(|game, _| {
-                assert!(game.lan_merchant_click(12, &click));
-                assert!(packets(&rx).is_empty());
-                ((), true)
-            });
-            assert_eq!((result(game), stat(game)), (1, 1));
-            assert_eq!(game.lan_trade_session(12).unwrap().offers[0].uses, 6);
-            let received = packets(&rx);
-            let [
-                Clientbound::MerchantOffers(offers),
-                Clientbound::ContainerSetContent(content),
-            ] = received.as_slice()
-            else {
-                panic!("expected committed offers and content packets");
-            };
-            assert_eq!(
-                (offers.container, content.container),
-                (click.container, click.container)
-            );
-            assert_eq!(offers.offers[0].uses, 6);
-            assert_eq!(content.carried.as_ref().unwrap().count, 1);
-            assert!(game.transactions.is_empty());
         });
     });
 }
@@ -1278,20 +1347,22 @@ fn a_committed_take_publishes_success_packets() {
 fn a_panicking_trade_listener_undoes_the_take_and_the_next_trade_works() {
     with_mod(|| {
         with_guests(|game| {
-            let click = open(game, 2);
-            script(Script {
-                panic_on: Some(1),
-                player_write: Some(PlayerWrite::Unrelated),
-                ..Script::default()
+            game.with_turn(|game, lp| {
+                let click = open(game, lp, 2);
+                script(Script {
+                    panic_on: Some(1),
+                    player_write: Some(PlayerWrite::Unrelated),
+                    ..Script::default()
+                });
+                assert!(game.lan_merchant_click(lp, 12, &click));
+                assert_eq!(CALLS.get(), 1);
+                unchanged(game, lp, 2);
+                assert!(game.transactions.is_empty());
+                script(Script::default());
+                assert!(game.lan_merchant_click(lp, 12, &click));
+                assert_eq!(CALLS.get(), 0, "the panicking listener stays disabled");
+                assert_eq!((result(game), stat(game)), (1, 1));
             });
-            assert!(game.lan_merchant_click(12, &click));
-            assert_eq!(CALLS.get(), 1);
-            unchanged(game, 2);
-            assert!(game.transactions.is_empty());
-            script(Script::default());
-            assert!(game.lan_merchant_click(12, &click));
-            assert_eq!(CALLS.get(), 0, "the panicking listener stays disabled");
-            assert_eq!((result(game), stat(game)), (1, 1));
         })
     });
 }
@@ -1301,24 +1372,26 @@ fn a_panicking_trade_listener_undoes_the_take_and_the_next_trade_works() {
 fn a_second_trade_panic_undoes_the_entire_shift_click() {
     with_mod(|| {
         with_guests(|game| {
-            let mut click = open(game, 3);
-            click.input = 1;
-            script(Script {
-                panic_on: Some(2),
-                ..Script::default()
+            game.with_turn(|game, lp| {
+                let mut click = open(game, lp, 3);
+                click.input = 1;
+                script(Script {
+                    panic_on: Some(2),
+                    ..Script::default()
+                });
+                assert!(game.lan_merchant_click(lp, 12, &click));
+                assert_eq!(CALLS.get(), 2);
+                assert_eq!(
+                    sunrise_gameplay::game::server_side::decided_action::DECIDED.get(),
+                    2
+                );
+                unchanged(game, lp, 3);
+                assert!(game.transactions.is_empty());
+                script(Script::default());
+                assert!(game.lan_merchant_click(lp, 12, &click));
+                assert_eq!(CALLS.get(), 0, "the panicking listener stays disabled");
+                assert_eq!((result(game), stat(game)), (3, 3));
             });
-            assert!(game.lan_merchant_click(12, &click));
-            assert_eq!(CALLS.get(), 2);
-            assert_eq!(
-                sunrise_gameplay::game::server_side::decided_action::DECIDED.get(),
-                2
-            );
-            unchanged(game, 3);
-            assert!(game.transactions.is_empty());
-            script(Script::default());
-            assert!(game.lan_merchant_click(12, &click));
-            assert_eq!(CALLS.get(), 0, "the panicking listener stays disabled");
-            assert_eq!((result(game), stat(game)), (3, 3));
         })
     });
 }
@@ -1328,21 +1401,23 @@ fn a_second_trade_panic_undoes_the_entire_shift_click() {
 fn an_outer_abort_undoes_an_accepted_trade() {
     with_mod(|| {
         with_guests(|game| {
-            let click = open(game, 2);
-            script(Script::default());
-            let rx = record_packets(game);
-            game.storage_scope(|game, _| {
-                assert!(game.lan_merchant_click(12, &click));
-                assert_eq!((result(game), dirt(game), stat(game)), (1, 0, 1));
-                assert!(
-                    game.lv.entities.orbs.is_empty(),
-                    "orb creation waits for root commit"
-                );
-                assert!(packets(&rx).is_empty());
-                ((), false)
+            game.with_turn(|game, lp| {
+                let click = open(game, lp, 2);
+                script(Script::default());
+                let rx = record_packets(game);
+                game.storage_scope(|game, _| {
+                    assert!(game.lan_merchant_click(12, &click));
+                    assert_eq!((result(game), dirt(game), stat(game)), (1, 0, 1));
+                    assert!(
+                        game.lv.entities.orbs.is_empty(),
+                        "orb creation waits for root commit"
+                    );
+                    assert!(packets(&rx).is_empty());
+                    ((), false)
+                });
+                corrected(&rx, click.container, 2);
+                unchanged(game, lp, 2);
             });
-            corrected(&rx, click.container, 2);
-            unchanged(game, 2);
         })
     });
 }
@@ -1352,14 +1427,16 @@ fn an_outer_abort_undoes_an_accepted_trade() {
 fn a_non_finite_collect_answer_refuses_the_whole_take() {
     with_mod(|| {
         with_guests(|game| {
-            let click = open(game, 2);
-            script(Script {
-                invalid: true,
-                ..Script::default()
+            game.with_turn(|game, lp| {
+                let click = open(game, lp, 2);
+                script(Script {
+                    invalid: true,
+                    ..Script::default()
+                });
+                assert!(game.lan_merchant_click(lp, 12, &click));
+                assert_eq!(CALLS.get(), 1);
+                unchanged(game, lp, 2);
             });
-            assert!(game.lan_merchant_click(12, &click));
-            assert_eq!(CALLS.get(), 1);
-            unchanged(game, 2);
         })
     });
 }
@@ -1369,19 +1446,21 @@ fn a_non_finite_collect_answer_refuses_the_whole_take() {
 fn no_subscriber_uses_the_ordinary_trade_without_a_decision() {
     mod_platform::testing::with_mods(Mods::default(), || {
         with_guests(|game| {
-            let mut click = open(game, 3);
-            click.input = 1;
-            script(Script::default());
-            assert!(game.lan_merchant_click(12, &click));
-            assert_eq!(
-                sunrise_gameplay::game::server_side::decided_action::DECIDED.get(),
-                0
-            );
-            assert_eq!(CALLS.get(), 0);
-            assert_eq!((result(game), stat(game)), (3, 3));
-            assert_eq!(game.lan_trade_session(12).unwrap().offers[0].uses, 3);
-            assert_eq!(game.lan_trade_session(12).unwrap().xp, 21);
-            assert!(game.transactions.is_empty());
+            game.with_turn(|game, lp| {
+                let mut click = open(game, lp, 3);
+                click.input = 1;
+                script(Script::default());
+                assert!(game.lan_merchant_click(lp, 12, &click));
+                assert_eq!(
+                    sunrise_gameplay::game::server_side::decided_action::DECIDED.get(),
+                    0
+                );
+                assert_eq!(CALLS.get(), 0);
+                assert_eq!((result(game), stat(game)), (3, 3));
+                assert_eq!(game.lan_trade_session(12).unwrap().offers[0].uses, 3);
+                assert_eq!(game.lan_trade_session(12).unwrap().xp, 21);
+                assert!(game.transactions.is_empty());
+            });
         })
     });
 }
@@ -1391,15 +1470,17 @@ fn no_subscriber_uses_the_ordinary_trade_without_a_decision() {
 fn a_result_pickup_heard_as_trade_and_stacked_event_is_one_accepted_action() {
     with_both(|| {
         with_guests(|game| {
-            let click = open(game, 2);
-            script(Script {
-                answer: true,
-                ..Script::default()
+            game.with_turn(|game, lp| {
+                let click = open(game, lp, 2);
+                script(Script {
+                    answer: true,
+                    ..Script::default()
+                });
+                assert!(game.lan_merchant_click(lp, 12, &click));
+                assert_eq!((CALLS.get(), STACKED.get()), (1, 1));
+                assert_eq!((result(game), dirt(game), stat(game)), (1, 0, 1));
+                assert!(game.transactions.is_empty());
             });
-            assert!(game.lan_merchant_click(12, &click));
-            assert_eq!((CALLS.get(), STACKED.get()), (1, 1));
-            assert_eq!((result(game), dirt(game), stat(game)), (1, 0, 1));
-            assert!(game.transactions.is_empty());
         })
     });
 }
@@ -1413,38 +1494,40 @@ fn a_trade_refused_inside_the_stacked_pickup_undoes_the_whole_take() {
     ] {
         mod_platform::testing::with_mods(vec![entry].into(), || {
             with_guests(|game| {
-                let click = open(game, 2);
-                let rx = record_packets(game);
-                if trade_subscribed {
-                    script(Script {
-                        panic_on: Some(1),
-                        ..Script::default()
-                    });
-                    assert!(game.lan_merchant_click(12, &click));
-                    assert_eq!((CALLS.get(), STACKED.get()), (1, 1));
-                    unchanged(game, 2);
-                    corrected(&rx, click.container, 2);
-                }
-                // Even without a trade listener, an attempted result replacement or a failed
-                // pickup leaves the take untouched and corrects the client's result slot. Run
-                // the panicking case last because a panicking callback is retired for the session.
-                for script_value in [
-                    Script {
-                        replace_stacked_result: true,
-                        ..Script::default()
-                    },
-                    Script {
-                        refuse_stacked: true,
-                        ..Script::default()
-                    },
-                ] {
-                    script(script_value);
-                    assert!(game.lan_merchant_click(12, &click));
-                    assert_eq!((CALLS.get(), STACKED.get()), (0, 1));
-                    unchanged(game, 2);
-                    corrected(&rx, click.container, 2);
-                }
-                assert!(game.transactions.is_empty());
+                game.with_turn(|game, lp| {
+                    let click = open(game, lp, 2);
+                    let rx = record_packets(game);
+                    if trade_subscribed {
+                        script(Script {
+                            panic_on: Some(1),
+                            ..Script::default()
+                        });
+                        assert!(game.lan_merchant_click(lp, 12, &click));
+                        assert_eq!((CALLS.get(), STACKED.get()), (1, 1));
+                        unchanged(game, lp, 2);
+                        corrected(&rx, click.container, 2);
+                    }
+                    // Even without a trade listener, an attempted result replacement or a failed
+                    // pickup leaves the take untouched and corrects the client's result slot. Run
+                    // the panicking case last because a panicking callback is retired for the session.
+                    for script_value in [
+                        Script {
+                            replace_stacked_result: true,
+                            ..Script::default()
+                        },
+                        Script {
+                            refuse_stacked: true,
+                            ..Script::default()
+                        },
+                    ] {
+                        script(script_value);
+                        assert!(game.lan_merchant_click(lp, 12, &click));
+                        assert_eq!((CALLS.get(), STACKED.get()), (0, 1));
+                        unchanged(game, lp, 2);
+                        corrected(&rx, click.container, 2);
+                    }
+                    assert!(game.transactions.is_empty());
+                });
             })
         });
     }
@@ -1455,15 +1538,17 @@ fn a_trade_refused_inside_the_stacked_pickup_undoes_the_whole_take() {
 fn an_invalid_result_stack_refuses_the_whole_take() {
     with_mod(|| {
         with_guests(|game| {
-            let click = open(game, 2);
-            script(Script {
-                invalid_stack: true,
-                ..Script::default()
+            game.with_turn(|game, lp| {
+                let click = open(game, lp, 2);
+                script(Script {
+                    invalid_stack: true,
+                    ..Script::default()
+                });
+                assert!(game.lan_merchant_click(lp, 12, &click));
+                assert_eq!(CALLS.get(), 1);
+                unchanged(game, lp, 2);
+                assert!(game.transactions.is_empty());
             });
-            assert!(game.lan_merchant_click(12, &click));
-            assert_eq!(CALLS.get(), 1);
-            unchanged(game, 2);
-            assert!(game.transactions.is_empty());
         })
     });
 }
@@ -1473,21 +1558,23 @@ fn an_invalid_result_stack_refuses_the_whole_take() {
 fn shift_click_reads_each_use_and_applies_the_second_price_before_the_next_trade() {
     with_mod(|| {
         with_guests(|game| {
-            let mut click = open(game, 3);
-            click.input = 1;
-            script(Script {
-                raise_second_price: true,
-                ..Script::default()
+            game.with_turn(|game, lp| {
+                let mut click = open(game, lp, 3);
+                click.input = 1;
+                script(Script {
+                    raise_second_price: true,
+                    ..Script::default()
+                });
+                assert!(game.lan_merchant_click(lp, 12, &click));
+                assert_eq!(USES.with(|uses| uses.borrow().clone()), [1, 2]);
+                assert_eq!((result(game), stat(game)), (2, 2));
+                let gm = game.server.lan.as_ref().unwrap().menus[&12]
+                    .merchant
+                    .as_ref()
+                    .unwrap();
+                assert_eq!(gm.slots[0].as_ref().unwrap().count, 1);
+                assert!(gm.slots[2].is_none());
             });
-            assert!(game.lan_merchant_click(12, &click));
-            assert_eq!(USES.with(|uses| uses.borrow().clone()), [1, 2]);
-            assert_eq!((result(game), stat(game)), (2, 2));
-            let gm = game.server.lan.as_ref().unwrap().menus[&12]
-                .merchant
-                .as_ref()
-                .unwrap();
-            assert_eq!(gm.slots[0].as_ref().unwrap().count, 1);
-            assert!(gm.slots[2].is_none());
         })
     });
 }
@@ -1497,38 +1584,40 @@ fn shift_click_reads_each_use_and_applies_the_second_price_before_the_next_trade
 fn player_writes_refuse_the_frozen_take_without_recomputing() {
     with_mod(|| {
         with_guests(|game| {
-            let mut click = open(game, 3);
-            let rx = record_packets(game);
-            for (input, player_write) in [
-                (1, PlayerWrite::ShiftDestination { restore: false }),
-                (1, PlayerWrite::ShiftDestination { restore: true }),
-                (0, PlayerWrite::Unrelated),
-            ] {
-                click.input = input;
-                script(Script {
-                    player_write: Some(player_write),
-                    ..Script::default()
-                });
-                assert!(game.lan_merchant_click(12, &click));
-                assert_eq!(CALLS.get(), 1);
-                assert!(
-                    STAGED_WRITES.get(),
-                    "the scripted slot writes must succeed before refusal"
-                );
-                unchanged(game, 3);
-                assert!(
-                    game.server
-                        .lan
-                        .as_ref()
-                        .unwrap()
-                        .hub
-                        .guest(12)
-                        .unwrap()
-                        .inventory[8]
-                        .is_none()
-                );
-                corrected(&rx, click.container, 3);
-            }
+            game.with_turn(|game, lp| {
+                let mut click = open(game, lp, 3);
+                let rx = record_packets(game);
+                for (input, player_write) in [
+                    (1, PlayerWrite::ShiftDestination { restore: false }),
+                    (1, PlayerWrite::ShiftDestination { restore: true }),
+                    (0, PlayerWrite::Unrelated),
+                ] {
+                    click.input = input;
+                    script(Script {
+                        player_write: Some(player_write),
+                        ..Script::default()
+                    });
+                    assert!(game.lan_merchant_click(lp, 12, &click));
+                    assert_eq!(CALLS.get(), 1);
+                    assert!(
+                        STAGED_WRITES.get(),
+                        "the scripted slot writes must succeed before refusal"
+                    );
+                    unchanged(game, lp, 3);
+                    assert!(
+                        game.server
+                            .lan
+                            .as_ref()
+                            .unwrap()
+                            .hub
+                            .guest(12)
+                            .unwrap()
+                            .inventory[8]
+                            .is_none()
+                    );
+                    corrected(&rx, click.container, 3);
+                }
+            })
         })
     });
 }
@@ -1540,16 +1629,18 @@ fn observing_a_trade_keeps_the_plain_packet_sequence() {
         let mut bodies = None;
         mod_platform::testing::with_mods(mods, || {
             with_guests(|game| {
-                let click = open(game, 2);
-                let rx = record_packets(game);
-                script(Script::default());
-                assert!(game.lan_merchant_click(12, &click));
-                let trace = packets(&rx);
-                assert!(matches!(
-                    trace.as_slice(),
-                    [Clientbound::ContainerSetContent(_)]
-                ));
-                bodies = Some(trace.into_iter().map(|p| p.encode()).collect::<Vec<_>>());
+                game.with_turn(|game, lp| {
+                    let click = open(game, lp, 2);
+                    let rx = record_packets(game);
+                    script(Script::default());
+                    assert!(game.lan_merchant_click(lp, 12, &click));
+                    let trace = packets(&rx);
+                    assert!(matches!(
+                        trace.as_slice(),
+                        [Clientbound::ContainerSetContent(_)]
+                    ));
+                    bodies = Some(trace.into_iter().map(|p| p.encode()).collect::<Vec<_>>());
+                });
             })
         });
         bodies.unwrap()

@@ -169,29 +169,38 @@ fn original_stack_and_hand_reach_used_up_and_broken_item_notices() {
 
 fn refused_use_preserves_the_moved_stack(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     observer: &Observer,
 ) {
     let book = named_stack("minecraft:knowledge_book", 1);
-    game.common.pl.inventory[game.common.pl.selected] = Some(book.clone());
-    game.pl.offhand = None;
+    lp.common.pl.inventory[lp.common.pl.selected] = Some(book.clone());
+    lp.common.pl.offhand = None;
     observer.0.lock().unwrap().refuse_use = true;
-    assert!(!game.use_hand(None).unwrap());
+    assert!(!game.use_hand(lp, None).unwrap());
     observer.0.lock().unwrap().refuse_use = false;
-    assert!(game.held().is_none());
+    assert!(game.held(&lp.common).is_none());
     assert_eq!(
-        game.pl.offhand.as_ref().unwrap().try_into_api().unwrap(),
+        lp.common
+            .pl
+            .offhand
+            .as_ref()
+            .unwrap()
+            .try_into_api()
+            .unwrap(),
         book.try_into_api().unwrap()
     );
     assert!(observer.0.lock().unwrap().notices.is_empty());
-    game.pl.offhand = None;
+    lp.common.pl.offhand = None;
 }
 
 fn mining_reports_after_the_drop_hook(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     observer: &Observer,
 ) {
     use sunrise_core::position::ChunkPos;
-    game.lv
+    lp.common
+        .lv
         .block_ticks
         .add_empty_chunk(ChunkPos::new(0, 0))
         .unwrap();
@@ -202,16 +211,21 @@ fn mining_reports_after_the_drop_hook(
         .registry
         .default_state("minecraft:stone")
         .unwrap();
-    game.lv.world.set(pos[0], pos[1], pos[2], stone).unwrap();
+    lp.common
+        .lv
+        .world
+        .set(pos[0], pos[1], pos[2], stone)
+        .unwrap();
     let mut tool = named_stack("minecraft:iron_pickaxe", 1);
     tool.damage = 249;
-    game.common.pl.inventory[game.common.pl.selected] = Some(tool);
+    lp.common.pl.inventory[lp.common.pl.selected] = Some(tool);
     observer.0.lock().unwrap().mining_order.clear();
-    assert!(game.player_break_block(pos, None).unwrap());
-    assert!(game.held().is_none());
-    assert_ne!(game.lv.world.block(pos[0], pos[1], pos[2]), stone);
+    assert!(game.player_break_block(lp, pos, None).unwrap());
+    assert!(game.held(&lp.common).is_none());
+    assert_ne!(lp.common.lv.world.block(pos[0], pos[1], pos[2]), stone);
     assert!(
-        game.lv
+        lp.common
+            .lv
             .entities
             .dropped
             .iter()
@@ -226,53 +240,59 @@ fn mining_reports_after_the_drop_hook(
 
 fn continuations_preserve_listener_hand_writes(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     observer: &Observer,
 ) {
     // A broken steering stick must not install its fishing rod over the new stack.
     let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-    game.lv
+    lp.common
+        .lv
         .entities
         .mobs
         .push(sunrise_sim::mobs::Mob::new(21, pig, Vec3::ZERO, 0.0));
-    game.pl.riding = Some(21);
+    lp.common.pl.riding = Some(21);
     let mut stick = named_stack("minecraft:carrot_on_a_stick", 1);
     stick.damage = 24;
-    game.common.pl.inventory[game.common.pl.selected] = Some(stick);
+    lp.common.pl.inventory[lp.common.pl.selected] = Some(stick);
     observer.0.lock().unwrap().hand_write = Some(HandWrite::Replace(
         Hand::Main,
         ItemStack::new("minecraft:apple", 1),
     ));
-    assert!(game.use_steering_stick("minecraft:carrot_on_a_stick"));
+    assert!(game.use_steering_stick(lp, "minecraft:carrot_on_a_stick"));
     take_notice(
         observer,
         Some(Hand::Main),
         "minecraft:carrot_on_a_stick",
         24,
     );
-    assert_eq!(&*game.held().unwrap().item, "minecraft:apple");
-    game.pl.riding = None;
+    assert_eq!(&*game.held(&lp.common).unwrap().item, "minecraft:apple");
+    lp.common.pl.riding = None;
 
     // The same applies to a powder snow bucket's pending empty bucket.
     let powder = named_stack("minecraft:powder_snow_bucket", 1);
-    game.pl.offhand = Some(powder.clone());
+    lp.common.pl.offhand = Some(powder.clone());
     observer.0.lock().unwrap().hand_write = Some(HandWrite::Replace(
         Hand::Off,
         ItemStack::new("minecraft:stick", 1),
     ));
-    game.with_hand(Hand::Off, |game| game.consume_placed(&powder));
+    game.with_hand(lp, Hand::Off, |game, lp| game.consume_placed(lp, &powder));
     take_notice(observer, Some(Hand::Off), "minecraft:powder_snow_bucket", 0);
-    assert_eq!(&*game.pl.offhand.as_ref().unwrap().item, "minecraft:stick");
+    assert_eq!(
+        &*lp.common.pl.offhand.as_ref().unwrap().item,
+        "minecraft:stick"
+    );
 
     // The notice may move the loaded bow and install a different one. The
     // original bow must keep its projectile; the replacement gets none.
     let bow = ItemStack::new("minecraft:crossbow", 1);
     let mut replacement = bow.clone();
     replacement.damage = 2;
-    let slot = game.pl.selected;
-    game.pl.inventory[slot] = Some(bow.clone());
-    game.pl.offhand = Some(named_stack("minecraft:arrow", 1));
+    let slot = lp.common.pl.selected;
+    lp.common.pl.inventory[slot] = Some(bow.clone());
+    lp.common.pl.offhand = Some(named_stack("minecraft:arrow", 1));
     observer.0.lock().unwrap().hand_write = Some(HandWrite::MoveBowAndReplace(replacement));
     game.tick_crossbow(
+        lp,
         slot,
         sunrise_gameplay_common::game::CommonGame::charge_ticks(&bow),
         &bow,
@@ -282,7 +302,7 @@ fn continuations_preserve_listener_hand_writes(
         notice.in_hand.is_none(),
         "the ammo was debited before the move"
     );
-    let moved = game.pl.offhand.as_ref().unwrap();
+    let moved = lp.common.pl.offhand.as_ref().unwrap();
     assert_eq!(&*moved.item, "minecraft:crossbow");
     assert_eq!(moved.damage, 0);
     let [arrow] = moved.data().unwrap().charged.as_slice() else {
@@ -291,7 +311,7 @@ fn continuations_preserve_listener_hand_writes(
     assert_eq!(&*arrow.item, "minecraft:arrow");
     assert_eq!(arrow.count, 1);
     assert_eq!(arrow.custom_name().as_deref(), Some("Destruction snapshot"));
-    let kept = game.stack_in(slot).unwrap();
+    let kept = game.stack_in(&lp.common, slot).unwrap();
     assert_eq!(&*kept.item, "minecraft:crossbow");
     assert_eq!(kept.damage, 2);
     assert!(kept.data().is_none_or(|data| data.charged.is_empty()));
@@ -307,19 +327,20 @@ fn continuations_preserve_listener_hand_writes(
     );
     let previous_items = game.server_items.replace(Arc::new(items));
     let bow = named_stack("minecraft:crossbow", 1);
-    game.pl.inventory[slot] = Some(bow.clone());
-    game.pl.offhand = None;
-    game.pl.using = None;
+    lp.common.pl.inventory[slot] = Some(bow.clone());
+    lp.common.pl.offhand = None;
+    lp.common.pl.using = None;
     game.tick_crossbow(
+        lp,
         slot,
         sunrise_gameplay_common::game::CommonGame::charge_ticks(&bow),
         &bow,
     );
-    assert!(game.stack_in(slot).is_none());
+    assert!(game.stack_in(&lp.common, slot).is_none());
     let notice = take_notice(observer, Some(Hand::Main), "minecraft:crossbow", 0);
     assert_eq!(notice.original, bow.try_into_api().unwrap());
     game.server_items = previous_items;
-    game.pl.using = None;
+    lp.common.pl.using = None;
 }
 
 fn run_isolated() {
@@ -333,189 +354,205 @@ fn run_isolated() {
         sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
         const PLAYER: u128 = 0x0000_0001_0000_0002_0000_0003_0000_0004;
         native_entity_refs::tests::with_game(|game| {
-            game.pl.player = Some(Box::new(PlayerMotion::new(
-                game.motion,
-                Vec3::new(0.5, 64.0, 0.5),
-            )));
-            native_entity_refs::tests::bind_local_player(game, 71, PLAYER);
-            game.set_mode_id(0);
-            game.pl.selected = 0;
-            game.lv
-                .world
-                .chunks
-                .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-            // Both hands, partial consumption, and creative preservation.
-            for hand in Hand::BOTH {
-                game.with_hand(hand, |game| {
-                    *game.held_mut() = Some(named_stack("minecraft:apple", 2));
-                    game.consume_held();
-                    assert!(observer.0.lock().unwrap().notices.is_empty());
-                    game.pl.creative = true;
-                    game.consume_held();
-                    assert_eq!(game.held().unwrap().count, 1);
-                    assert!(observer.0.lock().unwrap().notices.is_empty());
-                    game.pl.creative = false;
-                    game.consume_held();
-                    assert!(game.held().is_none());
-                    let notice = take_notice(&observer, Some(hand), "minecraft:apple", 0);
-                    assert!(!notice.client);
-                    assert_eq!(notice.entity, 71);
-                    assert_eq!(notice.player, PLAYER);
+            game.with_turn(|game, lp| {
+                lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+                    game.motion,
+                    Vec3::new(0.5, 64.0, 0.5),
+                )));
+                native_entity_refs::tests::bind_local_player(game, lp, 71, PLAYER);
+                game.set_mode_id(lp, 0);
+                lp.common.pl.selected = 0;
+                lp.common
+                    .lv
+                    .world
+                    .chunks
+                    .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
+                // Both hands, partial consumption, and creative preservation.
+                for hand in Hand::BOTH {
+                    game.with_hand(lp, hand, |game, lp| {
+                        *game.held_mut(&lp.common) = Some(named_stack("minecraft:apple", 2));
+                        game.consume_held(lp);
+                        assert!(observer.0.lock().unwrap().notices.is_empty());
+                        lp.common.pl.creative = true;
+                        game.consume_held(lp);
+                        assert_eq!(game.held(&lp.common).unwrap().count, 1);
+                        assert!(observer.0.lock().unwrap().notices.is_empty());
+                        lp.common.pl.creative = false;
+                        game.consume_held(lp);
+                        assert!(game.held(&lp.common).is_none());
+                        let notice = take_notice(&observer, Some(hand), "minecraft:apple", 0);
+                        assert!(!notice.client);
+                        assert_eq!(notice.entity, 71);
+                        assert_eq!(notice.player, PLAYER);
+                    });
+                }
+                // Actual Item.use: a knowledge book is exhausted even when it has no recipes.
+                lp.common.pl.offhand = Some(named_stack("minecraft:knowledge_book", 1));
+                assert!(
+                    !game
+                        .with_hand(lp, Hand::Off, |g, lp| g.use_hand(None))
+                        .unwrap()
+                );
+                assert!(lp.common.pl.offhand.is_none());
+                take_notice(&observer, Some(Hand::Off), "minecraft:knowledge_book", 0);
+
+                // Completed use must report the consumed potion, not its glass bottle remainder.
+                let potion = named_stack("minecraft:potion", 1);
+                lp.common.pl.offhand = Some(potion.clone());
+                let info = game.items().get(&potion.item).unwrap().clone();
+                game.with_hand(lp, Hand::Off, |g, lp| {
+                    g.complete_using_item(lp, shield::OFFHAND_SLOT, &potion, &info)
                 });
-            }
-            // Actual Item.use: a knowledge book is exhausted even when it has no recipes.
-            game.pl.offhand = Some(named_stack("minecraft:knowledge_book", 1));
-            assert!(!game.with_hand(Hand::Off, |g| g.use_hand(None)).unwrap());
-            assert!(game.pl.offhand.is_none());
-            take_notice(&observer, Some(Hand::Off), "minecraft:knowledge_book", 0);
+                assert_eq!(
+                    &*lp.common.pl.offhand.as_ref().unwrap().item,
+                    "minecraft:glass_bottle"
+                );
+                let drunk = take_notice(&observer, Some(Hand::Off), "minecraft:potion", 0);
+                assert!(
+                    drunk.resolved,
+                    "the listener resolves the player's living handle"
+                );
+                assert!(
+                    drunk.in_hand.is_none(),
+                    "the potion is gone and the bottle is not installed at dispatch"
+                );
 
-            // Completed use must report the consumed potion, not its glass bottle remainder.
-            let potion = named_stack("minecraft:potion", 1);
-            game.pl.offhand = Some(potion.clone());
-            let info = game.items().get(&potion.item).unwrap().clone();
-            game.with_hand(Hand::Off, |g| {
-                g.complete_using_item(shield::OFFHAND_SLOT, &potion, &info)
+                refused_use_preserves_the_moved_stack(game, lp, &observer);
+                mining_reports_after_the_drop_hook(game, lp, &observer);
+                continuations_preserve_listener_hand_writes(game, lp, &observer);
+
+                // The same notice identifies a swapped-in guest rather than the local host.
+                lp.pl.lan_acting_uuid = Some(0x1111_2222_3333_4444_5555_6666_7777_8888);
+                lp.pl.lan_acting_entity = Some(123);
+                lp.common.pl.offhand = Some(named_stack("minecraft:apple", 1));
+                game.with_hand(lp, Hand::Off, |game, lp| game.consume_held(lp));
+                let guest = take_notice(&observer, Some(Hand::Off), "minecraft:apple", 0);
+                assert_eq!(guest.player, 0x1111_2222_3333_4444_5555_6666_7777_8888);
+                assert_eq!(guest.entity, 123);
+                lp.pl.lan_acting_uuid = None;
+                lp.pl.lan_acting_entity = None;
+
+                // Native entity interaction: the last wheat is eaten by an adult cow.
+                let kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
+                lp.common.lv.entities.mobs.clear();
+                lp.common.lv.entities.mobs.push(sunrise_sim::mobs::Mob::new(
+                    42,
+                    kind,
+                    Vec3::new(0.5, 64.0, 2.5),
+                    0.0,
+                ));
+                lp.common.pl.offhand = Some(named_stack("minecraft:wheat", 1));
+                assert!(
+                    game.with_hand(lp, Hand::Off, |g, lp| g.interact_entity(Some(
+                        InteractTarget {
+                            id: 42,
+                            location: [0.0, 1.0, 0.0],
+                        }
+                    )))
+                    .unwrap()
+                );
+                assert!(lp.common.pl.offhand.is_none());
+                take_notice(&observer, Some(Hand::Off), "minecraft:wheat", 0);
+
+                // Immediate durability reports pre-wear damage.
+                let mut tool = named_stack("minecraft:iron_pickaxe", 1);
+                tool.damage = 249;
+                lp.common.pl.offhand = Some(tool);
+                game.with_hand(lp, Hand::Off, |g, lp| g.damage_held(1));
+                assert!(lp.common.pl.offhand.is_none());
+                take_notice(&observer, Some(Hand::Off), "minecraft:iron_pickaxe", 249);
+
+                // Armour has no hand; handle-driven wear must keep the same original snapshot.
+                let mut helmet = named_stack("minecraft:iron_helmet", 1);
+                helmet.damage = 164;
+                lp.common.pl.armor[0] = Some(helmet);
+                game.damage_player_equipment(lp, mod_api::EquipmentSlot::Head, 1);
+                assert!(lp.common.pl.armor[0].is_none());
+                take_notice(&observer, None, "minecraft:iron_helmet", 164);
+
+                // Equipping into an empty armour slot moves the stack: nothing is used up.
+                lp.common.pl.offhand = Some(named_stack("minecraft:iron_helmet", 1));
+                game.with_hand(lp, Hand::Off, |g, lp| g.use_hand(None))
+                    .unwrap();
+                assert!(lp.common.pl.armor[0].is_some() && lp.common.pl.offhand.is_none());
+                assert!(observer.0.lock().unwrap().notices.is_empty());
             });
-            assert_eq!(
-                &*game.pl.offhand.as_ref().unwrap().item,
-                "minecraft:glass_bottle"
-            );
-            let drunk = take_notice(&observer, Some(Hand::Off), "minecraft:potion", 0);
-            assert!(
-                drunk.resolved,
-                "the listener resolves the player's living handle"
-            );
-            assert!(
-                drunk.in_hand.is_none(),
-                "the potion is gone and the bottle is not installed at dispatch"
-            );
-
-            refused_use_preserves_the_moved_stack(game, &observer);
-            mining_reports_after_the_drop_hook(game, &observer);
-            continuations_preserve_listener_hand_writes(game, &observer);
-
-            // The same notice identifies a swapped-in guest rather than the local host.
-            game.server.pl.lan_acting_uuid = Some(0x1111_2222_3333_4444_5555_6666_7777_8888);
-            game.server.pl.lan_acting_entity = Some(123);
-            game.pl.offhand = Some(named_stack("minecraft:apple", 1));
-            game.with_hand(Hand::Off, |game| game.consume_held());
-            let guest = take_notice(&observer, Some(Hand::Off), "minecraft:apple", 0);
-            assert_eq!(guest.player, 0x1111_2222_3333_4444_5555_6666_7777_8888);
-            assert_eq!(guest.entity, 123);
-            game.server.pl.lan_acting_uuid = None;
-            game.server.pl.lan_acting_entity = None;
-
-            // Native entity interaction: the last wheat is eaten by an adult cow.
-            let kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
-            game.lv.entities.mobs.clear();
-            game.lv.entities.mobs.push(sunrise_sim::mobs::Mob::new(
-                42,
-                kind,
-                Vec3::new(0.5, 64.0, 2.5),
-                0.0,
-            ));
-            game.pl.offhand = Some(named_stack("minecraft:wheat", 1));
-            assert!(
-                game.with_hand(Hand::Off, |g| g.interact_entity(Some(InteractTarget {
-                    id: 42,
-                    location: [0.0, 1.0, 0.0],
-                })))
-                .unwrap()
-            );
-            assert!(game.pl.offhand.is_none());
-            take_notice(&observer, Some(Hand::Off), "minecraft:wheat", 0);
-
-            // Immediate durability reports pre-wear damage.
-            let mut tool = named_stack("minecraft:iron_pickaxe", 1);
-            tool.damage = 249;
-            game.pl.offhand = Some(tool);
-            game.with_hand(Hand::Off, |g| g.damage_held(1));
-            assert!(game.pl.offhand.is_none());
-            take_notice(&observer, Some(Hand::Off), "minecraft:iron_pickaxe", 249);
-
-            // Armour has no hand; handle-driven wear must keep the same original snapshot.
-            let mut helmet = named_stack("minecraft:iron_helmet", 1);
-            helmet.damage = 164;
-            game.pl.armor[0] = Some(helmet);
-            game.damage_player_equipment(mod_api::EquipmentSlot::Head, 1);
-            assert!(game.pl.armor[0].is_none());
-            take_notice(&observer, None, "minecraft:iron_helmet", 164);
-
-            // Equipping into an empty armour slot moves the stack: nothing is used up.
-            game.pl.offhand = Some(named_stack("minecraft:iron_helmet", 1));
-            game.with_hand(Hand::Off, |g| g.use_hand(None)).unwrap();
-            assert!(game.pl.armor[0].is_some() && game.pl.offhand.is_none());
-            assert!(observer.0.lock().unwrap().notices.is_empty());
         });
         native_entity_refs::tests::with_client_game(|game| {
-            let (local, _peer) = Pipe::pair();
-            game.connect_local(local, "DestroyTest").unwrap();
-            let remote = game.client.remote.as_mut().unwrap();
-            remote.logged_in = true;
-            remote.entity_id = 71;
-            remote.profile = PLAYER;
-            let mut player = PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5));
-            player.entity_id = 71;
-            game.pl.player = Some(Box::new(player));
-            game.set_local_mode(sunrise_command::args::GameMode::Survival);
-            game.pl.selected = 0;
-            game.client.screen = Screen::Playing;
-            game.lv
-                .world
-                .chunks
-                .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-            // Both hands, partial consumption, and creative preservation.
-            for hand in Hand::BOTH {
-                game.with_hand(hand, |game| {
-                    *game.held_mut() = Some(named_stack("minecraft:apple", 2));
-                    game.consume_held();
-                    assert!(observer.0.lock().unwrap().notices.is_empty());
-                    game.pl.creative = true;
-                    game.consume_held();
-                    assert_eq!(game.held().unwrap().count, 1);
-                    assert!(observer.0.lock().unwrap().notices.is_empty());
-                    game.pl.creative = false;
-                    game.consume_held();
-                    assert!(game.held().is_none());
-                    let notice = take_notice(&observer, Some(hand), "minecraft:apple", 0);
-                    assert!(notice.client);
-                    assert_eq!(notice.entity, 71);
-                });
-            }
-            // Actual Item.use: a knowledge book is exhausted even when it has no recipes.
-            game.pl.offhand = Some(named_stack("minecraft:knowledge_book", 1));
-            assert!(!game.remote_use_item(Hand::Off));
-            assert!(game.pl.offhand.is_none());
-            take_notice(&observer, Some(Hand::Off), "minecraft:knowledge_book", 0);
+            game.with_here(|game, lp| {
+                let (local, _peer) = Pipe::pair();
+                game.connect_local(lp, local, "DestroyTest").unwrap();
+                let remote = game.client.remote.as_mut().unwrap();
+                remote.logged_in = true;
+                remote.entity_id = 71;
+                remote.profile = PLAYER;
+                let mut player = PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5));
+                player.entity_id = 71;
+                lp.common.pl.player = Some(Box::new(player));
+                game.set_local_mode(lp, sunrise_command::args::GameMode::Survival);
+                lp.common.pl.selected = 0;
+                game.client.screen = Screen::Playing;
+                lp.common
+                    .lv
+                    .world
+                    .chunks
+                    .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
+                // Both hands, partial consumption, and creative preservation.
+                for hand in Hand::BOTH {
+                    game.with_hand(lp, hand, |game, lp| {
+                        *game.held_mut(&lp.common) = Some(named_stack("minecraft:apple", 2));
+                        game.consume_held(lp);
+                        assert!(observer.0.lock().unwrap().notices.is_empty());
+                        lp.common.pl.creative = true;
+                        game.consume_held(lp);
+                        assert_eq!(game.held(&lp.common).unwrap().count, 1);
+                        assert!(observer.0.lock().unwrap().notices.is_empty());
+                        lp.common.pl.creative = false;
+                        game.consume_held(lp);
+                        assert!(game.held(&lp.common).is_none());
+                        let notice = take_notice(&observer, Some(hand), "minecraft:apple", 0);
+                        assert!(notice.client);
+                        assert_eq!(notice.entity, 71);
+                    });
+                }
+                // Actual Item.use: a knowledge book is exhausted even when it has no recipes.
+                lp.common.pl.offhand = Some(named_stack("minecraft:knowledge_book", 1));
+                assert!(!game.remote_use_item(lp, Hand::Off));
+                assert!(lp.common.pl.offhand.is_none());
+                take_notice(&observer, Some(Hand::Off), "minecraft:knowledge_book", 0);
 
-            // Completed use must report the consumed potion, not its glass bottle remainder.
-            let potion = named_stack("minecraft:potion", 1);
-            game.pl.offhand = Some(potion.clone());
-            let info = game.items().get(&potion.item).unwrap().clone();
-            game.remote_use_item_finished(shield::OFFHAND_SLOT, &potion, &info);
-            assert_eq!(
-                &*game.pl.offhand.as_ref().unwrap().item,
-                "minecraft:glass_bottle"
-            );
-            let drunk = take_notice(&observer, Some(Hand::Off), "minecraft:potion", 0);
-            assert!(
-                drunk.resolved,
-                "the listener resolves the player's living handle"
-            );
-            assert!(
-                drunk.in_hand.is_none(),
-                "the potion is gone and the bottle is not installed at dispatch"
-            );
+                // Completed use must report the consumed potion, not its glass bottle remainder.
+                let potion = named_stack("minecraft:potion", 1);
+                lp.common.pl.offhand = Some(potion.clone());
+                let info = game.items().get(&potion.item).unwrap().clone();
+                game.remote_use_item_finished(lp, shield::OFFHAND_SLOT, &potion, &info);
+                assert_eq!(
+                    &*lp.common.pl.offhand.as_ref().unwrap().item,
+                    "minecraft:glass_bottle"
+                );
+                let drunk = take_notice(&observer, Some(Hand::Off), "minecraft:potion", 0);
+                assert!(
+                    drunk.resolved,
+                    "the listener resolves the player's living handle"
+                );
+                assert!(
+                    drunk.in_hand.is_none(),
+                    "the potion is gone and the bottle is not installed at dispatch"
+                );
 
-            // Equipment status can arrive with a stale stack in its slot. It
-            // drives effects only, not a notice claiming an exact original.
-            let stale = named_stack("minecraft:iron_pickaxe", 1);
-            game.pl.offhand = Some(stale.clone());
-            use sunrise_protocol::packets::play::{Clientbound, EntityEvent};
-            game.apply_packet(Clientbound::EntityEvent(EntityEvent { id: 71, event: 48 }))
+                // Equipment status can arrive with a stale stack in its slot. It
+                // drives effects only, not a notice claiming an exact original.
+                let stale = named_stack("minecraft:iron_pickaxe", 1);
+                lp.common.pl.offhand = Some(stale.clone());
+                use sunrise_protocol::packets::play::{Clientbound, EntityEvent};
+                game.apply_packet(
+                    lp,
+                    Clientbound::EntityEvent(EntityEvent { id: 71, event: 48 }),
+                )
                 .unwrap();
-            assert_eq!(game.pl.offhand.as_ref(), Some(&stale));
-            assert!(observer.0.lock().unwrap().notices.is_empty());
+                assert_eq!(lp.common.pl.offhand.as_ref(), Some(&stale));
+                assert!(observer.0.lock().unwrap().notices.is_empty());
+            });
         });
     });
 }

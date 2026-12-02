@@ -34,8 +34,11 @@ fn orb(id: u32, x: f64, value: i32, count: u32) -> ExperienceOrb {
     }
 }
 
-fn open(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
-    open_to_lan(game);
+fn open(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+) {
+    open_to_lan(game, lp);
     let mut g = guest(1);
     g.loaded = true;
     g.position = [0.5, 70.0, 0.5];
@@ -167,24 +170,26 @@ fn a_resident_merge_of_three_times_two_and_five_saves_and_pays_eleven() {
     let mut paid = 0;
     mod_platform::testing::with_mods(mods(Normalize), || {
         with_resident_game(|game| {
-            open(game);
-            game.lv.entities.orbs.push(orb(1, 0.5, 3, 2));
-            game.lv.entities.orbs.push(orb(41, 0.7, 5, 1));
-            game.merge_orb(0);
-            assert_eq!(game.lv.entities.orbs.len(), 1);
-            assert_eq!(
-                (
-                    game.lv.entities.orbs[0].value,
-                    game.lv.entities.orbs[0].count
-                ),
-                (11, 1)
-            );
-            let saved = orb_to_nbt(&game.lv.entities.orbs[0], [0; 4]);
-            let back = orbs_from_nbt(&saved);
-            assert_eq!((back[0].value, back[0].count), (11, 1));
-            game.guest_orbs(0);
-            assert!(game.lv.entities.orbs.is_empty());
-            paid = game.server.lan.as_ref().unwrap().hub.guests[0].xp_total;
+            game.with_turn(|game, lp| {
+                open(game, lp);
+                lp.common.lv.entities.orbs.push(orb(1, 0.5, 3, 2));
+                lp.common.lv.entities.orbs.push(orb(41, 0.7, 5, 1));
+                game.merge_orb(lp, 0);
+                assert_eq!(lp.common.lv.entities.orbs.len(), 1);
+                assert_eq!(
+                    (
+                        lp.common.lv.entities.orbs[0].value,
+                        lp.common.lv.entities.orbs[0].count
+                    ),
+                    (11, 1)
+                );
+                let saved = orb_to_nbt(&lp.common.lv.entities.orbs[0], [0; 4]);
+                let back = orbs_from_nbt(&saved);
+                assert_eq!((back[0].value, back[0].count), (11, 1));
+                game.guest_orbs(lp, 0);
+                assert!(lp.common.lv.entities.orbs.is_empty());
+                paid = game.server.lan.as_ref().unwrap().hub.guests[0].xp_total;
+            });
         });
     });
     assert_eq!(paid, 11);
@@ -196,22 +201,24 @@ fn a_spawning_merge_of_three_times_two_and_five_saves_and_pays_eleven() {
     let mut paid = 0;
     mod_platform::testing::with_mods(mods(Normalize), || {
         with_resident_game(|game| {
-            open(game);
-            game.lv.entities.orbs.push(orb(41, 0.5, 3, 2));
-            game.award_orb([0.5, 70.0, 0.5], 5, 1);
-            assert_eq!(game.lv.entities.orbs.len(), 1);
-            assert_eq!(
-                (
-                    game.lv.entities.orbs[0].value,
-                    game.lv.entities.orbs[0].count
-                ),
-                (11, 1)
-            );
-            let back = orbs_from_nbt(&orb_to_nbt(&game.lv.entities.orbs[0], [0; 4]));
-            assert_eq!((back[0].value, back[0].count), (11, 1));
-            game.guest_orbs(0);
-            assert!(game.lv.entities.orbs.is_empty());
-            paid = game.server.lan.as_ref().unwrap().hub.guests[0].xp_total;
+            game.with_turn(|game, lp| {
+                open(game, lp);
+                lp.common.lv.entities.orbs.push(orb(41, 0.5, 3, 2));
+                game.award_orb(lp, [0.5, 70.0, 0.5], 5, 1);
+                assert_eq!(lp.common.lv.entities.orbs.len(), 1);
+                assert_eq!(
+                    (
+                        lp.common.lv.entities.orbs[0].value,
+                        lp.common.lv.entities.orbs[0].count
+                    ),
+                    (11, 1)
+                );
+                let back = orbs_from_nbt(&orb_to_nbt(&lp.common.lv.entities.orbs[0], [0; 4]));
+                assert_eq!((back[0].value, back[0].count), (11, 1));
+                game.guest_orbs(lp, 0);
+                assert!(lp.common.lv.entities.orbs.is_empty());
+                paid = game.server.lan.as_ref().unwrap().hub.guests[0].xp_total;
+            });
         });
     });
     assert_eq!(paid, 11);
@@ -222,18 +229,21 @@ fn a_spawning_merge_of_three_times_two_and_five_saves_and_pays_eleven() {
 fn a_canceled_merge_keeps_both_orbs_as_they_were() {
     mod_platform::testing::with_mods(mods(Cancel), || {
         with_resident_game(|game| {
-            game.options.dedicated = Some(Vec::new());
-            game.lv.entities.orbs.push(orb(1, 0.5, 3, 2));
-            game.lv.entities.orbs.push(orb(41, 0.7, 5, 1));
-            game.merge_orb(0);
-            let left: Vec<_> = game
-                .lv
-                .entities
-                .orbs
-                .iter()
-                .map(|o| (o.core.id, o.value, o.count, o.age))
-                .collect();
-            assert_eq!(left, [(1, 3, 2, 0), (41, 5, 1, 0)]);
+            game.with_turn(|game, lp| {
+                game.options.dedicated = Some(Vec::new());
+                lp.common.lv.entities.orbs.push(orb(1, 0.5, 3, 2));
+                lp.common.lv.entities.orbs.push(orb(41, 0.7, 5, 1));
+                game.merge_orb(lp, 0);
+                let left: Vec<_> = lp
+                    .common
+                    .lv
+                    .entities
+                    .orbs
+                    .iter()
+                    .map(|o| (o.core.id, o.value, o.count, o.age))
+                    .collect();
+                assert_eq!(left, [(1, 3, 2, 0), (41, 5, 1, 0)]);
+            });
         });
     });
 }
@@ -243,19 +253,22 @@ fn a_canceled_merge_keeps_both_orbs_as_they_were() {
 fn a_canceled_spawning_merge_puts_the_destination_back_and_spawns_its_own_orb() {
     mod_platform::testing::with_mods(mods(Cancel), || {
         with_resident_game(|game| {
-            game.options.dedicated = Some(Vec::new());
-            game.lv.entities.orbs.push(orb(41, 0.5, 3, 2));
-            game.award_orb([0.5, 70.0, 0.5], 5, 1);
-            let left: Vec<_> = game
-                .lv
-                .entities
-                .orbs
-                .iter()
-                .map(|o| (o.value, o.count, o.age))
-                .collect();
-            assert_eq!(left[0], (3, 2, 0));
-            assert_eq!(left.len(), 2, "the refused orb spawns on its own");
-            assert_eq!((left[1].0, left[1].1), (5, 1));
+            game.with_turn(|game, lp| {
+                game.options.dedicated = Some(Vec::new());
+                lp.common.lv.entities.orbs.push(orb(41, 0.5, 3, 2));
+                game.award_orb(lp, [0.5, 70.0, 0.5], 5, 1);
+                let left: Vec<_> = lp
+                    .common
+                    .lv
+                    .entities
+                    .orbs
+                    .iter()
+                    .map(|o| (o.value, o.count, o.age))
+                    .collect();
+                assert_eq!(left[0], (3, 2, 0));
+                assert_eq!(left.len(), 2, "the refused orb spawns on its own");
+                assert_eq!((left[1].0, left[1].1), (5, 1));
+            });
         });
     });
 }
@@ -266,9 +279,11 @@ fn a_spawning_merge_tells_the_hook_the_signed_destination_value() {
     SEEN.lock().unwrap().clear();
     mod_platform::testing::with_mods(mods(Record), || {
         with_game(|game| {
-            game.options.dedicated = Some(Vec::new());
-            game.lv.entities.orbs.push(orb(41, 0.5, -32768, 1));
-            game.award_orb([0.5, 70.0, 0.5], 5, 1);
+            game.with_turn(|game, lp| {
+                game.options.dedicated = Some(Vec::new());
+                lp.common.lv.entities.orbs.push(orb(41, 0.5, -32768, 1));
+                game.award_orb(lp, [0.5, 70.0, 0.5], 5, 1);
+            });
         });
     });
     assert_eq!(*SEEN.lock().unwrap(), [(-32768, 1, 5, 1)]);
@@ -279,18 +294,21 @@ fn a_spawning_merge_tells_the_hook_the_signed_destination_value() {
 fn a_changed_source_refuses_the_merge_and_puts_the_written_orb_back() {
     mod_platform::testing::with_mods(mods(Stale), || {
         with_resident_game(|game| {
-            game.options.dedicated = Some(Vec::new());
-            game.lv.entities.orbs.push(orb(1, 0.5, 3, 2));
-            game.lv.entities.orbs.push(orb(41, 0.7, 5, 1));
-            game.merge_orb(0);
-            let left: Vec<_> = game
-                .lv
-                .entities
-                .orbs
-                .iter()
-                .map(|o| (o.value, o.count))
-                .collect();
-            assert_eq!(left, [(3, 2), (6, 1)]);
+            game.with_turn(|game, lp| {
+                game.options.dedicated = Some(Vec::new());
+                lp.common.lv.entities.orbs.push(orb(1, 0.5, 3, 2));
+                lp.common.lv.entities.orbs.push(orb(41, 0.7, 5, 1));
+                game.merge_orb(lp, 0);
+                let left: Vec<_> = lp
+                    .common
+                    .lv
+                    .entities
+                    .orbs
+                    .iter()
+                    .map(|o| (o.value, o.count))
+                    .collect();
+                assert_eq!(left, [(3, 2), (6, 1)]);
+            });
         });
     });
 }
@@ -299,10 +317,16 @@ fn a_changed_source_refuses_the_merge_and_puts_the_written_orb_back() {
 #[ignore = "daily"]
 fn a_count_past_what_a_save_holds_refuses_the_merge() {
     with_game(|game| {
-        game.lv.entities.orbs.push(orb(1, 0.5, 3, i32::MAX as u32));
-        game.lv.entities.orbs.push(orb(41, 0.7, 3, 1));
-        game.merge_orb(0);
-        assert_eq!(game.lv.entities.orbs.len(), 2);
-        assert_eq!(game.lv.entities.orbs[0].count, i32::MAX as u32);
+        game.with_turn(|game, lp| {
+            lp.common
+                .lv
+                .entities
+                .orbs
+                .push(orb(1, 0.5, 3, i32::MAX as u32));
+            lp.common.lv.entities.orbs.push(orb(41, 0.7, 3, 1));
+            game.merge_orb(lp, 0);
+            assert_eq!(lp.common.lv.entities.orbs.len(), 2);
+            assert_eq!(lp.common.lv.entities.orbs[0].count, i32::MAX as u32);
+        });
     });
 }

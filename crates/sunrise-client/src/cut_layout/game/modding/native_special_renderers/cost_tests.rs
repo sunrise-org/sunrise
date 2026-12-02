@@ -35,10 +35,11 @@ const SCENE: [&str; 6] = [
 /// `stack` resolved and submitted as a frame draws an item in the world, into `out`.
 fn draw(
     game: &sunrise_client_gameplay::game::ClientGame<'_>,
+    lp: &sunrise_client_gameplay::game::ClientTurn,
     stack: &ItemStack,
     out: &mut Vec<Vertex>,
 ) -> ItemRenderState {
-    let state = game.resolve_item(stack, DisplayContext::Gui, None, 0);
+    let state = game.resolve_item(lp, stack, DisplayContext::Gui, None, 0);
     game.submit_item_unlit(&state, glam::Mat4::IDENTITY, LIGHT, out);
     state
 }
@@ -65,6 +66,7 @@ fn give_every_quad_a_sprite(game: &mut sunrise_client_gameplay::game::ClientGame
 /// made and the vertices drawn.
 fn frame(
     game: &sunrise_client_gameplay::game::ClientGame<'_>,
+    lp: &sunrise_client_gameplay::game::ClientTurn,
     stacks: &[ItemStack],
     out: &mut Vec<Vertex>,
 ) -> (usize, usize) {
@@ -72,7 +74,7 @@ fn frame(
     let ((), started) = sunrise_threads::allocation_count::measure(|| game.begin_frame_draws());
     let ((), drawn) = sunrise_threads::allocation_count::measure(|| {
         for stack in stacks {
-            draw(game, stack, out);
+            draw(game, lp, stack, out);
         }
     });
     (started, drawn)
@@ -204,6 +206,7 @@ fn special_item_draw_cost() {
         ),
     )]);
     crate::game::server_side::native_entity_refs::tests::with_client_game(|game| {
+        game.with_here(|game, lp| {
         // Dirt becomes a special model drawing stone's cube under stone's display transforms.
         let special = game.client.client_pack.item_renderer.decode_definition(
             r#"{"model":{"type":"minecraft:special","base":"minecraft:block/stone","model":{"type":"test:stone"}}}"#,
@@ -225,17 +228,17 @@ fn special_item_draw_cost() {
         );
         let mut out = Vec::new();
         let cube_vertices = {
-            draw(game, &stone, &mut out);
+            draw(game, lp, &stone, &mut out);
             std::mem::take(&mut out).len()
         };
-        draw(game, &dirt, &mut out);
+        draw(game, lp, &dirt, &mut out);
         assert_eq!(out.len(), cube_vertices, "the special draws another shape");
         let mut measure = |what: &str, stack: &ItemStack| {
             let mut times = Vec::with_capacity(SAMPLES);
             for sample in 0..WARM + SAMPLES {
                 out.clear();
                 let start = std::time::Instant::now();
-                std::hint::black_box(draw(game, stack, &mut out));
+                std::hint::black_box(draw(game, lp, stack, &mut out));
                 let elapsed = start.elapsed().as_nanos();
                 if sample >= WARM {
                     times.push(elapsed);
@@ -251,5 +254,6 @@ fn special_item_draw_cost() {
         };
         measure("built_in_model", &stone);
         measure("special_direct_submission", &dirt);
+    });
     });
 }

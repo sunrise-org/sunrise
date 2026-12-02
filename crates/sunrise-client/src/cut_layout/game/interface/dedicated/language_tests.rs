@@ -115,6 +115,7 @@ fn dedicated_language_uses_the_opening_selection_once() {
         .into(),
         || {
             with_game(|game| {
+                game.with_turn(|game, lp| {
                 lang::set(Language::load_default(&game.ui.vanilla_root));
                 let mut request = WorldRequest::new(
                     "language_test",
@@ -127,8 +128,8 @@ fn dedicated_language_uses_the_opening_selection_once() {
                 .unwrap();
                 request.save_root = world.to_owned();
                 let prepared = game.prepare_world_and_rules(request).unwrap();
-                game.native_server_about_to_start(true);
-                let opening_packs = game.finish_open_world(prepared).unwrap();
+                game.native_server_about_to_start(lp, true);
+                let opening_packs = game.finish_open_world(lp, prepared).unwrap();
                 assert!(
                     game.server
                         .fns
@@ -151,8 +152,8 @@ fn dedicated_language_uses_the_opening_selection_once() {
                     &selection,
                     r#"{"enabled":["vanilla","file/off"],"disabled":["file/low","file/high","file/later"]}"#,
                 );
-                game.start_loaded_dedicated_world(&opening_packs);
-                game.reload_datapacks(true, &game.level.enabled_features.clone())
+                game.start_loaded_dedicated_world(lp, &opening_packs);
+                game.reload_datapacks(lp, true, &game.level.enabled_features.clone())
                     .unwrap();
                 assert!(
                     game.server
@@ -162,8 +163,9 @@ fn dedicated_language_uses_the_opening_selection_once() {
                         .iter()
                         .any(|id| id == "file/off")
                 );
-                assert_eq!(string(game, "language_test.value"), "key.jump");
-                assert_eq!(string(game, "language_test.off"), "language_test.off");
+                assert_eq!(string(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, "language_test.value"), "key.jump");
+                assert_eq!(string(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, "language_test.off"), "language_test.off");
+            });
             })
         },
     );

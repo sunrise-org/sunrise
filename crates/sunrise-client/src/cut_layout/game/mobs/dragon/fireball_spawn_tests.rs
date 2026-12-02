@@ -43,34 +43,41 @@ fn end_game<'a>(
         crate::game::profile_resolver,
     )
     .unwrap();
-    game.build_registries();
-    game.set_allow_commands(true);
-    // The End as its own level (`execute in minecraft:the_end`), with a
-    // forced chunk so the server ticks it.
-    assert_eq!(
-        game.enter_command_level(crate::game::Dim::End),
-        Some(crate::game::Dim::Overworld)
-    );
-    assert!(game.dimension_type().has_ender_dragon_fight, "the End");
-    let layout = game.lv.world.layout();
-    for x in -1..2 {
-        for z in -1..2 {
-            game.lv
-                .world
-                .chunks
-                .insert((x, z), Arc::new(Chunk::with_layout(x, z, layout)));
+    game.with_turn(|game, lp| {
+        game.build_registries();
+        game.set_allow_commands(true);
+        // The End as its own level (`execute in minecraft:the_end`), with a
+        // forced chunk so the server ticks it.
+        assert_eq!(
+            game.enter_command_level(lp, crate::game::Dim::End),
+            Some(crate::game::Dim::Overworld)
+        );
+        assert!(game.dimension_type(lp).has_ender_dragon_fight, "the End");
+        let layout = lp.common.lv.world.layout();
+        for x in -1..2 {
+            for z in -1..2 {
+                lp.common
+                    .lv
+                    .world
+                    .chunks
+                    .insert((x, z), Arc::new(Chunk::with_layout(x, z, layout)));
+            }
         }
-    }
-    // Direct insertion bypasses the streamer's light queue. /forceload waits
-    // for the center column to be lit; the surrounding eight are already resident.
-    game.lv.world.dirty_light.insert((0, 0));
-    assert!(game.run_command("forceload add 0 0"));
+        // Direct insertion bypasses the streamer's light queue. /forceload waits
+        // for the center column to be lit; the surrounding eight are already resident.
+        lp.common.lv.world.dirty_light.insert((0, 0));
+        assert!(game.run_command(lp, "forceload add 0 0"));
+    });
     game
 }
 
 /// The level's dragon fireballs: its projectiles of that kind.
-fn dragon_fireballs<'a>(game: &'a ServerGame<'_>) -> Vec<&'a sunrise_sim::projectiles::Projectile> {
-    game.lv
+fn dragon_fireballs<'a>(
+    game: &'a ServerGame<'_>,
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+) -> Vec<&'a sunrise_sim::projectiles::Projectile> {
+    lp.common
+        .lv
         .entities
         .projectiles
         .iter()
@@ -95,17 +102,19 @@ fn the_dragons_fireball_starts_at_its_start_with_a_tenth_of_its_direction() {
     let mut resources = None;
     let mut game = end_game(&mut resources);
     let start = Vec3::new(0.5, 100.0, 0.5);
-    game.spawn_dragon_fireball(start, Vec3::new(3.0, 0.0, 4.0));
-    let b = dragon_fireballs(&game)
-        .last()
-        .copied()
-        .expect("one fireball");
-    assert_eq!(b.core.position, start);
-    // `Vec3.normalize().scale(0.1)` in doubles: 4 / 5 × 0.1 is 0.08000000000000002.
-    assert_eq!(
-        b.core.velocity,
-        Vec3::new(3.0 / 5.0 * 0.1, 0.0, 4.0 / 5.0 * 0.1)
-    );
+    game.with_turn(|game, lp| {
+        game.spawn_dragon_fireball(lp, start, Vec3::new(3.0, 0.0, 4.0));
+        let b = dragon_fireballs(game, lp)
+            .last()
+            .copied()
+            .expect("one fireball");
+        assert_eq!(b.core.position, start);
+        // `Vec3.normalize().scale(0.1)` in doubles: 4 / 5 × 0.1 is 0.08000000000000002.
+        assert_eq!(
+            b.core.velocity,
+            Vec3::new(3.0 / 5.0 * 0.1, 0.0, 4.0 / 5.0 * 0.1)
+        );
+    });
 }
 
 /// The old engine's first End world tick (recorded, then compared with
@@ -115,22 +124,22 @@ fn the_dragons_fireball_starts_at_its_start_with_a_tenth_of_its_direction() {
 fn the_dragons_fireball_first_world_tick() {
     let mut resources = None;
     let mut game = end_game(&mut resources);
-    assert!(game.run_command("tick freeze"));
+    game.with_turn(|game, lp| {assert!(game.run_command(lp, "tick freeze"));
     let start = Vec3::new(0.5, 100.0, 0.5);
-    game.spawn_dragon_fireball(start, Vec3::new(3.0, 0.0, 4.0));
-    assert!(game.run_command("tick step 1"));
-    game.tick_server(false).unwrap();
+    game.spawn_dragon_fireball(lp, start, Vec3::new(3.0, 0.0, 4.0));
+    assert!(game.run_command(lp, "tick step 1"));
+    game.tick_server(lp, false).unwrap();
     // Back in the End level to read its own list.
-    let _ = game.enter_command_level(sunrise_gameplay_common::game::Dim::End);
-    let after: Vec<(Vec3, Vec3)> = dragon_fireballs(&game)
+    let _ = game.enter_command_level(lp, sunrise_gameplay_common::game::Dim::End);
+    let after: Vec<(Vec3, Vec3)> = dragon_fireballs(game, lp)
         .iter()
         .map(|b| (b.core.position, b.core.velocity))
         .collect();
     eprintln!(
         "H127 after one End tick: fireballs {}, breath clouds {}, dim end {}",
-        dragon_fireballs(&game).len(),
-        game.lv.entities.breath_clouds.len(),
-        game.dimension_type().has_ender_dragon_fight
+        dragon_fireballs(game, lp).len(),
+        lp.common.lv.entities.breath_clouds.len(),
+        game.dimension_type(lp).has_ender_dragon_fight
     );
     let v = Vec3::new(0.06, 0.0, 0.08);
     let motion = hurting_motion(v);
@@ -145,7 +154,7 @@ fn the_dragons_fireball_first_world_tick() {
         after,
         vec![expected],
         "AbstractHurtingProjectile's first tick"
-    );
+    );});
 }
 
 /// The pinned chain normalizes twice (`DragonStrafePlayerPhase` then
@@ -156,15 +165,17 @@ fn the_dragons_fireball_first_world_tick() {
 fn the_dragons_fireball_direction_is_normalized_twice() {
     let mut resources = None;
     let mut game = end_game(&mut resources);
-    game.spawn_dragon_fireball(Vec3::new(0.5, 100.0, 0.5), Vec3::new(1.0, 0.0, -1.0));
-    let b = dragon_fireballs(&game)
-        .last()
-        .copied()
-        .expect("one fireball");
-    assert_eq!(
-        b.core.velocity,
-        Vec3::new(0.07071067811865477, 0.0, -0.07071067811865477)
-    );
+    game.with_turn(|game, lp| {
+        game.spawn_dragon_fireball(lp, Vec3::new(0.5, 100.0, 0.5), Vec3::new(1.0, 0.0, -1.0));
+        let b = dragon_fireballs(game, lp)
+            .last()
+            .copied()
+            .expect("one fireball");
+        assert_eq!(
+            b.core.velocity,
+            Vec3::new(0.07071067811865477, 0.0, -0.07071067811865477)
+        );
+    });
 }
 
 use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;

@@ -50,67 +50,73 @@ mod tests {
         sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
         mod_platform::testing::with_mods(mods, || {
             sunrise_gameplay::game::native_entity_refs::tests::with_resident_game(|game| {
-                let mobs = [
-                    (1, "minecraft:zombie", 64.0),
-                    (2, "minecraft:skeleton", 64.0),
-                    (3, "minecraft:skeleton", 60.0),
-                ];
-                for (id, name, y) in mobs {
-                    let kind = game.res.mob_types().get(name).unwrap().clone();
-                    game.lv
-                        .entities
-                        .mobs
-                        .push(Mob::new(id, kind, Vec3::new(0.5, y, 0.5), 0.0));
-                }
-                let worn =
-                    |game: &sunrise_gameplay::game::ServerGame<'_>, index: usize, slot: Slot| {
-                        finalize::item(&game.lv.entities.mobs[index], slot.index())
+                game.with_turn(|game, lp| {
+                    let mobs = [
+                        (1, "minecraft:zombie", 64.0),
+                        (2, "minecraft:skeleton", 64.0),
+                        (3, "minecraft:skeleton", 60.0),
+                    ];
+                    for (id, name, y) in mobs {
+                        let kind = game.res.mob_types().get(name).unwrap().clone();
+                        lp.common.lv.entities.mobs.push(Mob::new(
+                            id,
+                            kind,
+                            Vec3::new(0.5, y, 0.5),
+                            0.0,
+                        ));
+                    }
+                    let worn = |game: &sunrise_gameplay::game::ServerGame<'_>,
+                                lp: &sunrise_gameplay::game::server_side::ServerTurn,
+                                index: usize,
+                                slot: Slot| {
+                        finalize::item(&lp.common.lv.entities.mobs[index], slot.index())
                             .map(|item| item.to_string())
                     };
-                let helmet = ItemStack::new("minecraft:iron_helmet", 1);
-                sunrise_gameplay_common::game::equip_answers::take_equip_conversions();
-                // The zombie is refused, and nothing it was asked about changed.
-                assert_eq!(game.equip_item_if_possible(0, &helmet), None);
-                assert_eq!(worn(game, 0, Slot::Head), None);
-                assert_eq!(worn(game, 0, Slot::MainHand), None);
-                assert_eq!(
-                    std::mem::take(&mut *asked.lock().unwrap()),
-                    [("head".to_owned(), 1)]
-                );
-                // The skeleton is accepted.
-                assert_eq!(game.equip_item_if_possible(1, &helmet), Some(1));
-                assert_eq!(
-                    worn(game, 1, Slot::Head).as_deref(),
-                    Some("minecraft:iron_helmet")
-                );
-                assert_eq!(
-                    std::mem::take(&mut *asked.lock().unwrap()),
-                    [("head".to_owned(), 2)]
-                );
-                // A skeleton standing below y 64 is refused: the part reads where it is.
-                assert_eq!(game.equip_item_if_possible(2, &helmet), None);
-                assert_eq!(worn(game, 2, Slot::Head), None);
-                assert_eq!(
-                    std::mem::take(&mut *asked.lock().unwrap()),
-                    [("head".to_owned(), 3)]
-                );
-                assert_eq!(
-                    sunrise_gameplay_common::game::equip_answers::take_equip_conversions(),
-                    3,
-                    "one preparation per mob pickup attempt"
-                );
-                // No part for a diamond helmet: the zombie takes it as vanilla.
-                let diamond = ItemStack::new("minecraft:diamond_helmet", 1);
-                assert_eq!(game.equip_item_if_possible(0, &diamond), Some(1));
-                assert_eq!(
-                    worn(game, 0, Slot::Head).as_deref(),
-                    Some("minecraft:diamond_helmet")
-                );
-                assert!(asked.lock().unwrap().is_empty());
-                assert_eq!(
-                    sunrise_gameplay_common::game::equip_answers::take_equip_conversions(),
-                    0
-                );
+                    let helmet = ItemStack::new("minecraft:iron_helmet", 1);
+                    sunrise_gameplay_common::game::equip_answers::take_equip_conversions();
+                    // The zombie is refused, and nothing it was asked about changed.
+                    assert_eq!(game.equip_item_if_possible(lp, 0, &helmet), None);
+                    assert_eq!(worn(game, lp, 0, Slot::Head), None);
+                    assert_eq!(worn(game, lp, 0, Slot::MainHand), None);
+                    assert_eq!(
+                        std::mem::take(&mut *asked.lock().unwrap()),
+                        [("head".to_owned(), 1)]
+                    );
+                    // The skeleton is accepted.
+                    assert_eq!(game.equip_item_if_possible(lp, 1, &helmet), Some(1));
+                    assert_eq!(
+                        worn(game, lp, 1, Slot::Head).as_deref(),
+                        Some("minecraft:iron_helmet")
+                    );
+                    assert_eq!(
+                        std::mem::take(&mut *asked.lock().unwrap()),
+                        [("head".to_owned(), 2)]
+                    );
+                    // A skeleton standing below y 64 is refused: the part reads where it is.
+                    assert_eq!(game.equip_item_if_possible(lp, 2, &helmet), None);
+                    assert_eq!(worn(game, lp, 2, Slot::Head), None);
+                    assert_eq!(
+                        std::mem::take(&mut *asked.lock().unwrap()),
+                        [("head".to_owned(), 3)]
+                    );
+                    assert_eq!(
+                        sunrise_gameplay_common::game::equip_answers::take_equip_conversions(),
+                        3,
+                        "one preparation per mob pickup attempt"
+                    );
+                    // No part for a diamond helmet: the zombie takes it as vanilla.
+                    let diamond = ItemStack::new("minecraft:diamond_helmet", 1);
+                    assert_eq!(game.equip_item_if_possible(lp, 0, &diamond), Some(1));
+                    assert_eq!(
+                        worn(game, lp, 0, Slot::Head).as_deref(),
+                        Some("minecraft:diamond_helmet")
+                    );
+                    assert!(asked.lock().unwrap().is_empty());
+                    assert_eq!(
+                        sunrise_gameplay_common::game::equip_answers::take_equip_conversions(),
+                        0
+                    );
+                });
             });
         });
     }
@@ -136,38 +142,44 @@ mod tests {
         let slot = |name: &str| ("slot", Tag::String(name.into()));
         let allowed = |list: Vec<Tag>| ("allowed_entities", Tag::List(list));
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-            let kind = game
-                .res
-                .mob_types()
-                .get("minecraft:zombie")
-                .unwrap()
-                .clone();
-            for id in 1..=4 {
-                let at = Vec3::new(0.5 + f64::from(id) * 4.0, 64.0, 0.5);
-                game.lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(id, kind.clone(), at, 0.0));
-            }
-            let worn = |game: &sunrise_gameplay::game::ServerGame<'_>, index: usize| {
-                [Slot::MainHand, Slot::Head, Slot::Feet]
-                    .into_iter()
-                    .find(|slot| {
-                        finalize::item(&game.lv.entities.mobs[index], slot.index()).is_some()
-                    })
-            };
-            assert_eq!(game.equip_item_if_possible(0, &helmet(None)), Some(1));
-            assert_eq!(worn(game, 0), Some(Slot::MainHand));
-            let feet = helmet(Some(vec![slot("feet")]));
-            assert_eq!(game.equip_item_if_possible(1, &feet), Some(1));
-            assert_eq!(worn(game, 1), Some(Slot::Feet));
-            let skeletons = vec![Tag::String("skeleton".into())];
-            let skeletons = helmet(Some(vec![slot("head"), allowed(skeletons)]));
-            assert_eq!(game.equip_item_if_possible(2, &skeletons), None);
-            assert_eq!(worn(game, 2), None);
-            let nobody = helmet(Some(vec![slot("head"), allowed(Vec::new())]));
-            assert_eq!(game.equip_item_if_possible(3, &nobody), None);
-            assert_eq!(worn(game, 3), None);
+            game.with_turn(|game, lp| {
+                let kind = game
+                    .res
+                    .mob_types()
+                    .get("minecraft:zombie")
+                    .unwrap()
+                    .clone();
+                for id in 1..=4 {
+                    let at = Vec3::new(0.5 + f64::from(id) * 4.0, 64.0, 0.5);
+                    lp.common
+                        .lv
+                        .entities
+                        .mobs
+                        .push(Mob::new(id, kind.clone(), at, 0.0));
+                }
+                let worn = |game: &sunrise_gameplay::game::ServerGame<'_>,
+                            lp: &sunrise_gameplay::game::server_side::ServerTurn,
+                            index: usize| {
+                    [Slot::MainHand, Slot::Head, Slot::Feet]
+                        .into_iter()
+                        .find(|slot| {
+                            finalize::item(&lp.common.lv.entities.mobs[index], slot.index())
+                                .is_some()
+                        })
+                };
+                assert_eq!(game.equip_item_if_possible(lp, 0, &helmet(None)), Some(1));
+                assert_eq!(worn(game, lp, 0), Some(Slot::MainHand));
+                let feet = helmet(Some(vec![slot("feet")]));
+                assert_eq!(game.equip_item_if_possible(lp, 1, &feet), Some(1));
+                assert_eq!(worn(game, lp, 1), Some(Slot::Feet));
+                let skeletons = vec![Tag::String("skeleton".into())];
+                let skeletons = helmet(Some(vec![slot("head"), allowed(skeletons)]));
+                assert_eq!(game.equip_item_if_possible(lp, 2, &skeletons), None);
+                assert_eq!(worn(game, lp, 2), None);
+                let nobody = helmet(Some(vec![slot("head"), allowed(Vec::new())]));
+                assert_eq!(game.equip_item_if_possible(lp, 3, &nobody), None);
+                assert_eq!(worn(game, lp, 3), None);
+            });
         });
     }
 }

@@ -32,10 +32,13 @@ fn stale(player: PlayerRef) -> PlayerRef {
 }
 
 /// A fake player: no connection, not in the server's list.
-fn fake(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> PlayerRef {
+fn fake(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+) -> PlayerRef {
     game.server.next_entity = 100;
-    let level = game.level(game.lv.dim.id()).unwrap();
-    game.fake_player(level, 1234, "machine").unwrap()
+    let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+    game.fake_player(lp, level, 1234, "machine").unwrap()
 }
 
 fn kept(game: &sunrise_gameplay::game::ServerGame<'_>) -> i32 {
@@ -55,13 +58,35 @@ fn kept(game: &sunrise_gameplay::game::ServerGame<'_>) -> i32 {
 #[ignore = "daily"]
 fn a_mod_acknowledges_block_changes() {
     with_guests(|game| {
-        let b = game.player(13).unwrap();
-        assert_eq!(b.ack_block_changes(game, 7), Ok(()));
-        assert_eq!(b.ack_block_changes(game, 3), Ok(()));
-        assert_eq!(kept(game), 7);
-        game.as_guest(13, |game| assert_eq!(b.ack_block_changes(game, 9), Ok(())))
+        game.with_turn(|game, lp| {
+            let b = game.player(lp, 13).unwrap();
+            assert_eq!(
+                b.ack_block_changes(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    7
+                ),
+                Ok(())
+            );
+            assert_eq!(
+                b.ack_block_changes(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    3
+                ),
+                Ok(())
+            );
+            assert_eq!(kept(game), 7);
+            game.as_guest(lp, 13, |game, lp| {
+                assert_eq!(
+                    b.ack_block_changes(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        9
+                    ),
+                    Ok(())
+                )
+            })
             .unwrap();
-        assert_eq!(kept(game), 9);
+            assert_eq!(kept(game), 9);
+        });
     });
 }
 
@@ -70,24 +95,41 @@ fn a_mod_acknowledges_block_changes() {
 #[ignore = "daily"]
 fn each_block_ack_refusal_has_its_own_name() {
     with_guests(|game| {
-        let b = game.player(13).unwrap();
-        assert_eq!(
-            b.ack_block_changes(game, -1),
-            Err(Refusal::NegativeSequence { sequence: -1 })
-        );
-        assert_eq!(
-            b.ack_block_changes(game, 0),
-            Ok(()),
-            "0 is the first sequence"
-        );
-        assert_eq!(kept(game), 0);
-        assert_eq!(stale(b).ack_block_changes(game, 5), Err(Refusal::Stale));
-        let machine = fake(game);
-        assert_eq!(
-            machine.ack_block_changes(game, 5),
-            Err(Refusal::NoConnection)
-        );
-        assert_eq!(kept(game), 0);
+        game.with_turn(|game, lp| {
+            let b = game.player(lp, 13).unwrap();
+            assert_eq!(
+                b.ack_block_changes(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    -1
+                ),
+                Err(Refusal::NegativeSequence { sequence: -1 })
+            );
+            assert_eq!(
+                b.ack_block_changes(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    0
+                ),
+                Ok(()),
+                "0 is the first sequence"
+            );
+            assert_eq!(kept(game), 0);
+            assert_eq!(
+                stale(b).ack_block_changes(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    5
+                ),
+                Err(Refusal::Stale)
+            );
+            let machine = fake(game, lp);
+            assert_eq!(
+                machine.ack_block_changes(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    5
+                ),
+                Err(Refusal::NoConnection)
+            );
+            assert_eq!(kept(game), 0);
+        });
     });
 }
 
@@ -96,36 +138,45 @@ fn each_block_ack_refusal_has_its_own_name() {
 #[ignore = "daily"]
 fn a_block_is_shown_to_one_player() {
     with_guests(|game| {
-        let b = game.player(13).unwrap();
-        let (tx, rx) = std::sync::mpsc::channel();
-        game.server
-            .lan
-            .as_mut()
-            .unwrap()
-            .hub
-            .guests
-            .update_connection(13, |g| {
-                g.sender = sunrise_sim::lan::PlayerSender::new(tx, Default::default());
-            });
-        let stone = game
-            .pack
-            .assets
-            .registry
-            .default_state("minecraft:stone")
-            .unwrap();
-        let before = game.lv.world.block(1, 70, 1);
-        let shown_state = api_state(game, "minecraft:stone");
-        assert_eq!(b.show_block(game, [1, 70, 1], shown_state), Ok(()));
-        assert_eq!(game.lv.world.block(1, 70, 1), before);
-        let mut shown = Vec::new();
-        while let Ok(sunrise_sim::lan::Out::Packet(body)) = rx.try_recv() {
-            let mut r = sunrise_protocol::buf::Reader::new(&body);
-            let id = r.varint().unwrap();
-            if let Ok(C::BlockUpdate(u)) = C::decode(id, r.rest()) {
-                shown.push((u.pos, u.state));
+        game.with_turn(|game, lp| {
+            let b = game.player(lp, 13).unwrap();
+            let (tx, rx) = std::sync::mpsc::channel();
+            game.server
+                .lan
+                .as_mut()
+                .unwrap()
+                .hub
+                .guests
+                .update_connection(13, |g| {
+                    g.sender = sunrise_sim::lan::PlayerSender::new(tx, Default::default());
+                });
+            let stone = game
+                .pack
+                .assets
+                .registry
+                .default_state("minecraft:stone")
+                .unwrap();
+            let before = lp.common.lv.world.block(1, 70, 1);
+            let shown_state = api_state(game, "minecraft:stone");
+            assert_eq!(
+                b.show_block(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    [1, 70, 1],
+                    shown_state
+                ),
+                Ok(())
+            );
+            assert_eq!(lp.common.lv.world.block(1, 70, 1), before);
+            let mut shown = Vec::new();
+            while let Ok(sunrise_sim::lan::Out::Packet(body)) = rx.try_recv() {
+                let mut r = sunrise_protocol::buf::Reader::new(&body);
+                let id = r.varint().unwrap();
+                if let Ok(C::BlockUpdate(u)) = C::decode(id, r.rest()) {
+                    shown.push((u.pos, u.state));
+                }
             }
-        }
-        assert_eq!(shown, [([1, 70, 1], stone.0 as i32)]);
+            assert_eq!(shown, [([1, 70, 1], stone.0 as i32)]);
+        });
     });
 }
 
@@ -135,64 +186,83 @@ fn a_block_is_shown_to_one_player() {
 #[ignore = "daily"]
 fn each_show_block_refusal_has_its_own_name() {
     with_guests(|game| {
-        let b = game.player(13).unwrap();
-        let (tx, rx) = std::sync::mpsc::channel();
-        game.server
-            .lan
-            .as_mut()
-            .unwrap()
-            .hub
-            .guests
-            .update_connection(13, |g| {
-                g.sender = sunrise_sim::lan::PlayerSender::new(tx, Default::default());
-            });
-        let stone = api_state(game, "minecraft:stone");
-        for pos in [
-            [1, 2048, 1],
-            [1, -2049, 1],
-            [1 << 25, 70, 1],
-            [1, 70, -(1 << 25) - 1],
-        ] {
+        game.with_turn(|game, lp| {
+            let b = game.player(lp, 13).unwrap();
+            let (tx, rx) = std::sync::mpsc::channel();
+            game.server
+                .lan
+                .as_mut()
+                .unwrap()
+                .hub
+                .guests
+                .update_connection(13, |g| {
+                    g.sender = sunrise_sim::lan::PlayerSender::new(tx, Default::default());
+                });
+            let stone = api_state(game, "minecraft:stone");
+            for pos in [
+                [1, 2048, 1],
+                [1, -2049, 1],
+                [1 << 25, 70, 1],
+                [1, 70, -(1 << 25) - 1],
+            ] {
+                assert_eq!(
+                    b.show_block(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        pos,
+                        stone
+                    ),
+                    Err(Refusal::PositionNotSendable { pos })
+                );
+            }
+            for pos in [
+                [(1 << 25) - 1, 2047, -(1 << 25)],
+                [-(1 << 25), -2048, (1 << 25) - 1],
+            ] {
+                assert_eq!(
+                    b.show_block(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        pos,
+                        stone
+                    ),
+                    Ok(()),
+                    "{pos:?} fits the packet"
+                );
+            }
+            // A mod cannot make a state the world lacks; the game's own check names one.
             assert_eq!(
-                b.show_block(game, pos, stone),
-                Err(Refusal::PositionNotSendable { pos })
+                game.player_show_block(
+                    lp,
+                    b,
+                    [1, 70, 1],
+                    sunrise_world::registry::BlockStateId(u32::MAX)
+                ),
+                Err(Refusal::UnknownState)
             );
-        }
-        for pos in [
-            [(1 << 25) - 1, 2047, -(1 << 25)],
-            [-(1 << 25), -2048, (1 << 25) - 1],
-        ] {
             assert_eq!(
-                b.show_block(game, pos, stone),
-                Ok(()),
-                "{pos:?} fits the packet"
+                stale(b).show_block(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    [1, 70, 1],
+                    stone
+                ),
+                Err(Refusal::Stale)
             );
-        }
-        // A mod cannot make a state the world lacks; the game's own check names one.
-        assert_eq!(
-            game.player_show_block(
-                b,
-                [1, 70, 1],
-                sunrise_world::registry::BlockStateId(u32::MAX)
-            ),
-            Err(Refusal::UnknownState)
-        );
-        assert_eq!(
-            stale(b).show_block(game, [1, 70, 1], stone),
-            Err(Refusal::Stale)
-        );
-        let machine = fake(game);
-        assert_eq!(
-            machine.show_block(game, [1, 70, 1], stone),
-            Err(Refusal::NoConnection)
-        );
-        let mut sent = 0;
-        while let Ok(sunrise_sim::lan::Out::Packet(body)) = rx.try_recv() {
-            let mut r = sunrise_protocol::buf::Reader::new(&body);
-            let id = r.varint().unwrap();
-            sent += matches!(C::decode(id, r.rest()), Ok(C::BlockUpdate(_))) as usize;
-        }
-        assert_eq!(sent, 2, "only the two positions at the edge went out");
+            let machine = fake(game, lp);
+            assert_eq!(
+                machine.show_block(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    [1, 70, 1],
+                    stone
+                ),
+                Err(Refusal::NoConnection)
+            );
+            let mut sent = 0;
+            while let Ok(sunrise_sim::lan::Out::Packet(body)) = rx.try_recv() {
+                let mut r = sunrise_protocol::buf::Reader::new(&body);
+                let id = r.varint().unwrap();
+                sent += matches!(C::decode(id, r.rest()), Ok(C::BlockUpdate(_))) as usize;
+            }
+            assert_eq!(sent, 2, "only the two positions at the edge went out");
+        });
     });
 }
 
@@ -202,20 +272,65 @@ fn each_show_block_refusal_has_its_own_name() {
 #[ignore = "daily"]
 fn player_sees_follows_the_trackers_rules() {
     with_guests(|game| {
-        let (a, b) = (game.player(12).unwrap(), game.player(13).unwrap());
-        assert_eq!(a.sees(game, b), Ok(true));
-        assert_eq!(a.sees(game, a), Ok(true));
-        assert!(game.player_hide(b, Some(3)));
-        assert_eq!(a.sees(game, b), Ok(false));
-        assert_eq!(b.sees(game, a), Ok(true));
-        let guests = &mut game.server.lan.as_mut().unwrap().hub.guests;
-        guests.update_connection(12, |g| g.permission = 3);
-        assert_eq!(a.sees(game, b), Ok(true));
-        assert!(game.player_hide(b, None));
-        let guests = &mut game.server.lan.as_mut().unwrap().hub.guests;
-        guests.update_connection(13, |g| g.game_mode = 3);
-        assert_eq!(a.sees(game, b), Ok(false), "a spectator");
-        assert_eq!(b.sees(game, a), Ok(true));
+        game.with_turn(|game, lp| {
+            let (a, b) = (game.player(lp, 12).unwrap(), game.player(lp, 13).unwrap());
+            assert_eq!(
+                a.sees(
+                    &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                    b
+                ),
+                Ok(true)
+            );
+            assert_eq!(
+                a.sees(
+                    &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                    a
+                ),
+                Ok(true)
+            );
+            assert!(game.player_hide(b, Some(3)));
+            assert_eq!(
+                a.sees(
+                    &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                    b
+                ),
+                Ok(false)
+            );
+            assert_eq!(
+                b.sees(
+                    &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                    a
+                ),
+                Ok(true)
+            );
+            let guests = &mut game.server.lan.as_mut().unwrap().hub.guests;
+            guests.update_connection(12, |g| g.permission = 3);
+            assert_eq!(
+                a.sees(
+                    &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                    b
+                ),
+                Ok(true)
+            );
+            assert!(game.player_hide(b, None));
+            let guests = &mut game.server.lan.as_mut().unwrap().hub.guests;
+            guests.update_connection(13, |g| g.game_mode = 3);
+            assert_eq!(
+                a.sees(
+                    &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                    b
+                ),
+                Ok(false),
+                "a spectator"
+            );
+            assert_eq!(
+                b.sees(
+                    &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                    a
+                ),
+                Ok(true)
+            );
+        });
     });
 }
 
@@ -224,12 +339,38 @@ fn player_sees_follows_the_trackers_rules() {
 #[ignore = "daily"]
 fn each_sees_refusal_has_its_own_name() {
     with_guests(|game| {
-        let (a, b) = (game.player(12).unwrap(), game.player(13).unwrap());
-        assert_eq!(a.sees(game, stale(b)), Err(Refusal::Stale));
-        assert_eq!(stale(a).sees(game, b), Err(Refusal::Stale));
-        let machine = fake(game);
-        assert_eq!(a.sees(game, machine), Err(Refusal::NoConnection));
-        assert_eq!(machine.sees(game, a), Err(Refusal::NoConnection));
+        game.with_turn(|game, lp| {
+            let (a, b) = (game.player(lp, 12).unwrap(), game.player(lp, 13).unwrap());
+            assert_eq!(
+                a.sees(
+                    &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                    stale(b)
+                ),
+                Err(Refusal::Stale)
+            );
+            assert_eq!(
+                stale(a).sees(
+                    &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                    b
+                ),
+                Err(Refusal::Stale)
+            );
+            let machine = fake(game, lp);
+            assert_eq!(
+                a.sees(
+                    &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                    machine
+                ),
+                Err(Refusal::NoConnection)
+            );
+            assert_eq!(
+                machine.sees(
+                    &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                    a
+                ),
+                Err(Refusal::NoConnection)
+            );
+        });
     });
 }
 
@@ -239,8 +380,17 @@ fn each_sees_refusal_has_its_own_name() {
 #[ignore = "daily"]
 fn a_client_cannot_ack_show_or_ask_who_sees() {
     with_client_game(|game| {
-        let ghost = mod_api::__private::game::player_ref(EntityRef::new(WorldEpoch::new(0), 1), 1);
-        assert_eq!(ghost.sees(game, ghost), Err(Refusal::Client));
+        game.with_here(|game, lp| {
+            let ghost =
+                mod_api::__private::game::player_ref(EntityRef::new(WorldEpoch::new(0), 1), 1);
+            assert_eq!(
+                ghost.sees(
+                    &sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp: &*lp },
+                    ghost
+                ),
+                Err(Refusal::Client)
+            );
+        });
     });
 }
 
@@ -250,25 +400,69 @@ fn a_client_cannot_ack_show_or_ask_who_sees() {
 #[ignore = "daily"]
 fn hide_level_and_nickname_read_back() {
     with_guests(|game| {
-        let (a, b) = (game.player(12).unwrap(), game.player(13).unwrap());
-        assert!(a.hide(game, Some(2)));
-        assert_eq!(a.hidden(game), Ok(Some(2)));
-        assert_eq!(b.hidden(game), Ok(None));
-        assert!(a.hide(game, None));
-        assert_eq!(a.hidden(game), Ok(None));
+        game.with_turn(|game, lp| {
+            let (a, b) = (game.player(lp, 12).unwrap(), game.player(lp, 13).unwrap());
+            assert!(a.hide(
+                &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                Some(2)
+            ));
+            assert_eq!(
+                a.hidden(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }),
+                Ok(Some(2))
+            );
+            assert_eq!(
+                b.hidden(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }),
+                Ok(None)
+            );
+            assert!(a.hide(
+                &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                None
+            ));
+            assert_eq!(
+                a.hidden(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }),
+                Ok(None)
+            );
 
-        assert!(a.set_nickname(game, Some("Cap")));
-        assert_eq!(a.nickname(game), Ok(Some("Cap")));
-        assert_eq!(b.nickname(game), Ok(None));
-        assert!(a.set_nickname(game, None));
-        assert_eq!(a.nickname(game), Ok(None));
+            assert!(a.set_nickname(
+                &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                Some("Cap")
+            ));
+            assert_eq!(
+                a.nickname(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }),
+                Ok(Some("Cap"))
+            );
+            assert_eq!(
+                b.nickname(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }),
+                Ok(None)
+            );
+            assert!(a.set_nickname(
+                &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                None
+            ));
+            assert_eq!(
+                a.nickname(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }),
+                Ok(None)
+            );
 
-        // A vanish is kept by UUID after the player leaves; a nickname needs them online.
-        assert!(a.hide(game, Some(3)));
-        assert!(a.set_nickname(game, Some("Cap")));
-        game.server.lan.as_mut().unwrap().hub.guests.clear();
-        assert_eq!(a.hidden(game), Ok(Some(3)));
-        assert_eq!(a.nickname(game), Err(Refusal::Stale));
+            // A vanish is kept by UUID after the player leaves; a nickname needs them online.
+            assert!(a.hide(
+                &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                Some(3)
+            ));
+            assert!(a.set_nickname(
+                &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                Some("Cap")
+            ));
+            game.server.lan.as_mut().unwrap().hub.guests.clear();
+            assert_eq!(
+                a.hidden(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }),
+                Ok(Some(3))
+            );
+            assert_eq!(
+                a.nickname(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }),
+                Err(Refusal::Stale)
+            );
+        });
     });
 }
 
@@ -279,17 +473,49 @@ fn hide_level_and_nickname_read_back() {
 #[ignore = "daily"]
 fn an_unpublished_single_player_world_reads_the_stored_hide_level() {
     with_guests(|game| {
-        let owner = game.player(12).unwrap();
-        game.server.serving =
-            Some(sunrise_gameplay::game::server_side::integrated::Serving::fixture(0));
-        assert!(owner.hide(game, Some(2)));
-        assert!(owner.set_nickname(game, Some("Cap")));
-        assert_eq!(owner.hidden(game), Ok(Some(2)));
-        assert_eq!(owner.nickname(game), Ok(Some("Cap")));
-        game.server.serving =
-            Some(sunrise_gameplay::game::server_side::integrated::Serving::fixture(25565));
-        assert_eq!(owner.hidden(game), Ok(Some(2)));
-        assert_eq!(owner.nickname(game), Ok(Some("Cap")));
+        game.with_turn(|game, lp| {
+            let owner = game.player(lp, 12).unwrap();
+            game.server.serving =
+                Some(sunrise_gameplay::game::server_side::integrated::Serving::fixture(0));
+            assert!(owner.hide(
+                &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                Some(2)
+            ));
+            assert!(owner.set_nickname(
+                &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                Some("Cap")
+            ));
+            assert_eq!(
+                owner.hidden(&sunrise_gameplay::game::server_side::ServerAtRef {
+                    g: game,
+                    lp: &*lp
+                }),
+                Ok(Some(2))
+            );
+            assert_eq!(
+                owner.nickname(&sunrise_gameplay::game::server_side::ServerAtRef {
+                    g: game,
+                    lp: &*lp
+                }),
+                Ok(Some("Cap"))
+            );
+            game.server.serving =
+                Some(sunrise_gameplay::game::server_side::integrated::Serving::fixture(25565));
+            assert_eq!(
+                owner.hidden(&sunrise_gameplay::game::server_side::ServerAtRef {
+                    g: game,
+                    lp: &*lp
+                }),
+                Ok(Some(2))
+            );
+            assert_eq!(
+                owner.nickname(&sunrise_gameplay::game::server_side::ServerAtRef {
+                    g: game,
+                    lp: &*lp
+                }),
+                Ok(Some("Cap"))
+            );
+        });
     });
 }
 
@@ -299,20 +525,52 @@ fn an_unpublished_single_player_world_reads_the_stored_hide_level() {
 fn latency_reads_what_the_keep_alives_measured() {
     use std::sync::atomic::Ordering;
     with_guests(|game| {
-        let (a, b) = (game.player(12).unwrap(), game.player(13).unwrap());
-        assert_eq!((a.latency(game), b.latency(game)), (Ok(0), Ok(0)));
-        let guests = &game.server.lan.as_ref().unwrap().hub.guests;
-        for (conn, ms) in [(12, 45), (13, 120)] {
-            guests
-                .iter()
-                .find(|g| g.conn == conn)
-                .unwrap()
-                .latency
-                .store(ms, Ordering::Relaxed);
-        }
-        assert_eq!((a.latency(game), b.latency(game)), (Ok(45), Ok(120)));
-        let machine = fake(game);
-        assert_eq!(machine.latency(game), Ok(0));
+        game.with_turn(|game, lp| {
+            let (a, b) = (game.player(lp, 12).unwrap(), game.player(lp, 13).unwrap());
+            assert_eq!(
+                (
+                    a.latency(&sunrise_gameplay::game::server_side::ServerAtRef {
+                        g: game,
+                        lp: &*lp
+                    }),
+                    b.latency(&sunrise_gameplay::game::server_side::ServerAtRef {
+                        g: game,
+                        lp: &*lp
+                    })
+                ),
+                (Ok(0), Ok(0))
+            );
+            let guests = &game.server.lan.as_ref().unwrap().hub.guests;
+            for (conn, ms) in [(12, 45), (13, 120)] {
+                guests
+                    .iter()
+                    .find(|g| g.conn == conn)
+                    .unwrap()
+                    .latency
+                    .store(ms, Ordering::Relaxed);
+            }
+            assert_eq!(
+                (
+                    a.latency(&sunrise_gameplay::game::server_side::ServerAtRef {
+                        g: game,
+                        lp: &*lp
+                    }),
+                    b.latency(&sunrise_gameplay::game::server_side::ServerAtRef {
+                        g: game,
+                        lp: &*lp
+                    })
+                ),
+                (Ok(45), Ok(120))
+            );
+            let machine = fake(game, lp);
+            assert_eq!(
+                machine.latency(&sunrise_gameplay::game::server_side::ServerAtRef {
+                    g: game,
+                    lp: &*lp
+                }),
+                Ok(0)
+            );
+        });
     });
 }
 
@@ -344,100 +602,237 @@ fn player_support_uses_the_footprint_then_the_exact_feet_offset_on_both_sides() 
     }
 
     with_guests(|game| {
-        game.server
-            .lv
-            .streaming
-            .insert_remote(&mut game.common.lv.world, Chunk::empty(0, 0));
-        setup(game);
-        let player = game.player(12).unwrap();
-        assert!(game.command_guest(12).unwrap().motion.is_none());
-        assert_eq!(player.supporting_block(game), Ok(None));
-        assert_eq!(player.on_block(game), Ok(Some(BlockPos::new(3, 63, 5))));
-        assert_eq!(player.entity().on_block(game), Some([3, 63, 5]));
-        game.server
-            .lan
-            .as_mut()
-            .unwrap()
-            .hub
-            .update_guest(12, |guest| guest.position[1] = 64.1)
-            .unwrap();
-        assert_eq!(player.on_block(game), Ok(Some(BlockPos::new(3, 64, 5))));
-        assert_eq!(player.entity().on_block(game), Some([3, 64, 5]));
-
-        game.as_guest(12, land).unwrap();
-        let slab = BlockPos::new(0, 64, 0);
-        // Changing the world without moving the guest must not replace the
-        // support retained by the guest's last movement with a fresh scan.
-        let air = game
-            .pack
-            .assets
-            .registry
-            .default_state("minecraft:air")
-            .unwrap();
-        game.lv.world.set(0, 64, 0, air).unwrap();
-        assert_eq!(player.supporting_block(game), Ok(Some(slab)));
-        assert_eq!(player.on_block(game), Ok(Some(slab)));
-        assert_eq!(player.entity().on_block(game), Some([0, 64, 0]));
-
-        for (dy, block_y) in [(0.5, 64), (0.1, 65)] {
-            game.as_guest(12, |game| {
-                game.move_local_player(SelfMovement, Vec3::new(0.0, dy, 0.0), false)
-                    .unwrap();
-            })
-            .unwrap();
-            assert_eq!(player.supporting_block(game), Ok(None));
+        game.with_turn(|game, lp| {
+            lp.lv
+                .streaming
+                .insert_remote(&mut lp.common.lv.world, Chunk::empty(0, 0));
+            setup(game);
+            let player = game.player(lp, 12).unwrap();
+            assert!(game.command_guest(12).unwrap().motion.is_none());
             assert_eq!(
-                player.on_block(game),
-                Ok(Some(BlockPos::new(1, block_y, 0)))
+                player.supporting_block(&sunrise_gameplay::game::server_side::ServerAtRef {
+                    g: game,
+                    lp: &*lp
+                }),
+                Ok(None)
             );
-            assert_eq!(player.entity().on_block(game), Some([1, block_y, 0]));
-        }
-        game.server
-            .lan
-            .as_mut()
-            .unwrap()
-            .hub
-            .update_guest(12, |guest| guest.position[1] = 66.1)
-            .unwrap();
-        assert_eq!(player.on_block(game), Ok(Some(BlockPos::new(1, 66, 0))));
-        assert_eq!(player.entity().on_block(game), Some([1, 66, 0]));
-        assert_eq!(stale(player).supporting_block(game), Ok(None));
-        assert_eq!(stale(player).on_block(game), Ok(None));
+            assert_eq!(
+                player.on_block(&sunrise_gameplay::game::server_side::ServerAtRef {
+                    g: game,
+                    lp: &*lp
+                }),
+                Ok(Some(BlockPos::new(3, 63, 5)))
+            );
+            assert_eq!(
+                player
+                    .entity()
+                    .on_block(&sunrise_gameplay::game::server_side::ServerAtRef {
+                        g: game,
+                        lp: &*lp
+                    }),
+                Some([3, 63, 5])
+            );
+            game.server
+                .lan
+                .as_mut()
+                .unwrap()
+                .hub
+                .update_guest(12, |guest| guest.position[1] = 64.1)
+                .unwrap();
+            assert_eq!(
+                player.on_block(&sunrise_gameplay::game::server_side::ServerAtRef {
+                    g: game,
+                    lp: &*lp
+                }),
+                Ok(Some(BlockPos::new(3, 64, 5)))
+            );
+            assert_eq!(
+                player
+                    .entity()
+                    .on_block(&sunrise_gameplay::game::server_side::ServerAtRef {
+                        g: game,
+                        lp: &*lp
+                    }),
+                Some([3, 64, 5])
+            );
+
+            game.as_guest(lp, 12, land).unwrap();
+            let slab = BlockPos::new(0, 64, 0);
+            // Changing the world without moving the guest must not replace the
+            // support retained by the guest's last movement with a fresh scan.
+            let air = game
+                .pack
+                .assets
+                .registry
+                .default_state("minecraft:air")
+                .unwrap();
+            lp.common.lv.world.set(0, 64, 0, air).unwrap();
+            assert_eq!(
+                player.supporting_block(&sunrise_gameplay::game::server_side::ServerAtRef {
+                    g: game,
+                    lp: &*lp
+                }),
+                Ok(Some(slab))
+            );
+            assert_eq!(
+                player.on_block(&sunrise_gameplay::game::server_side::ServerAtRef {
+                    g: game,
+                    lp: &*lp
+                }),
+                Ok(Some(slab))
+            );
+            assert_eq!(
+                player
+                    .entity()
+                    .on_block(&sunrise_gameplay::game::server_side::ServerAtRef {
+                        g: game,
+                        lp: &*lp
+                    }),
+                Some([0, 64, 0])
+            );
+
+            for (dy, block_y) in [(0.5, 64), (0.1, 65)] {
+                game.as_guest(lp, 12, |game, lp| {
+                    game.move_local_player(lp, SelfMovement, Vec3::new(0.0, dy, 0.0), false)
+                        .unwrap();
+                })
+                .unwrap();
+                assert_eq!(
+                    player.supporting_block(&sunrise_gameplay::game::server_side::ServerAtRef {
+                        g: game,
+                        lp: &*lp
+                    }),
+                    Ok(None)
+                );
+                assert_eq!(
+                    player.on_block(&sunrise_gameplay::game::server_side::ServerAtRef {
+                        g: game,
+                        lp: &*lp
+                    }),
+                    Ok(Some(BlockPos::new(1, block_y, 0)))
+                );
+                assert_eq!(
+                    player
+                        .entity()
+                        .on_block(&sunrise_gameplay::game::server_side::ServerAtRef {
+                            g: game,
+                            lp: &*lp
+                        }),
+                    Some([1, block_y, 0])
+                );
+            }
+            game.server
+                .lan
+                .as_mut()
+                .unwrap()
+                .hub
+                .update_guest(12, |guest| guest.position[1] = 66.1)
+                .unwrap();
+            assert_eq!(
+                player.on_block(&sunrise_gameplay::game::server_side::ServerAtRef {
+                    g: game,
+                    lp: &*lp
+                }),
+                Ok(Some(BlockPos::new(1, 66, 0)))
+            );
+            assert_eq!(
+                player
+                    .entity()
+                    .on_block(&sunrise_gameplay::game::server_side::ServerAtRef {
+                        g: game,
+                        lp: &*lp
+                    }),
+                Some([1, 66, 0])
+            );
+            assert_eq!(
+                stale(player).supporting_block(&sunrise_gameplay::game::server_side::ServerAtRef {
+                    g: game,
+                    lp: &*lp
+                }),
+                Ok(None)
+            );
+            assert_eq!(
+                stale(player).on_block(&sunrise_gameplay::game::server_side::ServerAtRef {
+                    g: game,
+                    lp: &*lp
+                }),
+                Ok(None)
+            );
+        });
     });
 
     with_client_game(|game| {
-        let _server = logged_client(game);
-        let player = game.local_player().unwrap();
-        let mut body = PlayerMotion::new(game.motion, Vec3::ZERO);
-        body.entity_id = player.entity().id() as i32;
-        game.pl.player = Some(Box::new(body));
-        game.client
-            .streaming
-            .insert_remote(&mut game.common.lv.world, Chunk::empty(0, 0));
-        setup(game);
-        land(game);
+        game.with_here(|game, lp| {
+            let _server = logged_client(game, lp);
+            let player = game.local_player().unwrap();
+            let mut body = PlayerMotion::new(game.motion, Vec3::ZERO);
+            body.entity_id = player.entity().id() as i32;
+            lp.common.pl.player = Some(Box::new(body));
+            game.client
+                .streaming
+                .insert_remote(&mut lp.common.lv.world, Chunk::empty(0, 0));
+            setup(game);
+            land(game);
 
-        let slab = BlockPos::new(0, 64, 0);
-        assert_eq!(player.supporting_block(game), Ok(Some(slab)));
-        assert_eq!(player.on_block(game), Ok(Some(slab)));
-        for (dy, block_y) in [(0.5, 64), (0.1, 65)] {
-            game.move_local_player(SelfMovement, Vec3::new(0.0, dy, 0.0), false)
-                .unwrap();
-            assert_eq!(player.supporting_block(game), Ok(None));
+            let slab = BlockPos::new(0, 64, 0);
             assert_eq!(
-                player.on_block(game),
-                Ok(Some(BlockPos::new(1, block_y, 0)))
+                player.supporting_block(&sunrise_client_gameplay::game::client_side::ClientAtRef {
+                    g: game,
+                    lp: &*lp
+                }),
+                Ok(Some(slab))
             );
-        }
+            assert_eq!(
+                player.on_block(&sunrise_client_gameplay::game::client_side::ClientAtRef {
+                    g: game,
+                    lp: &*lp
+                }),
+                Ok(Some(slab))
+            );
+            for (dy, block_y) in [(0.5, 64), (0.1, 65)] {
+                game.move_local_player(lp, SelfMovement, Vec3::new(0.0, dy, 0.0), false)
+                    .unwrap();
+                assert_eq!(
+                    player.supporting_block(
+                        &sunrise_client_gameplay::game::client_side::ClientAtRef {
+                            g: game,
+                            lp: &*lp
+                        }
+                    ),
+                    Ok(None)
+                );
+                assert_eq!(
+                    player.on_block(&sunrise_client_gameplay::game::client_side::ClientAtRef {
+                        g: game,
+                        lp: &*lp
+                    }),
+                    Ok(Some(BlockPos::new(1, block_y, 0)))
+                );
+            }
 
-        let other = mod_api::__private::game::player_ref(
-            EntityRef::new(player.entity().epoch(), player.entity().id() + 1),
-            player.uuid() + 1,
-        );
-        for invalid in [stale(player), other] {
-            assert_eq!(invalid.supporting_block(game), Ok(None));
-            assert_eq!(invalid.on_block(game), Ok(None));
-        }
+            let other = mod_api::__private::game::player_ref(
+                EntityRef::new(player.entity().epoch(), player.entity().id() + 1),
+                player.uuid() + 1,
+            );
+            for invalid in [stale(player), other] {
+                assert_eq!(
+                    invalid.supporting_block(
+                        &sunrise_client_gameplay::game::client_side::ClientAtRef {
+                            g: game,
+                            lp: &*lp
+                        }
+                    ),
+                    Ok(None)
+                );
+                assert_eq!(
+                    invalid.on_block(&sunrise_client_gameplay::game::client_side::ClientAtRef {
+                        g: game,
+                        lp: &*lp
+                    }),
+                    Ok(None)
+                );
+            }
+        })
     });
 }
 
@@ -446,10 +841,27 @@ fn player_support_uses_the_footprint_then_the_exact_feet_offset_on_both_sides() 
 #[ignore = "daily"]
 fn a_stale_handle_is_refused_latency_hide_level_and_nickname() {
     with_guests(|game| {
-        let old = stale(game.player(12).unwrap());
-        assert_eq!(old.latency(game), Err(Refusal::Stale));
-        assert_eq!(old.hidden(game), Err(Refusal::Stale));
-        assert_eq!(old.nickname(game), Err(Refusal::Stale));
+        game.with_turn(|game, lp| {
+            let old = stale(game.player(lp, 12).unwrap());
+            assert_eq!(
+                old.latency(&sunrise_gameplay::game::server_side::ServerAtRef {
+                    g: game,
+                    lp: &*lp
+                }),
+                Err(Refusal::Stale)
+            );
+            assert_eq!(
+                old.hidden(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }),
+                Err(Refusal::Stale)
+            );
+            assert_eq!(
+                old.nickname(&sunrise_gameplay::game::server_side::ServerAtRef {
+                    g: game,
+                    lp: &*lp
+                }),
+                Err(Refusal::Stale)
+            );
+        });
     });
 }
 
@@ -459,10 +871,31 @@ fn a_stale_handle_is_refused_latency_hide_level_and_nickname() {
 #[ignore = "daily"]
 fn a_client_is_refused_latency_hide_level_and_nickname() {
     with_client_game(|game| {
-        let player = mod_api::__private::game::player_ref(EntityRef::new(WorldEpoch::new(0), 1), 1);
-        assert_eq!(player.latency(game), Err(Refusal::Client));
-        assert_eq!(player.hidden(game), Err(Refusal::Client));
-        assert_eq!(player.nickname(game), Err(Refusal::Client));
+        game.with_here(|game, lp| {
+            let player =
+                mod_api::__private::game::player_ref(EntityRef::new(WorldEpoch::new(0), 1), 1);
+            assert_eq!(
+                player.latency(&sunrise_client_gameplay::game::client_side::ClientAtRef {
+                    g: game,
+                    lp: &*lp
+                }),
+                Err(Refusal::Client)
+            );
+            assert_eq!(
+                player.hidden(&sunrise_client_gameplay::game::client_side::ClientAtRef {
+                    g: game,
+                    lp: &*lp
+                }),
+                Err(Refusal::Client)
+            );
+            assert_eq!(
+                player.nickname(&sunrise_client_gameplay::game::client_side::ClientAtRef {
+                    g: game,
+                    lp: &*lp
+                }),
+                Err(Refusal::Client)
+            );
+        });
     });
 }
 

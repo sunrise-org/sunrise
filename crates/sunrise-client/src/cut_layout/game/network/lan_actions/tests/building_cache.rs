@@ -50,74 +50,79 @@ pub(crate) fn game<'a>(
         crate::game::profile_resolver,
     )
     .unwrap();
-    game.build_registries();
-    game.set_allow_commands(true);
-    for x in 0..2 {
-        game.lv
-            .world
-            .chunks
-            .insert((x, 0), Arc::new(Chunk::empty(x, 0)));
-        game.lv
-            .block_ticks
-            .add_empty_chunk(sunrise_core::position::ChunkPos::new(x, 0))
-            .unwrap();
-    }
-    assert!(game.run_command("fill 0 99 0 31 99 15 stone"));
-    game.pl.player = Some(Box::new(PlayerMotion::new(
-        game.motion,
-        Vec3::new(2.5, 100.0, 2.5),
-    )));
-    let net = NetConfig {
-        announce: false,
-        ..NetConfig::lan(0, "building-cache-test".into(), 3)
-    };
-    game.lan_host(
-        sunrise_gameplay::game::lan::LanSettings {
-            port: 0,
-            guest_commands: true,
-            force_game_mode: false,
-        },
-        net,
-        HubConfig {
-            default_game_mode: 0,
-            guest_commands: true,
-            force_game_mode: false,
-            hardcore: false,
-            view_distance: 2,
-            simulation_distance: 2,
-            dimension: Dim::Overworld.id().into(),
-            allow_flight: false,
-            seed: 0,
-            max_players: 3,
-            integrated: false,
-            levels: Default::default(),
-            level_seeds: Default::default(),
-        },
-    )
-    .unwrap();
-    for (conn, name, x) in [(2, "Mover", 8.5), (3, "Builder", 14.5)] {
-        let (tx, _rx) = mpsc::channel();
-        let mut guest = Guest::new(
-            Joined {
-                conn,
-                uuid: conn as u128,
-                name: name.into(),
-                properties: Vec::new(),
-                info: ClientInformation::new(2),
-                brand: "test".into(),
-                sender: PlayerSender::new(tx, Arc::default()),
-                latency: Arc::new(AtomicI32::new(0)),
-                address: "127.0.0.1:25565".parse().unwrap(),
-                expected: false,
+    game.with_turn(|game, lp| {
+        game.build_registries();
+        game.set_allow_commands(true);
+        for x in 0..2 {
+            lp.common
+                .lv
+                .world
+                .chunks
+                .insert((x, 0), Arc::new(Chunk::empty(x, 0)));
+            lp.common
+                .lv
+                .block_ticks
+                .add_empty_chunk(sunrise_core::position::ChunkPos::new(x, 0))
+                .unwrap();
+        }
+        assert!(game.run_command(lp, "fill 0 99 0 31 99 15 stone"));
+        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+            game.motion,
+            Vec3::new(2.5, 100.0, 2.5),
+        )));
+        let net = NetConfig {
+            announce: false,
+            ..NetConfig::lan(0, "building-cache-test".into(), 3)
+        };
+        game.lan_host(
+            lp,
+            sunrise_gameplay::game::lan::LanSettings {
+                port: 0,
+                guest_commands: true,
+                force_game_mode: false,
             },
-            conn as i32,
-            [x, 100.0, 8.5],
-            0,
-        );
-        guest.placed = true;
-        guest.loaded = true;
-        game.server.lan.as_mut().unwrap().hub.guests.push(guest);
-    }
+            net,
+            HubConfig {
+                default_game_mode: 0,
+                guest_commands: true,
+                force_game_mode: false,
+                hardcore: false,
+                view_distance: 2,
+                simulation_distance: 2,
+                dimension: Dim::Overworld.id().into(),
+                allow_flight: false,
+                seed: 0,
+                max_players: 3,
+                integrated: false,
+                levels: Default::default(),
+                level_seeds: Default::default(),
+            },
+        )
+        .unwrap();
+        for (conn, name, x) in [(2, "Mover", 8.5), (3, "Builder", 14.5)] {
+            let (tx, _rx) = mpsc::channel();
+            let mut guest = Guest::new(
+                Joined {
+                    conn,
+                    uuid: conn as u128,
+                    name: name.into(),
+                    properties: Vec::new(),
+                    info: ClientInformation::new(2),
+                    brand: "test".into(),
+                    sender: PlayerSender::new(tx, Arc::default()),
+                    latency: Arc::new(AtomicI32::new(0)),
+                    address: "127.0.0.1:25565".parse().unwrap(),
+                    expected: false,
+                },
+                conn as i32,
+                [x, 100.0, 8.5],
+                0,
+            );
+            guest.placed = true;
+            guest.loaded = true;
+            game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+        }
+    });
     game
 }
 
@@ -130,18 +135,20 @@ pub(crate) use sunrise_gameplay::game::server_side::lan_actions_server::tick::bu
 pub(crate) fn the_mover_changed_mid_tick(command: &str, turns: bool) -> (Boxes, Boxes, Boxes) {
     let mut resources = None;
     let mut game = game(&mut resources);
-    sunrise_gameplay::game::server_side::lan_actions_server::building_cache(
-        game.server.lan.as_ref(),
-    );
-    let before = seen_by_builder(&mut game);
-    assert!(game.run_command(command), "{command}");
-    if turns {
-        game.tick_guests_inner();
-    }
-    let cached = seen_by_builder(&mut game);
-    sunrise_gameplay::game::server_side::lan_actions_server::building_cache(None);
-    let fresh = seen_by_builder(&mut game);
-    (before, cached, fresh)
+    game.with_turn(|game, lp| {
+        sunrise_gameplay::game::server_side::lan_actions_server::building_cache(
+            game.server.lan.as_ref(),
+        );
+        let before = seen_by_builder(game, lp);
+        assert!(game.run_command(lp, command), "{command}");
+        if turns {
+            game.tick_guests_inner(lp);
+        }
+        let cached = seen_by_builder(game, lp);
+        sunrise_gameplay::game::server_side::lan_actions_server::building_cache(None);
+        let fresh = seen_by_builder(game, lp);
+        (before, cached, fresh)
+    })
 }
 
 pub(crate) fn mover_at(boxes: &Boxes, x: f64) -> bool {
@@ -187,41 +194,43 @@ fn a_guests_placement_is_refused_at_a_dead_guests_body_until_it_is_removed() {
     let mut resources = None;
     let mut game = game(&mut resources);
     let (floor, cell) = ([8, 99, 8], [8, 100, 8]);
-    let hub = &mut game.server.lan.as_mut().unwrap().hub;
-    hub.guests
-        .update(1, |builder| builder.position = [10.5, 100.0, 8.5]);
-    let air = game.lv.world.block(cell[0], cell[1], cell[2]);
-    let hit = Hit {
-        pos: floor,
-        face: [0, 1, 0],
-        point: [8.5, 100.0, 8.5],
-        inside: false,
-    };
-    for death_time in [0, 19, 20] {
-        game.server
-            .lan
-            .as_mut()
-            .unwrap()
-            .hub
-            .guests
-            .update(0, |mover| {
-                mover.health = 0.0;
-                mover.dead = true;
-                mover.death_time = death_time;
-            });
-        game.as_guest(3, |g| {
-            g.pl.using = None;
-            g.pl.cooldowns = Default::default();
-            *g.held_mut() = Some(ItemStack::new("minecraft:stone", 1));
-            g.server.forced_hit = Some(hit);
-            g.server.guest_use = Some(GuestUse::on_block(Hand::Main));
-            g.with_player_actor(|g| g.use_hand(Some(&hit))).unwrap();
-            g.server.guest_use = None;
-        })
-        .unwrap();
-        let placed = game.lv.world.block(cell[0], cell[1], cell[2]) != air;
-        assert_eq!(placed, death_time >= 20, "death tick {death_time}");
-    }
+    game.with_turn(|game, lp| {
+        let hub = &mut game.server.lan.as_mut().unwrap().hub;
+        hub.guests
+            .update(1, |builder| builder.position = [10.5, 100.0, 8.5]);
+        let air = lp.common.lv.world.block(cell[0], cell[1], cell[2]);
+        let hit = Hit {
+            pos: floor,
+            face: [0, 1, 0],
+            point: [8.5, 100.0, 8.5],
+            inside: false,
+        };
+        for death_time in [0, 19, 20] {
+            game.server
+                .lan
+                .as_mut()
+                .unwrap()
+                .hub
+                .guests
+                .update(0, |mover| {
+                    mover.health = 0.0;
+                    mover.dead = true;
+                    mover.death_time = death_time;
+                });
+            game.as_guest(lp, 3, |g, lp| {
+                lp.common.pl.using = None;
+                lp.common.pl.cooldowns = Default::default();
+                *g.held_mut(&lp.common) = Some(ItemStack::new("minecraft:stone", 1));
+                g.server.forced_hit = Some(hit);
+                g.server.guest_use = Some(GuestUse::on_block(Hand::Main));
+                g.with_player_actor(|g| g.use_hand(Some(&hit))).unwrap();
+                g.server.guest_use = None;
+            })
+            .unwrap();
+            let placed = lp.common.lv.world.block(cell[0], cell[1], cell[2]) != air;
+            assert_eq!(placed, death_time >= 20, "death tick {death_time}");
+        }
+    })
 }
 
 #[test]

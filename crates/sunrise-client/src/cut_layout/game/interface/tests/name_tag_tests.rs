@@ -109,22 +109,26 @@ fn game<'a>(
         crate::game::profile_resolver,
     )
     .unwrap();
-    game.build_registries();
-    game.set_allow_commands(true);
-    game.lv
-        .world
-        .chunks
-        .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-    game.lv
-        .block_ticks
-        .add_empty_chunk(ChunkPos::new(0, 0))
-        .unwrap();
-    game.pl.player = Some(Box::new(PlayerMotion::new(
-        game.motion,
-        Vec3::new(0.5, 64.0, 0.5),
-    )));
-    game.pl.selected = 0;
-    game.set_mode_id(0);
+    game.with_turn(|game, lp| {
+        game.build_registries();
+        game.set_allow_commands(true);
+        lp.common
+            .lv
+            .world
+            .chunks
+            .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+        lp.common
+            .lv
+            .block_ticks
+            .add_empty_chunk(ChunkPos::new(0, 0))
+            .unwrap();
+        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+            game.motion,
+            Vec3::new(0.5, 64.0, 0.5),
+        )));
+        lp.common.pl.selected = 0;
+        game.set_mode_id(lp, 0);
+    });
     game
 }
 
@@ -171,16 +175,19 @@ fn client_game<'a>(
         crate::game::profile_resolver,
     )
     .unwrap();
-    game.lv
-        .world
-        .chunks
-        .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-    game.pl.player = Some(Box::new(PlayerMotion::new(
-        game.motion,
-        Vec3::new(0.5, 64.0, 0.5),
-    )));
-    game.client.screen = Screen::Playing;
-    game.pl.selected = 0;
+    game.with_here(|game, lp| {
+        lp.common
+            .lv
+            .world
+            .chunks
+            .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+            game.motion,
+            Vec3::new(0.5, 64.0, 0.5),
+        )));
+        game.client.screen = Screen::Playing;
+        lp.common.pl.selected = 0;
+    });
     game
 }
 
@@ -232,48 +239,54 @@ fn naming_posts_entity_interact_at_the_named_entity() {
     TEST_POSTED_EVENTS.with(|events| *events.borrow_mut() = Some(Vec::new()));
     // A mob names itself in `Mob.interact`: the event goes out at the mob,
     // from the player who used the tag.
-    game.pl.inventory[0] = Some(named_tag("Bessie"));
-    let cow = spawn(&mut game, "minecraft:cow", 7, [2.5, 64.0, 2.5]);
-    assert!(
-        game.interact_mob(target(7)).unwrap(),
-        "the tag names the cow"
-    );
-    assert_eq!(
-        game.lv.entities.mobs[cow].custom_name.as_deref(),
-        Some("Bessie")
-    );
-    assert_eq!(
-        take_interacts(),
-        vec![(
-            "minecraft:entity_interact",
-            [2.5, 64.0, 2.5],
-            Some(Who::Player)
-        )]
-    );
-    // An armour stand is no mob: `Player.interactOn` posts the same event for
-    // any item that named a living entity.
-    game.pl.inventory[0] = Some(named_tag("Holo"));
-    game.lv
-        .entities
-        .armor_stands
-        .push(ArmorStand::new(21, Vec3::new(3.0, 64.0, 4.0), 0.0));
-    assert!(game.interact_armor_stand(target(21)), "the tag names it");
-    assert_eq!(
-        game.lv.entities.armor_stands[0]
-            .custom_name
-            .as_ref()
-            .map(Text::plain),
-        Some("Holo".to_owned())
-    );
-    assert_eq!(
-        take_interacts(),
-        vec![(
-            "minecraft:entity_interact",
-            [3.0, 64.0, 4.0],
-            Some(Who::Player)
-        )]
-    );
-    TEST_POSTED_EVENTS.with(|events| *events.borrow_mut() = None);
+    game.with_turn(|game, lp| {
+        lp.common.pl.inventory[0] = Some(named_tag("Bessie"));
+        let cow = spawn(game, "minecraft:cow", 7, [2.5, 64.0, 2.5]);
+        assert!(
+            game.interact_mob(lp, target(7)).unwrap(),
+            "the tag names the cow"
+        );
+        assert_eq!(
+            lp.common.lv.entities.mobs[cow].custom_name.as_deref(),
+            Some("Bessie")
+        );
+        assert_eq!(
+            take_interacts(),
+            vec![(
+                "minecraft:entity_interact",
+                [2.5, 64.0, 2.5],
+                Some(Who::Player)
+            )]
+        );
+        // An armour stand is no mob: `Player.interactOn` posts the same event for
+        // any item that named a living entity.
+        lp.common.pl.inventory[0] = Some(named_tag("Holo"));
+        lp.common.lv.entities.armor_stands.push(ArmorStand::new(
+            21,
+            Vec3::new(3.0, 64.0, 4.0),
+            0.0,
+        ));
+        assert!(
+            game.interact_armor_stand(lp, target(21)),
+            "the tag names it"
+        );
+        assert_eq!(
+            lp.common.lv.entities.armor_stands[0]
+                .custom_name
+                .as_ref()
+                .map(Text::plain),
+            Some("Holo".to_owned())
+        );
+        assert_eq!(
+            take_interacts(),
+            vec![(
+                "minecraft:entity_interact",
+                [3.0, 64.0, 4.0],
+                Some(Who::Player)
+            )]
+        );
+        TEST_POSTED_EVENTS.with(|events| *events.borrow_mut() = None);
+    });
 }
 
 #[test]
@@ -284,40 +297,42 @@ fn an_armour_stands_name_ignores_f1_and_team_visibility() {
     let mut stand = ArmorStand::new(42, Vec3::new(0.0, 64.0, 4.0), 0.0);
     stand.custom_name = Some(Text::literal("Holo"));
     stand.name_visible = true;
-    game.lv.entities.armor_stands.push(stand);
-    let camera = glam::DVec3::new(0.5, 65.0, 0.5);
-    assert_eq!(game.shown_name_tags(camera), vec!["Holo".to_owned()]);
-    // F1 hides the HUD: `ArmorStandRenderer.shouldShowName` never asks.
-    game.client.chat_ui.hide_gui = true;
-    assert_eq!(
-        game.shown_name_tags(camera),
-        vec!["Holo".to_owned()],
-        "F1 keeps the stand's name"
-    );
-    // Nor does a team the stand is on, whose name tags it hides from everyone.
-    let stand_uuid = [0, 0, 0, 42];
-    game.lv.persist.uuids.insert(42, stand_uuid);
-    game.score.board.add_team("hidden").nametag_visibility = sb::Visibility::Never;
-    assert!(
-        game.score
-            .board
-            .add_to_team(&uuid_text(stand_uuid), "hidden")
-    );
-    // A mob's name still follows `LivingEntityRenderer`: the same team hides it.
-    let cow = spawn(&mut game, "minecraft:cow", 9, [1.0, 64.0, 4.0]);
-    game.lv.entities.mobs[cow].custom_name = Some("Moo".into());
-    game.lv.entities.mobs[cow].name_visible = true;
-    let cow_uuid = [0, 0, 0, 9];
-    game.lv.persist.uuids.insert(9, cow_uuid);
-    assert!(game.score.board.add_to_team(&uuid_text(cow_uuid), "hidden"));
-    assert_eq!(
-        game.shown_name_tags(camera),
-        vec!["Holo".to_owned()],
-        "the team hides the cow's name, not the armour stand's"
-    );
-    // The same stand with its name hidden (`CustomNameVisible` off) shows none.
-    game.lv.entities.armor_stands[0].name_visible = false;
-    assert!(game.shown_name_tags(camera).is_empty());
+    game.with_here(|game, lp| {
+        lp.common.lv.entities.armor_stands.push(stand);
+        let camera = glam::DVec3::new(0.5, 65.0, 0.5);
+        assert_eq!(game.shown_name_tags(lp, camera), vec!["Holo".to_owned()]);
+        // F1 hides the HUD: `ArmorStandRenderer.shouldShowName` never asks.
+        game.client.chat_ui.hide_gui = true;
+        assert_eq!(
+            game.shown_name_tags(lp, camera),
+            vec!["Holo".to_owned()],
+            "F1 keeps the stand's name"
+        );
+        // Nor does a team the stand is on, whose name tags it hides from everyone.
+        let stand_uuid = [0, 0, 0, 42];
+        lp.common.lv.persist.uuids.insert(42, stand_uuid);
+        game.score.board.add_team("hidden").nametag_visibility = sb::Visibility::Never;
+        assert!(
+            game.score
+                .board
+                .add_to_team(&uuid_text(stand_uuid), "hidden")
+        );
+        // A mob's name still follows `LivingEntityRenderer`: the same team hides it.
+        let cow = spawn(game, "minecraft:cow", 9, [1.0, 64.0, 4.0]);
+        lp.common.lv.entities.mobs[cow].custom_name = Some("Moo".into());
+        lp.common.lv.entities.mobs[cow].name_visible = true;
+        let cow_uuid = [0, 0, 0, 9];
+        lp.common.lv.persist.uuids.insert(9, cow_uuid);
+        assert!(game.score.board.add_to_team(&uuid_text(cow_uuid), "hidden"));
+        assert_eq!(
+            game.shown_name_tags(lp, camera),
+            vec!["Holo".to_owned()],
+            "the team hides the cow's name, not the armour stand's"
+        );
+        // The same stand with its name hidden (`CustomNameVisible` off) shows none.
+        lp.common.lv.entities.armor_stands[0].name_visible = false;
+        assert!(game.shown_name_tags(lp, camera).is_empty());
+    });
 }
 
 #[test]
@@ -326,33 +341,35 @@ fn a_trades_title_draws_the_names_style() {
     let mut resources = None;
     let mut game = client_game(&mut resources);
     // This test draws the merchant screen; load full UI resources for glyph metrics.
-    game.client.gui = UiResources::load_with_limit(
-        &game.pack.source,
-        &game.options.resources,
-        sunrise_level::pack_image::MAX_ATLAS_SIZE,
-    )
-    .unwrap();
-    // `MerchantScreen.extractLabels` draws the menu's title, the merchant's
-    // `getDisplayName()`: a name with a colour keeps it, instead of coming out
-    // in the screen's grey (-12566464).
-    let session = sunrise_sim::merchant::Session::new(Vec::new(), true);
-    game.open_remote_merchant(session, Some(Text::colored("Bob", 0xFF_0000)));
-    let mut batch = HudBatch::new([854, 480], game.client.settings.gui_scale_inputs());
-    assert!(game.draw_merchant(&mut batch));
-    let (_, oy) = game.inventory_origin(&batch);
-    // The title's row: glyphs only, its own line (`oy + 6`, 8 px tall).
-    let title: Vec<u32> = batch
-        .vertices
-        .iter()
-        .filter(|v| v.text == 1 && v.pos[1] >= oy + 6.0 && v.pos[1] <= oy + 14.0)
-        .map(|v| v.color)
-        .collect();
-    assert!(!title.is_empty(), "the title draws glyphs");
-    // rgba(255, 0, 0, 255): the name's red, not GREY.
-    assert!(
-        title.contains(&0xFF_0000FF),
-        "the title keeps the name's colour: {title:x?}"
-    );
+    game.with_here(|game, lp| {
+        game.client.gui = UiResources::load_with_limit(
+            &game.pack.source,
+            &game.options.resources,
+            sunrise_level::pack_image::MAX_ATLAS_SIZE,
+        )
+        .unwrap();
+        // `MerchantScreen.extractLabels` draws the menu's title, the merchant's
+        // `getDisplayName()`: a name with a colour keeps it, instead of coming out
+        // in the screen's grey (-12566464).
+        let session = sunrise_sim::merchant::Session::new(Vec::new(), true);
+        game.open_remote_merchant(lp, session, Some(Text::colored("Bob", 0xFF_0000)));
+        let mut batch = HudBatch::new([854, 480], game.client.settings.gui_scale_inputs());
+        assert!(game.draw_merchant(lp, &mut batch));
+        let (_, oy) = game.inventory_origin(lp, &batch);
+        // The title's row: glyphs only, its own line (`oy + 6`, 8 px tall).
+        let title: Vec<u32> = batch
+            .vertices
+            .iter()
+            .filter(|v| v.text == 1 && v.pos[1] >= oy + 6.0 && v.pos[1] <= oy + 14.0)
+            .map(|v| v.color)
+            .collect();
+        assert!(!title.is_empty(), "the title draws glyphs");
+        // rgba(255, 0, 0, 255): the name's red, not GREY.
+        assert!(
+            title.contains(&0xFF_0000FF),
+            "the title keeps the name's colour: {title:x?}"
+        );
+    });
 }
 
 /// `Player.interactOn`: `NameTagItem` shrinks the stack it named with, and a
@@ -363,39 +380,42 @@ fn a_trades_title_draws_the_names_style() {
 fn a_creative_player_keeps_the_tag_it_names_a_stand_with() {
     let mut resources = None;
     let mut game = game(&mut resources);
-    game.lv
-        .entities
-        .armor_stands
-        .push(ArmorStand::new(9, Vec3::new(0.5, 64.0, 0.5), 0.0));
-    let mut tag = ItemStack::new("minecraft:name_tag", 2);
-    tag.data_mut().custom_name = Some(Tag::compound([("text", Tag::String("Bob".into()))]));
-    game.pl.inventory[0] = Some(tag);
-    let target = || {
-        Some(InteractTarget {
-            id: 9,
-            location: [0.0, 0.0, 0.0],
-        })
-    };
-    game.set_mode_id(1);
-    assert!(game.interact_armor_stand(target()));
-    assert_eq!(
-        game.pl.inventory[0].as_ref().map(|s| s.count),
-        Some(2),
-        "a creative player keeps the tag"
-    );
-    let named = game.lv.entities.armor_stands[0]
-        .custom_name
-        .as_ref()
-        .map(sunrise_game_data::text::Text::plain);
-    assert_eq!(named.as_deref(), Some("Bob"));
-    // Survival spends one.
-    game.set_mode_id(0);
-    assert!(game.interact_armor_stand(target()));
-    assert_eq!(
-        game.pl.inventory[0].as_ref().map(|s| s.count),
-        Some(1),
-        "a survival player spends the tag"
-    );
+    game.with_turn(|game, lp| {
+        lp.common
+            .lv
+            .entities
+            .armor_stands
+            .push(ArmorStand::new(9, Vec3::new(0.5, 64.0, 0.5), 0.0));
+        let mut tag = ItemStack::new("minecraft:name_tag", 2);
+        tag.data_mut().custom_name = Some(Tag::compound([("text", Tag::String("Bob".into()))]));
+        lp.common.pl.inventory[0] = Some(tag);
+        let target = || {
+            Some(InteractTarget {
+                id: 9,
+                location: [0.0, 0.0, 0.0],
+            })
+        };
+        game.set_mode_id(lp, 1);
+        assert!(game.interact_armor_stand(lp, target()));
+        assert_eq!(
+            lp.common.pl.inventory[0].as_ref().map(|s| s.count),
+            Some(2),
+            "a creative player keeps the tag"
+        );
+        let named = lp.common.lv.entities.armor_stands[0]
+            .custom_name
+            .as_ref()
+            .map(sunrise_game_data::text::Text::plain);
+        assert_eq!(named.as_deref(), Some("Bob"));
+        // Survival spends one.
+        game.set_mode_id(lp, 0);
+        assert!(game.interact_armor_stand(lp, target()));
+        assert_eq!(
+            lp.common.pl.inventory[0].as_ref().map(|s| s.count),
+            Some(1),
+            "a survival player spends the tag"
+        );
+    });
 }
 
 use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;

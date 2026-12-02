@@ -15,77 +15,91 @@ pub(crate) mod tests {
     #[ignore = "daily"]
     fn wardens_hear_events_however_the_list_changed_between_them() {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-            game.sculk_prepare();
-            let warden = game
-                .res
-                .mob_types()
-                .get("minecraft:warden")
-                .cloned()
-                .unwrap();
-            let zombie = game
-                .res
-                .mob_types()
-                .get("minecraft:zombie")
-                .cloned()
-                .unwrap();
-            let at = |x| sunrise_core::geometry::Vec3::new(x, 100.0, 0.0);
-            let post = |game: &mut sunrise_gameplay::game::ServerGame<'_>| {
-                game.post_game_event("minecraft:explode", [0.5, 100.5, 0.5], Context::default());
-                let later = game.lv.world.game_time + 1;
-                let heard = |m: &mut Mob| {
-                    let warden = m.extra.warden.as_mut()?;
-                    let heard = warden.vibration.selector.chosen_candidate(later);
-                    warden.vibration = Default::default();
-                    heard
-                };
-                let mut ids: Vec<u32> = game
+            game.with_turn(|game, lp| {
+                game.sculk_prepare(lp);
+                let warden = game
+                    .res
+                    .mob_types()
+                    .get("minecraft:warden")
+                    .cloned()
+                    .unwrap();
+                let zombie = game
+                    .res
+                    .mob_types()
+                    .get("minecraft:zombie")
+                    .cloned()
+                    .unwrap();
+                let at = |x| sunrise_core::geometry::Vec3::new(x, 100.0, 0.0);
+                let post =
+                    |game: &mut sunrise_gameplay::game::ServerGame<'_>,
+                     lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
+                        game.post_game_event(
+                            lp,
+                            "minecraft:explode",
+                            [0.5, 100.5, 0.5],
+                            Context::default(),
+                        );
+                        let later = lp.common.lv.world.game_time + 1;
+                        let heard = |m: &mut Mob| {
+                            let warden = m.extra.warden.as_mut()?;
+                            let heard = warden.vibration.selector.chosen_candidate(later);
+                            warden.vibration = Default::default();
+                            heard
+                        };
+                        let mut ids: Vec<u32> = lp
+                            .common
+                            .lv
+                            .entities
+                            .mobs
+                            .iter_mut()
+                            .filter_map(|m| heard(m).map(|_| m.core.id))
+                            .collect();
+                        ids.sort_unstable();
+                        ids
+                    };
+                assert_eq!(post(game, lp), [0u32; 0], "nobody to hear it");
+                assert_eq!(post(game, lp), [0u32; 0]);
+
+                lp.common
                     .lv
                     .entities
                     .mobs
-                    .iter_mut()
-                    .filter_map(|m| heard(m).map(|_| m.core.id))
-                    .collect();
-                ids.sort_unstable();
-                ids
-            };
-            assert_eq!(post(game), [0u32; 0], "nobody to hear it");
-            assert_eq!(post(game), [0u32; 0]);
+                    .push(Mob::new(1, zombie.clone(), at(1.0), 0.0));
+                lp.common
+                    .lv
+                    .entities
+                    .mobs
+                    .push(Mob::new(2, warden.clone(), at(2.0), 0.0));
+                assert_eq!(post(game, lp), [2], "one that joined since");
+                assert_eq!(post(game, lp), [2], "and again with nothing changed");
 
-            game.lv
-                .entities
-                .mobs
-                .push(Mob::new(1, zombie.clone(), at(1.0), 0.0));
-            game.lv
-                .entities
-                .mobs
-                .push(Mob::new(2, warden.clone(), at(2.0), 0.0));
-            assert_eq!(post(game), [2], "one that joined since");
-            assert_eq!(post(game), [2], "and again with nothing changed");
+                lp.common
+                    .lv
+                    .entities
+                    .mobs
+                    .insert(0, Mob::new(3, warden.clone(), at(3.0), 0.0));
+                assert_eq!(post(game, lp), [2, 3], "the slots moved");
 
-            game.lv
-                .entities
-                .mobs
-                .insert(0, Mob::new(3, warden.clone(), at(3.0), 0.0));
-            assert_eq!(post(game), [2, 3], "the slots moved");
+                let level = lp.common.lv.entities.mobs.lift();
+                assert_eq!(post(game, lp), [0u32; 0], "another level's list");
+                lp.common
+                    .lv
+                    .entities
+                    .mobs
+                    .restore(level, sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst);
+                assert_eq!(post(game, lp), [2, 3], "this level's again");
 
-            let level = game.lv.entities.mobs.lift();
-            assert_eq!(post(game), [0u32; 0], "another level's list");
-            game.lv
-                .entities
-                .mobs
-                .restore(level, sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst);
-            assert_eq!(post(game), [2, 3], "this level's again");
+                lp.common.lv.entities.mobs.retain(|m| m.core.id != 3);
+                assert_eq!(post(game, lp), [2], "one that left");
 
-            game.lv.entities.mobs.retain(|m| m.core.id != 3);
-            assert_eq!(post(game), [2], "one that left");
+                // A write that keeps every slot and makes the zombie's a listener.
+                lp.common.lv.entities.mobs[0] = Mob::new(1, warden, at(1.0), 0.0);
+                assert_eq!(post(game, lp), [1, 2], "one replaced in its slot");
 
-            // A write that keeps every slot and makes the zombie's a listener.
-            game.lv.entities.mobs[0] = Mob::new(1, warden, at(1.0), 0.0);
-            assert_eq!(post(game), [1, 2], "one replaced in its slot");
-
-            game.lv.entities.mobs[0].removed = true;
-            game.lv.entities.mobs[0].health = 0.0;
-            assert_eq!(post(game), [2], "the dead hear nothing");
+                lp.common.lv.entities.mobs[0].removed = true;
+                lp.common.lv.entities.mobs[0].health = 0.0;
+                assert_eq!(post(game, lp), [2], "the dead hear nothing");
+            });
         });
     }
 }
@@ -102,9 +116,10 @@ pub(crate) mod command_damage_listener_tests {
 
     fn selected(
         game: &sunrise_gameplay::game::ServerGame<'_>,
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
         key: (i32, i32, i32),
     ) -> Option<(Info, i64)> {
-        let Some(BlockEntity::Sculk(sensor)) = game.lv.world.block_entities.get(&key) else {
+        let Some(BlockEntity::Sculk(sensor)) = lp.common.lv.world.block_entities.get(&key) else {
             panic!("actual command-created sensor must be registered");
         };
         sensor.vibration.selector.current
@@ -143,22 +158,22 @@ pub(crate) mod command_damage_listener_tests {
             crate::game::profile_resolver,
         )
         .unwrap();
-        game.build_registries();
+        game.with_turn(|game, lp| {game.build_registries();
         game.set_allow_commands(true);
         for x in 0..=2 {
-            game.lv
+            lp.common.lv
                 .world
                 .chunks
                 .insert((x, 0), Arc::new(Chunk::empty(x, 0)));
-            game.lv
+            lp.common.lv
                 .block_ticks
                 .add_empty_chunk(ChunkPos::new(x, 0))
                 .unwrap();
         }
-        assert!(game.run_command("forceload add 0 0 47 15"));
-        assert!(game.run_command("fill 0 199 0 47 199 15 stone"));
+        assert!(game.run_command(lp, "forceload add 0 0 47 15"));
+        assert!(game.run_command(lp, "fill 0 199 0 47 199 15 stone"));
         assert_eq!(
-            game.lv.world.block(4, 199, 4),
+            lp.common.lv.world.block(4, 199, 4),
             game.pack
                 .assets
                 .registry
@@ -169,35 +184,33 @@ pub(crate) mod command_damage_listener_tests {
         let destination = (39, 200, 4);
         for (index, accepted) in [true, false].into_iter().enumerate() {
             if index != 0 {
-                assert!(game.run_command("setblock 7 200 4 air strict"));
-                assert!(game.run_command("setblock 39 200 4 air strict"));
+                assert!(game.run_command(lp, "setblock 7 200 4 air strict"));
+                assert!(game.run_command(lp, "setblock 39 200 4 air strict"));
             }
             let uuid = format!("00000071-0000-0000-0000-{:012x}", index + 1);
-            assert!(game.run_command(&format!(
+            assert!(game.run_command(lp, &format!(
                 "summon pig 4.5 200 4.5 {{UUID:[I;113,0,0,{}],Health:10f,NoAI:1b,NoGravity:1b,Invulnerable:{}b,Motion:[0d,0d,0d]}}",
                 index + 1, if accepted {0} else {1},
             )));
-            let id = game
-                .lv
+            let id = lp.common.lv
                 .entities
                 .mobs
                 .last()
                 .expect("actual summon must create pig")
                 .core
                 .id;
-            assert_eq!(game.uuid_for(id), [113, 0, 0, index as i32 + 1]);
-            assert!(game.run_command("setblock 7 200 4 sculk_sensor strict"));
-            assert!(game.run_command("setblock 39 200 4 sculk_sensor strict"));
-            game.sculk_prepare();
-            game.sculk_sync_index();
+            assert_eq!(game.uuid_for(lp, id), [113, 0, 0, index as i32 + 1]);
+            assert!(game.run_command(lp, "setblock 7 200 4 sculk_sensor strict"));
+            assert!(game.run_command(lp, "setblock 39 200 4 sculk_sensor strict"));
+            game.sculk_prepare(lp);
+            game.sculk_sync_index(lp);
             // Establish the movement-emission snapshot before the teleport,
             // as the real server does on the mob's preceding tick.
-            game.tick_mob_sculk_events();
-            assert!(selected(&game, origin).is_none());
-            assert!(selected(&game, destination).is_none());
-            let before = game.lv.world.game_time;
-            let mob = game
-                .lv
+            game.tick_mob_sculk_events(lp);
+            assert!(selected(game, lp, origin).is_none());
+            assert!(selected(game, lp, destination).is_none());
+            let before = lp.common.lv.world.game_time;
+            let mob = lp.common.lv
                 .entities
                 .mobs
                 .iter()
@@ -208,11 +221,10 @@ pub(crate) mod command_damage_listener_tests {
             assert!(mob.no_ai && mob.no_gravity);
             assert_eq!(mob.core.position, Vec3::new(4.5, 200.0, 4.5));
             assert_eq!(
-                game.run_command(&format!("damage {uuid} 2 minecraft:cactus")),
+                game.run_command(lp, &format!("damage {uuid} 2 minecraft:cactus")),
                 accepted
             );
-            let mob = game
-                .lv
+            let mob = lp.common.lv
                 .entities
                 .mobs
                 .iter()
@@ -221,7 +233,7 @@ pub(crate) mod command_damage_listener_tests {
             assert_eq!(mob.health, if accepted { 8.0 } else { 10.0 });
             if accepted {
                 let (event, tick) =
-                    selected(&game, origin).expect("accepted command hit must already be heard");
+                    selected(game, lp, origin).expect("accepted command hit must already be heard");
                 assert_eq!(event.event, "minecraft:entity_damage");
                 assert_eq!(event.pos, [4.5, 200.0, 4.5]);
                 assert_eq!(
@@ -234,13 +246,13 @@ pub(crate) mod command_damage_listener_tests {
                     mob.last_damage.map(|(_, tick)| tick)
                 );
             } else {
-                assert!(selected(&game, origin).is_none());
+                assert!(selected(game, lp, origin).is_none());
                 assert!(!game.server.sculk.damaged.contains_key(&id));
             }
-            assert!(game.run_command(&format!("tp {uuid} 36.5 200 4.5")));
-            assert_eq!(game.lv.world.game_time, before);
+            assert!(game.run_command(lp, &format!("tp {uuid} 36.5 200 4.5")));
+            assert_eq!(lp.common.lv.world.game_time, before);
             assert_eq!(
-                game.lv
+                lp.common.lv
                     .entities
                     .mobs
                     .iter()
@@ -250,17 +262,17 @@ pub(crate) mod command_damage_listener_tests {
                     .position,
                 Vec3::new(36.5, 200.0, 4.5)
             );
-            assert!(selected(&game, destination).is_none());
+            assert!(selected(game, lp, destination).is_none());
             if accepted {
-                assert_eq!(selected(&game, origin).unwrap().0.pos, [4.5, 200.0, 4.5]);
+                assert_eq!(selected(game, lp, origin).unwrap().0.pos, [4.5, 200.0, 4.5]);
             }
-            game.lv.world.game_time += 1;
-            game.tick_mob_sculk_events();
+            lp.common.lv.world.game_time += 1;
+            game.tick_mob_sculk_events(lp);
             assert!(
-                selected(&game, destination).is_none(),
+                selected(game, lp, destination).is_none(),
                 "end-of-tick scan must not post the old hit again at the moved victim"
             );
-        }
+        }})
     }
 }
 use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;

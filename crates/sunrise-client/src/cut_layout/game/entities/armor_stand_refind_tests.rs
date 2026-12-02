@@ -9,14 +9,17 @@ use sunrise_sim::entities::ArmorStand;
 const STAND: i32 = 21;
 
 /// A stand with arms at the origin and a guest acting on it, holding an iron helmet.
-fn set_up(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
+fn set_up(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+) {
     let mut stand = ArmorStand::new(STAND as u32, Vec3::new(0.5, 64.0, 0.5), 0.0);
     stand.show_arms = true;
-    game.lv.entities.armor_stands.push(stand);
-    game.server.pl.lan_acting_uuid = Some(7);
-    game.server.pl.lan_acting_name = Some("Alex".into());
-    let selected = game.pl.selected;
-    game.pl.inventory[selected] = Some(ItemStack::new("minecraft:iron_helmet", 1));
+    lp.common.lv.entities.armor_stands.push(stand);
+    lp.pl.lan_acting_uuid = Some(7);
+    lp.pl.lan_acting_name = Some("Alex".into());
+    let selected = lp.common.pl.selected;
+    lp.common.pl.inventory[selected] = Some(ItemStack::new("minecraft:iron_helmet", 1));
 }
 
 fn click() -> Option<InteractTarget> {
@@ -37,16 +40,18 @@ fn a_stand_the_listener_removed_spends_the_click() {
             );
         },
         |game, gate| {
-            set_up(game);
-            gate.arm();
-            assert!(game.interact_armor_stand(click()));
-            assert!(gate.fired());
-            assert!(game.lv.entities.armor_stands.is_empty());
-            assert_eq!(
-                game.held().map(|h| &*h.item),
-                Some("minecraft:iron_helmet"),
-                "the helmet stays in the hand"
-            );
+            game.with_turn(|game, lp| {
+                set_up(game, lp);
+                gate.arm();
+                assert!(game.interact_armor_stand(lp, click()));
+                assert!(gate.fired());
+                assert!(lp.common.lv.entities.armor_stands.is_empty());
+                assert_eq!(
+                    game.held(&lp.common).map(|h| &*h.item),
+                    Some("minecraft:iron_helmet"),
+                    "the helmet stays in the hand"
+                );
+            });
         },
     );
 }
@@ -61,17 +66,19 @@ fn a_slot_the_listener_filled_spends_the_click() {
             ));
         },
         |game, gate| {
-            set_up(game);
-            gate.arm();
-            assert!(game.interact_armor_stand(click()));
-            assert!(gate.fired());
-            let worn = game.lv.entities.armor_stands[0].equipment[5].as_ref();
-            assert_eq!(worn.map(|w| &*w.item), Some("minecraft:diamond_helmet"));
-            assert_eq!(
-                game.held().map(|h| &*h.item),
-                Some("minecraft:iron_helmet"),
-                "the click moved nothing"
-            );
+            game.with_turn(|game, lp| {
+                set_up(game, lp);
+                gate.arm();
+                assert!(game.interact_armor_stand(lp, click()));
+                assert!(gate.fired());
+                let worn = lp.common.lv.entities.armor_stands[0].equipment[5].as_ref();
+                assert_eq!(worn.map(|w| &*w.item), Some("minecraft:diamond_helmet"));
+                assert_eq!(
+                    game.held(&lp.common).map(|h| &*h.item),
+                    Some("minecraft:iron_helmet"),
+                    "the click moved nothing"
+                );
+            });
         },
     );
 }

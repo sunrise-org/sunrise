@@ -15,21 +15,23 @@ fn game_loading<'a>(
     order: &[(i32, i32)],
 ) -> sunrise_gameplay::game::game_tests::tests::TestServerGame<'a> {
     let mut fixture = server_game(resources);
-    let game = fixture.game_mut();
-    game.server.settings.simulation_distance = 5;
-    game.server.settings.render_distance = 8;
-    game.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-        game.motion,
-        Vec3::new(8.5, 65.0, 8.5),
-    )));
-    game.lv.world.chunks.clear();
-    for &(x, z) in order {
-        let mut chunk = Chunk::empty(x, z);
-        chunk.lit = true;
-        game.lv.world.chunks.insert((x, z), Arc::new(chunk));
-    }
-    game.update_chunk_tickets();
-    fixture
+    let mut game = fixture.game_mut();
+    game.with_turn(|game, lp| {
+        game.server.settings.simulation_distance = 5;
+        game.server.settings.render_distance = 8;
+        lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+            game.motion,
+            Vec3::new(8.5, 65.0, 8.5),
+        )));
+        lp.common.lv.world.chunks.clear();
+        for &(x, z) in order {
+            let mut chunk = Chunk::empty(x, z);
+            chunk.lit = true;
+            lp.common.lv.world.chunks.insert((x, z), Arc::new(chunk));
+        }
+        game.update_chunk_tickets(lp);
+        fixture
+    })
 }
 
 #[test]

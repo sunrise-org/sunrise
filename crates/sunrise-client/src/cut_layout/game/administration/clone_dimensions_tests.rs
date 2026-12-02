@@ -48,25 +48,33 @@ fn game(
         crate::game::profile_resolver,
     )
     .unwrap();
-    game.build_registries();
-    game.set_allow_commands(true);
-    game.lv
-        .world
-        .chunks
-        .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-    game.lv
-        .block_ticks
-        .add_empty_chunk(ChunkPos::new(0, 0))
-        .unwrap();
-    assert!(game.run_command("fill 0 99 0 15 99 15 stone"));
-    assert!(game.run_command("setblock 0 100 0 chest{CustomName:'\"h236\"'}"));
+    game.with_turn(|game, lp| {
+        game.build_registries();
+        game.set_allow_commands(true);
+        lp.common
+            .lv
+            .world
+            .chunks
+            .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+        lp.common
+            .lv
+            .block_ticks
+            .add_empty_chunk(ChunkPos::new(0, 0))
+            .unwrap();
+        assert!(game.run_command(lp, "fill 0 99 0 15 99 15 stone"));
+        assert!(game.run_command(lp, "setblock 0 100 0 chest{CustomName:'\"h236\"'}"));
+    });
     game
 }
 
 /// Runs `command`: whether it succeeded and the key of the error it raised.
-fn run(game: &mut sunrise_gameplay::game::ServerGame<'_>, command: &str) -> (bool, Option<String>) {
+fn run(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    command: &str,
+) -> (bool, Option<String>) {
     game.server.chat_capture = Some(Vec::new());
-    let ok = game.run_command(command);
+    let ok = game.run_command(lp, command);
     let said = game.server.chat_capture.take().unwrap_or_default();
     (ok, said.first().map(sunrise_game_data::text::Text::plain))
 }
@@ -76,54 +84,67 @@ fn run(game: &mut sunrise_gameplay::game::ServerGame<'_>, command: &str) -> (boo
 fn an_unknown_clone_dimension_fails_and_clones_nothing() {
     let mut game_resources = None;
     let mut game = game(&mut game_resources);
-    for (command, x, unknown) in [
-        (
-            "clone from h236:none 0 100 0 0 100 0 4 100 0",
-            4,
-            "h236:none",
-        ),
-        ("clone 0 100 0 0 100 0 to h236:none 6 100 0", 6, "h236:none"),
-        (
-            "clone from h236:first 0 100 0 0 100 0 to h236:second 8 100 0",
-            8,
-            "h236:first",
-        ),
-    ] {
-        assert!(game.run_command(&format!("setblock {x} 100 0 gold_block")));
-        assert_eq!(
-            run(&mut game, command),
-            (false, Some(format!("Unknown dimension '{unknown}'"))),
-            "{command}"
-        );
+    game.with_turn(|game, lp| {
+        for (command, x, unknown) in [
+            (
+                "clone from h236:none 0 100 0 0 100 0 4 100 0",
+                4,
+                "h236:none",
+            ),
+            ("clone 0 100 0 0 100 0 to h236:none 6 100 0", 6, "h236:none"),
+            (
+                "clone from h236:first 0 100 0 0 100 0 to h236:second 8 100 0",
+                8,
+                "h236:first",
+            ),
+        ] {
+            assert!(game.run_command(lp, &format!("setblock {x} 100 0 gold_block")));
+            assert_eq!(
+                run(game, lp, command),
+                (false, Some(format!("Unknown dimension '{unknown}'"))),
+                "{command}"
+            );
+            assert!(
+                run(game, &format!("execute if block {x} 100 0 gold_block")).0,
+                "{command}: the destination stays"
+            );
+        }
+        // The same level, named or not, still clones.
+        assert!(run(game, lp, "clone 0 100 0 0 100 0 10 100 0").0);
         assert!(
-            run(&mut game, &format!("execute if block {x} 100 0 gold_block")).0,
-            "{command}: the destination stays"
+            run(
+                game,
+                lp,
+                "clone from minecraft:overworld 0 100 0 0 100 0 to minecraft:overworld 12 100 0"
+            )
+            .0
         );
-    }
-    // The same level, named or not, still clones.
-    assert!(run(&mut game, "clone 0 100 0 0 100 0 10 100 0").0);
-    assert!(
-        run(
-            &mut game,
-            "clone from minecraft:overworld 0 100 0 0 100 0 to minecraft:overworld 12 100 0"
-        )
-        .0
-    );
-    assert!(run(&mut game, "execute if block 12 100 0 chest").0);
+        assert!(run(game, lp, "execute if block 12 100 0 chest").0);
+    });
 }
 
 /// Opens `dim`'s level through the same adapter the clone uses and gives it
 /// the empty chunk at the origin, then returns to `back`.
-fn load_chunk_in(game: &mut sunrise_gameplay::game::ServerGame<'_>, dim: Dim, back: Dim) {
-    game.enter_command_level(dim);
-    assert_eq!(game.lv.dim, dim, "the level is in place");
-    game.lv
+fn load_chunk_in(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    dim: Dim,
+    back: Dim,
+) {
+    game.enter_command_level(lp, dim);
+    assert_eq!(lp.common.lv.dim, dim, "the level is in place");
+    lp.common
+        .lv
         .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-    let _ = game.lv.block_ticks.add_empty_chunk(ChunkPos::new(0, 0));
-    game.enter_command_level(back);
-    assert_eq!(game.lv.dim, back, "back in the first level");
+    let _ = lp
+        .common
+        .lv
+        .block_ticks
+        .add_empty_chunk(ChunkPos::new(0, 0));
+    game.enter_command_level(lp, back);
+    assert_eq!(lp.common.lv.dim, back, "back in the first level");
 }
 
 fn block_in(
@@ -143,93 +164,89 @@ fn block_in(
 fn a_clone_to_another_dimension_lands_in_that_world_and_comes_back() {
     let mut game_resources = None;
     let mut game = game(&mut game_resources);
-    let here = game.lv.dim;
-    assert_eq!(here, Dim::Overworld);
-    load_chunk_in(&mut game, Dim::Nether, here);
-    assert!(game.run_command("execute in minecraft:the_nether run setblock 14 100 0 gold_block"));
-    assert!(block_in(
-        &mut game,
-        "minecraft:the_nether",
-        "14 100 0",
-        "gold_block"
-    ));
-    // Into the nether.
-    assert_eq!(
-        run(
-            &mut game,
-            "clone from minecraft:overworld 0 100 0 0 100 0 to minecraft:the_nether 14 100 0"
-        ),
-        (true, Some("Successfully cloned 1 block(s)".to_owned()))
-    );
-    assert_eq!(game.lv.dim, here, "the command's level is back");
-    assert!(block_in(
-        &mut game,
-        "minecraft:the_nether",
-        "14 100 0",
-        "chest"
-    ));
-    assert!(
-        run(
-            &mut game,
-            "execute in minecraft:the_nether if data block 14 100 0 {CustomName:'\"h236\"'}"
-        )
-        .0,
-        "the chest's name came along"
-    );
-    assert!(
-        block_in(&mut game, "minecraft:overworld", "14 100 0", "air"),
-        "not in the overworld"
-    );
-    assert!(
-        block_in(&mut game, "minecraft:overworld", "0 100 0", "chest"),
-        "the source stays"
-    );
-    // The same coordinates in two levels do not overlap.
-    assert!(
-        run(
-            &mut game,
-            "clone from minecraft:overworld 0 100 0 0 100 0 to minecraft:the_nether 0 100 0"
-        )
-        .0
-    );
-    assert_eq!(game.lv.dim, here);
-    assert!(block_in(
-        &mut game,
-        "minecraft:the_nether",
-        "0 100 0",
-        "chest"
-    ));
-    // Failures leave both worlds and the level as they were.
-    assert!(game.run_command("execute in minecraft:the_nether run setblock 2 100 0 gold_block"));
-    for (command, said) in [
-        (
-            "clone 0 100 0 0 100 0 to h236:none 2 100 0",
-            "Unknown dimension 'h236:none'",
-        ),
-        (
-            "clone 0 100 0 0 100 0 to minecraft:the_nether 40 100 40",
-            "That position is not loaded",
-        ),
-    ] {
-        assert_eq!(
-            run(&mut game, command),
-            (false, Some(said.to_owned())),
-            "{command}"
-        );
-        assert_eq!(game.lv.dim, here, "{command}: the level is back");
+    game.with_turn(|game, lp| {
+        let here = lp.common.lv.dim;
+        assert_eq!(here, Dim::Overworld);
+        load_chunk_in(game, lp, Dim::Nether, here);
+        assert!(game.run_command(
+            lp,
+            "execute in minecraft:the_nether run setblock 14 100 0 gold_block"
+        ));
         assert!(block_in(
-            &mut game,
+            game,
             "minecraft:the_nether",
-            "2 100 0",
+            "14 100 0",
             "gold_block"
         ));
-        assert!(block_in(
-            &mut game,
-            "minecraft:overworld",
-            "0 100 0",
-            "chest"
+        // Into the nether.
+        assert_eq!(
+            run(
+                game,
+                lp,
+                "clone from minecraft:overworld 0 100 0 0 100 0 to minecraft:the_nether 14 100 0"
+            ),
+            (true, Some("Successfully cloned 1 block(s)".to_owned()))
+        );
+        assert_eq!(lp.common.lv.dim, here, "the command's level is back");
+        assert!(block_in(game, "minecraft:the_nether", "14 100 0", "chest"));
+        assert!(
+            run(
+                game,
+                lp,
+                "execute in minecraft:the_nether if data block 14 100 0 {CustomName:'\"h236\"'}"
+            )
+            .0,
+            "the chest's name came along"
+        );
+        assert!(
+            block_in(game, "minecraft:overworld", "14 100 0", "air"),
+            "not in the overworld"
+        );
+        assert!(
+            block_in(game, "minecraft:overworld", "0 100 0", "chest"),
+            "the source stays"
+        );
+        // The same coordinates in two levels do not overlap.
+        assert!(
+            run(
+                game,
+                lp,
+                "clone from minecraft:overworld 0 100 0 0 100 0 to minecraft:the_nether 0 100 0"
+            )
+            .0
+        );
+        assert_eq!(lp.common.lv.dim, here);
+        assert!(block_in(game, "minecraft:the_nether", "0 100 0", "chest"));
+        // Failures leave both worlds and the level as they were.
+        assert!(game.run_command(
+            lp,
+            "execute in minecraft:the_nether run setblock 2 100 0 gold_block"
         ));
-    }
+        for (command, said) in [
+            (
+                "clone 0 100 0 0 100 0 to h236:none 2 100 0",
+                "Unknown dimension 'h236:none'",
+            ),
+            (
+                "clone 0 100 0 0 100 0 to minecraft:the_nether 40 100 40",
+                "That position is not loaded",
+            ),
+        ] {
+            assert_eq!(
+                run(game, lp, command),
+                (false, Some(said.to_owned())),
+                "{command}"
+            );
+            assert_eq!(lp.common.lv.dim, here, "{command}: the level is back");
+            assert!(block_in(
+                game,
+                "minecraft:the_nether",
+                "2 100 0",
+                "gold_block"
+            ));
+            assert!(block_in(game, "minecraft:overworld", "0 100 0", "chest"));
+        }
+    })
 }
 
 use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;

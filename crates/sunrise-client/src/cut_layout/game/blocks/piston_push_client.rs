@@ -18,57 +18,66 @@ mod client_lid_tests {
     #[ignore = "daily"]
     fn a_shulker_lid_spares_what_shares_its_vehicle_on_client() {
         with_client_game(|game| {
-            game.lv
-                .world
-                .chunks
-                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            let stone = game
-                .pack
-                .assets
-                .registry
-                .default_state("minecraft:stone")
-                .unwrap();
-            for x in 0..8 {
-                for z in 0..8 {
-                    game.lv.world.set(x, 199, z, stone).unwrap();
+            game.with_here(|game, lp| {
+                lp.common
+                    .lv
+                    .world
+                    .chunks
+                    .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+                let stone = game
+                    .pack
+                    .assets
+                    .registry
+                    .default_state("minecraft:stone")
+                    .unwrap();
+                for x in 0..8 {
+                    for z in 0..8 {
+                        lp.common.lv.world.set(x, 199, z, stone).unwrap();
+                    }
                 }
-            }
-            game.pl.player = Some(Box::new(PlayerMotion::new(
-                game.motion,
-                Vec3::new(2.5, 200.0, 2.5),
-            )));
-            let kind = game
-                .res
-                .mob_types()
-                .get("minecraft:shulker")
-                .unwrap()
-                .clone();
-            let mut shell = Mob::new(72, kind, Vec3::new(6.5, 200.0, 6.5), 0.0);
-            shell.extra.mount = Some(71);
-            game.lv.entities.boats.push(Boat::new(
-                71,
-                "oak".into(),
-                Vec3::new(2.5, 200.0, 6.5),
-                0.0,
-            ));
-            game.lv.entities.mobs.push(shell);
-            game.pl.riding = Some(71);
+                lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+                    game.motion,
+                    Vec3::new(2.5, 200.0, 2.5),
+                )));
+                let kind = game
+                    .res
+                    .mob_types()
+                    .get("minecraft:shulker")
+                    .unwrap()
+                    .clone();
+                let mut shell = Mob::new(72, kind, Vec3::new(6.5, 200.0, 6.5), 0.0);
+                shell.extra.mount = Some(71);
+                lp.common.lv.entities.boats.push(Boat::new(
+                    71,
+                    "oak".into(),
+                    Vec3::new(2.5, 200.0, 6.5),
+                    0.0,
+                ));
+                lp.common.lv.entities.mobs.push(shell);
+                lp.common.pl.riding = Some(71);
 
-            let around = Aabb::new(Vec3::new(1.0, 200.0, 1.0), Vec3::new(4.0, 201.0, 8.0));
-            let lift = Vec3::new(0.0, 0.25, 0.0);
-            let player_y = |game: &sunrise_client_gameplay::game::ClientGame<'_>| {
-                game.pl.player.as_ref().unwrap().position.y
-            };
-            game.lid_push_local(Lid::Shulker(72), around, lift);
-            assert_eq!(
-                game.lv.entities.boats[0].core.position.y, 200.0,
-                "the shulker's vehicle stays"
-            );
-            assert_eq!(player_y(game), 200.0, "a client's own player stays too");
+                let around = Aabb::new(Vec3::new(1.0, 200.0, 1.0), Vec3::new(4.0, 201.0, 8.0));
+                let lift = Vec3::new(0.0, 0.25, 0.0);
+                let player_y =
+                    |game: &sunrise_client_gameplay::game::ClientGame<'_>,
+                     lp: &sunrise_client_gameplay::game::ClientTurn| {
+                        lp.common.pl.player.as_ref().unwrap().position.y
+                    };
+                game.lid_push_local(lp, Lid::Shulker(72), around, lift);
+                assert_eq!(
+                    lp.common.lv.entities.boats[0].core.position.y, 200.0,
+                    "the shulker's vehicle stays"
+                );
+                assert_eq!(player_y(game, lp), 200.0, "a client's own player stays too");
 
-            game.lv.entities.mobs[0].extra.mount = None;
-            game.lid_push_local(Lid::Shulker(72), around, lift);
-            assert_eq!(player_y(game), 200.25, "nothing shared: the lid lifts it");
+                lp.common.lv.entities.mobs[0].extra.mount = None;
+                game.lid_push_local(lp, Lid::Shulker(72), around, lift);
+                assert_eq!(
+                    player_y(game, lp),
+                    200.25,
+                    "nothing shared: the lid lifts it"
+                );
+            });
         });
     }
 }

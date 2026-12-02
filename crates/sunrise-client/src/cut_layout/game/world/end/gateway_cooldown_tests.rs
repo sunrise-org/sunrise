@@ -34,17 +34,19 @@ pub(crate) fn run_gateway_counters_match_actual_vanilla_methods() {
     );
     let mut delays = [0; 4];
     sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-        game.lv.entities.boats.push(boat);
-        game.lv.entities.carts.push(cart);
-        let mut arrow = arrow;
-        arrow.core.id = 3;
-        game.lv.entities.projectiles.push(arrow);
-        delays = [
-            game.dimension_changing_delay(1),
-            game.dimension_changing_delay(2),
-            game.dimension_changing_delay(3),
-            game.dimension_changing_delay(999),
-        ];
+        game.with_turn(|game, lp| {
+            lp.common.lv.entities.boats.push(boat);
+            lp.common.lv.entities.carts.push(cart);
+            let mut arrow = arrow;
+            arrow.core.id = 3;
+            lp.common.lv.entities.projectiles.push(arrow);
+            delays = [
+                game.dimension_changing_delay(lp, 1),
+                game.dimension_changing_delay(lp, 2),
+                game.dimension_changing_delay(lp, 3),
+                game.dimension_changing_delay(lp, 999),
+            ];
+        });
     });
     assert_eq!(serde_json::json!(delays), reference["delays"]);
     let mut travellers: [Traveller; 4] = std::array::from_fn(|_| Traveller::default());
@@ -122,78 +124,80 @@ fn game_gateway_phases() -> [[i32; 2]; 4] {
         crate::game::profile_resolver,
     )
     .unwrap();
-    game.build_registries();
-    game.options.dedicated = Some(Vec::new());
-    game.lv.world = sunrise_level::world::World::new(game.res.facts().air, 1);
-    for z in -2..=2 {
-        for x in -2..=2 {
-            game.lv
-                .world
-                .chunks
-                .insert((x, z), Arc::new(Chunk::empty(x, z)));
+    game.with_turn(|game, lp| {
+        game.build_registries();
+        game.options.dedicated = Some(Vec::new());
+        lp.common.lv.world = sunrise_level::world::World::new(game.res.facts().air, 1);
+        for z in -2..=2 {
+            for x in -2..=2 {
+                lp.common
+                    .lv
+                    .world
+                    .chunks
+                    .insert((x, z), Arc::new(Chunk::empty(x, z)));
+            }
         }
-    }
-    game.lv.dim = sunrise_gameplay_common::game::Dim::End;
-    let mut ids = Vec::new();
-    for (index, kind) in ["minecraft:oak_boat", "minecraft:ender_pearl"]
-        .into_iter()
-        .enumerate()
-    {
-        let uuid = [11318, 20, 0, index as i32];
-        let tag = Tag::compound([
-            ("id", Tag::String(kind.into())),
-            ("UUID", Tag::IntArray(uuid.to_vec())),
-            (
-                "Pos",
-                Tag::List(vec![
-                    Tag::Double(4.5f64.to_bits()),
-                    Tag::Double(210.0f64.to_bits()),
-                    Tag::Double(4.5f64.to_bits()),
-                ]),
-            ),
-            ("NoGravity", Tag::Byte(1)),
-        ]);
-        game.load_listed(kind, Some(uuid), None, tag).unwrap();
-        ids.push(game.server.next_entity);
-    }
-    assert_eq!(game.lv.entities.boats.len(), 1);
-    assert_eq!(game.lv.entities.projectiles.len(), 1);
-    assert!(matches!(
-        game.lv.entities.projectiles[0].kind,
-        ProjectileKind::EnderPearl
-    ));
-    game.server
-        .lv
-        .chunk_ticking
-        .tickets
-        .update(Some(sunrise_sim::ticket_levels::Sources {
-            forced: vec![(0, 0)],
-            ..Default::default()
-        }));
-    assert!(game.entity_ticking_area()(4, 4));
-    for &id in &ids {
-        let mut state = Traveller::default();
-        state.set_cooldown(5);
-        game.end.gateways.insert(id, state);
-    }
-    let counters = |game: &sunrise_gameplay::game::ServerGame<'_>| {
-        [
-            game.end.gateways[&ids[0]].cooldown(),
-            game.end.gateways[&ids[1]].cooldown(),
-        ]
-    };
-    let mut rows = [[0; 2]; 4];
-    for tick in 0..2 {
-        game.handle_end_gateway_portals();
-        rows[tick * 2] = counters(&game);
-        assert_eq!(rows[tick * 2], [4 - tick as i32, 5 - tick as i32]);
-        game.handle_end_gateway_portals_phase(true);
-        rows[tick * 2 + 1] = counters(&game);
-        assert_eq!(rows[tick * 2 + 1], [4 - tick as i32, 4 - tick as i32]);
-    }
-    assert!(game.end.arrivals.is_empty());
-    assert_eq!(game.lv.entities.projectiles.len(), 1);
-    rows
+        lp.common.lv.dim = sunrise_gameplay_common::game::Dim::End;
+        let mut ids = Vec::new();
+        for (index, kind) in ["minecraft:oak_boat", "minecraft:ender_pearl"]
+            .into_iter()
+            .enumerate()
+        {
+            let uuid = [11318, 20, 0, index as i32];
+            let tag = Tag::compound([
+                ("id", Tag::String(kind.into())),
+                ("UUID", Tag::IntArray(uuid.to_vec())),
+                (
+                    "Pos",
+                    Tag::List(vec![
+                        Tag::Double(4.5f64.to_bits()),
+                        Tag::Double(210.0f64.to_bits()),
+                        Tag::Double(4.5f64.to_bits()),
+                    ]),
+                ),
+                ("NoGravity", Tag::Byte(1)),
+            ]);
+            game.load_listed(lp, kind, Some(uuid), None, tag).unwrap();
+            ids.push(game.server.next_entity);
+        }
+        assert_eq!(lp.common.lv.entities.boats.len(), 1);
+        assert_eq!(lp.common.lv.entities.projectiles.len(), 1);
+        assert!(matches!(
+            lp.common.lv.entities.projectiles[0].kind,
+            ProjectileKind::EnderPearl
+        ));
+        lp.lv
+            .chunk_ticking
+            .tickets
+            .update(Some(sunrise_sim::ticket_levels::Sources {
+                forced: vec![(0, 0)],
+                ..Default::default()
+            }));
+        assert!(game.entity_ticking_area(lp)(4, 4));
+        for &id in &ids {
+            let mut state = Traveller::default();
+            state.set_cooldown(5);
+            game.end.gateways.insert(id, state);
+        }
+        let counters = |game: &sunrise_gameplay::game::ServerGame<'_>| {
+            [
+                game.end.gateways[&ids[0]].cooldown(),
+                game.end.gateways[&ids[1]].cooldown(),
+            ]
+        };
+        let mut rows = [[0; 2]; 4];
+        for tick in 0..2 {
+            game.handle_end_gateway_portals(lp);
+            rows[tick * 2] = counters(game);
+            assert_eq!(rows[tick * 2], [4 - tick as i32, 5 - tick as i32]);
+            game.handle_end_gateway_portals_phase(lp, true);
+            rows[tick * 2 + 1] = counters(game);
+            assert_eq!(rows[tick * 2 + 1], [4 - tick as i32, 4 - tick as i32]);
+        }
+        assert!(game.end.arrivals.is_empty());
+        assert_eq!(lp.common.lv.entities.projectiles.len(), 1);
+        rows
+    })
 }
 
 use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;

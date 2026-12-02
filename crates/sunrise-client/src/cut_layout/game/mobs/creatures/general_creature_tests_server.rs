@@ -11,7 +11,7 @@ fn conversion_transfers_tags_and_team() {
         save::uuid_text,
     };
 
-    super::super::native_entity_refs::tests::with_game(|game| {
+    super::super::native_entity_refs::tests::with_game(|game| { game.with_turn(|game, lp| {
         let kind = game
             .res
             .mob_types()
@@ -19,30 +19,30 @@ fn conversion_transfers_tags_and_team() {
             .unwrap()
             .clone();
         let from = Mob::new(100, kind, Vec3::ZERO, 0.0);
-        game.lv.entities.mobs.push(from.clone());
+        lp.common.lv.entities.mobs.push(from.clone());
         game.server.next_entity = 100;
-        game.set_entity_tags(Target::Mob(100), &["tracked".into()]);
-        let old = uuid_text(game.uuid_for(100));
+        game.set_entity_tags(lp, Target::Mob(100), &["tracked".into()]);
+        let old = uuid_text(game.uuid_for(lp, 100));
         game.load_scoreboard();
         game.score.board.add_team("test");
         game.score.board.add_to_team(&old, "test");
         let id = game
             .convert_to(
-                &from,
+                lp, &from,
                 "minecraft:zombie_villager",
                 Params {
                     keep_equipment: false,
                     preserve_can_pick_up_loot: true,
                 },
                 false,
-                |_, _| {},
+                |_, lp, _| {},
             )
             .unwrap();
-        assert_eq!(game.tags_of(Target::Mob(id)), ["tracked"]);
-        let new = uuid_text(game.uuid_for(id));
+        assert_eq!(game.tags_of(lp, Target::Mob(id)), ["tracked"]);
+        let new = uuid_text(game.uuid_for(lp, id));
         assert_eq!(game.score.board.players_team(&new).unwrap().name, "test");
         assert!(game.score.board.players_team(&old).is_none());
-    });
+    });});
 }
 
 #[test]
@@ -87,17 +87,17 @@ fn ender_pearl_clears_impulse_before_next_fall() {
         crate::game::profile_resolver,
     )
     .unwrap();
-    let mut player = PlayerMotion::new(game.motion, Vec3::new(0.0, 64.0, 0.0));
+     game.with_turn(|game, lp2| {let mut player = PlayerMotion::new(game.motion, Vec3::new(0.0, 64.0, 0.0));
     player
         .impulse
         .set_ignore_fall_damage(true, Some(player.position));
     player.fall_distance = 4.0;
-    game.pl.player = Some(Box::new(player));
+    lp2.common.pl.player = Some(Box::new(player));
     let destination = Vec3::new(0.0, 80.0, 0.0);
     let mut pearl = Projectile::new(ProjectileKind::EnderPearl, destination, Some(Who::Player));
     pearl.previous = destination;
     game.projectile_hit(
-        &pearl,
+        lp2, &pearl,
         Hit::Block {
             pos: [0, 80, 0],
             at: destination,
@@ -113,7 +113,7 @@ fn ender_pearl_clears_impulse_before_next_fall() {
     let level = state.level_ref(common.lv.dim, common.native_lifecycle.epoch());
     let side = sunrise_gameplay_common::game_side!(lp.common; 
         common,
-        (state.lan_acting_uuid(), level, state.session_lock_active()),
+        (state.lan_acting_uuid(lp2), level, state.session_lock_active()),
         state.side_level_features(common.level.enabled_features.as_arc()),
         state.side_game_tag_items(&common.res)
     );
@@ -136,7 +136,7 @@ fn ender_pearl_clears_impulse_before_next_fall() {
     assert!(
         damaged,
         "a ten-block fall after the teleport must cause damage"
-    );
+    );});
 }
 
 #[test]
@@ -148,7 +148,7 @@ fn wolf_owner_rejoining_receives_the_kill_statistic() {
     use sunrise_sim::mobs::{Damage, Mob};
 
     for dedicated in [false, true] {
-        super::super::native_guest_turn_tests::with_guests(|game| {
+        super::super::native_guest_turn_tests::with_guests(|game| { game.with_turn(|game, lp| {
             if dedicated {
                 game.options.dedicated = Some(Vec::new());
             }
@@ -172,8 +172,8 @@ fn wolf_owner_rejoining_receives_the_kill_statistic() {
                 vec![(0, 0)],
             );
             game.adv.tree = Arc::new(tree);
-            game.pl.adv_loaded = true;
-            game.lv
+            lp.common.pl.adv_loaded = true;
+            lp.common.lv
                 .world
                 .chunks
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
@@ -186,16 +186,16 @@ fn wolf_owner_rejoining_receives_the_kill_statistic() {
             game.with_level(|b, level, ticks| {
                 b.set_block(level, ticks, BlockPos::new(1, 0, 0), catalyst, 2 | 16);
             });
-            game.sculk_prepare();
-            game.sculk_sync_index();
-            assert!(game.lv.world.block_entities.contains_key(&(1, 0, 0)));
+            game.sculk_prepare(lp);
+            game.sculk_sync_index(lp);
+            assert!(lp.common.lv.world.block_entities.contains_key(&(1, 0, 0)));
             let wolf_type = game.res.mob_types().get("minecraft:wolf").unwrap().clone();
             let pig_type = game.res.mob_types().get("minecraft:pig").unwrap().clone();
             let mut wolf = Mob::new(100, wolf_type, Vec3::ZERO, 0.0);
             wolf.extra.tame = true;
             wolf.extra.owner = Some(sunrise_sim::lan::playerdata::uuid_ints(12));
-            game.lv.entities.mobs.push(wolf);
-            game.lv
+            lp.common.lv.entities.mobs.push(wolf);
+            lp.common.lv
                 .entities
                 .mobs
                 .push(Mob::new(101, pig_type, Vec3::ZERO, 0.0));
@@ -209,9 +209,9 @@ fn wolf_owner_rejoining_receives_the_kill_statistic() {
                     .guests
                     .update(0, |guest| guest.placed = value);
             }
-            game.resolve_player_responsible(101, Damage::mob(100, [0.0; 3]));
+            game.resolve_player_responsible(lp, 101, Damage::mob(100, [0.0; 3]));
             let credit = *game.server.last_hurt_by_player.get(&101).unwrap();
-            assert!(game.resolve_player_credit(credit).is_none());
+            assert!(game.resolve_player_credit(lp, credit).is_none());
             {
                 let value = true;
                 game.server
@@ -222,9 +222,9 @@ fn wolf_owner_rejoining_receives_the_kill_statistic() {
                     .guests
                     .update(0, |guest| guest.placed = value);
             }
-            assert_eq!(game.resolve_player_credit(credit), Some(Some(12)));
-            let victim = game.lv.entities.mobs[1].clone();
-            game.mob_die(&victim);
+            assert_eq!(game.resolve_player_credit(lp, credit), Some(Some(12)));
+            let victim = lp.common.lv.entities.mobs[1].clone();
+            game.mob_die(lp, &victim);
             let stats = &game
                 .server
                 .lan
@@ -252,7 +252,7 @@ fn wolf_owner_rejoining_receives_the_kill_statistic() {
                 102,
                 sunrise_gameplay_common::game::combat_common::PlayerCredit(12),
             );
-            game.as_guest(12, |game| game.mob_die(&second)).unwrap();
+            game.as_guest(lp, 12, |game, lp| game.mob_die(lp, &second)).unwrap();
             let host = game.server.lan.as_ref().unwrap();
             assert_eq!(
                 host.play[&12]
@@ -274,10 +274,10 @@ fn wolf_owner_rejoining_receives_the_kill_statistic() {
             }
             let mut third = victim.clone();
             third.core.id = 103;
-            game.resolve_player_responsible(101, Damage::mob(100, [0.0; 3]));
+            game.resolve_player_responsible(lp, 101, Damage::mob(100, [0.0; 3]));
             let credit = game.server.last_hurt_by_player.remove(&101).unwrap();
             game.server.last_hurt_by_player.insert(103, credit);
-            game.mob_die(&third);
+            game.mob_die(lp, &third);
             let host = game.server.lan.as_ref().unwrap();
             assert_eq!(
                 host.play[&12]
@@ -286,9 +286,9 @@ fn wolf_owner_rejoining_receives_the_kill_statistic() {
                     .get("custom", "minecraft:mob_kills"),
                 3
             );
-            game.lv.entities.mobs[0].extra.owner = None;
-            game.resolve_player_responsible(101, Damage::mob(100, [0.0; 3]));
+            lp.common.lv.entities.mobs[0].extra.owner = None;
+            game.resolve_player_responsible(lp, 101, Damage::mob(100, [0.0; 3]));
             assert!(!game.server.last_hurt_by_player.contains_key(&101));
-        });
+        });});
     }
 }

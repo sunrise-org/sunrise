@@ -219,8 +219,8 @@ fn native_process_environment_in_registration_and_game_hosts() {
             sunrise_client_gameplay::game::client_side::native_entity_refs::tests::with_game_role_client(
                 sunrise_gameplay::game::native_entity_refs::tests::fixture_root(),
                 ExecutionRole::Client,
-                |game: &mut sunrise_client_gameplay::game::ClientGame<'_>| {
-                    game.native_client_tick_pre();
+                |game: &mut sunrise_client_gameplay::game::ClientGame<'_>, lp: &mut sunrise_client_gameplay::game::ClientTurn| {
+                    game.native_client_tick_pre(lp);
                 },
             );
         }
@@ -233,9 +233,10 @@ fn native_process_environment_in_registration_and_game_hosts() {
         sunrise_gameplay::game::native_entity_refs::tests::with_game_role(
             sunrise_gameplay::game::native_entity_refs::tests::fixture_root(),
             server_role,
-            |game: &mut sunrise_gameplay::game::ServerGame<'_>| {
-                game.native_server_started(dedicated);
-                game.native_register_game_tests(&mut mod_api::GameTestFunctions::default());
+            |game: &mut sunrise_gameplay::game::ServerGame<'_>,
+             lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
+                game.native_server_started(lp, dedicated);
+                game.native_register_game_tests(lp, &mut mod_api::GameTestFunctions::default());
             },
         );
     });

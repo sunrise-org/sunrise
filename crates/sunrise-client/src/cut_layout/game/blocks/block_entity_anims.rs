@@ -42,12 +42,12 @@ pub(crate) mod tests {
             crate::game::profile_resolver,
         )
         .unwrap();
-        game.options.dedicated = Some(Vec::new());
-        game.lv.world.chunks.insert(
+        game.with_turn(|game, lp| {game.options.dedicated = Some(Vec::new());
+        lp.common.lv.world.chunks.insert(
             (0, 0),
             std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
         );
-        game.server.lv.streaming.forced.insert((0, 0));
+        lp.lv.streaming.forced.insert((0, 0));
         game.build_registries();
         fn command(game: &mut sunrise_gameplay::game::ServerGame<'_>, line: &str) -> bool {
             game.as_console(|game| game.run_command(line))
@@ -60,40 +60,40 @@ pub(crate) mod tests {
             .unwrap();
         for x in [2, 4] {
             assert!(command(
-                &mut game,
+                game,
                 &format!(
                     "setblock {x} 200 2 end_gateway{{Age:200L,exit_portal:[I;8,210,8],ExactTeleport:1b}}"
                 )
             ));
-            assert_eq!(game.lv.world.block(x, 200, 2), portal);
+            assert_eq!(lp.common.lv.world.block(x, 200, 2), portal);
             assert!(
-                game.gateway_enter([x, 200, 2]),
+                game.gateway_enter(lp, [x, 200, 2]),
                 "fresh gateway admits a traveller"
             );
             assert!(
-                !game.gateway_available([x, 200, 2]),
+                !game.gateway_available(lp, [x, 200, 2]),
                 "entry starts its cooldown"
             );
         }
-        assert!(command(&mut game, "setblock 2 200 2 air"));
-        assert!(game.res.facts().is_air(game.lv.world.block(2, 200, 2)));
+        assert!(command(game, "setblock 2 200 2 air"));
+        assert!(game.res.facts().is_air(lp.common.lv.world.block(2, 200, 2)));
         assert!(command(
-            &mut game,
+            game,
             "setblock 2 200 2 end_gateway{Age:200L,exit_portal:[I;8,210,8],ExactTeleport:1b}"
         ));
-        assert_eq!(game.lv.world.block(2, 200, 2), portal);
+        assert_eq!(lp.common.lv.world.block(2, 200, 2), portal);
         assert!(
-            game.gateway_enter([2, 200, 2]),
+            game.gateway_enter(lp, [2, 200, 2]),
             "replacement is a fresh block entity, not the cooling predecessor"
         );
         assert!(
-            !game.gateway_available([4, 200, 2]),
+            !game.gateway_available(lp, [4, 200, 2]),
             "the untouched gateway stays on cooldown"
         );
         assert!(
-            !game.gateway_enter([2, 200, 2]),
+            !game.gateway_enter(lp, [2, 200, 2]),
             "the replacement starts its own cooldown"
-        );
+        );});
     }
 }
 
@@ -148,12 +148,15 @@ pub(crate) mod conduit_target_tests {
             crate::game::profile_resolver,
         )
         .unwrap();
-        game.build_registries();
-        game.set_allow_commands(true);
-        game.lv
-            .world
-            .chunks
-            .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+        game.with_turn(|game, lp| {
+            game.build_registries();
+            game.set_allow_commands(true);
+            lp.common
+                .lv
+                .world
+                .chunks
+                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+        });
         game
     }
     /// A level of a server.
@@ -161,7 +164,9 @@ pub(crate) mod conduit_target_tests {
         resources: &mut Option<Arc<sunrise_gameplay_common::game::Resources>>,
     ) -> sunrise_gameplay::game::ServerGame<'_> {
         let mut game = game_with(resources, execution_role::ExecutionRole::IntegratedServer);
-        setup(&mut game);
+        game.with_turn(|game, lp| {
+            setup(game, lp);
+        });
         game
     }
     /// `selectNewTarget`'s `instanceof Enemy`: the monster-category animals
@@ -172,16 +177,18 @@ pub(crate) mod conduit_target_tests {
     fn a_conduit_hunts_only_enemies() {
         let mut resources = None;
         let mut game = game(&mut resources);
-        for kind in ["zombie_horse", "camel_husk", "zombie_nautilus"] {
-            summon(&mut game, kind);
-        }
-        assert_eq!(
-            game.conduit_new_target(CONDUIT),
-            None,
-            "monster-category animals are not Enemy"
-        );
-        let zombie = summon(&mut game, "zombie");
-        assert_eq!(game.conduit_new_target(CONDUIT), Some(zombie));
+        game.with_turn(|game, lp| {
+            for kind in ["zombie_horse", "camel_husk", "zombie_nautilus"] {
+                summon(game, lp, kind);
+            }
+            assert_eq!(
+                game.conduit_new_target(lp, CONDUIT),
+                None,
+                "monster-category animals are not Enemy"
+            );
+            let zombie = summon(game, lp, "zombie");
+            assert_eq!(game.conduit_new_target(lp, CONDUIT), Some(zombie));
+        });
     }
 }
 
@@ -197,30 +204,33 @@ pub(crate) mod gateway_age_tests {
     fn a_gateway_that_ages_marks_the_chunk() {
         let mut resources = None;
         let mut fixture = server_game(&mut resources);
-        let game = fixture.game_mut();
-        let state = game
-            .pack
-            .assets
-            .registry
-            .default_state("minecraft:end_gateway")
-            .unwrap();
-        let pos = (2, 4, 3);
-        game.lv.world.set(pos.0, pos.1, pos.2, state).unwrap();
-        game.lv.world.block_entities.insert(
-            pos,
-            BlockEntity::EndGateway(sunrise_level::containers::EndGateway::default()),
-        );
-        game.lv.world.modified.clear();
+        let mut game = fixture.game_mut();
+        game.with_turn(|game, lp| {
+            let state = game
+                .pack
+                .assets
+                .registry
+                .default_state("minecraft:end_gateway")
+                .unwrap();
+            let pos = (2, 4, 3);
+            lp.common.lv.world.set(pos.0, pos.1, pos.2, state).unwrap();
+            lp.common.lv.world.block_entities.insert(
+                pos,
+                BlockEntity::EndGateway(sunrise_level::containers::EndGateway::default()),
+            );
+            lp.common.lv.world.modified.clear();
 
-        game.tick_end_gateway(pos);
+            game.tick_end_gateway(lp, pos);
 
-        let Some(BlockEntity::EndGateway(g)) = game.lv.world.block_entities.get(&pos) else {
-            panic!("no gateway");
-        };
-        assert_eq!(g.age, 1, "the tick aged the gateway");
-        assert!(
-            game.lv.world.modified.contains(&(0, 0)),
-            "the aged gateway left the chunk unmarked"
-        );
+            let Some(BlockEntity::EndGateway(g)) = lp.common.lv.world.block_entities.get(&pos)
+            else {
+                panic!("no gateway");
+            };
+            assert_eq!(g.age, 1, "the tick aged the gateway");
+            assert!(
+                lp.common.lv.world.modified.contains(&(0, 0)),
+                "the aged gateway left the chunk unmarked"
+            );
+        });
     }
 }

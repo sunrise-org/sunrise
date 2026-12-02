@@ -15,28 +15,28 @@ fn a_client_reads_the_light_of_its_level() {
     use std::sync::Arc;
     use sunrise_level::chunk::{Chunk, Light};
     use sunrise_protocol::connection::Pipe;
-    super::native_entity_refs::tests::with_client_game(|game| {
+    super::native_entity_refs::tests::with_client_game(|game| { game.with_here(|game, lp| {
         let (client, _server) = Pipe::pair();
-        game.connect_local(client, "BrightnessTest").unwrap();
+        game.connect_local(lp, client, "BrightnessTest").unwrap();
         game.client.remote.as_mut().unwrap().logged_in = true;
         let mut chunk = Chunk::empty(0, 0);
         Arc::make_mut(&mut chunk.sections[0]).light = Light::Uniform(0xC5);
-        game.lv.world.chunks.insert((0, 0), Arc::new(chunk));
-        let level = game.level("minecraft:overworld").unwrap();
+        lp.common.lv.world.chunks.insert((0, 0), Arc::new(chunk));
+        let level = game.level(lp, "minecraft:overworld").unwrap();
         let lit = [3, -60, 5];
         assert_eq!(
-            game.level_brightness(level, LightLayer::Block, lit),
+            game.level_brightness(lp, level, LightLayer::Block, lit),
             Some(5)
         );
-        assert_eq!(game.level_brightness(level, LightLayer::Sky, lit), Some(12));
+        assert_eq!(game.level_brightness(lp, level, LightLayer::Sky, lit), Some(12));
         assert_eq!(
-            game.level_brightness(level, LightLayer::Sky, [16, -60, 0]),
+            game.level_brightness(lp, level, LightLayer::Sky, [16, -60, 0]),
             None
         );
-        assert_eq!(level.can_see_sky(game, lit), Some(false));
+        assert_eq!(level.can_see_sky(&sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp: &*lp }, lit), Some(false));
         game.client.remote.as_mut().unwrap().logged_in = false;
-        assert_eq!(game.level_brightness(level, LightLayer::Block, lit), None);
-    });
+        assert_eq!(game.level_brightness(lp, level, LightLayer::Block, lit), None);
+    });});
 }
 
 /// A client's restricted level and handle read its local support and light without loading chunks.
@@ -49,32 +49,32 @@ fn restricted_level_support_and_sky_reads() {
     use sunrise_level::chunk::{Chunk, Light};
     use sunrise_protocol::connection::Pipe;
     mod_platform::testing::with_mods(Default::default(), || {
-        with_client_game(|game| {
+        with_client_game(|game| { game.with_here(|game, lp| {
             let (client, _server) = Pipe::pair();
-            game.connect_local(client, "SupportReadTest").unwrap();
+            game.connect_local(lp, client, "SupportReadTest").unwrap();
             game.client.remote.as_mut().unwrap().logged_in = true;
             let pos = [3, -60, 5];
             let unloaded = [32, -60, 5];
             // Beyond the top light padding of the Overworld, not a block position.
-            let above = [3, game.lv.world.shape.max_y() + 16, 5];
+            let above = [3, lp.common.lv.world.shape.max_y() + 16, 5];
             let mut chunk = Chunk::empty(0, 0);
             Arc::make_mut(&mut chunk.sections[0]).light = Light::Uniform(0xF0);
-            game.lv.world.chunks.insert((0, 0), Arc::new(chunk));
+            lp.common.lv.world.chunks.insert((0, 0), Arc::new(chunk));
             let stone = game
                 .pack
                 .assets
                 .registry
                 .default_state("minecraft:stone")
                 .unwrap();
-            game.lv.world.set(pos[0], pos[1], pos[2], stone).unwrap();
+            lp.common.lv.world.set(pos[0], pos[1], pos[2], stone).unwrap();
             let level = game.native_client_level().unwrap();
             assert_eq!(
-                level.block_face_sturdy(game, pos, BlockFace::Up, SupportType::Full),
+                level.block_face_sturdy(&sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp: &*lp }, pos, BlockFace::Up, SupportType::Full),
                 Some(true)
             );
-            assert_eq!(level.can_see_sky(game, pos), Some(true));
-            assert_eq!(level.can_see_sky(game, above), Some(true));
-            assert_eq!(level.can_see_sky(game, unloaded), Some(true));
+            assert_eq!(level.can_see_sky(&sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp: &*lp }, pos), Some(true));
+            assert_eq!(level.can_see_sky(&sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp: &*lp }, above), Some(true));
+            assert_eq!(level.can_see_sky(&sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp: &*lp }, unloaded), Some(true));
             game.with_level(|_, level, _| {
                 for support in [SupportType::Full, SupportType::Center, SupportType::Rigid] {
                     assert_eq!(
@@ -99,15 +99,15 @@ fn restricted_level_support_and_sky_reads() {
                 assert_eq!(level.can_see_sky(above), Some(true));
             });
             // A dimension type with the same range but no sky layer cannot see the sky.
-            game.lv.world.shape.sky_light = false;
-            assert_eq!(level.can_see_sky(game, above), Some(false));
+            lp.common.lv.world.shape.sky_light = false;
+            assert_eq!(level.can_see_sky(&sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp: &*lp }, above), Some(false));
             game.with_level(|_, level, _| assert_eq!(level.can_see_sky(above), Some(false)));
-            assert!(!game.lv.world.loaded(unloaded[0], unloaded[2]));
+            assert!(!lp.common.lv.world.loaded(unloaded[0], unloaded[2]));
             // A view without a live client level still refuses, even with a column in memory.
             game.client.remote.as_mut().unwrap().logged_in = false;
-            assert_eq!(level.can_see_sky(game, pos), None);
+            assert_eq!(level.can_see_sky(&sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp: &*lp }, pos), None);
             assert_eq!(
-                level.block_face_sturdy(game, pos, BlockFace::Up, SupportType::Rigid),
+                level.block_face_sturdy(&sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp: &*lp }, pos, BlockFace::Up, SupportType::Rigid),
                 None
             );
             game.with_level(|_, level, _| {
@@ -117,7 +117,7 @@ fn restricted_level_support_and_sky_reads() {
                 );
                 assert_eq!(level.can_see_sky(pos), None);
             });
-        });
+        });});
     });
 }
 
@@ -131,7 +131,7 @@ fn is_sitting_reads_each_mobs_own_test() {
     use sunrise_gameplay::game::ServerGame;
     use sunrise_level::chunk::Chunk;
     use sunrise_sim::mobs::{Mob, fox, panda};
-    with_game(|game| {
+    with_game(|game| { game.with_turn(|game, lp| {
         let kinds = [
             "minecraft:wolf",
             "minecraft:fox",
@@ -141,25 +141,25 @@ fn is_sitting_reads_each_mobs_own_test() {
         ];
         for (i, kind) in kinds.iter().enumerate() {
             let kind = game.res.mob_types().get(*kind).unwrap().clone();
-            game.lv
+            lp.common.lv
                 .entities
                 .mobs
                 .push(Mob::new(40 + i as u32, kind, Vec3::ZERO, 0.0));
         }
         game.server.next_entity = game.server.next_entity.max(44);
         // An entity is found only in a loaded column.
-        game.lv
+        lp.common.lv
             .world
             .chunks
             .insert((0, 0), std::sync::Arc::new(Chunk::empty(0, 0)));
         let read =
-            |game: &ServerGame<'_>, id: u32| game.entity_is_sitting(game.entity(id).unwrap());
+            |game: &ServerGame<'_>, id: u32| game.entity_is_sitting(lp, game.entity(lp, id).unwrap());
         for id in 40..44 {
             assert_eq!(read(game, id), Some(false), "mob {id} stands");
         }
         assert_eq!(read(game, 44), None, "a cow has no sitting test");
         fn mob<'a>(game: &'a mut ServerGame<'_>, id: u32) -> &'a mut Mob {
-            game.lv
+            lp.common.lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -176,13 +176,13 @@ fn is_sitting_reads_each_mobs_own_test() {
         // A fox's other flags are not sitting.
         mob(game, 41).extra.ints[0] = fox::CROUCHING;
         assert_eq!(read(game, 41), Some(false));
-        let entity = game.entity(40).unwrap();
+        let entity = game.entity(lp, 40).unwrap();
         let stale = mod_api::EntityRef::new(
             mod_api::WorldEpoch::new(entity.epoch().get() + 1),
             entity.id(),
         );
-        assert_eq!(game.entity_is_sitting(stale), None);
-    });
+        assert_eq!(game.entity_is_sitting(lp, stale), None);
+    });});
 }
 
 /// A guest's sprinting is written to its row, so it survives the turn boundary the body is
@@ -190,35 +190,35 @@ fn is_sitting_reads_each_mobs_own_test() {
 #[test]
 #[ignore = "daily"]
 fn a_guests_sprinting_survives_a_turn() {
-    with_guests(|game: &mut sunrise_gameplay::game::ServerGame<'_>| {
-        let entity = game.player(13).unwrap().entity();
+    with_guests(|game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
+        let entity = game.player(lp, 13).unwrap().entity();
         // A guest has no body until its first turn.
-        assert!(game.as_guest(13, |_| ()).is_some());
-        assert_eq!(game.entity_is_sprinting(entity), Some(false));
+        assert!(game.as_guest(lp, 13, |_| ()).is_some());
+        assert_eq!(game.entity_is_sprinting(lp, entity), Some(false));
         let stored = |game: &mut sunrise_gameplay::game::ServerGame<'_>| {
             let lan = game.server.lan.as_mut().unwrap();
             let flag = lan.hub.update_guest(13, |g| g.sprinting).unwrap();
             let modifier = lan.hub.guests.motion_mut(13).unwrap().has_sprint_modifier();
             (flag, modifier)
         };
-        assert!(game.entity_set_sprinting(entity, true));
+        assert!(game.entity_set_sprinting(lp, entity, true));
         assert_eq!(stored(game), (true, true));
-        assert_eq!(game.entity_is_sprinting(entity), Some(true));
+        assert_eq!(game.entity_is_sprinting(lp, entity), Some(true));
         // The next turn starts from the row, and ends with the row still set.
         let mut in_turn = None;
-        game.as_guest(13, |game| {
+        game.as_guest(lp, 13, |game| {
             in_turn = Some(game.entity_is_sprinting(entity));
         });
         assert_eq!(in_turn, Some(Some(true)));
         assert_eq!(stored(game), (true, true));
         // Inside a turn the write goes to the row as well.
-        game.as_guest(13, |game| assert!(game.entity_set_sprinting(entity, false)));
+        game.as_guest(lp, 13, |game| assert!(game.entity_set_sprinting(entity, false)));
         assert_eq!(stored(game), (false, false));
         let stale = mod_api::EntityRef::new(
             mod_api::WorldEpoch::new(entity.epoch().get() + 1),
             entity.id(),
         );
-        assert!(!game.entity_set_sprinting(stale, true));
+        assert!(!game.entity_set_sprinting(lp, stale, true));
     });
 }
 
@@ -298,25 +298,25 @@ fn armor_stand_pose_and_flags_read_the_stand() {
         assert_eq!(game.entity_armor_stand_pose(stale), None);
         assert_eq!(game.entity_armor_stand_flags(stale), None);
     }
-    with_game(|game| {
+    with_game(|game| { game.with_turn(|game, lp| {
         game.server.next_entity = game.server.next_entity.max(21);
         check(game);
         // Another kind has neither.
         let cow = game.res.mob_types().get("minecraft:cow").unwrap().clone();
-        game.lv
+        lp.common.lv
             .entities
             .mobs
             .push(sunrise_sim::mobs::Mob::new(22, cow, Vec3::ZERO, 0.0));
         game.server.next_entity = game.server.next_entity.max(22);
-        let cow = game.entity(22).unwrap();
-        assert_eq!(game.entity_armor_stand_pose(cow), None);
-        assert_eq!(game.entity_armor_stand_flags(cow), None);
-    });
-    with_client_game(|game| {
+        let cow = game.entity(lp, 22).unwrap();
+        assert_eq!(game.entity_armor_stand_pose(lp, cow), None);
+        assert_eq!(game.entity_armor_stand_flags(lp, cow), None);
+    });});
+    with_client_game(|game| { game.with_here(|game, lp| {
         use sunrise_protocol::packets::play::{self, Clientbound as C};
         let _server =
             sunrise_client_gameplay::game::client_side::native_client_session::tests::logged_client(
-                game,
+                game, lp,
             );
         let kind = game
             .client
@@ -328,7 +328,7 @@ fn armor_stand_pose_and_flags_read_the_stand() {
             .unwrap()
             .id("minecraft:armor_stand")
             .unwrap();
-        game.handle_packet(C::AddEntity(play::AddEntity {
+        game.handle_packet(lp, C::AddEntity(play::AddEntity {
             id: 21,
             uuid: 21,
             kind,
@@ -341,7 +341,7 @@ fn armor_stand_pose_and_flags_read_the_stand() {
         }))
         .unwrap();
         check(game);
-    });
+    });});
 }
 
 /// The server's frozen state follows `/tick freeze`; a client has none.
@@ -365,40 +365,40 @@ fn the_tick_rate_is_frozen_on_a_server_only() {
 #[ignore = "daily"]
 fn a_client_reads_only_its_own_menu() {
     mod_platform::testing::with_mods(Vec::<mod_api::ModEntry>::new().into(), || {
-        super::native_entity_refs::tests::with_client_game(|game| {
+        super::native_entity_refs::tests::with_client_game(|game| { game.with_here(|game, lp| {
             let (client, _server) = sunrise_protocol::connection::Pipe::pair();
-            game.connect_local(client, "MenuReadTest").unwrap();
+            game.connect_local(lp, client, "MenuReadTest").unwrap();
             game.client.remote.as_mut().unwrap().logged_in = true;
             let player = game.local_player().unwrap();
             let other = mod_api::__private::game::player_ref(
                 mod_api::EntityRef::new(player.entity().epoch(), player.entity().id() + 1),
                 42,
             );
-            assert_eq!(game.player_container_menu(other), None);
+            assert_eq!(game.player_container_menu(lp, other), None);
             let stack = sunrise_items::items::ItemStack::new("minecraft:stone", 7);
-            game.pl.inventory[0] = Some(stack.clone());
-            game.pl.carried = Some(stack.clone());
-            let inventory = game.player_container_menu(player).unwrap();
-            assert_eq!(game.menu_slot_count(inventory), Some(46));
-            assert_eq!(game.menu_slot(inventory, 36), Some(Some(stack.clone())));
-            assert_eq!(game.menu_carried(inventory), Some(Some(stack.clone())));
+            lp.common.pl.inventory[0] = Some(stack.clone());
+            lp.common.pl.carried = Some(stack.clone());
+            let inventory = game.player_container_menu(lp, player).unwrap();
+            assert_eq!(game.menu_slot_count(lp, inventory), Some(46));
+            assert_eq!(game.menu_slot(lp, inventory, 36), Some(Some(stack.clone())));
+            assert_eq!(game.menu_carried(lp, inventory), Some(Some(stack.clone())));
             game.client
                 .remote
                 .as_mut()
                 .unwrap()
                 .menu
                 .set(Some((1, "minecraft:generic_9x3".into())));
-            let open = game.player_container_menu(player).unwrap();
-            assert_eq!(game.menu_slot_count(open), Some(63));
-            assert_eq!(game.menu_slot(open, 54), Some(Some(stack)));
-            assert_eq!(game.menu_slot_count(inventory), None);
+            let open = game.player_container_menu(lp, player).unwrap();
+            assert_eq!(game.menu_slot_count(lp, open), Some(63));
+            assert_eq!(game.menu_slot(lp, open, 54), Some(Some(stack)));
+            assert_eq!(game.menu_slot_count(lp, inventory), None);
             game.client.remote.as_mut().unwrap().menu.set(None);
-            assert_eq!(game.menu_slot_count(open), None);
+            assert_eq!(game.menu_slot_count(lp, open), None);
             assert_eq!(
-                game.menu_slot_count(game.player_container_menu(player).unwrap()),
+                game.menu_slot_count(lp, game.player_container_menu(lp, player).unwrap()),
                 Some(46)
             );
-        });
+        });});
     });
 }
 
@@ -420,8 +420,8 @@ fn client_merchant_offers_follow_the_open_menu() {
         registry::Builtin,
     };
     mod_platform::testing::with_mods(Default::default(), || {
-        with_client_game(|game| {
-            let _server = logged_client(game);
+        with_client_game(|game| { game.with_here(|game, lp| {
+            let _server = logged_client(game, lp);
             let remote = game.client.remote.as_mut().unwrap();
             remote.builtin = std::sync::Arc::new(
                 Builtin::parse(
@@ -447,20 +447,20 @@ fn client_merchant_offers_follow_the_open_menu() {
             });
             let current_menu =
                 |host: &dyn ClientHost| host.local_player().unwrap().container_menu(host).unwrap();
-            let inventory = current_menu(game);
-            assert_eq!(inventory.merchant_offers(game), Ok(None));
+            let inventory = current_menu(&sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp: &*lp });
+            assert_eq!(inventory.merchant_offers(&sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp: &*lp }), Ok(None));
 
             let window = 3;
-            game.remote_open_merchant(window, String::new(), Text::literal("Merchant"));
-            let menu = current_menu(game);
-            assert_eq!(menu.merchant_offers(game), Ok(Some(vec![])));
+            game.remote_open_merchant(lp, window, String::new(), Text::literal("Merchant"));
+            let menu = current_menu(&sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp: &*lp });
+            assert_eq!(menu.merchant_offers(&sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp: &*lp }), Ok(Some(vec![])));
             let player = menu.fields().player;
             let foreign = mod_api::__private::game::menu_ref(
                 mod_api::__private::game::player_ref(player.entity(), 99),
                 window,
                 menu.fields().generation,
             );
-            assert_eq!(foreign.merchant_offers(game), Ok(None));
+            assert_eq!(foreign.merchant_offers(&sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp: &*lp }), Ok(None));
 
             let discounted_book = play::NetOffer {
                 cost_a: Stack::new(1, 10).into(),
@@ -483,7 +483,7 @@ fn client_merchant_offers_follow_the_open_menu() {
                 out_of_stock: true,
                 ..discounted_book.clone()
             };
-            game.handle_packet(play::Clientbound::MerchantOffers(play::MerchantOffers {
+            game.handle_packet(lp, play::Clientbound::MerchantOffers(play::MerchantOffers {
                 container: window,
                 offers: vec![discounted_book, exhausted],
                 level: 2,
@@ -492,7 +492,7 @@ fn client_merchant_offers_follow_the_open_menu() {
                 can_restock: true,
             }))
             .unwrap();
-            let offers = menu.merchant_offers(game).unwrap().unwrap();
+            let offers = menu.merchant_offers(&sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp: &*lp }).unwrap().unwrap();
             let [book, exhausted] = offers.as_slice() else {
                 panic!("expected both synchronized offers");
             };
@@ -518,20 +518,20 @@ fn client_merchant_offers_follow_the_open_menu() {
                 (book.special_price_diff, book.demand, book.price_multiplier),
                 (-3, 1, 0.5)
             );
-            assert_eq!(book.cost_a_count(game), Some(12));
+            assert_eq!(book.cost_a_count(&sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp: &*lp }), Some(12));
             assert!(!book.out_of_stock());
             assert_eq!(exhausted.result.item(), item("minecraft:book"));
             assert!(exhausted.cost_b.is_none());
             assert!(exhausted.out_of_stock());
 
             // The server may reuse the window id, but not the handle's generation.
-            game.remote_open_merchant(window, String::new(), Text::literal("Merchant"));
-            let replacement = current_menu(game);
-            assert_eq!(menu.merchant_offers(game), Ok(None));
-            assert_eq!(replacement.merchant_offers(game), Ok(Some(vec![])));
-            game.remote_close_local();
-            assert_eq!(replacement.merchant_offers(game), Ok(None));
-        });
+            game.remote_open_merchant(lp, window, String::new(), Text::literal("Merchant"));
+            let replacement = current_menu(&sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp: &*lp });
+            assert_eq!(menu.merchant_offers(&sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp: &*lp }), Ok(None));
+            assert_eq!(replacement.merchant_offers(&sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp: &*lp }), Ok(Some(vec![])));
+            game.remote_close_local(lp);
+            assert_eq!(replacement.merchant_offers(&sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp: &*lp }), Ok(None));
+        });});
     });
 }
 
@@ -548,12 +548,12 @@ fn client_player_state_reads_its_own_copy_only() {
         pose::Pose,
     };
     mod_platform::testing::with_mods(Default::default(), || {
-        with_client_game(|game| {
-            let _server = logged_client(game);
+        with_client_game(|game| { game.with_here(|game, lp2| {
+            let _server = logged_client(game, lp2);
             game.client
                 .streaming
-                .insert_remote(&mut game.common.lv.world, Chunk::empty(0, 0));
-            game.common.pl.player = Some(Box::new(PlayerMotion::new(
+                .insert_remote(&mut lp2.common.lv.world, Chunk::empty(0, 0));
+            lp2.common.pl.player = Some(Box::new(PlayerMotion::new(
                 game.common.motion,
                 Vec3::new(8.5, 64.0, 8.5),
             )));
@@ -563,22 +563,21 @@ fn client_player_state_reads_its_own_copy_only() {
             let other = mod_api::EntityRef::new(entity.epoch(), 99);
             let other_living = mod_api::LivingRef::new(other);
             let other_player = mod_api::__private::game::player_ref(other, 99);
-            let air = game.common.lv.world.air;
+            let air = lp2.common.lv.world.air;
             let lava = game
                 .pack
                 .assets
                 .registry
                 .default_state("minecraft:lava")
                 .unwrap();
-            game.common.pl.inventory[5] = Some(ItemStack::new("minecraft:stone", 3));
+            lp2.common.pl.inventory[5] = Some(ItemStack::new("minecraft:stone", 3));
             for flag in [true, false] {
-                game.common
-                    .lv
+                lp2.common.lv
                     .world
                     .set(8, 64, 8, if flag { lava } else { air })
                     .unwrap();
                 {
-                    let body = game.common.pl.player.as_mut().unwrap();
+                    let body = lp2.common.pl.player.as_mut().unwrap();
                     body.fluids.first_tick = false;
                 }
                 {
@@ -593,8 +592,8 @@ fn client_player_state_reads_its_own_copy_only() {
                     let mut world = MotionWorld {
                         side: &side,
                         entities: &[],
-                        player: game.common.pl.player.as_mut().unwrap(),
-                        scene: &mut game.common.lv.world,
+                        player: lp2.common.pl.player.as_mut().unwrap(),
+                        scene: &mut lp2.common.lv.world,
                         assets: &game.common.pack.assets,
                         collision_binding: game.common.collision,
                         resources: game.common.motion,
@@ -606,7 +605,7 @@ fn client_player_state_reads_its_own_copy_only() {
                     };
                     world.fluid_base_tick().unwrap();
                 }
-                let body = game.common.pl.player.as_mut().unwrap();
+                let body = lp2.common.pl.player.as_mut().unwrap();
                 body.ground.on_ground = flag;
                 body.fluids.was_touching_water = flag;
                 body.swimming = flag;
@@ -619,7 +618,7 @@ fn client_player_state_reads_its_own_copy_only() {
                 body.local_crouching = flag;
                 body.no_jump_delay = if flag { 10 } else { 0 };
                 body.air = if flag { 87 } else { 12 };
-                let host = &*game as &dyn mod_api::ClientHost;
+                let host = &sunrise_client_gameplay::game::client_side::ClientAtRef { g: &*game, lp: &*lp2 } as &dyn mod_api::ClientHost;
                 assert_eq!(entity.on_ground(host), Some(flag));
                 assert_eq!(entity.is_in_water(host), Some(flag));
                 assert_eq!(entity.is_in_lava(host), Some(flag));
@@ -654,19 +653,19 @@ fn client_player_state_reads_its_own_copy_only() {
                 assert_eq!(other_player.with_inventory(host, |_| ()), None);
                 assert_eq!(local.with_ender_chest(host, |_| ()), None);
             }
-            let body = game.common.pl.player.as_mut().unwrap();
+            let body = lp2.common.pl.player.as_mut().unwrap();
             body.pose = Pose::Crouching;
             body.local_crouching = false;
-            let host = &*game as &dyn mod_api::ClientHost;
+            let host = &sunrise_client_gameplay::game::client_side::ClientAtRef { g: &*game, lp: &*lp2 } as &dyn mod_api::ClientHost;
             assert_eq!(entity.pose(host), Some("crouching"));
             assert_eq!(entity.is_crouching(host), Some(false));
-            let body = game.common.pl.player.as_mut().unwrap();
+            let body = lp2.common.pl.player.as_mut().unwrap();
             body.pose = Pose::Standing;
             body.local_crouching = true;
-            let host = &*game as &dyn mod_api::ClientHost;
+            let host = &sunrise_client_gameplay::game::client_side::ClientAtRef { g: &*game, lp: &*lp2 } as &dyn mod_api::ClientHost;
             assert_eq!(entity.pose(host), Some("standing"));
             assert_eq!(entity.is_crouching(host), Some(true));
-        });
+        });});
     });
 }
 
@@ -681,15 +680,15 @@ fn tick_rate_reads_the_clients_tick_rate_manager() {
         packets::play::{self, Clientbound as C},
     };
     mod_platform::testing::with_mods(Vec::<mod_api::ModEntry>::new().into(), || {
-        super::native_entity_refs::tests::with_client_game(|game| {
-            let read = |game: &sunrise_client_gameplay::game::ClientGame<'_>| {
-                mod_api::prelude::ClientViewClientHost::tick_rate(game)
+        super::native_entity_refs::tests::with_client_game(|game| { game.with_here(|game, lp| {
+            let read = |game: &sunrise_client_gameplay::game::ClientGame<'_>, lp: &sunrise_client_gameplay::game::ClientTurn| {
+                mod_api::prelude::ClientViewClientHost::tick_rate(&sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp: &*lp })
             };
             assert!(game.native_client_level().is_none());
-            assert_eq!(read(game), None);
+            assert_eq!(read(game, lp), None);
             let (client, _server) = Pipe::pair();
-            game.connect_local(client, "TickRateTest").unwrap();
-            assert_eq!(read(game), None, "connected, but no level before Login");
+            game.connect_local(lp, client, "TickRateTest").unwrap();
+            assert_eq!(read(game, lp), None, "connected, but no level before Login");
             let spawn = play::SpawnInfo {
                 dimension_type: 0,
                 dimension: "minecraft:overworld".into(),
@@ -702,7 +701,7 @@ fn tick_rate_reads_the_clients_tick_rate_manager() {
                 portal_cooldown: 0,
                 sea_level: 63,
             };
-            game.handle_packet(C::Login(play::Login {
+            game.handle_packet(lp, C::Login(play::Login {
                 player_id: 7,
                 hardcore: false,
                 levels: vec![spawn.dimension.clone()],
@@ -717,18 +716,18 @@ fn tick_rate_reads_the_clients_tick_rate_manager() {
                 enforces_secure_chat: false,
             }))
             .unwrap();
-            game.pl.player = None;
-            let before = read(game).expect("Login makes the client level");
+            lp.common.pl.player = None;
+            let before = read(game, lp).expect("Login makes the client level");
             assert_eq!(before.tick_rate, 20.0);
-            game.handle_packet(C::TickingState(play::TickingState {
+            game.handle_packet(lp, C::TickingState(play::TickingState {
                 rate: 5.0,
                 frozen: true,
             }))
             .unwrap();
-            game.handle_packet(C::TickingStep(play::TickingStep { steps: 7 }))
+            game.handle_packet(lp, C::TickingStep(play::TickingStep { steps: 7 }))
                 .unwrap();
             assert_eq!(
-                read(game),
+                read(game, lp),
                 Some(mod_api::ClientTickRate {
                     tick_rate: 5.0,
                     frozen: true,
@@ -736,7 +735,7 @@ fn tick_rate_reads_the_clients_tick_rate_manager() {
                 }),
                 "read before the player is placed"
             );
-        });
+        });});
     });
 }
 
@@ -777,10 +776,10 @@ fn client_tracked_entities_read_their_synced_pose() {
         })
     }
     mod_platform::testing::with_mods(Default::default(), || {
-        with_client_game(|game| {
-            let _server = logged_client(game);
+        with_client_game(|game| { game.with_here(|game, lp| {
+            let _server = logged_client(game, lp);
             let player_uuid = 0x5e4d_0001_u128;
-            game.handle_packet(C::PlayerInfoUpdate(play::PlayerInfoUpdate {
+            game.handle_packet(lp, C::PlayerInfoUpdate(play::PlayerInfoUpdate {
                 actions: 0x01 | 0x04 | 0x08,
                 entries: vec![play::PlayerInfo {
                     uuid: player_uuid,
@@ -792,21 +791,21 @@ fn client_tracked_entities_read_their_synced_pose() {
             }))
             .unwrap();
             let pkt = add_entity(game, 301, player_uuid, "minecraft:player");
-            game.handle_packet(pkt).unwrap();
+            game.handle_packet(lp, pkt).unwrap();
             let pkt = add_entity(game, 302, 0x5e4d_0002, "minecraft:zombie");
-            game.handle_packet(pkt).unwrap();
+            game.handle_packet(lp, pkt).unwrap();
             // As SetEntityData's DATA_POSE leaves them: a player's in `synced_pose`, a mob's in
             // `pose` (crouching is 5, swimming 3).
-            for mob in game.lv.entities.mobs.iter_mut() {
+            for mob in lp.common.lv.entities.mobs.iter_mut() {
                 match mob.core.id {
                     301 => mob.extra.synced_pose = 5,
                     302 => mob.extra.pose = 3,
                     _ => {}
                 }
             }
-            let player = game.entity(301).expect("the tracked player");
-            let zombie = game.entity(302).expect("the tracked zombie");
-            let host = &*game as &dyn mod_api::ClientHost;
+            let player = game.entity(lp, 301).expect("the tracked player");
+            let zombie = game.entity(lp, 302).expect("the tracked zombie");
+            let host = &sunrise_client_gameplay::game::client_side::ClientAtRef { g: &*game, lp: &*lp } as &dyn mod_api::ClientHost;
             assert_eq!(player.pose(host), Some("crouching"));
             assert_eq!(player.is_crouching(host), Some(true));
             assert_eq!(zombie.pose(host), Some("swimming"));
@@ -814,7 +813,7 @@ fn client_tracked_entities_read_their_synced_pose() {
             for entity in [player, zombie] {
                 assert_eq!(mod_api::LivingRef::new(entity).no_jump_delay(host), None);
             }
-        });
+        })});
     });
 }
 
@@ -825,24 +824,24 @@ fn a_server_reads_a_mobs_jump_cooldown() {
     use std::sync::Arc;
     use sunrise_core::nbt::{Compound, Tag};
     use sunrise_level::chunk::Chunk;
-    with_game(|game| {
+    with_game(|game| { game.with_turn(|game, lp| {
         game.options.dedicated = Some(Vec::new());
-        game.native_level_opened(sunrise_gameplay_common::game::Dim::Overworld);
-        game.lv
+        game.native_level_opened(lp, sunrise_gameplay_common::game::Dim::Overworld);
+        lp.common.lv
             .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        game.server.lv.streaming.forced.insert((0, 0));
-        game.native_joins_skip();
+        lp.lv.streaming.forced.insert((0, 0));
+        game.native_joins_skip(lp);
         let nbt: Compound = [("NoAI".into(), Tag::Byte(1))].into_iter().collect();
-        let level = game.level("minecraft:overworld").expect("the overworld");
+        let level = game.level(lp, "minecraft:overworld").expect("the overworld");
         let entity = game
-            .level_summon(level, "minecraft:pig", [1.5, 70.0, 1.5], nbt)
+            .level_summon(lp, level, "minecraft:pig", [1.5, 70.0, 1.5], nbt)
             .expect("a level write")
             .expect("a pig");
         let id = entity.id();
         for delay in [7, 0] {
-            game.lv
+            lp.common.lv
                 .entities
                 .mobs
                 .iter_mut()
@@ -850,13 +849,13 @@ fn a_server_reads_a_mobs_jump_cooldown() {
                 .unwrap()
                 .ai
                 .no_jump_delay = delay;
-            let host = &*game as &dyn mod_api::Host;
+            let host = &sunrise_gameplay::game::server_side::ServerAtRef { g: &*game, lp: &*lp } as &dyn mod_api::Host;
             assert_eq!(
                 mod_api::LivingRef::new(entity).no_jump_delay(host),
                 Some(delay)
             );
         }
-    });
+    })});
 }
 
 /// The HUD clock is a client clock: pause stops it, server freeze does not.
@@ -864,21 +863,21 @@ fn a_server_reads_a_mobs_jump_cooldown() {
 #[ignore = "daily"]
 fn gui_ticks_follow_unpaused_client_ticks() {
     mod_platform::testing::with_mods(Vec::<mod_api::ModEntry>::new().into(), || {
-        super::native_entity_refs::tests::with_client_game(|game| {
+        super::native_entity_refs::tests::with_client_game(|game| { game.with_here(|game, lp| {
             assert_eq!(game.gui_ticks(), 0);
-            game.client_tick_steps(2, None).unwrap();
+            game.client_tick_steps(lp, 2, None).unwrap();
             assert_eq!(game.gui_ticks(), 2);
             game.pause = true;
-            game.client_tick_steps(3, None).unwrap();
+            game.client_tick_steps(lp, 3, None).unwrap();
             assert_eq!(game.gui_ticks(), 2);
             game.pause = false;
             game.clock.set_frozen(true);
-            game.client_tick_steps(1, None).unwrap();
+            game.client_tick_steps(lp, 1, None).unwrap();
             assert_eq!(game.gui_ticks(), 3);
             game.client.gui_ticks = i32::MAX;
-            game.client_tick_steps(1, None).unwrap();
+            game.client_tick_steps(lp, 1, None).unwrap();
             assert_eq!(game.gui_ticks(), i32::MIN);
-        });
+        });});
     });
 }
 
@@ -891,10 +890,10 @@ fn client_abilities_follow_predicted_flying_between_packets() {
     use sunrise_protocol::packets::play;
     use sunrise_sim::motion::PlayerMotion;
     mod_platform::testing::with_mods(Default::default(), || {
-        with_client_game(|game| {
-            let _server = logged_client(game);
-            game.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
-            game.handle_packet(play::Clientbound::PlayerAbilities(play::PlayerAbilities {
+        with_client_game(|game| { game.with_here(|game, lp| {
+            let _server = logged_client(game, lp);
+            lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+            game.handle_packet(lp, play::Clientbound::PlayerAbilities(play::PlayerAbilities {
                 flags: 4,
                 flying_speed: 0.1,
                 walking_speed: 0.2,
@@ -902,15 +901,15 @@ fn client_abilities_follow_predicted_flying_between_packets() {
             .unwrap();
             let local = game.local_player().unwrap();
             for flying in [true, false] {
-                game.pl.player.as_mut().unwrap().flying = flying;
-                let abilities = local.abilities(&*game as &dyn mod_api::ClientHost).unwrap();
+                lp.common.pl.player.as_mut().unwrap().flying = flying;
+                let abilities = local.abilities(&sunrise_client_gameplay::game::client_side::ClientAtRef { g: &*game, lp: &*lp } as &dyn mod_api::ClientHost).unwrap();
                 assert_eq!(abilities.flying, flying);
                 assert!(abilities.may_fly);
                 assert!(!abilities.invulnerable);
                 assert!(!abilities.instabuild);
                 assert_eq!((abilities.fly_speed, abilities.walk_speed), (0.1, 0.2));
             }
-        });
+        })});
     });
 }
 

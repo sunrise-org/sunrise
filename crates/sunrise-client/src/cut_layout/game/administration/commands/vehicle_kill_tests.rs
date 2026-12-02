@@ -39,9 +39,9 @@ fn kill_spills_explicit_vehicle_contents_after_menu_writeback() {
         crate::game::profile_resolver,
     )
     .unwrap();
-    game.build_registries();
+    game.with_turn(|game, lp| {game.build_registries();
     game.set_allow_commands(true);
-    let clock = game.lv.world.game_time;
+    let clock = lp.common.lv.world.game_time;
     let mut differences = Vec::new();
     for (index, kind) in [
         "oak_chest_boat",
@@ -58,13 +58,13 @@ fn kill_spills_explicit_vehicle_contents_after_menu_writeback() {
         let (tag, _) = parse_snbt(&source).unwrap();
         let boat = kind.contains("boat") || kind.contains("raft");
         let (id, mut slots) = if boat {
-            game.load_boat(tag, Some(uuid), &format!("minecraft:{kind}"));
-            let b = game.lv.entities.boats.last().unwrap();
+            game.load_boat(lp, tag, Some(uuid), &format!("minecraft:{kind}"));
+            let b = lp.common.lv.entities.boats.last().unwrap();
             assert_eq!(b.core.position, Vec3::new(5.25, 200.0, 4.75));
             (b.core.id, b.items.clone())
         } else {
-            game.load_cart(tag, Some(uuid), &format!("minecraft:{kind}"));
-            let c = game.lv.entities.carts.last().unwrap();
+            game.load_cart(lp, tag, Some(uuid), &format!("minecraft:{kind}"));
+            let c = lp.common.lv.entities.carts.last().unwrap();
             (c.core.id, c.items.clone())
         };
         let container = index < 4;
@@ -78,7 +78,7 @@ fn kill_spills_explicit_vehicle_contents_after_menu_writeback() {
             Target::Cart(id)
         };
         assert_eq!(
-            game.command_target_nbt(target).unwrap().get("UUID"),
+            game.command_target_nbt(lp, target).unwrap().get("UUID"),
             Some(&sunrise_core::nbt::Tag::IntArray(uuid.to_vec()))
         );
         // The active menu's actual edited slot must win over the older model.
@@ -89,23 +89,23 @@ fn kill_spills_explicit_vehicle_contents_after_menu_writeback() {
         );
         if container {
             slots[0].as_mut().unwrap().count = 4;
-            game.lv
+            lp.common.lv
                 .world
                 .block_entities
                 .insert(key, BlockEntity::Chest(slots.clone()));
-            game.pl.container = Some(key);
+            lp.common.pl.container = Some(key);
         }
-        let old_len = game.lv.entities.dropped.len();
+        let old_len = lp.common.lv.entities.dropped.len();
         let actor = format!("00000033-0000-0000-0000-{:012x}", index + 1);
         assert!(
-            game.run_command(&format!("kill {actor}")),
+            game.run_command(lp, &format!("kill {actor}")),
             "{kind}: actual command admitted"
         );
-        assert!(!game.lv.entities.boats.iter().any(|b| b.core.id == id));
-        assert!(!game.lv.entities.carts.iter().any(|c| c.core.id == id));
-        assert!(!game.lv.world.block_entities.contains_key(&key));
-        assert_ne!(game.pl.container, Some(key));
-        let dropped = &game.lv.entities.dropped[old_len..];
+        assert!(!lp.common.lv.entities.boats.iter().any(|b| b.core.id == id));
+        assert!(!lp.common.lv.entities.carts.iter().any(|c| c.core.id == id));
+        assert!(!lp.common.lv.world.block_entities.contains_key(&key));
+        assert_ne!(lp.common.pl.container, Some(key));
+        let dropped = &lp.common.lv.entities.dropped[old_len..];
         let expected: Vec<_> = slots.into_iter().flatten().collect();
         if dropped.len() != expected.len()
             || expected
@@ -118,11 +118,11 @@ fn kill_spills_explicit_vehicle_contents_after_menu_writeback() {
             ));
         }
     }
-    assert_eq!(game.lv.world.game_time, clock);
+    assert_eq!(lp.common.lv.world.game_time, clock);
     assert!(
         differences.is_empty(),
         "kill must spill authoritative explicit contents: {differences:#?}"
-    );
+    );});
 }
 
 use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;

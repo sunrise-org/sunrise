@@ -46,44 +46,46 @@ pub(crate) mod held_break_slot_tests {
             crate::game::profile_resolver,
         )
         .unwrap();
-        game.pl.player = Some(Box::new(PlayerMotion::new(
-            game.motion,
-            Vec3::new(0.0, 70.0, 0.0),
-        )));
-        game.set_mode_id(0);
-        // Stage an acting guest: break events are queued instead of rendering local crumbs.
-        game.server.pl.lan_acting = Some(1);
-        game.hand = Hand::Off;
-        let main = ItemStack::new("minecraft:stick", 3);
-        game.common.pl.inventory[game.common.pl.selected] = Some(main.clone());
-        let max = game
-            .items()
-            .get("minecraft:flint_and_steel")
-            .unwrap()
-            .max_damage;
-        game.pl.offhand = Some(ItemStack::new("minecraft:flint_and_steel", 1));
-        game.damage_held_in_slot(1, EquipmentSlot::OffHand);
-        assert_eq!(game.pl.offhand.as_ref().unwrap().damage, 1);
-        assert!(game.server.pl.guest_equipment_breaks.is_empty());
-        for (explicit, event) in [(true, 48), (false, 47)] {
-            let mut tool = ItemStack::new("minecraft:flint_and_steel", 1);
-            tool.damage = max - 1;
-            game.pl.offhand = Some(tool);
-            if explicit {
-                game.damage_held_in_slot(1, EquipmentSlot::OffHand);
-            } else {
-                game.damage_held(1);
+        game.with_turn(|game, lp| {
+            lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+                game.motion,
+                Vec3::new(0.0, 70.0, 0.0),
+            )));
+            game.set_mode_id(lp, 0);
+            // Stage an acting guest: break events are queued instead of rendering local crumbs.
+            lp.pl.lan_acting = Some(1);
+            game.hand = Hand::Off;
+            let main = ItemStack::new("minecraft:stick", 3);
+            lp.common.pl.inventory[lp.common.pl.selected] = Some(main.clone());
+            let max = game
+                .items()
+                .get("minecraft:flint_and_steel")
+                .unwrap()
+                .max_damage;
+            lp.common.pl.offhand = Some(ItemStack::new("minecraft:flint_and_steel", 1));
+            game.damage_held_in_slot(lp, 1, EquipmentSlot::OffHand);
+            assert_eq!(lp.common.pl.offhand.as_ref().unwrap().damage, 1);
+            assert!(lp.pl.guest_equipment_breaks.is_empty());
+            for (explicit, event) in [(true, 48), (false, 47)] {
+                let mut tool = ItemStack::new("minecraft:flint_and_steel", 1);
+                tool.damage = max - 1;
+                lp.common.pl.offhand = Some(tool);
+                if explicit {
+                    game.damage_held_in_slot(lp, 1, EquipmentSlot::OffHand);
+                } else {
+                    game.damage_held(lp, 1);
+                }
+                assert!(lp.common.pl.offhand.is_none());
+                assert_eq!(
+                    lp.common.pl.inventory[lp.common.pl.selected],
+                    Some(main.clone())
+                );
+                assert_eq!(*lp.pl.guest_equipment_breaks.last().unwrap(), event);
             }
-            assert!(game.pl.offhand.is_none());
-            assert_eq!(game.pl.inventory[game.pl.selected], Some(main.clone()));
-            assert_eq!(
-                *game.server.pl.guest_equipment_breaks.last().unwrap(),
-                event
-            );
-        }
-        game.set_mode_id(1);
-        game.pl.offhand = Some(ItemStack::new("minecraft:flint_and_steel", 1));
-        game.damage_held_in_slot(1, EquipmentSlot::OffHand);
-        assert_eq!(game.pl.offhand.as_ref().unwrap().damage, 0);
+            game.set_mode_id(lp, 1);
+            lp.common.pl.offhand = Some(ItemStack::new("minecraft:flint_and_steel", 1));
+            game.damage_held_in_slot(lp, 1, EquipmentSlot::OffHand);
+            assert_eq!(lp.common.pl.offhand.as_ref().unwrap().damage, 0);
+        });
     }
 }

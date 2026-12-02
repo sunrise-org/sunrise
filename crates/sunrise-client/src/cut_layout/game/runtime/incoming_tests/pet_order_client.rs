@@ -45,29 +45,33 @@ pub(crate) fn game<'a>(
         crate::game::profile_resolver,
     )
     .unwrap();
-    game.build_registries();
-    game.set_allow_commands(true);
-    game.lv
-        .world
-        .chunks
-        .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-    game.lv
-        .block_ticks
-        .add_empty_chunk(ChunkPos::new(0, 0))
-        .unwrap();
-    assert!(game.run_command("fill 0 63 0 15 63 15 stone"));
-    game.pl.player = Some(Box::new(PlayerMotion::new(
-        game.motion,
-        Vec3::new(0.5, 64.0, 0.5),
-    )));
-    game.pl.selected = 0;
-    game.set_mode_id(0);
-    let kind = game.res.mob_types().get("minecraft:wolf").unwrap().clone();
-    let mut wolf = Mob::new(WOLF, kind, Vec3::new(0.5, 64.0, 2.0), 0.0);
-    sunrise_sim::mobs::tame::set_tame(&mut wolf, true);
-    wolf.extra.owner = Some(game.acting_player_uuid());
-    wolf.ground.on_ground = true;
-    game.lv.entities.mobs.push(wolf);
+    game.with_turn(|game, lp| {
+        game.build_registries();
+        game.set_allow_commands(true);
+        lp.common
+            .lv
+            .world
+            .chunks
+            .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+        lp.common
+            .lv
+            .block_ticks
+            .add_empty_chunk(ChunkPos::new(0, 0))
+            .unwrap();
+        assert!(game.run_command(lp, "fill 0 63 0 15 63 15 stone"));
+        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+            game.motion,
+            Vec3::new(0.5, 64.0, 0.5),
+        )));
+        lp.common.pl.selected = 0;
+        game.set_mode_id(lp, 0);
+        let kind = game.res.mob_types().get("minecraft:wolf").unwrap().clone();
+        let mut wolf = Mob::new(WOLF, kind, Vec3::new(0.5, 64.0, 2.0), 0.0);
+        sunrise_sim::mobs::tame::set_tame(&mut wolf, true);
+        wolf.extra.owner = Some(game.acting_player_uuid(lp));
+        wolf.ground.on_ground = true;
+        lp.common.lv.entities.mobs.push(wolf);
+    });
     game
 }
 

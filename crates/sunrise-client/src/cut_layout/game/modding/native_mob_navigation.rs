@@ -53,6 +53,7 @@ mod tests {
     fn navigation_starts_a_real_path_and_refuses_stale_handles() {
         crate::game::server_side::entity_server::taken_pass_tests::in_both_dimensions(
             |game, balance| {
+                game.with_turn(|game, lp2| {
                 game.lv
                     .world
                     .chunks
@@ -95,24 +96,25 @@ mod tests {
                 assert_eq!(mob.is_done(game), Some(true));
                 assert!(!mob.move_to(game, [1000.0, 65.0, 0.0], 1.0));
                 let compare_extreme = |game: &mut sunrise_gameplay::game::ServerGame<'_>,
+                                       lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
                                        extreme: f64,
                                        boundary: f64| {
                     let result = mob.move_to(game, [10.5, boundary, 3.5], 1.0);
-                    let path = game.lv.entities.mobs[0].ai.nav.path.clone();
+                    let path = lp.common.lv.entities.mobs[0].ai.nav.path.clone();
                     mob.stop(game);
                     assert_eq!(mob.move_to(game, [10.5, extreme, 3.5], 1.0), result);
-                    assert_eq!(game.lv.entities.mobs[0].ai.nav.path, path);
+                    assert_eq!(lp.common.lv.entities.mobs[0].ai.nav.path, path);
                     mob.stop(game);
                 };
                 let top = f64::from(game.lv.world.top_y() - 1);
                 let bottom = f64::from(game.lv.world.bottom_y());
-                compare_extreme(game, 2_000_000_000.0, top);
-                compare_extreme(game, -2_000_000_000.0, bottom);
+                compare_extreme(game, lp2, 2_000_000_000.0, top);
+                compare_extreme(game, lp2, -2_000_000_000.0, bottom);
                 game.lv.world.shape =
                     sunrise_level::chunk::LevelShape::new(0, 128, 128, true, false).unwrap();
                 assert_eq!(game.lv.world.shape.max_y(), 128);
-                compare_extreme(game, 2_000_000_000.0, 127.0);
-                compare_extreme(game, -2_000_000_000.0, 0.0);
+                compare_extreme(game, lp2, 2_000_000_000.0, 127.0);
+                compare_extreme(game, lp2, -2_000_000_000.0, 0.0);
                 game.lv.world.shape = sunrise_level::chunk::LevelShape::OVERWORLD;
                 let stale = MobRef::new(EntityRef::new(
                     WorldEpoch::new(entity.epoch().get() + 1),
@@ -157,6 +159,7 @@ mod tests {
                 let fish = game.mob(game.entity(101).unwrap()).unwrap();
                 assert!(!fish.move_to(game, [9.5, 65.0, 7.5], 1.0));
                 assert_eq!(fish.is_done(game), Some(true));
+            });
             },
         );
     }
@@ -167,42 +170,67 @@ mod tests {
     #[ignore = "daily"]
     fn a_supplied_path_refusal_names_its_cause() {
         with_resident_game(|game| {
-            let kind = game
-                .res
-                .mob_types()
-                .get("minecraft:zombie")
-                .unwrap()
-                .clone();
-            game.lv
-                .entities
-                .mobs
-                .push(Mob::new(99, kind, Vec3::new(3.5, 65.0, 3.5), 0.0));
-            let entity = game.entity(99).unwrap();
-            let mob = game.mob(entity).unwrap();
-            let node = |x: f64, y: f64, z: f64| PathNode { x, y, z };
-            assert_eq!(
-                mob.move_to_path(game, vec![node(f64::NAN, 65.0, 3.5)], 1.0),
-                Err(MoveToPathError::NotFinite)
-            );
-            assert_eq!(
-                mob.move_to_path(game, Vec::new(), 1.0),
-                Err(MoveToPathError::Empty),
-                "an empty path has no node left to follow"
-            );
-            assert_eq!(
-                mob.move_to_path(game, vec![node(3.5, 65.0, 3.5), node(4.5, 65.0, 3.5)], 1.0),
-                Ok(()),
-                "a path the navigation took answers Ok"
-            );
-            assert_eq!(mob.is_done(game), Some(false));
-            let stale = MobRef::new(EntityRef::new(
-                WorldEpoch::new(entity.epoch().get() + 1),
-                99,
-            ));
-            assert_eq!(
-                stale.move_to_path(game, vec![node(3.5, 65.0, 3.5)], 1.0),
-                Err(MoveToPathError::Unavailable)
-            );
+            game.with_turn(|game, lp| {
+                let kind = game
+                    .res
+                    .mob_types()
+                    .get("minecraft:zombie")
+                    .unwrap()
+                    .clone();
+                lp.common
+                    .lv
+                    .entities
+                    .mobs
+                    .push(Mob::new(99, kind, Vec3::new(3.5, 65.0, 3.5), 0.0));
+                let entity = game.entity(lp, 99).unwrap();
+                let mob = game.mob(lp, entity).unwrap();
+                let node = |x: f64, y: f64, z: f64| PathNode { x, y, z };
+                assert_eq!(
+                    mob.move_to_path(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        vec![node(f64::NAN, 65.0, 3.5)],
+                        1.0
+                    ),
+                    Err(MoveToPathError::NotFinite)
+                );
+                assert_eq!(
+                    mob.move_to_path(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        Vec::new(),
+                        1.0
+                    ),
+                    Err(MoveToPathError::Empty),
+                    "an empty path has no node left to follow"
+                );
+                assert_eq!(
+                    mob.move_to_path(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        vec![node(3.5, 65.0, 3.5), node(4.5, 65.0, 3.5)],
+                        1.0
+                    ),
+                    Ok(()),
+                    "a path the navigation took answers Ok"
+                );
+                assert_eq!(
+                    mob.is_done(&sunrise_gameplay::game::server_side::ServerAtRef {
+                        g: game,
+                        lp: &*lp
+                    }),
+                    Some(false)
+                );
+                let stale = MobRef::new(EntityRef::new(
+                    WorldEpoch::new(entity.epoch().get() + 1),
+                    99,
+                ));
+                assert_eq!(
+                    stale.move_to_path(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        vec![node(3.5, 65.0, 3.5)],
+                        1.0
+                    ),
+                    Err(MoveToPathError::Unavailable)
+                );
+            });
         });
     }
 
@@ -210,35 +238,65 @@ mod tests {
     #[ignore = "daily"]
     fn navigation_speed_is_the_paths_speed_modifier() {
         with_resident_game(|game| {
-            let kind = game
-                .res
-                .mob_types()
-                .get("minecraft:zombie")
-                .unwrap()
-                .clone();
-            game.lv
-                .entities
-                .mobs
-                .push(Mob::new(99, kind, Vec3::new(3.5, 65.0, 3.5), 0.0));
-            let entity = game.entity(99).unwrap();
-            let mob = game.mob(entity).unwrap();
-            // A fresh navigation has no path, so no speed was set for one.
-            assert_eq!(mob.navigation_speed(game), Some(0.0));
-            assert!(mob.set_navigation_speed(game, 1.25));
-            assert_eq!(mob.navigation_speed(game), Some(1.25));
-            assert_eq!(game.lv.entities.mobs[0].ai.nav.speed_modifier, 1.25);
-            assert!(!mob.set_navigation_speed(game, f64::NAN));
-            assert_eq!(game.lv.entities.mobs[0].ai.nav.speed_modifier, 1.25);
-            // Not the movement-speed attribute.
-            let attribute = game.lv.entities.mobs[0].movement_speed();
-            assert_ne!(attribute, 1.25);
-            let stale = MobRef::new(EntityRef::new(
-                WorldEpoch::new(entity.epoch().get() + 1),
-                99,
-            ));
-            assert_eq!(stale.navigation_speed(game), None);
-            assert!(!stale.set_navigation_speed(game, 1.0));
-            assert_eq!(game.lv.entities.mobs[0].ai.nav.speed_modifier, 1.25);
+            game.with_turn(|game, lp| {
+                let kind = game
+                    .res
+                    .mob_types()
+                    .get("minecraft:zombie")
+                    .unwrap()
+                    .clone();
+                lp.common
+                    .lv
+                    .entities
+                    .mobs
+                    .push(Mob::new(99, kind, Vec3::new(3.5, 65.0, 3.5), 0.0));
+                let entity = game.entity(lp, 99).unwrap();
+                let mob = game.mob(lp, entity).unwrap();
+                // A fresh navigation has no path, so no speed was set for one.
+                assert_eq!(
+                    mob.navigation_speed(&sunrise_gameplay::game::server_side::ServerAtRef {
+                        g: game,
+                        lp: &*lp
+                    }),
+                    Some(0.0)
+                );
+                assert!(mob.set_navigation_speed(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    1.25
+                ));
+                assert_eq!(
+                    mob.navigation_speed(&sunrise_gameplay::game::server_side::ServerAtRef {
+                        g: game,
+                        lp: &*lp
+                    }),
+                    Some(1.25)
+                );
+                assert_eq!(lp.common.lv.entities.mobs[0].ai.nav.speed_modifier, 1.25);
+                assert!(!mob.set_navigation_speed(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    f64::NAN
+                ));
+                assert_eq!(lp.common.lv.entities.mobs[0].ai.nav.speed_modifier, 1.25);
+                // Not the movement-speed attribute.
+                let attribute = lp.common.lv.entities.mobs[0].movement_speed();
+                assert_ne!(attribute, 1.25);
+                let stale = MobRef::new(EntityRef::new(
+                    WorldEpoch::new(entity.epoch().get() + 1),
+                    99,
+                ));
+                assert_eq!(
+                    stale.navigation_speed(&sunrise_gameplay::game::server_side::ServerAtRef {
+                        g: game,
+                        lp: &*lp
+                    }),
+                    None
+                );
+                assert!(!stale.set_navigation_speed(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    1.0
+                ));
+                assert_eq!(lp.common.lv.entities.mobs[0].ai.nav.speed_modifier, 1.25);
+            });
         });
     }
 }

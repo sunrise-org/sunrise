@@ -14,37 +14,39 @@ fn entity_pass_falls_through_but_success_stops_the_apple() {
     mod_platform::testing::with_mods(mods, || {
         for (entity, expected) in [("minecraft:zombie", 1), ("minecraft:villager", 0)] {
             with_interaction_client_game(|game| {
-                game.common.pl.inventory[game.common.pl.selected] =
-                    Some(ItemStack::new("minecraft:apple", 1));
-                game.pl.offhand = None;
-                game.spawn_entity(42, entity, [0.5, 64.0, 5.5], [0.0; 3]);
-                game.refresh_client_pick(1.0);
-                assert!(game.remote_use_targets_entity());
-                // Zombie interaction passes; the awake adult villager succeeds.
-                // Entity CONSUME prediction belongs to #2931 and is deliberately excluded.
-                *observer.0.lock().unwrap() = Controls {
-                    air_answer: Some(Answer::Fail),
-                    ..Controls::default()
-                };
-                game.remote_use(mod_api::InteractionAttempt::Press);
-                let state = observer.0.lock().unwrap();
-                let hands: Vec<_> = state
-                    .steps
-                    .iter()
-                    .filter_map(|s| match s {
-                        Step::Air(LogicalSide::Client, hand) => Some(*hand),
-                        _ => None,
-                    })
-                    .collect();
-                assert_eq!(
-                    hands,
-                    if expected == 1 {
-                        vec![Hand::Main]
-                    } else {
-                        vec![]
-                    },
-                    "{entity}"
-                );
+                game.with_here(|game, lp| {
+                    lp.common.pl.inventory[lp.common.pl.selected] =
+                        Some(ItemStack::new("minecraft:apple", 1));
+                    lp.common.pl.offhand = None;
+                    game.spawn_entity(lp, 42, entity, [0.5, 64.0, 5.5], [0.0; 3]);
+                    game.refresh_client_pick(lp, 1.0);
+                    assert!(game.remote_use_targets_entity(lp));
+                    // Zombie interaction passes; the awake adult villager succeeds.
+                    // Entity CONSUME prediction belongs to #2931 and is deliberately excluded.
+                    *observer.0.lock().unwrap() = Controls {
+                        air_answer: Some(Answer::Fail),
+                        ..Controls::default()
+                    };
+                    game.remote_use(lp, mod_api::InteractionAttempt::Press);
+                    let state = observer.0.lock().unwrap();
+                    let hands: Vec<_> = state
+                        .steps
+                        .iter()
+                        .filter_map(|s| match s {
+                            Step::Air(LogicalSide::Client, hand) => Some(*hand),
+                            _ => None,
+                        })
+                        .collect();
+                    assert_eq!(
+                        hands,
+                        if expected == 1 {
+                            vec![Hand::Main]
+                        } else {
+                            vec![]
+                        },
+                        "{entity}"
+                    );
+                });
             });
         }
     });
@@ -63,44 +65,49 @@ fn air_use_fires_once_and_passing_hands_fire_in_main_off_order() {
     sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
     mod_platform::testing::with_mods(mods, || {
         with_interaction_client_game(|game| {
-            game.common.pl.inventory[game.common.pl.selected] =
-                Some(ItemStack::new("minecraft:apple", 1));
-            assert!(!game.remote_use_targets_entity());
-            assert!(game.pick().is_none());
-            for (offhand, expected) in [
-                (false, vec![Hand::Main]),
-                (true, vec![Hand::Main, Hand::Off]),
-            ] {
-                game.pl.offhand = offhand.then(|| ItemStack::new("minecraft:apple", 1));
-                *observer.0.lock().unwrap() = Controls {
-                    air_answer: Some(Answer::Pass),
-                    ..Controls::default()
-                };
-                game.remote_use(mod_api::InteractionAttempt::Press);
-                let state = observer.0.lock().unwrap();
-                let hands: Vec<_> = state
-                    .steps
-                    .iter()
-                    .filter_map(|s| match s {
-                        Step::Air(LogicalSide::Client, hand) => Some(*hand),
-                        _ => None,
-                    })
-                    .collect();
-                assert_eq!(hands, expected);
-            }
+            game.with_here(|game, lp| {
+                lp.common.pl.inventory[lp.common.pl.selected] =
+                    Some(ItemStack::new("minecraft:apple", 1));
+                assert!(!game.remote_use_targets_entity(lp));
+                assert!(game.pick(lp).is_none());
+                for (offhand, expected) in [
+                    (false, vec![Hand::Main]),
+                    (true, vec![Hand::Main, Hand::Off]),
+                ] {
+                    lp.common.pl.offhand = offhand.then(|| ItemStack::new("minecraft:apple", 1));
+                    *observer.0.lock().unwrap() = Controls {
+                        air_answer: Some(Answer::Pass),
+                        ..Controls::default()
+                    };
+                    game.remote_use(lp, mod_api::InteractionAttempt::Press);
+                    let state = observer.0.lock().unwrap();
+                    let hands: Vec<_> = state
+                        .steps
+                        .iter()
+                        .filter_map(|s| match s {
+                            Step::Air(LogicalSide::Client, hand) => Some(*hand),
+                            _ => None,
+                        })
+                        .collect();
+                    assert_eq!(hands, expected);
+                }
+            })
         });
     });
 }
 
 pub(crate) fn with_packet_game(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>)) {
     with_game(|game| {
-        game.options.dedicated = Some(Vec::new());
-        game.lv
-            .world
-            .chunks
-            .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        let _receiver = setup_interaction_guest(game);
-        test(game);
+        game.with_turn(|game, lp| {
+            game.options.dedicated = Some(Vec::new());
+            lp.common
+                .lv
+                .world
+                .chunks
+                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+            let _receiver = setup_interaction_guest(game, lp);
+            test(game);
+        });
     });
 }
 

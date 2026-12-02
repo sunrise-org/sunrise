@@ -87,13 +87,16 @@ fn exercise_restore<'g, G: SideGame<'g>>(
 fn projectile_restore_entries_keep_the_bound_arrow() {
     crate::game::native_entity_refs::tests::with_client_game(|game| {
         exercise_restore(game, 0, |game, at| {
-            game.tick_remote_projectiles(|_, at| at);
-            assert!(game.lv.entities.projectiles[0].core.position.x > at[0]);
+            game.with_here(|game, lp| {
+                game.tick_remote_projectiles(lp, |_, at| at);
+                assert!(lp.common.lv.entities.projectiles[0].core.position.x > at[0]);
+            });
         });
     });
     for path in 1..3 {
         sunrise_gameplay::game::native_guest_turn_tests::with_guests(|game| {
             exercise_restore(game, path, |game, at| {
+                game.with_turn(|game, lp| {
                 // One takeable unbound arrow exercises the pickup branch while
                 // the bound, disallowed arrow must survive the same retain.
                 let mut picked = arrow(72, at);
@@ -101,9 +104,9 @@ fn projectile_restore_entries_keep_the_bound_arrow() {
                 state.in_ground = true;
                 state.pickup = sunrise_sim::entities::arrows::Pickup::Allowed;
                 for id in [73, 74] {
-                    game.lv.entities.projectiles.push(arrow(id, at));
+                    lp.common.lv.entities.projectiles.push(arrow(id, at));
                 }
-                game.lv.entities.projectiles.push(picked);
+                lp.common.lv.entities.projectiles.push(picked);
                 if path == 1 {
                     sunrise_gameplay::game::entity_server::taken_pass_tests::assert_projectile_spawn_survives(
                         game,
@@ -112,7 +115,7 @@ fn projectile_restore_entries_keep_the_bound_arrow() {
                         },
                     );
                 } else {
-                    game.pl.player = Some(Box::new(PlayerMotion::new(
+                    lp.common.pl.player = Some(Box::new(PlayerMotion::new(
                         game.motion,
                         Vec3::new(at[0], at[1], at[2]),
                     )));
@@ -124,7 +127,7 @@ fn projectile_restore_entries_keep_the_bound_arrow() {
                     );
                 }
                 assert_eq!(
-                    game.lv
+                    lp.common.lv
                         .entities
                         .projectiles
                         .iter()
@@ -132,6 +135,7 @@ fn projectile_restore_entries_keep_the_bound_arrow() {
                         .collect::<Vec<_>>(),
                     [71, 73, 74]
                 );
+            });
             });
         });
     }

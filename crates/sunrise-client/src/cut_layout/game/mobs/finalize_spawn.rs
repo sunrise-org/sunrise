@@ -70,27 +70,29 @@ mod tests {
     #[ignore = "daily"]
     fn finalize_plain_draws_the_level_random_in_vanilla_order() {
         sunrise_gameplay::game::native_guest_turn_tests::with_guests(|game| {
-            let mut mob = zombie(game);
-            let seed = 0xC0FFEE_i64;
-            game.lv.world.random =
-                sunrise_core::random::LevelRandom::for_level(LegacyRandom::new(seed));
-            let difficulty = game.local_difficulty([8.0, 65.0, 8.0]);
-            game.finalize_plain(&mut mob, &difficulty, Reason::Natural);
+            game.with_turn(|game, lp| {
+                let mut mob = zombie(game);
+                let seed = 0xC0FFEE_i64;
+                lp.common.lv.world.random =
+                    sunrise_core::random::LevelRandom::for_level(LegacyRandom::new(seed));
+                let difficulty = game.local_difficulty(&lp.common, [8.0, 65.0, 8.0]);
+                game.finalize_plain(lp, &mut mob, &difficulty, Reason::Natural);
 
-            let mut shadow = LegacyRandom::new(seed);
-            let draws = vanilla_draws(&mut shadow, difficulty.special());
-            assert_eq!(mob.extra.left_handed, draws.left_handed);
-            assert_eq!(mob.extra.pick_up_loot, draws.pick_up_loot);
-            assert_eq!(mob.extra.can_break_doors, draws.can_break_doors);
-            let bonus = random_spawn_bonus(&mob).expect("random_spawn_bonus added");
-            assert!((bonus - draws.follow_range).abs() < 1e-12);
-            // The baby roll picked its group state; a baby on this seed would
-            // have ridden the same stream, so its flag matches the shadow too.
-            assert_eq!(mob.extra.age < 0, draws.baby);
-            // finalizeSpawn's later rolls (populate, enchant, the Halloween
-            // head) advance the same stream past the shadow's replay.
-            let before = shadow.next_int_bound(1000);
-            assert_ne!(game.lv.world.random.next_int_bound(1000), before);
+                let mut shadow = LegacyRandom::new(seed);
+                let draws = vanilla_draws(&mut shadow, difficulty.special());
+                assert_eq!(mob.extra.left_handed, draws.left_handed);
+                assert_eq!(mob.extra.pick_up_loot, draws.pick_up_loot);
+                assert_eq!(mob.extra.can_break_doors, draws.can_break_doors);
+                let bonus = random_spawn_bonus(&mob).expect("random_spawn_bonus added");
+                assert!((bonus - draws.follow_range).abs() < 1e-12);
+                // The baby roll picked its group state; a baby on this seed would
+                // have ridden the same stream, so its flag matches the shadow too.
+                assert_eq!(mob.extra.age < 0, draws.baby);
+                // finalizeSpawn's later rolls (populate, enchant, the Halloween
+                // head) advance the same stream past the shadow's replay.
+                let before = shadow.next_int_bound(1000);
+                assert_ne!(lp.common.lv.world.random.next_int_bound(1000), before);
+            });
         });
     }
 
@@ -101,28 +103,30 @@ mod tests {
     #[ignore = "daily"]
     fn finalize_with_without_listeners_finalizes_like_finalize_plain() {
         sunrise_gameplay::game::native_guest_turn_tests::with_guests(|game| {
-            let mut with = zombie(game);
-            let mut plain = zombie(game);
-            let difficulty = game.local_difficulty([8.0, 65.0, 8.0]);
-            game.lv.world.random =
-                sunrise_core::random::LevelRandom::for_level(LegacyRandom::new(42_i64));
-            let outcome = game.finalize_with(&mut with, Reason::Natural, None);
-            assert!(outcome);
-            // The same stream for the plain path: same seed, same draws.
-            game.lv.world.random =
-                sunrise_core::random::LevelRandom::for_level(LegacyRandom::new(42_i64));
-            game.finalize_plain(&mut plain, &difficulty, Reason::Natural);
+            game.with_turn(|game, lp| {
+                let mut with = zombie(game);
+                let mut plain = zombie(game);
+                let difficulty = game.local_difficulty(&lp.common, [8.0, 65.0, 8.0]);
+                lp.common.lv.world.random =
+                    sunrise_core::random::LevelRandom::for_level(LegacyRandom::new(42_i64));
+                let outcome = game.finalize_with(lp, &mut with, Reason::Natural, None);
+                assert!(outcome);
+                // The same stream for the plain path: same seed, same draws.
+                lp.common.lv.world.random =
+                    sunrise_core::random::LevelRandom::for_level(LegacyRandom::new(42_i64));
+                game.finalize_plain(lp, &mut plain, &difficulty, Reason::Natural);
 
-            assert_eq!(with.extra.left_handed, plain.extra.left_handed);
-            assert_eq!(with.extra.pick_up_loot, plain.extra.pick_up_loot);
-            assert_eq!(with.extra.can_break_doors, plain.extra.can_break_doors);
-            assert_eq!(with.extra.age < 0, plain.extra.age < 0);
-            let a = random_spawn_bonus(&with);
-            let b = random_spawn_bonus(&plain);
-            assert_eq!(a.is_some(), b.is_some());
-            if let (Some(a), Some(b)) = (a, b) {
-                assert!((a - b).abs() < 1e-12);
-            }
+                assert_eq!(with.extra.left_handed, plain.extra.left_handed);
+                assert_eq!(with.extra.pick_up_loot, plain.extra.pick_up_loot);
+                assert_eq!(with.extra.can_break_doors, plain.extra.can_break_doors);
+                assert_eq!(with.extra.age < 0, plain.extra.age < 0);
+                let a = random_spawn_bonus(&with);
+                let b = random_spawn_bonus(&plain);
+                assert_eq!(a.is_some(), b.is_some());
+                if let (Some(a), Some(b)) = (a, b) {
+                    assert!((a - b).abs() < 1e-12);
+                }
+            })
         });
     }
 
@@ -133,11 +137,13 @@ mod tests {
     #[ignore = "daily"]
     fn runtime_wither_skeletons_hit_for_four() {
         sunrise_gameplay::game::native_guest_turn_tests::with_guests(|game| {
-            let mut w = mob_of(game, 1, "minecraft:wither_skeleton");
-            let difficulty = game.local_difficulty([8.0, 65.0, 8.0]);
-            game.finalize_plain(&mut w, &difficulty, Reason::MobSummoned);
-            assert_eq!(finalize::value(&w, finalize::Attr::AttackDamage), 4.0);
-            assert_eq!(w.attrs.attack_damage, 4.0);
+            game.with_turn(|game, lp| {
+                let mut w = mob_of(game, 1, "minecraft:wither_skeleton");
+                let difficulty = game.local_difficulty(&lp.common, [8.0, 65.0, 8.0]);
+                game.finalize_plain(lp, &mut w, &difficulty, Reason::MobSummoned);
+                assert_eq!(finalize::value(&w, finalize::Attr::AttackDamage), 4.0);
+                assert_eq!(w.attrs.attack_damage, 4.0);
+            });
         });
     }
 
@@ -147,43 +153,45 @@ mod tests {
     #[ignore = "daily"]
     fn runtime_spawns_run_the_mob_finalize_spawn() {
         sunrise_gameplay::game::native_guest_turn_tests::with_guests(|game| {
-            let difficulty = game.local_difficulty([8.0, 65.0, 8.0]);
-            let mut left = 0;
-            for id in 1..=400u32 {
-                let mut m = mob_of(game, id, "minecraft:skeleton");
-                game.finalize_plain(&mut m, &difficulty, Reason::MobSummoned);
-                assert!(finalize::has_modifier(
-                    &m,
+            game.with_turn(|game, lp| {
+                let difficulty = game.local_difficulty(&lp.common, [8.0, 65.0, 8.0]);
+                let mut left = 0;
+                for id in 1..=400u32 {
+                    let mut m = mob_of(game, id, "minecraft:skeleton");
+                    game.finalize_plain(lp, &mut m, &difficulty, Reason::MobSummoned);
+                    assert!(finalize::has_modifier(
+                        &m,
+                        finalize::Attr::FollowRange,
+                        "minecraft:random_spawn_bonus"
+                    ));
+                    left += usize::from(m.extra.left_handed);
+                }
+                // 5 percent of 400 is 20.
+                assert!((5..=40).contains(&left), "{left} of 400 left-handed");
+                // A bred baby never ran it.
+                let mut cow = mob_of(game, 1, "minecraft:cow");
+                game.finalize_plain(lp, &mut cow, &difficulty, Reason::MobSummoned);
+                cow.extra.left_handed = true;
+                spawning::bred_offspring(&mut cow);
+                assert!(!finalize::has_modifier(
+                    &cow,
                     finalize::Attr::FollowRange,
                     "minecraft:random_spawn_bonus"
                 ));
-                left += usize::from(m.extra.left_handed);
-            }
-            // 5 percent of 400 is 20.
-            assert!((5..=40).contains(&left), "{left} of 400 left-handed");
-            // A bred baby never ran it.
-            let mut cow = mob_of(game, 1, "minecraft:cow");
-            game.finalize_plain(&mut cow, &difficulty, Reason::MobSummoned);
-            cow.extra.left_handed = true;
-            spawning::bred_offspring(&mut cow);
-            assert!(!finalize::has_modifier(
-                &cow,
-                finalize::Attr::FollowRange,
-                "minecraft:random_spawn_bonus"
-            ));
-            assert!(!cow.extra.left_handed);
-            assert_eq!(
-                cow.attrs.follow_range,
-                finalize::value(&cow, finalize::Attr::FollowRange)
-            );
-            // CaveSpider.finalizeSpawn does not call super.
-            let mut c = mob_of(game, 1, "minecraft:cave_spider");
-            game.finalize_plain(&mut c, &difficulty, Reason::MobSummoned);
-            assert!(!finalize::has_modifier(
-                &c,
-                finalize::Attr::FollowRange,
-                "minecraft:random_spawn_bonus"
-            ));
+                assert!(!cow.extra.left_handed);
+                assert_eq!(
+                    cow.attrs.follow_range,
+                    finalize::value(&cow, finalize::Attr::FollowRange)
+                );
+                // CaveSpider.finalizeSpawn does not call super.
+                let mut c = mob_of(game, 1, "minecraft:cave_spider");
+                game.finalize_plain(lp, &mut c, &difficulty, Reason::MobSummoned);
+                assert!(!finalize::has_modifier(
+                    &c,
+                    finalize::Attr::FollowRange,
+                    "minecraft:random_spawn_bonus"
+                ));
+            });
         });
     }
 
@@ -240,31 +248,36 @@ mod tests {
     fn the_striders_piglin_rider_needs_spawning_monsters() {
         use sunrise_game_data::gamerules::Value as RuleValue;
         sunrise_gameplay::game::native_guest_turn_tests::with_guests(|game| {
-            // The gate reads the difficulty setting (`ui.difficulty`), which a
-            // fresh test game leaves peaceful; the rules default on.
-            game.ui.difficulty = 2;
-            let difficulty = game.local_difficulty([8.0, 65.0, 8.0]);
-            let piglins = |game: &sunrise_gameplay::game::ServerGame<'_>| {
-                game.lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .filter(|m| m.species() == Species::ZombifiedPiglin)
-                    .count()
-            };
-            for id in 1..=400u32 {
-                let mut s = mob_of(game, id, "minecraft:strider");
-                game.finalize_plain(&mut s, &difficulty, Reason::Natural);
-            }
-            assert!(piglins(game) > 0, "riders with the rules on");
-            // `spawn_monsters` off: no rider, though the difficulty allows it.
-            assert!(game.ui.rules.set("spawn_monsters", RuleValue::Bool(false)));
-            let before = piglins(game);
-            for id in 1000..=1400u32 {
-                let mut s = mob_of(game, id, "minecraft:strider");
-                game.finalize_plain(&mut s, &difficulty, Reason::Natural);
-            }
-            assert_eq!(piglins(game), before);
+            game.with_turn(|game, lp| {
+                // The gate reads the difficulty setting (`ui.difficulty`), which a
+                // fresh test game leaves peaceful; the rules default on.
+                game.ui.difficulty = 2;
+                let difficulty = game.local_difficulty(&lp.common, [8.0, 65.0, 8.0]);
+                let piglins =
+                    |game: &sunrise_gameplay::game::ServerGame<'_>,
+                     lp: &sunrise_gameplay::game::server_side::ServerTurn| {
+                        lp.common
+                            .lv
+                            .entities
+                            .mobs
+                            .iter()
+                            .filter(|m| m.species() == Species::ZombifiedPiglin)
+                            .count()
+                    };
+                for id in 1..=400u32 {
+                    let mut s = mob_of(game, id, "minecraft:strider");
+                    game.finalize_plain(lp, &mut s, &difficulty, Reason::Natural);
+                }
+                assert!(piglins(game, lp) > 0, "riders with the rules on");
+                // `spawn_monsters` off: no rider, though the difficulty allows it.
+                assert!(game.ui.rules.set("spawn_monsters", RuleValue::Bool(false)));
+                let before = piglins(game, lp);
+                for id in 1000..=1400u32 {
+                    let mut s = mob_of(game, id, "minecraft:strider");
+                    game.finalize_plain(lp, &mut s, &difficulty, Reason::Natural);
+                }
+                assert_eq!(piglins(game, lp), before);
+            });
         });
     }
 }

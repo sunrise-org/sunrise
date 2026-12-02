@@ -24,85 +24,89 @@ pub(crate) mod tests {
     #[ignore = "daily"]
     fn tracking_ids_preserve_all_family_interleaving() {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-            for (kind, nbt) in [
-                ("minecraft:tnt", "{fuse:80s}"),
-                (
-                    "minecraft:falling_block",
-                    "{BlockState:{Name:\"minecraft:sand\"},Time:1}",
-                ),
-                ("minecraft:arrow", "{}"),
-                ("minecraft:trident", "{}"),
-                ("minecraft:firework_rocket", "{LifeTime:20}"),
-                ("minecraft:end_crystal", "{}"),
-                (
-                    "minecraft:ominous_item_spawner",
-                    "{item:{id:\"minecraft:stone\",count:1}}",
-                ),
-                ("minecraft:area_effect_cloud", "{Duration:200,Radius:3.0f}"),
-            ] {
-                game.summon_with_nbt(kind, [1.0, 70.0, 1.0], nbt).unwrap();
-            }
-            pending_core!(game.lv.entities.tnts);
-            pending_core!(game.lv.entities.falling);
-            pending_core!(game.lv.entities.projectiles);
-            pending_core!(game.lv.entities.tridents);
-            pending_core!(game.lv.entities.rockets);
-            pending!(game.lv.entities.crystals);
-            pending!(game.lv.entities.ominous_spawners);
-            pending!(game.lv.entities.breath_clouds);
-            game.lv.entities.bolts.push(
-                sunrise_gameplay_common::game::lightning_common::Bolt::new(
-                    0,
-                    [1.0, 70.0, 1.0],
-                    true,
-                )
-                .0,
-            );
-            sunrise_client_gameplay::game::client_side::potions::add_remote_thrown(
-                &mut game.potions,
-                0,
-                "minecraft:splash_potion",
-                Default::default(),
-                Default::default(),
-            );
-            game.end.add_remote_eye(0, [1.0, 70.0, 1.0], [0.0; 3]);
-            let base = game.server.next_entity;
-            let joined = game.lv.persist.joined_seq;
-            let announced = game.lv.persist.live.clone();
-            let mut slots = crate::game::entity_server::taken_pass_tests::SlotIdentities::default();
-            for _ in 0..2 {
-                game.lan_assign_ids();
-                let ids = [
-                    game.lv.entities.tnts[0].core.id,
-                    game.lv.entities.falling[0].core.id,
-                    game.lv.entities.projectiles[0].core.id,
-                    game.lv.entities.tridents[0].core.id,
-                    game.lv.entities.rockets[0].core.id,
-                    game.lv.entities.crystals[0].id,
-                    game.lv.entities.bolts[0].id,
-                    game.lv.entities.ominous_spawners[0].id,
-                    *sunrise_gameplay::game::server_side::potions_server::thrown_ids(
-                        &mut game.common.potions,
+            game.with_turn(|game, lp| {
+                for (kind, nbt) in [
+                    ("minecraft:tnt", "{fuse:80s}"),
+                    (
+                        "minecraft:falling_block",
+                        "{BlockState:{Name:\"minecraft:sand\"},Time:1}",
+                    ),
+                    ("minecraft:arrow", "{}"),
+                    ("minecraft:trident", "{}"),
+                    ("minecraft:firework_rocket", "{LifeTime:20}"),
+                    ("minecraft:end_crystal", "{}"),
+                    (
+                        "minecraft:ominous_item_spawner",
+                        "{item:{id:\"minecraft:stone\",count:1}}",
+                    ),
+                    ("minecraft:area_effect_cloud", "{Duration:200,Radius:3.0f}"),
+                ] {
+                    game.summon_with_nbt(lp, kind, [1.0, 70.0, 1.0], nbt)
+                        .unwrap();
+                }
+                pending_core!(lp.common.lv.entities.tnts);
+                pending_core!(lp.common.lv.entities.falling);
+                pending_core!(lp.common.lv.entities.projectiles);
+                pending_core!(lp.common.lv.entities.tridents);
+                pending_core!(lp.common.lv.entities.rockets);
+                pending!(lp.common.lv.entities.crystals);
+                pending!(lp.common.lv.entities.ominous_spawners);
+                pending!(lp.common.lv.entities.breath_clouds);
+                lp.common.lv.entities.bolts.push(
+                    sunrise_gameplay_common::game::lightning_common::Bolt::new(
+                        0,
+                        [1.0, 70.0, 1.0],
+                        true,
                     )
-                    .next()
-                    .unwrap(),
-                    *game.common.end.eye_ids().next().unwrap(),
-                    game.common.lv.entities.breath_clouds[0].id,
-                ];
-                assert_eq!(
-                    ids,
-                    std::array::from_fn::<_, 11, _>(|i| base + i as u32 + 1)
+                    .0,
                 );
-                assert_eq!(game.server.next_entity, base + 11);
-                assert_eq!(game.lv.persist.joined_seq, joined);
-                assert_eq!(game.lv.persist.live, announced);
-                let epoch = game.native_lifecycle.epoch().unwrap();
-                slots.observe(&mut game.lv.entities.falling, epoch, |f| f.core.id);
-                game.lv.entities.projectiles.for_each_mut(|p| {
-                    let id = p.core.id;
-                    slots.observe_one(p, epoch, id);
-                });
-            }
+                sunrise_client_gameplay::game::client_side::potions::add_remote_thrown(
+                    &mut game.potions,
+                    0,
+                    "minecraft:splash_potion",
+                    Default::default(),
+                    Default::default(),
+                );
+                game.end.add_remote_eye(0, [1.0, 70.0, 1.0], [0.0; 3]);
+                let base = game.server.next_entity;
+                let joined = lp.common.lv.persist.joined_seq;
+                let announced = lp.common.lv.persist.live.clone();
+                let mut slots =
+                    crate::game::entity_server::taken_pass_tests::SlotIdentities::default();
+                for _ in 0..2 {
+                    game.lan_assign_ids(lp);
+                    let ids = [
+                        lp.common.lv.entities.tnts[0].core.id,
+                        lp.common.lv.entities.falling[0].core.id,
+                        lp.common.lv.entities.projectiles[0].core.id,
+                        lp.common.lv.entities.tridents[0].core.id,
+                        lp.common.lv.entities.rockets[0].core.id,
+                        lp.common.lv.entities.crystals[0].id,
+                        lp.common.lv.entities.bolts[0].id,
+                        lp.common.lv.entities.ominous_spawners[0].id,
+                        *sunrise_gameplay::game::server_side::potions_server::thrown_ids(
+                            &mut game.common.potions,
+                        )
+                        .next()
+                        .unwrap(),
+                        *game.common.end.eye_ids().next().unwrap(),
+                        lp.common.lv.entities.breath_clouds[0].id,
+                    ];
+                    assert_eq!(
+                        ids,
+                        std::array::from_fn::<_, 11, _>(|i| base + i as u32 + 1)
+                    );
+                    assert_eq!(game.server.next_entity, base + 11);
+                    assert_eq!(lp.common.lv.persist.joined_seq, joined);
+                    assert_eq!(lp.common.lv.persist.live, announced);
+                    let epoch = game.native_lifecycle.epoch().unwrap();
+                    slots.observe(&mut lp.common.lv.entities.falling, epoch, |f| f.core.id);
+                    lp.common.lv.entities.projectiles.for_each_mut(|p| {
+                        let id = p.core.id;
+                        slots.observe_one(p, epoch, id);
+                    });
+                }
+            })
         });
     }
     #[test]
@@ -110,31 +114,35 @@ pub(crate) mod tests {
     fn tracking_ids_refuse_bound_zero_owners() {
         for kind in ["minecraft:falling_block", "minecraft:arrow"] {
             sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-                let nbt = if kind == "minecraft:arrow" {
-                    "{}"
-                } else {
-                    "{BlockState:{Name:\"minecraft:sand\"},Time:1}"
-                };
-                game.summon_with_nbt(kind, [1.0, 70.0, 1.0], nbt).unwrap();
-                let epoch = game.native_lifecycle.epoch().unwrap();
-                let mut slots =
-                    crate::game::entity_server::taken_pass_tests::SlotIdentities::default();
-                if kind == "minecraft:arrow" {
-                    pending_core!(game.lv.entities.projectiles);
-                    game.lv
-                        .entities
-                        .projectiles
-                        .for_each_mut(|p| slots.observe_one(p, epoch, 0));
-                } else {
-                    pending_core!(game.lv.entities.falling);
-                    slots.observe(&mut game.lv.entities.falling, epoch, |f| f.core.id);
-                }
-                let before = game.server.next_entity;
-                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    game.lan_assign_ids()
-                }));
-                assert!(result.is_err());
-                assert_eq!(game.server.next_entity, before);
+                game.with_turn(|game, lp| {
+                    let nbt = if kind == "minecraft:arrow" {
+                        "{}"
+                    } else {
+                        "{BlockState:{Name:\"minecraft:sand\"},Time:1}"
+                    };
+                    game.summon_with_nbt(lp, kind, [1.0, 70.0, 1.0], nbt)
+                        .unwrap();
+                    let epoch = game.native_lifecycle.epoch().unwrap();
+                    let mut slots =
+                        crate::game::entity_server::taken_pass_tests::SlotIdentities::default();
+                    if kind == "minecraft:arrow" {
+                        pending_core!(lp.common.lv.entities.projectiles);
+                        lp.common
+                            .lv
+                            .entities
+                            .projectiles
+                            .for_each_mut(|p| slots.observe_one(p, epoch, 0));
+                    } else {
+                        pending_core!(lp.common.lv.entities.falling);
+                        slots.observe(&mut lp.common.lv.entities.falling, epoch, |f| f.core.id);
+                    }
+                    let before = game.server.next_entity;
+                    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        game.lan_assign_ids(lp)
+                    }));
+                    assert!(result.is_err());
+                    assert_eq!(game.server.next_entity, before);
+                });
             });
         }
     }
@@ -168,29 +176,32 @@ pub(crate) mod tests {
             };
         }
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-            game.summon_with_nbt("minecraft:arrow", [1.0, 70.0, 1.0], "{}")
-                .unwrap();
-            pending_core!(game.lv.entities.projectiles);
-            let taken = game.take_entities();
-            game.summon_with_nbt("minecraft:arrow", [2.0, 70.0, 1.0], "{}")
-                .unwrap();
-            pending_core!(game.lv.entities.projectiles);
-            let base = game.server.next_entity;
-            game.lan_assign_ids();
-            assert_eq!(game.lv.entities.projectiles[0].core.id, base + 1);
-            game.restore_entities(taken);
-            assert_eq!(game.lv.entities.projectiles[0].core.id, 0);
-            game.lan_assign_ids();
-            assert_eq!(
-                game.lv
-                    .entities
-                    .projectiles
-                    .iter()
-                    .map(|p| p.core.id)
-                    .collect::<Vec<_>>(),
-                [base + 2, base + 1]
-            );
-            assert_eq!(game.server.next_entity, base + 2);
+            game.with_turn(|game, lp| {
+                game.summon_with_nbt(lp, "minecraft:arrow", [1.0, 70.0, 1.0], "{}")
+                    .unwrap();
+                pending_core!(lp.common.lv.entities.projectiles);
+                let taken = game.take_entities(lp);
+                game.summon_with_nbt(lp, "minecraft:arrow", [2.0, 70.0, 1.0], "{}")
+                    .unwrap();
+                pending_core!(lp.common.lv.entities.projectiles);
+                let base = game.server.next_entity;
+                game.lan_assign_ids(lp);
+                assert_eq!(lp.common.lv.entities.projectiles[0].core.id, base + 1);
+                game.restore_entities(lp, taken);
+                assert_eq!(lp.common.lv.entities.projectiles[0].core.id, 0);
+                game.lan_assign_ids(lp);
+                assert_eq!(
+                    lp.common
+                        .lv
+                        .entities
+                        .projectiles
+                        .iter()
+                        .map(|p| p.core.id)
+                        .collect::<Vec<_>>(),
+                    [base + 2, base + 1]
+                );
+                assert_eq!(game.server.next_entity, base + 2);
+            });
         });
         check!(
             "minecraft:area_effect_cloud",
@@ -209,33 +220,36 @@ pub(crate) mod tests {
     #[ignore = "daily"]
     fn late_dragon_ids_reserve_parts_before_crystals() {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-            game.summon_with_nbt("minecraft:ender_dragon", [1.0, 70.0, 1.0], "{}")
-                .unwrap();
-            let mut dragon = game.lv.entities.dragon.extract().unwrap();
-            dragon.id = 0;
-            assert!(game.lv.entities.dragon.install(dragon).is_ok());
-            for _ in 0..2 {
-                game.summon_with_nbt("minecraft:end_crystal", [1.0, 70.0, 1.0], "{}")
+            game.with_turn(|game, lp| {
+                game.summon_with_nbt(lp, "minecraft:ender_dragon", [1.0, 70.0, 1.0], "{}")
                     .unwrap();
-                pending!(game.lv.entities.crystals);
-            }
-            let base = game.server.next_entity;
-            for _ in 0..2 {
-                game.assign_dragon_and_crystal_ids();
-                assert_eq!(game.lv.entities.dragon.as_ref().unwrap().id, base + 1);
-                assert_eq!(
-                    game.lv
-                        .entities
-                        .crystals
-                        .iter()
-                        .map(|c| c.id)
-                        .collect::<Vec<_>>(),
-                    [base + 10, base + 11]
-                );
-                assert_eq!(game.server.next_entity, base + 11);
-                game.lan_assign_ids();
-                assert_eq!(game.server.next_entity, base + 11);
-            }
+                let mut dragon = lp.common.lv.entities.dragon.extract().unwrap();
+                dragon.id = 0;
+                assert!(lp.common.lv.entities.dragon.install(dragon).is_ok());
+                for _ in 0..2 {
+                    game.summon_with_nbt(lp, "minecraft:end_crystal", [1.0, 70.0, 1.0], "{}")
+                        .unwrap();
+                    pending!(lp.common.lv.entities.crystals);
+                }
+                let base = game.server.next_entity;
+                for _ in 0..2 {
+                    game.assign_dragon_and_crystal_ids(lp);
+                    assert_eq!(lp.common.lv.entities.dragon.as_ref().unwrap().id, base + 1);
+                    assert_eq!(
+                        lp.common
+                            .lv
+                            .entities
+                            .crystals
+                            .iter()
+                            .map(|c| c.id)
+                            .collect::<Vec<_>>(),
+                        [base + 10, base + 11]
+                    );
+                    assert_eq!(game.server.next_entity, base + 11);
+                    game.lan_assign_ids(lp);
+                    assert_eq!(game.server.next_entity, base + 11);
+                }
+            })
         });
     }
     #[test]

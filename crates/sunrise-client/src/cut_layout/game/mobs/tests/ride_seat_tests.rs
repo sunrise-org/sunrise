@@ -28,17 +28,28 @@ const SEATS: [(&str, f64, f64); 8] = [
 ];
 
 /// A mob of `kind` with id `id` standing at `at` facing south, alone in `game`.
-fn mob_at(game: &mut sunrise_gameplay::game::ServerGame<'_>, kind: &str, id: u32, at: [f64; 3]) {
+fn mob_at(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    kind: &str,
+    id: u32,
+    at: [f64; 3],
+) {
     let kind = game.res.mob_types().get(kind).unwrap().clone();
     let m = sunrise_sim::mobs::Mob::new(id, kind, Vec3::new(at[0], at[1], at[2]), 0.0);
-    game.lv.entities.mobs.clear();
-    game.lv.entities.mobs.push(m);
+    lp.common.lv.entities.mobs.clear();
+    lp.common.lv.entities.mobs.push(m);
 }
 
 /// A rideable minecart with id `id` at `at`.
-fn cart_at(game: &mut sunrise_gameplay::game::ServerGame<'_>, id: u32, at: [f64; 3]) {
-    game.lv.entities.carts.clear();
-    game.lv.entities.carts.push(Minecart::new(
+fn cart_at(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    id: u32,
+    at: [f64; 3],
+) {
+    lp.common.lv.entities.carts.clear();
+    lp.common.lv.entities.carts.push(Minecart::new(
         id,
         CartKind::Rideable,
         Vec3::new(at[0], at[1], at[2]),
@@ -57,27 +68,29 @@ fn a_rider_sits_at_the_vehicle_types_own_passenger_attachment() {
             return;
         };
         let at = [1.5, 64.0, -2.5];
-        game.pl.player = Some(Box::new(PlayerMotion::new(
-            game.motion,
-            Vec3::new(at[0], at[1], at[2]),
-        )));
-        for (kind, y, z) in SEATS {
-            mob_at(&mut game, kind, 1, at);
-            game.pl.riding = Some(1);
-            game.position_rider();
-            let p = game.pl.player.as_ref().expect("a player").position;
-            let (want_y, want_z) = (at[1] + y - 0.6, at[2] + z);
-            assert_eq!(
-                p.y, want_y,
-                "{kind}: sits at {} but the type's attachment puts it at {want_y}",
-                p.y
-            );
-            assert_eq!(
-                p.z, want_z,
-                "{kind}: sits at z {} but the type's attachment puts it at {want_z}",
-                p.z
-            );
-        }
+        game.with_turn(|game, lp| {
+            lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+                game.motion,
+                Vec3::new(at[0], at[1], at[2]),
+            )));
+            for (kind, y, z) in SEATS {
+                mob_at(game, lp, kind, 1, at);
+                lp.common.pl.riding = Some(1);
+                game.position_rider(lp);
+                let p = lp.common.pl.player.as_ref().expect("a player").position;
+                let (want_y, want_z) = (at[1] + y - 0.6, at[2] + z);
+                assert_eq!(
+                    p.y, want_y,
+                    "{kind}: sits at {} but the type's attachment puts it at {want_y}",
+                    p.y
+                );
+                assert_eq!(
+                    p.z, want_z,
+                    "{kind}: sits at z {} but the type's attachment puts it at {want_z}",
+                    p.z
+                );
+            }
+        })
     });
 }
 
@@ -92,28 +105,30 @@ fn a_mob_rides_a_minecart() {
             return;
         };
         let at = [0.5, 64.0625, 0.5];
-        mob_at(&mut game, "minecraft:zombie", 1, [0.5, 64.0, 0.5]);
-        cart_at(&mut game, 7, at);
-        game.ride_mount(Target::Mob(1), Target::Cart(7))
-            .expect("a minecart takes a mob as its passenger");
-        assert_eq!(
-            game.lv.entities.mobs[0].extra.mount,
-            Some(7),
-            "the zombie rides the cart"
-        );
-        game.sync_riders();
-        let p = game.lv.entities.mobs[0].core.position;
-        let want = at[1] + 0.1875 - f64::from(0.7_f32);
-        assert_eq!(
-            p.y, want,
-            "the zombie sits at {} but the cart's seat is {want}",
-            p.y
-        );
-        assert_eq!(
-            (p.x, p.z),
-            (at[0], at[2]),
-            "the cart's attachment has no x or z"
-        );
+        game.with_turn(|game, lp| {
+            mob_at(game, lp, "minecraft:zombie", 1, [0.5, 64.0, 0.5]);
+            cart_at(game, lp, 7, at);
+            game.ride_mount(lp, Target::Mob(1), Target::Cart(7))
+                .expect("a minecart takes a mob as its passenger");
+            assert_eq!(
+                lp.common.lv.entities.mobs[0].extra.mount,
+                Some(7),
+                "the zombie rides the cart"
+            );
+            game.sync_riders(lp);
+            let p = lp.common.lv.entities.mobs[0].core.position;
+            let want = at[1] + 0.1875 - f64::from(0.7_f32);
+            assert_eq!(
+                p.y, want,
+                "the zombie sits at {} but the cart's seat is {want}",
+                p.y
+            );
+            assert_eq!(
+                (p.x, p.z),
+                (at[0], at[2]),
+                "the cart's attachment has no x or z"
+            );
+        });
     });
 }
 
@@ -128,43 +143,45 @@ fn a_marker_takes_no_rider() {
         let Some(mut game) = server_game(&mut resources) else {
             return;
         };
-        for (id, kind) in [(9, "minecraft:marker"), (10, "minecraft:item_display")] {
-            game.server.lv.others.0.push(OtherEntity {
-                size_answer: None,
-                id,
-                kind: kind.into(),
-                position: Vec3::new(0.5, 64.0, 0.5),
-                yaw: 0.0,
-                pitch: 0.0,
-                display: None,
-                interaction: None,
-                knot_check: None,
-                eye: None,
-                attachment_lifetime: Default::default(),
-                join: Default::default(),
-            });
-        }
-        let failed = game
-            .ride_mount(Target::Player, Target::Other(9))
-            .expect_err("a marker takes no rider");
-        assert_eq!(
-            failed.key, "commands.ride.mount.failure.generic",
-            "vanilla's `ERROR_MOUNT_FAILED`"
-        );
-        assert_eq!(game.pl.riding, None, "the player stays off the marker");
-        game.pl.player = Some(Box::new(PlayerMotion::new(
-            game.motion,
-            Vec3::new(0.5, 64.0, 0.5),
-        )));
-        game.ride_mount(Target::Player, Target::Other(10))
-            .expect("a display takes a rider");
-        assert_eq!(game.pl.riding, Some(10));
-        let p = game.pl.player.as_ref().expect("a player").position;
-        assert_eq!(
-            p.y, 63.4,
-            "the display's seat is 0.6 below its feet: {}",
-            p.y
-        );
+        game.with_turn(|game, lp| {
+            for (id, kind) in [(9, "minecraft:marker"), (10, "minecraft:item_display")] {
+                lp.lv.others.0.push(OtherEntity {
+                    size_answer: None,
+                    id,
+                    kind: kind.into(),
+                    position: Vec3::new(0.5, 64.0, 0.5),
+                    yaw: 0.0,
+                    pitch: 0.0,
+                    display: None,
+                    interaction: None,
+                    knot_check: None,
+                    eye: None,
+                    attachment_lifetime: Default::default(),
+                    join: Default::default(),
+                });
+            }
+            let failed = game
+                .ride_mount(lp, Target::Player, Target::Other(9))
+                .expect_err("a marker takes no rider");
+            assert_eq!(
+                failed.key, "commands.ride.mount.failure.generic",
+                "vanilla's `ERROR_MOUNT_FAILED`"
+            );
+            assert_eq!(lp.common.pl.riding, None, "the player stays off the marker");
+            lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+                game.motion,
+                Vec3::new(0.5, 64.0, 0.5),
+            )));
+            game.ride_mount(lp, Target::Player, Target::Other(10))
+                .expect("a display takes a rider");
+            assert_eq!(lp.common.pl.riding, Some(10));
+            let p = lp.common.pl.player.as_ref().expect("a player").position;
+            assert_eq!(
+                p.y, 63.4,
+                "the display's seat is 0.6 below its feet: {}",
+                p.y
+            );
+        });
     });
 }
 

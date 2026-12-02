@@ -21,57 +21,60 @@ mod mod_parrot_tests {
     #[ignore = "daily"]
     fn a_mod_parrot_type_rides_a_shoulder_as_itself() {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-            let owner = [1, 2, 3, 4];
-            game.level.player_uuid = Some(owner);
-            let mut player = PlayerMotion::new(game.motion, Vec3::new(0.5, 100.0, 0.5));
-            player.ground.on_ground = true;
-            game.pl.player = Some(Box::new(player));
-            let parrot = game
-                .res
-                .mob_types()
-                .get("minecraft:parrot")
-                .cloned()
-                .unwrap();
-            let mut macaw = (*parrot).clone();
-            macaw.id = "ruby:macaw".into();
-            for (n, (kind, variant)) in [(parrot, Some(0)), (Arc::new(macaw), None)]
-                .into_iter()
-                .enumerate()
-            {
-                let id = kind.id.clone();
-                let mob = 9 + n as u32;
-                let mut bird = Mob::new(mob, kind, Vec3::new(0.5, 100.0, 0.5), 0.0);
-                bird.extra.tame = true;
-                bird.extra.owner = Some(owner);
-                game.lv.entities.mobs.push(bird);
-                game.parrot_to_shoulder(mob);
-                let extra = game.level.player_extra.as_ref();
-                let left = extra.and_then(|e| e.get("ShoulderEntityLeft"));
-                assert_eq!(
-                    left.and_then(|t| t.get("id")).cloned(),
-                    Some(Tag::String(id.as_str().into())),
-                    "{id} is saved on the shoulder as itself"
-                );
-                assert_eq!(shoulder_variants(extra), [variant, None], "{id}");
-                game.lv.world.game_time += 40;
-                game.remove_entities_on_shoulder();
-                if variant.is_some() {
-                    let back = game
-                        .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .find(|m| !m.removed && m.kind.id == id)
-                        .expect("it comes back off the shoulder");
+            game.with_turn(|game, lp| {
+                let owner = [1, 2, 3, 4];
+                game.level.player_uuid = Some(owner);
+                let mut player = PlayerMotion::new(game.motion, Vec3::new(0.5, 100.0, 0.5));
+                player.ground.on_ground = true;
+                lp.common.pl.player = Some(Box::new(player));
+                let parrot = game
+                    .res
+                    .mob_types()
+                    .get("minecraft:parrot")
+                    .cloned()
+                    .unwrap();
+                let mut macaw = (*parrot).clone();
+                macaw.id = "ruby:macaw".into();
+                for (n, (kind, variant)) in [(parrot, Some(0)), (Arc::new(macaw), None)]
+                    .into_iter()
+                    .enumerate()
+                {
+                    let id = kind.id.clone();
+                    let mob = 9 + n as u32;
+                    let mut bird = Mob::new(mob, kind, Vec3::new(0.5, 100.0, 0.5), 0.0);
+                    bird.extra.tame = true;
+                    bird.extra.owner = Some(owner);
+                    lp.common.lv.entities.mobs.push(bird);
+                    game.parrot_to_shoulder(lp, mob);
+                    let extra = game.level.player_extra.as_ref();
+                    let left = extra.and_then(|e| e.get("ShoulderEntityLeft"));
                     assert_eq!(
-                        (back.species(), back.extra.owner),
-                        (Species::Parrot, Some(owner)),
-                        "{id}"
+                        left.and_then(|t| t.get("id")).cloned(),
+                        Some(Tag::String(id.as_str().into())),
+                        "{id} is saved on the shoulder as itself"
                     );
+                    assert_eq!(shoulder_variants(extra), [variant, None], "{id}");
+                    lp.common.lv.world.game_time += 40;
+                    game.remove_entities_on_shoulder(lp);
+                    if variant.is_some() {
+                        let back = lp
+                            .common
+                            .lv
+                            .entities
+                            .mobs
+                            .iter()
+                            .find(|m| !m.removed && m.kind.id == id)
+                            .expect("it comes back off the shoulder");
+                        assert_eq!(
+                            (back.species(), back.extra.owner),
+                            (Species::Parrot, Some(owner)),
+                            "{id}"
+                        );
+                    }
+                    game.level.player_extra = None;
+                    lp.common.lv.entities.mobs.clear();
                 }
-                game.level.player_extra = None;
-                game.lv.entities.mobs.clear();
-            }
+            })
         });
     }
 }

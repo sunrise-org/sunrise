@@ -25,7 +25,8 @@ fn enchant_reports_single_target_errors_and_counts_only_compatible_living_target
         return;
     }
     with_game(|game| {
-        game.pl.player = None;
+        game.with_turn(|game, lp| {
+        lp.common.pl.player = None;
         game.build_registries();
         game.set_allow_commands(true);
         for command in [
@@ -39,7 +40,7 @@ fn enchant_reports_single_target_errors_and_counts_only_compatible_living_target
             assert!(game.as_console(|g| g.run_command(command)), "{command}");
         }
         let empty_hand = ItemStack::new(TRIDENT, 0);
-        game.lv
+        lp.common.lv
             .entities
             .mobs
             .last_mut()
@@ -57,22 +58,23 @@ fn enchant_reports_single_target_errors_and_counts_only_compatible_living_target
                 Some("Not a trident"),
             ),
         ] {
-            enchant_outcome(game, target, level, false, 0, &format!("failed.{key}"), arg);
+            enchant_outcome(game, lp, target, level, false, 0, &format!("failed.{key}"), arg);
         }
-        enchant_outcome(game, "@e", 3, true, 2, "success.multiple", None);
+        enchant_outcome(game, lp, "@e", 3, true, 2, "success.multiple", None);
         assert_eq!(
-            riptide(game.lv.entities.mobs[0].equipment_stacks()[0].as_ref()),
+            riptide(lp.common.lv.entities.mobs[0].equipment_stacks()[0].as_ref()),
             3
         );
         assert_eq!(
-            riptide(game.lv.entities.armor_stands[0].equipment.get(0)),
+            riptide(lp.common.lv.entities.armor_stands[0].equipment.get(0)),
             3
         );
-        enchant_outcome(game, "@e", 3, false, 0, "failed", None);
+        enchant_outcome(game, lp, "@e", 3, false, 0, "failed", None);
         assert_eq!(
-            item_stack(game.lv.entities.mobs.last().unwrap(), MAINHAND),
+            item_stack(lp.common.lv.entities.mobs.last().unwrap(), MAINHAND),
             Some(empty_hand)
         );
+    });
     });
 }
 

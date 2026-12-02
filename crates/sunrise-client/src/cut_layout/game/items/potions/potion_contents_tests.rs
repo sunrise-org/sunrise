@@ -15,16 +15,18 @@ fn player_game(
     resources: &mut Option<std::sync::Arc<sunrise_gameplay_common::game::Resources>>,
 ) -> sunrise_gameplay::game::game_tests::tests::TestServerGame<'_> {
     let mut fixture = server_game(resources);
-    let game = fixture.game_mut();
-    game.pl.player = Some(Box::new(PlayerMotion::new(
-        game.motion,
-        Vec3::new(0.5, 64.0, 0.5),
-    )));
-    // A fixed name: no generated sunrise-player.txt in the working directory.
-    game.options.player_name = Some("PotionContents".into());
-    game.build_registries();
-    game.set_allow_commands(true);
-    fixture
+    let mut game = fixture.game_mut();
+    game.with_turn(|game, lp| {
+        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+            game.motion,
+            Vec3::new(0.5, 64.0, 0.5),
+        )));
+        // A fixed name: no generated sunrise-player.txt in the working directory.
+        game.options.player_name = Some("PotionContents".into());
+        game.build_registries();
+        game.set_allow_commands(true);
+        fixture
+    })
 }
 
 /// A stack with `custom_effects` of `(effect, duration, amplifier)` on top of
@@ -56,7 +58,7 @@ fn with_custom_effects(mut stack: ItemStack, effects: &[(&str, i32, i32)]) -> It
 fn a_splash_potion_applies_its_custom_effects_and_duration_scale() {
     let mut resources = None;
     let mut fixture = player_game(&mut resources);
-    let game = fixture.game_mut();
+    let mut game = fixture.game_mut();
     let mut stack = with_custom_effects(
         ItemStack::new("minecraft:splash_potion", 1).with_potion("minecraft:swiftness"),
         &[("poison", 900, 0)],
@@ -69,42 +71,39 @@ fn a_splash_potion_applies_its_custom_effects_and_duration_scale() {
         .data_mut()
         .potion_extra
         .push(("custom_color".into(), Tag::Int(0x0020_4080)));
-    game.start_audio_capture();
-    game.server.lv.lan_events.clear();
-    let at = Vec3::new(0.5, 64.0, 0.5);
-    game.splash(
-        &stack,
-        at,
-        None,
-        None,
-        0,
-        0,
-        &PotionOwner::default(),
-        true,
-        Vec3::ZERO,
-    );
-    let effects = &game.pl.potion_effects;
-    // The potion's 3600 ticks and the custom effect's 900, both at 0.125.
-    assert_eq!(
-        effects.get("speed").map(|e| e.duration),
-        Some(450),
-        "the potion's own effect, scaled"
-    );
-    assert_eq!(
-        effects.get("poison").map(|e| e.duration),
-        Some(113),
-        "the custom effect, scaled"
-    );
-    let splash: Vec<_> = game
-        .server
-        .lv
-        .lan_events
-        .iter()
-        .filter(|e| e.kind == 2002)
-        .collect();
-    assert_eq!(splash.len(), 1, "the splash's level event");
-    assert_eq!(splash[0].pos, [0, 64, 0]);
-    assert_eq!(splash[0].data, 0x0020_4080, "the splash's custom_color");
+    game.with_turn(|game, lp| {
+        game.start_audio_capture();
+        lp.lv.lan_events.clear();
+        let at = Vec3::new(0.5, 64.0, 0.5);
+        game.splash(
+            lp,
+            &stack,
+            at,
+            None,
+            None,
+            0,
+            0,
+            &PotionOwner::default(),
+            true,
+            Vec3::ZERO,
+        );
+        let effects = &lp.common.pl.potion_effects;
+        // The potion's 3600 ticks and the custom effect's 900, both at 0.125.
+        assert_eq!(
+            effects.get("speed").map(|e| e.duration),
+            Some(450),
+            "the potion's own effect, scaled"
+        );
+        assert_eq!(
+            effects.get("poison").map(|e| e.duration),
+            Some(113),
+            "the custom effect, scaled"
+        );
+        let splash: Vec<_> = lp.lv.lan_events.iter().filter(|e| e.kind == 2002).collect();
+        assert_eq!(splash.len(), 1, "the splash's level event");
+        assert_eq!(splash[0].pos, [0, 64, 0]);
+        assert_eq!(splash[0].data, 0x0020_4080, "the splash's custom_color");
+    });
 }
 
 /// `ThrownLingeringPotion.onHitAsPotion` with `AreaEffectCloud.applyComponentsFromItemStack`:
@@ -116,7 +115,7 @@ fn a_splash_potion_applies_its_custom_effects_and_duration_scale() {
 fn a_lingering_potion_of_custom_effects_makes_its_cloud() {
     let mut resources = None;
     let mut fixture = player_game(&mut resources);
-    let game = fixture.game_mut();
+    let mut game = fixture.game_mut();
     let mut stack = with_custom_effects(
         ItemStack::new("minecraft:lingering_potion", 1),
         &[("poison", 900, 0)],
@@ -129,40 +128,46 @@ fn a_lingering_potion_of_custom_effects_makes_its_cloud() {
         "minecraft:potion_duration_scale",
         Some(Tag::Float(1.0f32.to_bits())),
     );
-    game.splash(
-        &stack,
-        Vec3::new(0.5, 64.0, 0.5),
-        None,
-        None,
-        0,
-        0,
-        &PotionOwner::default(),
-        true,
-        Vec3::ZERO,
-    );
-    assert_eq!(
-        game.lv.entities.breath_clouds.len(),
-        1,
-        "a cloud for custom-only contents"
-    );
-    let cloud = game.lv.entities.breath_clouds[0].potion.as_ref().unwrap();
-    assert_eq!(
-        cloud.contents.effects().collect::<Vec<_>>(),
-        [EffectInstance::new("minecraft:poison", 900, 0)]
-    );
-    assert_eq!(cloud.settings.duration_scale, 1.0);
-    let particle = cloud.particle();
-    assert_eq!(particle.ty, ParticleType::EntityEffect);
-    assert_eq!(
-        particle.color,
-        [
-            0x12 as f32 / 255.0,
-            0x34 as f32 / 255.0,
-            0x56 as f32 / 255.0,
-            1.0
-        ],
-        "the cloud's particles are drawn in the contents' colour"
-    );
+    game.with_turn(|game, lp| {
+        game.splash(
+            lp,
+            &stack,
+            Vec3::new(0.5, 64.0, 0.5),
+            None,
+            None,
+            0,
+            0,
+            &PotionOwner::default(),
+            true,
+            Vec3::ZERO,
+        );
+        assert_eq!(
+            lp.common.lv.entities.breath_clouds.len(),
+            1,
+            "a cloud for custom-only contents"
+        );
+        let cloud = lp.common.lv.entities.breath_clouds[0]
+            .potion
+            .as_ref()
+            .unwrap();
+        assert_eq!(
+            cloud.contents.effects().collect::<Vec<_>>(),
+            [EffectInstance::new("minecraft:poison", 900, 0)]
+        );
+        assert_eq!(cloud.settings.duration_scale, 1.0);
+        let particle = cloud.particle();
+        assert_eq!(particle.ty, ParticleType::EntityEffect);
+        assert_eq!(
+            particle.color,
+            [
+                0x12 as f32 / 255.0,
+                0x34 as f32 / 255.0,
+                0x56 as f32 / 255.0,
+                1.0
+            ],
+            "the cloud's particles are drawn in the contents' colour"
+        );
+    });
 }
 
 /// `AbstractThrownPotion.affectEntitiesAround` with `Axolotl.rehydrate`:
@@ -173,27 +178,31 @@ fn a_lingering_potion_of_custom_effects_makes_its_cloud() {
 fn a_water_potion_refills_an_axolotl_once() {
     let mut resources = None;
     let mut fixture = player_game(&mut resources);
-    let game = fixture.game_mut();
-    assert!(game.run_command(
-        "summon minecraft:axolotl 0.5 64 0.5 {NoAI:1b,PersistenceRequired:1b,Silent:1b}"
-    ));
-    game.lv.entities.mobs[0].air = 0;
-    let water = ItemStack::new("minecraft:splash_potion", 1).with_potion("minecraft:water");
-    game.splash(
-        &water,
-        Vec3::new(0.5, 64.0, 0.5),
-        None,
-        None,
-        0,
-        0,
-        &PotionOwner::default(),
-        true,
-        Vec3::ZERO,
-    );
-    assert_eq!(
-        game.lv.entities.mobs[0].air, 1800,
-        "one rehydrate, capped at the max"
-    );
+    let mut game = fixture.game_mut();
+    game.with_turn(|game, lp| {
+        assert!(game.run_command(
+            lp,
+            "summon minecraft:axolotl 0.5 64 0.5 {NoAI:1b,PersistenceRequired:1b,Silent:1b}"
+        ));
+        lp.common.lv.entities.mobs[0].air = 0;
+        let water = ItemStack::new("minecraft:splash_potion", 1).with_potion("minecraft:water");
+        game.splash(
+            lp,
+            &water,
+            Vec3::new(0.5, 64.0, 0.5),
+            None,
+            None,
+            0,
+            0,
+            &PotionOwner::default(),
+            true,
+            Vec3::ZERO,
+        );
+        assert_eq!(
+            lp.common.lv.entities.mobs[0].air, 1800,
+            "one rehydrate, capped at the max"
+        );
+    });
 }
 
 /// `PotionContents.is(PotionTags.DOUSES_FIRE)` needs `isPotionWithoutCustomEffects`:
@@ -204,52 +213,63 @@ fn a_water_potion_refills_an_axolotl_once() {
 fn a_water_potion_with_custom_effects_does_not_douse_fire() {
     let mut resources = None;
     let mut fixture = server_game(&mut resources);
-    let game = fixture.game_mut();
+    let mut game = fixture.game_mut();
     let pos = [2, 4, 3];
-    let campfire = game
-        .pack
-        .assets
-        .registry
-        .default_state("minecraft:campfire")
-        .unwrap();
-    game.lv.world.set(pos[0], pos[1], pos[2], campfire).unwrap();
-    let lit = |game: &sunrise_gameplay::game::ServerGame<'_>| {
-        game.pack
+    game.with_turn(|game, lp| {
+        let campfire = game
+            .pack
             .assets
             .registry
-            .state(game.lv.world.block(pos[0], pos[1], pos[2]))
-            .and_then(|s| s.properties.get("lit"))
-            .is_some_and(|v| v == "true")
-    };
-    assert!(lit(&*game), "the campfire starts lit");
-    // The potion hits the top of the block under the campfire, so the cell
-    // `AbstractThrownPotion.douseFire` looks at first is the campfire's.
-    let hit = Some(([2, 3, 3], Direction::Up));
-    let at = Vec3::new(2.5, 3.5, 3.5);
-    let throw = |game: &mut sunrise_gameplay::game::ServerGame<'_>, stack: &ItemStack| {
-        game.splash(
-            stack,
-            at,
-            None,
-            hit,
-            0,
-            0,
-            &PotionOwner::default(),
-            true,
-            Vec3::ZERO,
-        )
-    };
-    let water = ItemStack::new("minecraft:splash_potion", 1).with_potion("minecraft:water");
-    throw(
-        game,
-        &with_custom_effects(water.clone(), &[("slowness", 1800, 0)]),
-    );
-    assert!(
-        lit(&*game),
-        "water with custom effects is not in #douses_fire"
-    );
-    throw(game, &water);
-    assert!(!lit(&*game), "plain water puts the campfire out");
+            .default_state("minecraft:campfire")
+            .unwrap();
+        lp.common
+            .lv
+            .world
+            .set(pos[0], pos[1], pos[2], campfire)
+            .unwrap();
+        let lit = |game: &sunrise_gameplay::game::ServerGame<'_>,
+                   lp: &sunrise_gameplay::game::server_side::ServerTurn| {
+            game.pack
+                .assets
+                .registry
+                .state(lp.common.lv.world.block(pos[0], pos[1], pos[2]))
+                .and_then(|s| s.properties.get("lit"))
+                .is_some_and(|v| v == "true")
+        };
+        assert!(lit(&*game, lp), "the campfire starts lit");
+        // The potion hits the top of the block under the campfire, so the cell
+        // `AbstractThrownPotion.douseFire` looks at first is the campfire's.
+        let hit = Some(([2, 3, 3], Direction::Up));
+        let at = Vec3::new(2.5, 3.5, 3.5);
+        let throw = |game: &mut sunrise_gameplay::game::ServerGame<'_>,
+                     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+                     stack: &ItemStack| {
+            game.splash(
+                lp,
+                stack,
+                at,
+                None,
+                hit,
+                0,
+                0,
+                &PotionOwner::default(),
+                true,
+                Vec3::ZERO,
+            )
+        };
+        let water = ItemStack::new("minecraft:splash_potion", 1).with_potion("minecraft:water");
+        throw(
+            game,
+            lp,
+            &with_custom_effects(water.clone(), &[("slowness", 1800, 0)]),
+        );
+        assert!(
+            lit(&*game, lp),
+            "water with custom effects is not in #douses_fire"
+        );
+        throw(game, lp, &water);
+        assert!(!lit(&*game, lp), "plain water puts the campfire out");
+    });
 }
 
 use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;

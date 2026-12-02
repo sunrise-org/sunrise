@@ -31,21 +31,31 @@ mod tests {
         }
     }
 
-    fn zombie(game: &mut sunrise_gameplay::game::ServerGame<'_>, id: u32, x: f64) {
+    fn zombie(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+        x: f64,
+    ) {
         let zombie = game
             .res
             .mob_types()
             .get("minecraft:zombie")
             .unwrap()
             .clone();
-        game.lv
+        lp.common
+            .lv
             .entities
             .mobs
             .push(Mob::new(id, zombie, Vec3::new(x, 1.0, 0.0), 0.0));
     }
 
-    fn explode(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
+    fn explode(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    ) {
         game.explode(
+            lp,
             None,
             [0.0, 1.0, 0.0],
             3.0,
@@ -54,8 +64,13 @@ mod tests {
         .unwrap();
     }
 
-    fn health_of(game: &sunrise_gameplay::game::ServerGame<'_>, id: u32) -> f32 {
-        game.lv
+    fn health_of(
+        game: &sunrise_gameplay::game::ServerGame<'_>,
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+    ) -> f32 {
+        lp.common
+            .lv
             .entities
             .mobs
             .iter()
@@ -75,27 +90,31 @@ mod tests {
         .into();
         mod_platform::testing::with_mods(mods, || {
             with_resident_game(|game| {
-                zombie(game, 900, 2.0);
-                zombie(game, SPARED, -2.0);
-                explode(game);
-                let (hit, spared) = (
-                    game.lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .find(|m| m.core.id == 900)
-                        .unwrap(),
-                    game.lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .find(|m| m.core.id == SPARED)
-                        .unwrap(),
-                );
-                assert!(hit.health < 20.0);
-                assert_ne!(hit.core.velocity, Vec3::ZERO);
-                assert_eq!(spared.health, 20.0);
-                assert_eq!(spared.core.velocity, Vec3::ZERO);
+                game.with_turn(|game, lp| {
+                    zombie(game, lp, 900, 2.0);
+                    zombie(game, lp, SPARED, -2.0);
+                    explode(game, lp);
+                    let (hit, spared) = (
+                        lp.common
+                            .lv
+                            .entities
+                            .mobs
+                            .iter()
+                            .find(|m| m.core.id == 900)
+                            .unwrap(),
+                        lp.common
+                            .lv
+                            .entities
+                            .mobs
+                            .iter()
+                            .find(|m| m.core.id == SPARED)
+                            .unwrap(),
+                    );
+                    assert!(hit.health < 20.0);
+                    assert_ne!(hit.core.velocity, Vec3::ZERO);
+                    assert_eq!(spared.health, 20.0);
+                    assert_eq!(spared.core.velocity, Vec3::ZERO);
+                });
             });
         });
         let heard = heard.lock().unwrap();
@@ -147,27 +166,29 @@ mod tests {
         .into();
         mod_platform::testing::with_mods(mods, || {
             with_resident_game(|game| {
-                zombie(game, 900, 2.0);
-                // The repeated target must survive its first visit.
-                zombie(game, 901, -5.0);
-                game.lv.entities.crystals.push(
-                    sunrise_gameplay_common::game::dragon_common::Crystal {
-                        attachment_lifetime: Default::default(),
-                        join: Default::default(),
-                        id: CRYSTAL,
-                        position: Vec3::new(1.0, 1.0, 0.0),
-                        previous: Vec3::new(1.0, 1.0, 0.0),
-                        rotation: [0.0, 0.0],
-                        fire: 0,
-                        show_bottom: false,
-                        time: 0,
-                        beam: None,
-                        invulnerable: false,
-                        fall: (false, 0.0),
-                        size_answer: None,
-                    },
-                );
-                explode(game);
+                game.with_turn(|game, lp| {
+                    zombie(game, lp, 900, 2.0);
+                    // The repeated target must survive its first visit.
+                    zombie(game, lp, 901, -5.0);
+                    lp.common.lv.entities.crystals.push(
+                        sunrise_gameplay_common::game::dragon_common::Crystal {
+                            attachment_lifetime: Default::default(),
+                            join: Default::default(),
+                            id: CRYSTAL,
+                            position: Vec3::new(1.0, 1.0, 0.0),
+                            previous: Vec3::new(1.0, 1.0, 0.0),
+                            rotation: [0.0, 0.0],
+                            fire: 0,
+                            show_bottom: false,
+                            time: 0,
+                            beam: None,
+                            invulnerable: false,
+                            fall: (false, 0.0),
+                            size_answer: None,
+                        },
+                    );
+                    explode(game, lp);
+                });
             });
         });
         // The crystal stands for the first mob and is gone for both visits of the second.
@@ -190,19 +211,22 @@ mod tests {
         .into();
         mod_platform::testing::with_mods(mods, || {
             with_resident_game(|game| {
-                zombie(game, 900, 2.0);
-                zombie(game, 910, -2.0);
-                game.server.pl.combat.0.explosion_direct = Some((900, "minecraft:zombie"));
-                explode(game);
-                let source = game
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == 900)
-                    .unwrap();
-                assert_eq!(source.health, 20.0);
-                assert_eq!(source.core.velocity, Vec3::ZERO);
+                game.with_turn(|game, lp| {
+                    zombie(game, lp, 900, 2.0);
+                    zombie(game, lp, 910, -2.0);
+                    lp.pl.combat.0.explosion_direct = Some((900, "minecraft:zombie"));
+                    explode(game, lp);
+                    let source = lp
+                        .common
+                        .lv
+                        .entities
+                        .mobs
+                        .iter()
+                        .find(|m| m.core.id == 900)
+                        .unwrap();
+                    assert_eq!(source.health, 20.0);
+                    assert_eq!(source.core.velocity, Vec3::ZERO);
+                });
             });
         });
         let heard = heard.lock().unwrap();
@@ -237,22 +261,25 @@ mod tests {
         let mods: mod_api::Mods = vec![mod_api::ModEntry::new("add", Box::new(Add))].into();
         mod_platform::testing::with_mods(mods, || {
             with_resident_game(|game| {
-                zombie(game, 900, 2.0);
-                zombie(game, FAR, 40.0);
-                explode(game);
-                assert_eq!(health_of(game, FAR), 20.0);
-                assert_eq!(
-                    game.lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .find(|mob| mob.core.id == FAR)
-                        .unwrap()
-                        .core
-                        .velocity,
-                    Vec3::ZERO
-                );
-                assert!(health_of(game, 900) < 20.0);
+                game.with_turn(|game, lp| {
+                    zombie(game, lp, 900, 2.0);
+                    zombie(game, lp, FAR, 40.0);
+                    explode(game, lp);
+                    assert_eq!(health_of(game, lp, FAR), 20.0);
+                    assert_eq!(
+                        lp.common
+                            .lv
+                            .entities
+                            .mobs
+                            .iter()
+                            .find(|mob| mob.core.id == FAR)
+                            .unwrap()
+                            .core
+                            .velocity,
+                        Vec3::ZERO
+                    );
+                    assert!(health_of(game, lp, 900) < 20.0);
+                });
             });
         });
     }
@@ -292,10 +319,12 @@ mod tests {
         .into();
         mod_platform::testing::with_mods(mods, || {
             with_resident_game(|game| {
-                zombie(game, 900, 2.0);
-                zombie(game, 901, 1.0);
-                zombie(game, 902, -1.0);
-                explode(game);
+                game.with_turn(|game, lp| {
+                    zombie(game, lp, 900, 2.0);
+                    zombie(game, lp, 901, 1.0);
+                    zombie(game, lp, 902, -1.0);
+                    explode(game, lp);
+                });
             });
         });
         // The walk is 902 (section x -1), then 900 and 901 (section x 0, in
@@ -327,23 +356,33 @@ mod tests {
         .into();
         mod_platform::testing::with_mods(mods, || {
             with_game(|game| {
-                zombie(game, 900, 2.0);
-                game.lv
-                    .world
-                    .chunks
-                    .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-                let stone = game
-                    .pack
-                    .assets
-                    .registry
-                    .default_state("minecraft:stone")
-                    .unwrap();
-                game.lv.world.set(0, 0, 0, stone).unwrap();
-                let ground = game.lv.world.block(0, 0, 0);
-                assert!(!game.res.facts().is_air(ground), "the ground is solid");
-                explode(game);
-                assert_eq!(game.lv.world.block(0, 0, 0), ground, "the block is kept");
-                assert!(health_of(game, 900) < 20.0, "the entities are still walked");
+                game.with_turn(|game, lp| {
+                    zombie(game, lp, 900, 2.0);
+                    lp.common
+                        .lv
+                        .world
+                        .chunks
+                        .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
+                    let stone = game
+                        .pack
+                        .assets
+                        .registry
+                        .default_state("minecraft:stone")
+                        .unwrap();
+                    lp.common.lv.world.set(0, 0, 0, stone).unwrap();
+                    let ground = lp.common.lv.world.block(0, 0, 0);
+                    assert!(!game.res.facts().is_air(ground), "the ground is solid");
+                    explode(game, lp);
+                    assert_eq!(
+                        lp.common.lv.world.block(0, 0, 0),
+                        ground,
+                        "the block is kept"
+                    );
+                    assert!(
+                        health_of(game, lp, 900) < 20.0,
+                        "the entities are still walked"
+                    );
+                });
             });
         });
     }
@@ -378,36 +417,38 @@ mod tests {
         .into();
         mod_platform::testing::with_mods(mods, || {
             with_resident_game(|game| {
-                zombie(game, SPARED, -2.0);
-                // The outer blast lists its entities and spares the zombie.
-                let mut blocks = Vec::new();
-                game.explosion_detonate([0.0, 1.0, 0.0], 3.0, &mut blocks);
-                assert!(
-                    game.server.pl.combat.0.blast_hit_list.is_some(),
-                    "the outer list is set"
-                );
-                let before = health_of(game, SPARED);
-                // A blast set off inside the outer's window, as a listener's
-                // `level_explode` is: it keeps its own list, and does not
-                // inherit the outer's spared.
-                game.server_explode_from(
-                    [0.0, 1.0, 0.0],
-                    3.0,
-                    sunrise_gameplay::game::server_side::explosion::BlockInteraction::Keep,
-                    false,
-                    sunrise_gameplay::game::server_side::explosion::ExplosionSource::default(),
-                )
-                .unwrap();
-                assert!(
-                    health_of(game, SPARED) < before,
-                    "the nested blast does not inherit the outer's spared"
-                );
-                // The outer's list is back: its walk still spares the zombie.
-                assert!(
-                    game.server.pl.combat.0.blast_hit_list.is_some()
-                        && !game.server.pl.combat.0.visits(SPARED),
-                    "the outer's list is restored"
-                );
+                game.with_turn(|game, lp| {
+                    zombie(game, lp, SPARED, -2.0);
+                    // The outer blast lists its entities and spares the zombie.
+                    let mut blocks = Vec::new();
+                    game.explosion_detonate(lp, [0.0, 1.0, 0.0], 3.0, &mut blocks);
+                    assert!(
+                        lp.pl.combat.0.blast_hit_list.is_some(),
+                        "the outer list is set"
+                    );
+                    let before = health_of(game, lp, SPARED);
+                    // A blast set off inside the outer's window, as a listener's
+                    // `level_explode` is: it keeps its own list, and does not
+                    // inherit the outer's spared.
+                    game.server_explode_from(
+                        lp,
+                        [0.0, 1.0, 0.0],
+                        3.0,
+                        sunrise_gameplay::game::server_side::explosion::BlockInteraction::Keep,
+                        false,
+                        sunrise_gameplay::game::server_side::explosion::ExplosionSource::default(),
+                    )
+                    .unwrap();
+                    assert!(
+                        health_of(game, lp, SPARED) < before,
+                        "the nested blast does not inherit the outer's spared"
+                    );
+                    // The outer's list is back: its walk still spares the zombie.
+                    assert!(
+                        lp.pl.combat.0.blast_hit_list.is_some() && !lp.pl.combat.0.visits(SPARED),
+                        "the outer's list is restored"
+                    );
+                });
             });
         });
         assert_eq!(*heard.lock().unwrap(), 2, "outer and nested");
@@ -425,29 +466,34 @@ mod tests {
             let mut random = 0;
             mod_platform::testing::with_mods(mods, || {
                 with_resident_game(|game| {
-                    zombie(game, 900, 2.0);
-                    let mut boat = sunrise_gameplay_common::game::boats_common::Boat::new(
-                        930,
-                        "oak".into(),
-                        Vec3::new(-2.0, 1.0, 0.0),
-                        0.0,
-                    )
-                    .with_chest();
-                    boat.items[0] =
-                        Some(sunrise_items::items::ItemStack::new("minecraft:stick", 3));
-                    game.lv.entities.boats.push(boat);
-                    game.lv.world.random.set_seed(7);
-                    explode(game);
-                    for y in 0..4 {
-                        for z in -4..=4 {
-                            for x in -4..=4 {
-                                let at = [x, y, z];
-                                blocks.push((at, game.lv.world.block(at[0], at[1], at[2]).0));
+                    game.with_turn(|game, lp| {
+                        zombie(game, lp, 900, 2.0);
+                        let mut boat = sunrise_gameplay_common::game::boats_common::Boat::new(
+                            930,
+                            "oak".into(),
+                            Vec3::new(-2.0, 1.0, 0.0),
+                            0.0,
+                        )
+                        .with_chest();
+                        boat.items[0] =
+                            Some(sunrise_items::items::ItemStack::new("minecraft:stick", 3));
+                        lp.common.lv.entities.boats.push(boat);
+                        lp.common.lv.world.random.set_seed(7);
+                        explode(game, lp);
+                        for y in 0..4 {
+                            for z in -4..=4 {
+                                for x in -4..=4 {
+                                    let at = [x, y, z];
+                                    blocks.push((
+                                        at,
+                                        lp.common.lv.world.block(at[0], at[1], at[2]).0,
+                                    ));
+                                }
                             }
                         }
-                    }
-                    health = health_of(game, 900);
-                    random = game.lv.world.random.next_int();
+                        health = health_of(game, lp, 900);
+                        random = lp.common.lv.world.random.next_int();
+                    });
                 });
             });
             (blocks, health, random)
@@ -470,39 +516,43 @@ mod tests {
             };
             mod_platform::testing::with_mods(mods, || {
                 with_resident_game(|game| {
-                    for (id, x) in [(920, -1.0), (921, 1.0)] {
-                        game.lv.entities.boats.push(
-                            sunrise_gameplay_common::game::boats_common::Boat::new(
-                                id,
-                                "oak".into(),
-                                Vec3::new(x, 1.0, 0.0),
-                                0.0,
-                            ),
+                    game.with_turn(|game, lp| {
+                        for (id, x) in [(920, -1.0), (921, 1.0)] {
+                            lp.common.lv.entities.boats.push(
+                                sunrise_gameplay_common::game::boats_common::Boat::new(
+                                    id,
+                                    "oak".into(),
+                                    Vec3::new(x, 1.0, 0.0),
+                                    0.0,
+                                ),
+                            );
+                            lp.common.lv.entities.carts.push(
+                                sunrise_gameplay_common::game::minecarts::Minecart::new(
+                                    id + 10,
+                                    sunrise_gameplay_common::game::minecarts::CartKind::Rideable,
+                                    Vec3::new(x, 1.0, 2.0),
+                                ),
+                            );
+                        }
+                        explode(game, lp);
+                        assert!(
+                            lp.common
+                                .lv
+                                .entities
+                                .boats
+                                .iter()
+                                .all(|boat| ![920, 921].contains(&boat.core.id))
                         );
-                        game.lv.entities.carts.push(
-                            sunrise_gameplay_common::game::minecarts::Minecart::new(
-                                id + 10,
-                                sunrise_gameplay_common::game::minecarts::CartKind::Rideable,
-                                Vec3::new(x, 1.0, 2.0),
-                            ),
+                        assert!(
+                            lp.common
+                                .lv
+                                .entities
+                                .carts
+                                .iter()
+                                .all(|cart| ![930, 931].contains(&cart.core.id))
                         );
-                    }
-                    explode(game);
-                    assert!(
-                        game.lv
-                            .entities
-                            .boats
-                            .iter()
-                            .all(|boat| ![920, 921].contains(&boat.core.id))
-                    );
-                    assert!(
-                        game.lv
-                            .entities
-                            .carts
-                            .iter()
-                            .all(|cart| ![930, 931].contains(&cart.core.id))
-                    );
-                    assert_eq!(game.server.pl.combat.0.blast_hit_list, None);
+                        assert_eq!(lp.pl.combat.0.blast_hit_list, None);
+                    });
                 })
             });
         }
@@ -514,20 +564,22 @@ mod tests {
         let mods: mod_api::Mods = vec![mod_api::ModEntry::new("noop", Box::new(Noop))].into();
         mod_platform::testing::with_mods(mods, || {
             with_game(|game| {
-                for (id, x) in [(940, 8.0), (941, 7.99)] {
-                    game.lv.entities.crystals.push(
-                        sunrise_gameplay_common::game::dragon_common::Crystal::new(
-                            id,
-                            Vec3::new(x, 1.0, 0.0),
-                            false,
-                            0,
-                        ),
-                    );
-                }
-                game.explosion_detonate([0.0, 1.0, 0.0], 3.0, &mut Vec::new());
-                let listed = game.server.pl.combat.0.blast_hit_list.as_ref().unwrap();
-                assert!(!listed.contains(&940));
-                assert!(listed.contains(&941));
+                game.with_turn(|game, lp| {
+                    for (id, x) in [(940, 8.0), (941, 7.99)] {
+                        lp.common.lv.entities.crystals.push(
+                            sunrise_gameplay_common::game::dragon_common::Crystal::new(
+                                id,
+                                Vec3::new(x, 1.0, 0.0),
+                                false,
+                                0,
+                            ),
+                        );
+                    }
+                    game.explosion_detonate(lp, [0.0, 1.0, 0.0], 3.0, &mut Vec::new());
+                    let listed = lp.pl.combat.0.blast_hit_list.as_ref().unwrap();
+                    assert!(!listed.contains(&940));
+                    assert!(listed.contains(&941));
+                });
             })
         });
     }
@@ -564,31 +616,36 @@ mod tests {
             }
             mod_platform::testing::with_mods(mods.into(), || {
                 with_resident_game(|game| {
-                    for (id, x) in [(970, -1.0), (971, 0.0), (972, 1.0)] {
-                        if mob && id != 972 {
-                            zombie(game, id, x);
-                            continue;
+                    game.with_turn(|game, lp| {
+                        for (id, x) in [(970, -1.0), (971, 0.0), (972, 1.0)] {
+                            if mob && id != 972 {
+                                zombie(game, lp, id, x);
+                                continue;
+                            }
+                            lp.common.lv.entities.boats.push(
+                                sunrise_gameplay_common::game::boats_common::Boat::new(
+                                    id,
+                                    "oak".into(),
+                                    Vec3::new(x, 1.0, 0.0),
+                                    0.0,
+                                ),
+                            );
                         }
-                        game.lv.entities.boats.push(
-                            sunrise_gameplay_common::game::boats_common::Boat::new(
-                                id,
-                                "oak".into(),
-                                Vec3::new(x, 1.0, 0.0),
-                                0.0,
-                            ),
+                        explode(game, lp);
+                        assert!(
+                            lp.common
+                                .lv
+                                .entities
+                                .boats
+                                .iter()
+                                .all(|boat| ![970, 971, 972].contains(&boat.core.id))
                         );
-                    }
-                    explode(game);
-                    assert!(
-                        game.lv
-                            .entities
-                            .boats
-                            .iter()
-                            .all(|boat| ![970, 971, 972].contains(&boat.core.id))
-                    );
-                    if let Some(zombie) = game.lv.entities.mobs.iter().find(|m| m.core.id == 971) {
-                        assert_eq!(zombie.health, 20.0, "the discarded zombie is not hurt");
-                    }
+                        if let Some(zombie) =
+                            lp.common.lv.entities.mobs.iter().find(|m| m.core.id == 971)
+                        {
+                            assert_eq!(zombie.health, 20.0, "the discarded zombie is not hurt");
+                        }
+                    })
                 })
             });
             assert_eq!(
@@ -599,14 +656,18 @@ mod tests {
         }
     }
 
-    fn specials(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
+    fn specials(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    ) {
         use sunrise_core::random::LegacyRandom;
         use sunrise_sim::entities::{ArmorStand, Cushion, ItemFrame, Painting};
-        game.lv
-            .entities
-            .armor_stands
-            .push(ArmorStand::new(950, Vec3::new(2.0, 1.0, 0.0), 0.0));
-        game.lv.entities.item_frames.push(ItemFrame {
+        lp.common.lv.entities.armor_stands.push(ArmorStand::new(
+            950,
+            Vec3::new(2.0, 1.0, 0.0),
+            0.0,
+        ));
+        lp.common.lv.entities.item_frames.push(ItemFrame {
             attachment_lifetime: Default::default(),
             join: Default::default(),
             id: 951,
@@ -623,7 +684,7 @@ mod tests {
             custom_name: None,
             random: LegacyRandom::new(1),
         });
-        game.lv.entities.paintings.push(Painting {
+        lp.common.lv.entities.paintings.push(Painting {
             attachment_lifetime: Default::default(),
             join: Default::default(),
             id: 952,
@@ -636,7 +697,7 @@ mod tests {
             check_interval: 0,
             ticks: 0,
         });
-        game.lv.entities.cushions.push(Cushion {
+        lp.common.lv.entities.cushions.push(Cushion {
             attachment_lifetime: Default::default(),
             join: Default::default(),
             id: 953,
@@ -647,17 +708,17 @@ mod tests {
             check_interval: 0,
             custom_name: None,
         });
-        game.lv
-            .entities
-            .crystals
-            .push(sunrise_gameplay_common::game::dragon_common::Crystal::new(
+        lp.common.lv.entities.crystals.push(
+            sunrise_gameplay_common::game::dragon_common::Crystal::new(
                 954,
                 Vec3::new(2.0, 1.0, 0.0),
                 false,
                 0,
-            ));
-        zombie(game, 955, -2.0);
-        game.lv
+            ),
+        );
+        zombie(game, lp, 955, -2.0);
+        lp.common
+            .lv
             .entities
             .boats
             .push(sunrise_gameplay_common::game::boats_common::Boat::new(
@@ -710,57 +771,65 @@ mod tests {
             .into();
             mod_platform::testing::with_mods(mods, || {
                 with_resident_game(|game| {
-                    specials(game);
-                    explode(game);
-                    assert!(
-                        game.lv
-                            .entities
-                            .armor_stands
-                            .iter()
-                            .any(|entity| entity.core.id == 950)
-                    );
-                    assert!(
-                        game.lv
-                            .entities
-                            .paintings
-                            .iter()
-                            .any(|entity| entity.id == 952)
-                    );
-                    assert!(
-                        game.lv
-                            .entities
-                            .cushions
-                            .iter()
-                            .any(|entity| entity.id == 953)
-                    );
-                    assert!(
-                        game.lv
-                            .entities
-                            .crystals
-                            .iter()
-                            .any(|entity| entity.id == 954)
-                    );
-                    assert_eq!(
-                        game.lv
-                            .entities
-                            .item_frames
-                            .iter()
-                            .any(|entity| entity.id == 951),
-                        empty
-                    );
-                    assert_eq!(
-                        game.lv
-                            .entities
-                            .boats
-                            .iter()
-                            .any(|entity| entity.core.id == 960),
-                        empty
-                    );
-                    if empty {
-                        assert_eq!(health_of(game, 955), 20.0);
-                    } else {
-                        assert!(health_of(game, 955) < 20.0);
-                    }
+                    game.with_turn(|game, lp| {
+                        specials(game, lp);
+                        explode(game, lp);
+                        assert!(
+                            lp.common
+                                .lv
+                                .entities
+                                .armor_stands
+                                .iter()
+                                .any(|entity| entity.core.id == 950)
+                        );
+                        assert!(
+                            lp.common
+                                .lv
+                                .entities
+                                .paintings
+                                .iter()
+                                .any(|entity| entity.id == 952)
+                        );
+                        assert!(
+                            lp.common
+                                .lv
+                                .entities
+                                .cushions
+                                .iter()
+                                .any(|entity| entity.id == 953)
+                        );
+                        assert!(
+                            lp.common
+                                .lv
+                                .entities
+                                .crystals
+                                .iter()
+                                .any(|entity| entity.id == 954)
+                        );
+                        assert_eq!(
+                            lp.common
+                                .lv
+                                .entities
+                                .item_frames
+                                .iter()
+                                .any(|entity| entity.id == 951),
+                            empty
+                        );
+                        assert_eq!(
+                            lp.common
+                                .lv
+                                .entities
+                                .boats
+                                .iter()
+                                .any(|entity| entity.core.id == 960),
+                            empty
+                        );
+                        if empty {
+                            assert_eq!(health_of(game, lp, 955), 20.0);
+                        } else {
+                            assert!(health_of(game, lp, 955) < 20.0);
+                        }
+                    })
                 })
             });
             assert_eq!(
@@ -791,27 +860,31 @@ mod tests {
             vec![mod_api::ModEntry::new("add_blocks", Box::new(AddBlocks))].into();
         mod_platform::testing::with_mods(mods, || {
             with_game(|game| {
-                game.lv
-                    .world
-                    .chunks
-                    .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-                let stone = game
-                    .pack
-                    .assets
-                    .registry
-                    .default_state("minecraft:stone")
+                game.with_turn(|game, lp| {
+                    lp.common
+                        .lv
+                        .world
+                        .chunks
+                        .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
+                    let stone = game
+                        .pack
+                        .assets
+                        .registry
+                        .default_state("minecraft:stone")
+                        .unwrap();
+                    lp.common.lv.world.set(12, 80, 12, stone).unwrap();
+                    game.server_explode_as(
+                        lp,
+                        [0.0, 1.0, 0.0],
+                        3.0,
+                        sunrise_gameplay::game::server_side::explosion::BlockInteraction::Destroy,
+                        true,
+                        "minecraft:explosion",
+                        None,
+                    )
                     .unwrap();
-                game.lv.world.set(12, 80, 12, stone).unwrap();
-                game.server_explode_as(
-                    [0.0, 1.0, 0.0],
-                    3.0,
-                    sunrise_gameplay::game::server_side::explosion::BlockInteraction::Destroy,
-                    true,
-                    "minecraft:explosion",
-                    None,
-                )
-                .unwrap();
-                assert_eq!(game.lv.world.block(12, 80, 12), game.lv.world.air);
+                    assert_eq!(lp.common.lv.world.block(12, 80, 12), lp.common.lv.world.air);
+                });
             });
         });
     }

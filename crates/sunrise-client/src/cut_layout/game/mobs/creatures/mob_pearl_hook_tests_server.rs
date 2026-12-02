@@ -22,66 +22,73 @@ pub(crate) fn run_player_pearl_keeps_acting_context_cancellation_and_mutable_dam
     .into();
     mod_api::testing::engine_platform::with_mods(mods, || {
         with_game(|game| {
-            let from = Vec3::new(0.0, 65.0, 0.0);
-            game.pl.player = Some(Box::new(PlayerMotion::new(game.motion, from)));
-            game.server.pl.lan_acting = Some(12);
-            game.server.pl.lan_acting_uuid = Some(7);
-            sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 2, 7);
-            game.server.pl.lan_acting_name = Some("PearlTest".into());
-            game.server.pl.lan_acting_permission = Some(4);
-            game.server.pl.lan_acting_entity = Some(2);
-            sunrise_gameplay::game::native_entity_refs::tests::bind_acting_guest(game);
-            game.ui.difficulty = 0;
-            let pearl = Projectile::new(
-                ProjectileKind::EnderPearl,
-                Vec3::new(6.0, 75.0, 6.0),
-                Some(Who::Player),
-            );
-            let hit = || Hit::Block {
-                pos: [6, 75, 6],
-                at: pearl.core.position,
-                face: [0, 1, 0],
-            };
-            let mut expected_random = game.lv.world.random.clone();
-            let health = game.pl.player.as_ref().unwrap().health.health();
-            game.projectile_hit(&pearl, hit()).unwrap();
-            assert_eq!(game.pl.player.as_ref().unwrap().position, from);
-            assert_eq!(game.pl.player.as_ref().unwrap().health.health(), health);
-            assert_eq!(
-                game.lv.world.random.next_long(),
-                expected_random.next_long()
-            );
-            mode.store(1, Ordering::SeqCst);
-            expected_random = game.lv.world.random.clone();
-            expected_random.next_float();
-            game.projectile_hit(&pearl, hit()).unwrap();
-            let player = game.pl.player.as_ref().unwrap();
-            assert_eq!(player.position, Vec3::new(12.0, 80.0, -4.0));
-            assert_eq!(
-                player.health.health(),
-                health,
-                "listener suppressed player fall damage"
-            );
-            assert_eq!(player.fall_distance, 0.0);
-            assert_eq!(
-                game.lv.world.random.next_long(),
-                expected_random.next_long()
-            );
-            mode.store(2, Ordering::SeqCst);
-            expected_random = game.lv.world.random.clone();
-            game.projectile_hit(&pearl, hit()).unwrap();
-            let player = game.pl.player.as_ref().unwrap();
-            assert_eq!(
-                player.position,
-                Vec3::new(3.0, 70.0, 3.0),
-                "a listener's direct move is not overwritten by the pearl target"
-            );
-            assert_eq!(player.health.health(), health);
-            assert_eq!(
-                game.lv.world.random.next_long(),
-                expected_random.next_long(),
-                "a stale player move makes no endermite draw"
-            );
+            game.with_turn(|game, lp| {
+                let from = Vec3::new(0.0, 65.0, 0.0);
+                lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, from)));
+                lp.pl.lan_acting = Some(12);
+                lp.pl.lan_acting_uuid = Some(7);
+                sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(
+                    game, lp, 2, 7,
+                );
+                lp.pl.lan_acting_name = Some("PearlTest".into());
+                lp.pl.lan_acting_permission = Some(4);
+                lp.pl.lan_acting_entity = Some(2);
+                sunrise_gameplay::game::native_entity_refs::tests::bind_acting_guest(game, lp);
+                game.ui.difficulty = 0;
+                let pearl = Projectile::new(
+                    ProjectileKind::EnderPearl,
+                    Vec3::new(6.0, 75.0, 6.0),
+                    Some(Who::Player),
+                );
+                let hit = || Hit::Block {
+                    pos: [6, 75, 6],
+                    at: pearl.core.position,
+                    face: [0, 1, 0],
+                };
+                let mut expected_random = lp.common.lv.world.random.clone();
+                let health = lp.common.pl.player.as_ref().unwrap().health.health();
+                game.projectile_hit(lp, &pearl, hit()).unwrap();
+                assert_eq!(lp.common.pl.player.as_ref().unwrap().position, from);
+                assert_eq!(
+                    lp.common.pl.player.as_ref().unwrap().health.health(),
+                    health
+                );
+                assert_eq!(
+                    lp.common.lv.world.random.next_long(),
+                    expected_random.next_long()
+                );
+                mode.store(1, Ordering::SeqCst);
+                expected_random = lp.common.lv.world.random.clone();
+                expected_random.next_float();
+                game.projectile_hit(lp, &pearl, hit()).unwrap();
+                let player = lp.common.pl.player.as_ref().unwrap();
+                assert_eq!(player.position, Vec3::new(12.0, 80.0, -4.0));
+                assert_eq!(
+                    player.health.health(),
+                    health,
+                    "listener suppressed player fall damage"
+                );
+                assert_eq!(player.fall_distance, 0.0);
+                assert_eq!(
+                    lp.common.lv.world.random.next_long(),
+                    expected_random.next_long()
+                );
+                mode.store(2, Ordering::SeqCst);
+                expected_random = lp.common.lv.world.random.clone();
+                game.projectile_hit(lp, &pearl, hit()).unwrap();
+                let player = lp.common.pl.player.as_ref().unwrap();
+                assert_eq!(
+                    player.position,
+                    Vec3::new(3.0, 70.0, 3.0),
+                    "a listener's direct move is not overwritten by the pearl target"
+                );
+                assert_eq!(player.health.health(), health);
+                assert_eq!(
+                    lp.common.lv.world.random.next_long(),
+                    expected_random.next_long(),
+                    "a stale player move makes no endermite draw"
+                );
+            });
         })
     });
 }

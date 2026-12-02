@@ -66,27 +66,27 @@ pub(crate) mod pickup_tests {
         let world = tempfile::tempdir().unwrap();
         let mut resources = None;
         let mut fixture = server_game(&mut resources);
-        let game = fixture.game_mut();
-        game.options.dedicated = None;
-        game.pl.player = Some(Box::new(PlayerMotion::new(
+        let mut game = fixture.game_mut();
+        game.with_turn(|game, lp| {game.options.dedicated = None;
+        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
             game.motion,
             Vec3::new(4.5, 100.0, 4.5),
         )));
         game.level.player_uuid = Some(THROWER);
         game.level.health = 20.0;
-        game.pl.creative = false;
+        lp.common.pl.creative = false;
         game.server.world_root = world.path().to_owned();
         game.set_allow_commands(true);
         // Opening the world installs its staged advancement tree. Install the
         // custom tree afterwards so the first tick cannot replace it.
-        game.open_world_datapacks(&game.level.enabled_features.clone(), None)
+        game.open_world_datapacks(lp, &game.level.enabled_features.clone(), None)
             .unwrap();
         install_pickup_advancement(game);
         // `DistanceManager` keeps a chunk entity-ticking only while its whole
         // 5x5 neighbourhood is resident.
         for cx in -2..=2 {
             for cz in -2..=2 {
-                game.lv.world.chunks.insert(
+                lp.common.lv.world.chunks.insert(
                     (cx, cz),
                     std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(cx, cz)),
                 );
@@ -99,27 +99,27 @@ pub(crate) mod pickup_tests {
             "summon minecraft:panda 4.5 100 6.5 {UUID:[I;9,9,9,9],PersistenceRequired:1b,CanPickUpLoot:1b}",
             "summon minecraft:item 4.5 100 6.5 {Item:{id:\"minecraft:bamboo\",count:1},Thrower:[I;413,0,0,1],PickupDelay:0s}",
         ] {
-            assert!(game.run_command(command), "{command}");
+            assert!(game.run_command(lp, command), "{command}");
         }
-        let id = game.mob_by_uuid([9, 9, 9, 9]).unwrap();
-        let holding = |g: &sunrise_gameplay::game::ServerGame<'_>| {
-            g.lv.entities
+        let id = game.mob_by_uuid(lp, [9, 9, 9, 9]).unwrap();
+        let holding = |g: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn| {
+            lp.common.lv.entities
                 .mobs
                 .iter()
                 .any(|m| m.core.id == id && m.extra.main_hand_id() == Some("minecraft:bamboo"))
         };
         for _ in 0..20 {
-            if holding(&*game) {
+            if holding(&*game, lp) {
                 break;
             }
-            assert!(game.run_command("tick step 1"));
-            game.tick_server(false).unwrap();
+            assert!(game.run_command(lp, "tick step 1"));
+            game.tick_server(lp, false).unwrap();
         }
-        assert!(holding(&*game), "the panda took the bamboo");
+        assert!(holding(&*game, lp), "the panda took the bamboo");
         assert!(
-            game.pl.adv_progress.has(ADV, "pickup"),
+            lp.common.pl.adv_progress.has(ADV, "pickup"),
             "the thrower's advancement: {:?}",
-            game.pl.adv_progress.criteria
-        );
+            lp.common.pl.adv_progress.criteria
+        );});
     }
 }

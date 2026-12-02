@@ -10,15 +10,15 @@ use sunrise_sim::motion::PlayerMotion;
 fn holder_detach_still_dispatches_the_actual_interaction_criterion() {
     let mut resources = None;
     let mut fixture = server_game(&mut resources);
-    let game = fixture.game_mut();
-    game.options.dedicated = None;
-    game.pl.player = Some(Box::new(PlayerMotion::new(
+    let mut game = fixture.game_mut();
+    game.with_turn(|game, lp| {game.options.dedicated = None;
+    lp.common.pl.player = Some(Box::new(PlayerMotion::new(
         game.motion,
         Vec3::new(4.5, 100.0, 4.5),
     )));
     game.level.player_uuid = Some([413, 0, 0, 2]);
     game.level.health = 20.0;
-    game.pl.creative = false;
+    lp.common.pl.creative = false;
     // A world of its own under the temporary folder, never the cwd.
     game.server.world_root = std::env::temp_dir().join(format!(
         "sunrise-leash-context-control-world-{}",
@@ -46,69 +46,68 @@ fn holder_detach_still_dispatches_the_actual_interaction_criterion() {
     .unwrap();
     game.build_registries();
     game.set_allow_commands(true);
-    assert!(game.run_command("reload"));
+    assert!(game.run_command(lp, "reload"));
     assert!(game.adv.tree.get("leash_context:interaction").is_some());
-    game.lv
+    lp.common.lv
         .block_ticks
         .add_empty_chunk(BlockPos::new(0, 0, 0).chunk())
         .unwrap();
-    assert!(game.run_command("forceload add 0 0"));
-    assert!(game.run_command("fill 0 99 0 15 99 15 stone"));
-    assert!(game.lv.world.loaded(4, 6));
+    assert!(game.run_command(lp, "forceload add 0 0"));
+    assert!(game.run_command(lp, "fill 0 99 0 15 99 15 stone"));
+    assert!(lp.common.lv.world.loaded(4, 6));
     assert!(game.run_command(
-        "summon frog 4.5 100 6.5 {UUID:[I;9,9,9,8],NoAI:1b,variant:\"minecraft:temperate\"}"
+        lp, "summon frog 4.5 100 6.5 {UUID:[I;9,9,9,8],NoAI:1b,variant:\"minecraft:temperate\"}"
     ));
-    let id = game.mob_by_uuid([9, 9, 9, 8]).unwrap();
-    let index = game
-        .lv
+    let id = game.mob_by_uuid(lp, [9, 9, 9, 8]).unwrap();
+    let index = lp.common.lv
         .entities
         .mobs
         .iter()
         .position(|m| m.core.id == id)
         .unwrap();
-    assert!(game.run_command("item replace entity @s hotbar.0 with lead 4"));
-    game.lv.persist.raw.remove(&id);
+    assert!(game.run_command(lp, "item replace entity @s hotbar.0 with lead 4"));
+    lp.common.lv.persist.raw.remove(&id);
     let target = || {
         Some(InteractTarget {
             id: id as i32,
             location: [0.0; 3],
         })
     };
-    let clock = game.lv.world.game_time;
-    assert!(game.interact_mob(target()).unwrap());
+    let clock = lp.common.lv.world.game_time;
+    assert!(game.interact_mob(lp, target()).unwrap());
     assert!(
-        game.pl
+        lp.common.pl
             .adv_progress
             .has("leash_context:interaction", "used")
     );
-    assert!(game.pl.adv_progress.has(
+    assert!(lp.common.pl.adv_progress.has(
         "minecraft:husbandry/leash_all_frog_variants",
         "minecraft:temperate"
     ));
     assert_eq!(
-        game.lv.entities.mobs[index].extra.leash_player,
+        lp.common.lv.entities.mobs[index].extra.leash_player,
         Some([413, 0, 0, 2])
     );
-    assert!(game.run_command("advancement revoke @s only leash_context:interaction used"));
+    assert!(game.run_command(lp, "advancement revoke @s only leash_context:interaction used"));
     assert!(game.run_command(
-        "advancement revoke @s only minecraft:husbandry/leash_all_frog_variants minecraft:temperate"
+        lp, "advancement revoke @s only minecraft:husbandry/leash_all_frog_variants minecraft:temperate"
     ));
-    assert!(game.interact_mob(target()).unwrap());
+    assert!(game.interact_mob(lp, target()).unwrap());
     assert!(
-        game.pl
+        lp.common.pl
             .adv_progress
             .has("leash_context:interaction", "used"),
         "without-item success still dispatches the actual trigger"
     );
-    assert!(!game.pl.adv_progress.has(
+    assert!(!lp.common.pl.adv_progress.has(
         "minecraft:husbandry/leash_all_frog_variants",
         "minecraft:temperate"
     ));
-    assert!(game.lv.entities.mobs[index].extra.leash.is_none());
-    assert_eq!(game.held().unwrap().count, 3);
+    assert!(lp.common.lv.entities.mobs[index].extra.leash.is_none());
+    assert_eq!(game.held(&lp.common).unwrap().count, 3);
     assert_eq!(game.level.player_uuid, Some([413, 0, 0, 2]));
-    assert_eq!(game.lv.world.game_time, clock);
-    let _ = std::fs::remove_dir_all(&game.server.world_root);
+    assert_eq!(lp.common.lv.world.game_time, clock);
+    let _ = std::fs::remove_dir_all(&game.server.world_root);});
 }
 
 use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;

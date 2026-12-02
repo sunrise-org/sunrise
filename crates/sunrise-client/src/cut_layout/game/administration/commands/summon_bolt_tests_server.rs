@@ -50,20 +50,21 @@ pub(crate) fn run_a_bolt_summoned_with_nbt_strikes_and_goes() {
         sunrise_game_data::lang::Language::of("en_us", []),
     );
     with_game(|game| {
-        prepare_entity_ticking_neighborhood(game, ChunkPos::new(0, 0));
-        prepare_entity_ticking_neighborhood(game, ChunkPos::new(15, 0));
-        prepare_entity_ticking_neighborhood(game, ChunkPos::new(16, 0));
-        game.pl.player = Some(Box::new(PlayerMotion::new(
+        game.with_turn(|game, lp| {
+        prepare_entity_ticking_neighborhood(game, lp, ChunkPos::new(0, 0));
+        prepare_entity_ticking_neighborhood(game, lp, ChunkPos::new(15, 0));
+        prepare_entity_ticking_neighborhood(game, lp, ChunkPos::new(16, 0));
+        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
             game.motion,
             Vec3::new(8.5, 230.0, 8.5),
         )));
-        bind_local_player(game, 1, ORACLE_PLAYER_UUID);
-        game.pl.creative = true;
+        bind_local_player(game, lp, 1, ORACLE_PLAYER_UUID);
+        lp.common.pl.creative = true;
         game.ui.difficulty = 2;
         game.set_allow_commands(true);
         game.build_registries();
-        assert!(game.run_command("forceload add 0 0"));
-        game.update_chunk_tickets();
+        assert!(game.run_command(lp, "forceload add 0 0"));
+        game.update_chunk_tickets(lp);
         for setup_cmd in [
             "gamerule spawn_mobs false",
             "gamerule mob_drops false",
@@ -71,7 +72,7 @@ pub(crate) fn run_a_bolt_summoned_with_nbt_strikes_and_goes() {
             "gamerule advance_time false",
             "gamerule advance_weather false",
         ] {
-            let _ = game.run_command(setup_cmd);
+            let _ = game.run_command(lp, setup_cmd);
         }
 
         let mut saw_live_bolt_save_check = false;
@@ -84,16 +85,16 @@ pub(crate) fn run_a_bolt_summoned_with_nbt_strikes_and_goes() {
                     let level_seed = step["level_seed"].as_i64().unwrap();
                     sunrise_level::random_source::set_thread_uniquifier(uniquifier).unwrap();
                     game.server.next_entity = u32::try_from(entity_id).unwrap();
-                    game.lv.world.random.set_seed(level_seed);
+                    lp.common.lv.world.random.set_seed(level_seed);
                 }
                 "wait_chunks" => {
                     for pair in step["chunks"].as_array().unwrap() {
                         let cx = pair[0].as_i64().unwrap() as i32;
                         let cz = pair[1].as_i64().unwrap() as i32;
-                        prepare_entity_ticking_neighborhood(game, ChunkPos::new(cx, cz));
+                        prepare_entity_ticking_neighborhood(game, lp, ChunkPos::new(cx, cz));
                     }
-                    game.update_chunk_tickets();
-                    game.spawn_loaded_entities();
+                    game.update_chunk_tickets(lp);
+                    game.spawn_loaded_entities(lp);
                 }
                 "cmd" => {
                     let cmd = step["cmd"].as_str().unwrap();
@@ -117,23 +118,21 @@ pub(crate) fn run_a_bolt_summoned_with_nbt_strikes_and_goes() {
                         );
                     }
                     assert!(
-                        game.server
-                            .lv
+                        lp.lv
                             .others
                             .0
                             .iter()
                             .all(|o| o.kind != "minecraft:lightning_bolt"),
                         "step {index} ({cmd}): lightning_bolt must never be stored in others"
                     );
-                    if !game.lv.entities.bolts.is_empty() {
-                        let keys: HashSet<(i32, i32)> = game
-                            .lv
+                    if !lp.common.lv.entities.bolts.is_empty() {
+                        let keys: HashSet<(i32, i32)> = lp.common.lv
                             .entities
                             .bolts
                             .iter()
                             .map(|b| ((b.at[0].floor() as i32) >> 4, (b.at[2].floor() as i32) >> 4))
                             .collect();
-                        let saved = game.entity_chunks(&keys, false);
+                        let saved = game.entity_chunks(lp, &keys, false);
                         for (chunk_key, tags) in &saved {
                             for tag in tags {
                                 assert!(
@@ -143,7 +142,7 @@ pub(crate) fn run_a_bolt_summoned_with_nbt_strikes_and_goes() {
                             }
                         }
                         saw_live_bolt_save_check = true;
-                        if game.lv.entities.bolts.iter().any(|b| b.mount.is_some()) {
+                        if lp.common.lv.entities.bolts.iter().any(|b| b.mount.is_some()) {
                             saw_mounted_bolt_save_check = true;
                         }
                     }
@@ -151,7 +150,7 @@ pub(crate) fn run_a_bolt_summoned_with_nbt_strikes_and_goes() {
                 "tick" => {
                     let n = step["n"].as_u64().unwrap();
                     for _ in 0..n {
-                        game.tick_server(false).unwrap();
+                        game.tick_server(lp, false).unwrap();
                     }
                 }
                 other => panic!("step {index}: unexpected witness op {other}"),
@@ -166,9 +165,10 @@ pub(crate) fn run_a_bolt_summoned_with_nbt_strikes_and_goes() {
             "witness must exercise mounted bolt save exclusion"
         );
         assert!(
-            game.lv.entities.bolts.is_empty(),
+            lp.common.lv.entities.bolts.is_empty(),
             "bolts must be gone after 26.3 witness"
         );
+    });
     });
 }
 

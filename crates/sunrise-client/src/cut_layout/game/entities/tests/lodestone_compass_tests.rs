@@ -108,16 +108,17 @@ fn client_game<'a>(
 #[cfg(feature = "client")]
 fn drawn_needle(
     game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
+    lp: &mut sunrise_client_gameplay::game::ClientTurn,
     frame: ItemFrame,
 ) -> String {
-    game.lv.entities.item_frames = Default::default();
-    game.lv.entities.item_frames.push(frame);
+    lp.common.lv.entities.item_frames = Default::default();
+    lp.common.lv.entities.item_frames.push(frame);
     // The camera sits at the frame, so the frame passes `shouldRender`.
     let camera = glam::DVec3::from(sunrise_gameplay_common::game::frames_common::center(
-        &game.lv.entities.item_frames[0],
+        &lp.common.lv.entities.item_frames[0],
     ));
     let mut out = Vec::new();
-    game.frame_geometry(camera, 0.0, &mut out);
+    game.frame_geometry(lp, camera, 0.0, &mut out);
     let near =
         |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).abs() < 1.0e-5 && (a[1] - b[1]).abs() < 1.0e-5;
     let drawn: Vec<&str> = game
@@ -158,19 +159,21 @@ fn a_framed_lodestone_compass_needle_turns_with_its_frame() {
     // angle to the lodestone's centre (0.25) into 0.5 - (0.5 - 0.25 - 0.25) =
     // 0.5, and the 32-step dispatch at 0.5 * 32 = 16 picks compass_00.
     let south = framed_compass(1, [5, 64, 1], 3, 0);
-    assert_eq!(drawn_needle(&mut game, south), "item/compass_00");
-    // Facing north instead: the yaw fraction drops to 0, the rotation to 0.
-    let north = framed_compass(2, [5, 64, 1], 2, 0);
-    assert_eq!(drawn_needle(&mut game, north), "item/compass_16");
-    // A frame east of the lodestone: the angle opens up to 0.5305, so
-    // 0.5305 * 32 = 16.98 clears the 16.5 threshold and picks compass_01.
-    let east = framed_compass(3, [8, 64, 1], 3, 0);
-    assert_eq!(drawn_needle(&mut game, east), "item/compass_01");
-    // The frame's own item rotation turns it too: one 45 degree step takes the
-    // yaw to -135, its fraction to 0.625, the rotation to 0.375, and
-    // 0.375 * 32 = 12 clears the 11.5 threshold to pick compass_28.
-    let rotated = framed_compass(4, [5, 64, 1], 3, 1);
-    assert_eq!(drawn_needle(&mut game, rotated), "item/compass_28");
+    game.with_here(|game, lp| {
+        assert_eq!(drawn_needle(game, lp, south), "item/compass_00");
+        // Facing north instead: the yaw fraction drops to 0, the rotation to 0.
+        let north = framed_compass(2, [5, 64, 1], 2, 0);
+        assert_eq!(drawn_needle(game, lp, north), "item/compass_16");
+        // A frame east of the lodestone: the angle opens up to 0.5305, so
+        // 0.5305 * 32 = 16.98 clears the 16.5 threshold and picks compass_01.
+        let east = framed_compass(3, [8, 64, 1], 3, 0);
+        assert_eq!(drawn_needle(game, lp, east), "item/compass_01");
+        // The frame's own item rotation turns it too: one 45 degree step takes the
+        // yaw to -135, its fraction to 0.625, the rotation to 0.375, and
+        // 0.375 * 32 = 12 clears the 11.5 threshold to pick compass_28.
+        let rotated = framed_compass(4, [5, 64, 1], 3, 1);
+        assert_eq!(drawn_needle(game, lp, rotated), "item/compass_28");
+    });
 }
 
 #[test]
@@ -178,25 +181,27 @@ fn a_framed_lodestone_compass_needle_turns_with_its_frame() {
 fn only_a_compass_ticks_its_lodestone_tracker() {
     let mut resources = None;
     let mut fixture = server_game(&mut resources);
-    let game = fixture.game_mut();
+    let mut game = fixture.game_mut();
     // The resident chunk (0, 0) holds no lodestone at 5 70 5: the target is gone.
-    for (slot, item) in [(0, "minecraft:stick"), (1, "minecraft:compass")] {
-        let mut stack = ItemStack::new(item, 1);
-        stack
-            .data_mut()
-            .set_other("minecraft:lodestone_tracker", Some(tracker([5, 70, 5])));
-        *game.stack_in_mut(slot) = Some(stack);
-    }
-    game.tick_lodestone_compasses();
-    let target = |slot: usize| {
-        game.stack_in(slot)
-            .and_then(|stack| stack.data())
-            .and_then(|data| data.other("minecraft:lodestone_tracker"))
-            .and_then(|tracker| tracker.get("target"))
-            .and_then(|target| target.get("pos").cloned())
-    };
-    // `Item.inventoryTick` is empty: a stick keeps what it carries.
-    assert_eq!(target(0), Some(Tag::IntArray(vec![5, 70, 5])));
-    // `CompassItem.inventoryTick` -> `LodestoneTracker.tick` clears it.
-    assert_eq!(target(1), None);
+    game.with_turn(|game, lp| {
+        for (slot, item) in [(0, "minecraft:stick"), (1, "minecraft:compass")] {
+            let mut stack = ItemStack::new(item, 1);
+            stack
+                .data_mut()
+                .set_other("minecraft:lodestone_tracker", Some(tracker([5, 70, 5])));
+            *game.stack_in_mut(&lp.common, slot) = Some(stack);
+        }
+        game.tick_lodestone_compasses(lp);
+        let target = |slot: usize| {
+            game.stack_in(&lp.common, slot)
+                .and_then(|stack| stack.data())
+                .and_then(|data| data.other("minecraft:lodestone_tracker"))
+                .and_then(|tracker| tracker.get("target"))
+                .and_then(|target| target.get("pos").cloned())
+        };
+        // `Item.inventoryTick` is empty: a stick keeps what it carries.
+        assert_eq!(target(0), Some(Tag::IntArray(vec![5, 70, 5])));
+        // `CompassItem.inventoryTick` -> `LodestoneTracker.tick` clears it.
+        assert_eq!(target(1), None);
+    });
 }

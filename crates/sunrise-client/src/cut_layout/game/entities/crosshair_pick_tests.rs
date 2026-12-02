@@ -90,12 +90,13 @@ fn entity_type_id(game: &sunrise_client_gameplay::game::ClientGame<'_>, kind: &s
 #[must_use]
 fn setup_remote_overworld(
     game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
+    lp: &mut sunrise_client_gameplay::game::ClientTurn,
     player_id: i32,
     player_pos: [f64; 3],
 ) -> Pipe {
     game.native_lifecycle = NativeLifecycle::default();
     let (client, server) = Pipe::pair();
-    game.connect_local(client, "CrosshairPickTest").unwrap();
+    game.connect_local(lp, client, "CrosshairPickTest").unwrap();
     let spawn = SpawnInfo {
         dimension_type: 0,
         dimension: "minecraft:overworld".into(),
@@ -108,7 +109,7 @@ fn setup_remote_overworld(
         portal_cooldown: 0,
         sea_level: 63,
     };
-    game.enter_remote_dimension(&spawn, RemoteDimensionEntry::Login, Reason::Other);
+    game.enter_remote_dimension(lp, &spawn, RemoteDimensionEntry::Login, Reason::Other);
     let remote = game.client.remote.as_mut().unwrap();
     remote.logged_in = true;
     remote.entity_id = player_id;
@@ -116,7 +117,7 @@ fn setup_remote_overworld(
     remote.level_load.finish();
     game.client.title.0 = None;
     let pos = Vec3::new(player_pos[0], player_pos[1], player_pos[2]);
-    game.pl.player = Some(Box::new(PlayerMotion::new(game.motion, pos)));
+    lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, pos)));
     game.previous_position = pos;
     game.client.camera_type = CameraType::FirstPerson;
     game.client.settings.fov = 70.0;
@@ -131,6 +132,7 @@ fn fixture_entity_uuid(id: i32) -> u128 {
 
 fn add_entity_with_data(
     game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
+    lp: &mut sunrise_client_gameplay::game::ClientTurn,
     id: i32,
     kind: &str,
     position: [f64; 3],
@@ -142,39 +144,52 @@ fn add_entity_with_data(
     let kind_id = entity_type_id(game, kind);
     let y = pack_degrees(yaw);
     let p = pack_degrees(pitch);
-    game.handle_packet(C::AddEntity(play::AddEntity {
-        id,
-        uuid,
-        kind: kind_id,
-        position,
-        velocity: [0.0; 3],
-        pitch: p,
-        yaw: y,
-        head_yaw: y,
-        data,
-    }))
+    game.handle_packet(
+        lp,
+        C::AddEntity(play::AddEntity {
+            id,
+            uuid,
+            kind: kind_id,
+            position,
+            velocity: [0.0; 3],
+            pitch: p,
+            yaw: y,
+            head_yaw: y,
+            data,
+        }),
+    )
     .unwrap();
 }
 
 fn sync_interaction_size(
     game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
+    lp: &mut sunrise_client_gameplay::game::ClientTurn,
     id: i32,
     width: f32,
     height: f32,
 ) {
-    game.handle_packet(C::SetEntityData(play::SetEntityData {
-        id,
-        values: vec![
-            (8, 3, EntityDataValue::Float(width)),
-            (9, 3, EntityDataValue::Float(height)),
-        ],
-    }))
+    game.handle_packet(
+        lp,
+        C::SetEntityData(play::SetEntityData {
+            id,
+            values: vec![
+                (8, 3, EntityDataValue::Float(width)),
+                (9, 3, EntityDataValue::Float(height)),
+            ],
+        }),
+    )
     .unwrap();
 }
 
-fn ensure_chunk(game: &mut sunrise_client_gameplay::game::ClientGame<'_>, cx: i32, cz: i32) {
-    if !game.lv.world.chunks.contains_key(&(cx, cz)) {
-        game.lv
+fn ensure_chunk(
+    game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
+    lp: &mut sunrise_client_gameplay::game::ClientTurn,
+    cx: i32,
+    cz: i32,
+) {
+    if !lp.common.lv.world.chunks.contains_key(&(cx, cz)) {
+        lp.common
+            .lv
             .world
             .chunks
             .insert((cx, cz), Arc::new(Chunk::empty(cx, cz)));
@@ -183,6 +198,7 @@ fn ensure_chunk(game: &mut sunrise_client_gameplay::game::ClientGame<'_>, cx: i3
 
 fn pin_entity_pose(
     game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
+    lp: &mut sunrise_client_gameplay::game::ClientTurn,
     player_id: i32,
     id: i32,
     pos_arr: [f64; 3],
@@ -191,7 +207,7 @@ fn pin_entity_pose(
 ) {
     let pos = Vec3::new(pos_arr[0], pos_arr[1], pos_arr[2]);
     if id == player_id {
-        if let Some(p) = game.pl.player.as_mut() {
+        if let Some(p) = lp.common.pl.player.as_mut() {
             p.position = pos;
         }
         game.previous_position = pos;
@@ -207,26 +223,26 @@ fn pin_entity_pose(
         (t.position, t.previous) = (pos_arr, pos_arr);
         (t.yaw, t.previous_yaw, t.pitch, t.previous_pitch) = (yaw, yaw, pitch, pitch);
     }
-    game.lv.entities.mobs.for_each_mut(|m| {
+    lp.common.lv.entities.mobs.for_each_mut(|m| {
         if m.core.id == uid {
             (m.core.position, m.previous) = (pos, pos);
             (m.yaw, m.previous_yaw, m.head_yaw, m.previous_head_yaw) = (yaw, yaw, yaw, yaw);
             (m.head_pitch, m.previous_head_pitch) = (pitch, pitch);
         }
     });
-    game.lv.entities.armor_stands.for_each_mut(|a| {
+    lp.common.lv.entities.armor_stands.for_each_mut(|a| {
         if a.core.id == uid {
             (a.core.position, a.previous) = (pos, pos);
             (a.yaw, a.previous_yaw, a.pitch) = (yaw, yaw, pitch);
         }
     });
-    game.lv.entities.boats.for_each_mut(|b| {
+    lp.common.lv.entities.boats.for_each_mut(|b| {
         if b.core.id == uid {
             (b.core.position, b.previous, b.yaw, b.previous_yaw, b.pitch) =
                 (pos, pos, yaw, yaw, pitch);
         }
     });
-    game.lv.entities.carts.for_each_mut(|c| {
+    lp.common.lv.entities.carts.for_each_mut(|c| {
         if c.core.id == uid {
             (c.core.position, c.previous) = (pos, pos);
             (c.yaw, c.previous_yaw, c.pitch, c.previous_pitch) = (yaw, yaw, pitch, pitch);
@@ -241,22 +257,22 @@ fn pin_entity_pose(
             inter.previous_pitch,
         ) = (yaw, yaw, pitch, pitch);
     }
-    game.lv.entities.tnts.for_each_mut(|t| {
+    lp.common.lv.entities.tnts.for_each_mut(|t| {
         if t.core.id == uid {
             (t.core.position, t.previous, t.rotation) = (pos, pos, [yaw, pitch]);
         }
     });
-    game.lv.entities.falling.for_each_mut(|f| {
+    lp.common.lv.entities.falling.for_each_mut(|f| {
         if f.core.id == uid {
             (f.core.position, f.previous, f.rotation) = (pos, pos, [yaw, pitch]);
         }
     });
-    game.lv.entities.projectiles.for_each_mut(|p| {
+    lp.common.lv.entities.projectiles.for_each_mut(|p| {
         if p.core.id == uid {
             (p.core.position, p.previous, p.yaw, p.pitch) = (pos, pos, yaw, pitch);
         }
     });
-    if let Some(d) = game.lv.entities.dragon.as_mut()
+    if let Some(d) = lp.common.lv.entities.dragon.as_mut()
         && d.id == uid
     {
         (d.position, d.previous, d.yaw, d.previous_yaw) = (pos, pos, yaw, yaw);
@@ -265,6 +281,7 @@ fn pin_entity_pose(
 
 fn replay_witness_case(
     game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
+    lp: &mut sunrise_client_gameplay::game::ClientTurn,
     tc: &Value,
 ) -> Pipe {
     let player_id = tc["player_id"].as_i64().unwrap() as i32;
@@ -276,23 +293,23 @@ fn replay_witness_case(
         .unwrap();
     let player_pos = vec3_from_bits(&player_entry["pos_bits"]);
 
-    let server = setup_remote_overworld(game, player_id, player_pos);
+    let server = setup_remote_overworld(game, lp, player_id, player_pos);
     for (cx, cz) in [(0, 0), (-1, 0), (0, -1), (-1, -1)] {
-        ensure_chunk(game, cx, cz);
+        ensure_chunk(game, lp, cx, cz);
     }
     for b in tc["blocks"].as_array().unwrap() {
         let pos = b["pos"].as_array().unwrap();
         let x = pos[0].as_i64().unwrap() as i32;
         let y = pos[1].as_i64().unwrap() as i32;
         let z = pos[2].as_i64().unwrap() as i32;
-        ensure_chunk(game, x >> 4, z >> 4);
+        ensure_chunk(game, lp, x >> 4, z >> 4);
         let state = game
             .pack
             .assets
             .registry
             .default_state(b["block"].as_str().unwrap())
             .unwrap();
-        game.lv.world.set(x, y, z, state).unwrap();
+        lp.common.lv.world.set(x, y, z, state).unwrap();
     }
 
     for e in entities {
@@ -315,9 +332,9 @@ fn replay_witness_case(
         } else {
             e["data"].as_i64().unwrap() as i32
         };
-        add_entity_with_data(game, id, kind, pos, yaw, pitch, data);
+        add_entity_with_data(game, lp, id, kind, pos, yaw, pitch, data);
         if kind == "minecraft:interaction" {
-            sync_interaction_size(game, id, 1.0, 1.0);
+            sync_interaction_size(game, lp, id, 1.0, 1.0);
         }
     }
 
@@ -329,20 +346,26 @@ fn replay_witness_case(
             .iter()
             .map(|p| p.as_i64().unwrap() as i32)
             .collect();
-        game.handle_packet(C::SetPassengers(play::SetPassengers {
-            vehicle,
-            passengers,
-        }))
+        game.handle_packet(
+            lp,
+            C::SetPassengers(play::SetPassengers {
+                vehicle,
+                passengers,
+            }),
+        )
         .unwrap();
     }
 
     if camera_id != player_id {
-        game.handle_packet(C::GameEvent(play::GameEvent {
-            event: 3,
-            param: 3.0,
-        }))
+        game.handle_packet(
+            lp,
+            C::GameEvent(play::GameEvent {
+                event: 3,
+                param: 3.0,
+            }),
+        )
         .unwrap();
-        game.handle_packet(C::SetCamera(play::SetCamera { camera_id }))
+        game.handle_packet(lp, C::SetCamera(play::SetCamera { camera_id }))
             .unwrap();
     }
 
@@ -352,9 +375,9 @@ fn replay_witness_case(
         let pos = vec3_from_bits(&e["pos_bits"]);
         let yaw = f32::from_bits(hex_f32(&e["yRot_bits"]));
         let pitch = f32::from_bits(hex_f32(&e["xRot_bits"]));
-        pin_entity_pose(game, player_id, id, pos, yaw, pitch);
+        pin_entity_pose(game, lp, player_id, id, pos, yaw, pitch);
         if id != player_id {
-            game.entity_section_moved_id(id as u32);
+            game.entity_section_moved_id(lp, id as u32);
         }
     }
 
@@ -362,8 +385,8 @@ fn replay_witness_case(
         for mv in moves {
             let id = mv["id"].as_i64().unwrap() as i32;
             let pos = vec3_from_bits(&mv["pos_bits"]);
-            pin_entity_pose(game, player_id, id, pos, 0.0, 0.0);
-            game.entity_section_moved_id(id as u32);
+            pin_entity_pose(game, lp, player_id, id, pos, 0.0, 0.0);
+            game.entity_section_moved_id(lp, id as u32);
         }
     }
 
@@ -372,15 +395,18 @@ fn replay_witness_case(
             let id: i32 = id_str.parse().unwrap();
             let mode = mode_val.as_i64().unwrap() as i32;
             let uuid = fixture_entity_uuid(id);
-            game.handle_packet(C::PlayerInfoUpdate(play::PlayerInfoUpdate {
-                actions: 1 | 4,
-                entries: vec![play::PlayerInfo {
-                    uuid,
-                    name: Some(format!("Remote{id}")),
-                    game_mode: Some(mode),
-                    ..Default::default()
-                }],
-            }))
+            game.handle_packet(
+                lp,
+                C::PlayerInfoUpdate(play::PlayerInfoUpdate {
+                    actions: 1 | 4,
+                    entries: vec![play::PlayerInfo {
+                        uuid,
+                        name: Some(format!("Remote{id}")),
+                        game_mode: Some(mode),
+                        ..Default::default()
+                    }],
+                }),
+            )
             .unwrap();
         }
     }
@@ -389,16 +415,19 @@ fn replay_witness_case(
         for (id_str, bits) in healths {
             let id: i32 = id_str.parse().unwrap();
             let health = f32::from_bits(hex_f32(bits));
-            game.handle_packet(C::SetEntityData(play::SetEntityData {
-                id,
-                values: vec![(9, 3, EntityDataValue::Float(health))],
-            }))
+            game.handle_packet(
+                lp,
+                C::SetEntityData(play::SetEntityData {
+                    id,
+                    values: vec![(9, 3, EntityDataValue::Float(health))],
+                }),
+            )
             .unwrap();
         }
     }
 
     if let Some(parts) = tc.get("dragon_parts").and_then(Value::as_array)
-        && let Some(d) = game.lv.entities.dragon.as_mut()
+        && let Some(d) = lp.common.lv.entities.dragon.as_mut()
     {
         for part in parts {
             let index = part["index"].as_u64().unwrap() as usize;
@@ -410,14 +439,14 @@ fn replay_witness_case(
     }
 
     if let Some(item_id) = tc.get("main_hand_item").and_then(Value::as_str) {
-        game.pl.inventory[0] = Some(ItemStack::new(item_id, 1));
-        game.pl.selected = 0;
+        lp.common.pl.inventory[0] = Some(ItemStack::new(item_id, 1));
+        lp.common.pl.selected = 0;
     }
 
     let cam_pos = vec3_from_bits(&tc["camera_pos_bits"]);
     let cam_yaw = f32::from_bits(hex_f32(&tc["camera_yRot_bits"]));
     let cam_pitch = f32::from_bits(hex_f32(&tc["camera_xRot_bits"]));
-    pin_entity_pose(game, player_id, camera_id, cam_pos, cam_yaw, cam_pitch);
+    pin_entity_pose(game, lp, player_id, camera_id, cam_pos, cam_yaw, cam_pitch);
     if let Some(prev) = tc.get("camera_prev_pos_bits") {
         let prev = vec3_from_bits(prev);
         let prev_v = Vec3::new(prev[0], prev[1], prev[2]);
@@ -425,12 +454,12 @@ fn replay_witness_case(
             game.previous_position = prev_v;
         } else {
             let uid = camera_id as u32;
-            game.lv.entities.mobs.for_each_mut(|m| {
+            lp.common.lv.entities.mobs.for_each_mut(|m| {
                 if m.core.id == uid {
                     m.previous = prev_v;
                 }
             });
-            if let Some(d) = game.lv.entities.dragon.as_mut()
+            if let Some(d) = lp.common.lv.entities.dragon.as_mut()
                 && d.id == uid
             {
                 d.previous = prev_v;
@@ -438,21 +467,22 @@ fn replay_witness_case(
         }
     }
     if camera_id == player_id {
-        game.pl.yaw = cam_yaw;
-        game.pl.pitch = cam_pitch;
+        lp.common.pl.yaw = cam_yaw;
+        lp.common.pl.pitch = cam_pitch;
     }
 
     let partial_tick = tc
         .get("partial_tick_bits")
         .map_or(1.0_f32, |v| f32::from_bits(hex_f32(v)));
-    game.pl.block_reach = f64::from_bits(hex_f64(&tc["block_reach_bits"]));
-    game.pl.entity_reach = f64::from_bits(hex_f64(&tc["entity_reach_bits"]));
-    game.refresh_client_pick(partial_tick);
+    lp.common.pl.block_reach = f64::from_bits(hex_f64(&tc["block_reach_bits"]));
+    lp.common.pl.entity_reach = f64::from_bits(hex_f64(&tc["entity_reach_bits"]));
+    game.refresh_client_pick(lp, partial_tick);
     server
 }
 
 fn check_case_hit(
     game: &sunrise_client_gameplay::game::ClientGame<'_>,
+    lp: &mut sunrise_client_gameplay::game::ClientTurn,
     tc: &Value,
     failures: &mut Vec<String>,
 ) {
@@ -460,7 +490,7 @@ fn check_case_hit(
     let hit = &tc["hit"];
     let want_type = hit["type"].as_str().unwrap();
     let want_loc_bits = vec3_bits_expected(&hit["location_bits"]);
-    let target = game.crosshair_target();
+    let target = game.crosshair_target(lp);
 
     match want_type {
         "ENTITY" => {
@@ -487,21 +517,21 @@ fn check_case_hit(
                     "{name}: crosshair_target {other:?} != vanilla ENTITY {want_id}"
                 )),
             }
-            if game.crosshair_entity_id() != Some(want_id) {
+            if game.crosshair_entity_id(lp) != Some(want_id) {
                 failures.push(format!(
                     "{name}: crosshair_entity_id {:?} != Some({want_id})",
-                    game.crosshair_entity_id()
+                    game.crosshair_entity_id(lp)
                 ));
             }
-            if !game.entity_targeted() {
+            if !game.entity_targeted(lp) {
                 failures.push(format!(
                     "{name}: entity_targeted() was false for ENTITY {want_id}"
                 ));
             }
-            if game.spectator_click_target() != Some(want_id) {
+            if game.spectator_click_target(lp) != Some(want_id) {
                 failures.push(format!(
                     "{name}: spectator_click_target {:?} != Some({want_id})",
-                    game.spectator_click_target()
+                    game.spectator_click_target(lp)
                 ));
             }
         }
@@ -538,19 +568,19 @@ fn check_case_hit(
                     "{name}: crosshair_target {other:?} != vanilla BLOCK {want_pos:?}"
                 )),
             }
-            if game.crosshair_entity_id().is_some() {
+            if game.crosshair_entity_id(lp).is_some() {
                 failures.push(format!(
                     "{name}: crosshair_entity_id {:?} != None for BLOCK",
-                    game.crosshair_entity_id()
+                    game.crosshair_entity_id(lp)
                 ));
             }
-            if game.entity_targeted() {
+            if game.entity_targeted(lp) {
                 failures.push(format!("{name}: entity_targeted() was true for BLOCK"));
             }
-            if game.spectator_click_target().is_some() {
+            if game.spectator_click_target(lp).is_some() {
                 failures.push(format!(
                     "{name}: spectator_click_target {:?} != None for BLOCK",
-                    game.spectator_click_target()
+                    game.spectator_click_target(lp)
                 ));
             }
         }
@@ -560,19 +590,19 @@ fn check_case_hit(
                     "{name}: crosshair_target {target:?} != vanilla MISS"
                 ));
             }
-            if game.crosshair_entity_id().is_some() {
+            if game.crosshair_entity_id(lp).is_some() {
                 failures.push(format!(
                     "{name}: crosshair_entity_id {:?} != None for MISS",
-                    game.crosshair_entity_id()
+                    game.crosshair_entity_id(lp)
                 ));
             }
-            if game.entity_targeted() {
+            if game.entity_targeted(lp) {
                 failures.push(format!("{name}: entity_targeted() was true for MISS"));
             }
-            if game.spectator_click_target().is_some() {
+            if game.spectator_click_target(lp).is_some() {
                 failures.push(format!(
                     "{name}: spectator_click_target {:?} != None for MISS",
-                    game.spectator_click_target()
+                    game.spectator_click_target(lp)
                 ));
             }
         }
@@ -620,8 +650,9 @@ pub(crate) fn run_primed_tnt_and_falling_blocks_match_26_3_witness() {
             for tc in cases {
                 let name = tc["name"].as_str().unwrap();
                 with_client_game(|game| {
-                    let _server = replay_witness_case(game, tc);
-                    check_case_hit(game, tc, &mut failures);
+                    game.with_here(|game, lp| {
+                    let _server = replay_witness_case(game, lp, tc);
+                    check_case_hit(game, lp, tc, &mut failures);
 
                     if tc["hit"]["type"].as_str() == Some("ENTITY") {
                         let hit_id = tc["hit"]["entity_id"].as_i64().unwrap() as i32;
@@ -634,26 +665,27 @@ pub(crate) fn run_primed_tnt_and_falling_blocks_match_26_3_witness() {
                             .as_str()
                             .unwrap();
                         if matches!(hit_kind, "minecraft:tnt" | "minecraft:falling_block") {
-                            if game.pick_entity_hit() != Some(None) {
+                            if game.pick_entity_hit(lp) != Some(None) {
                                 failures.push(format!(
                                     "{name}: pick_entity_hit {:?} != Some(None) for {hit_kind}",
-                                    game.pick_entity_hit()
+                                    game.pick_entity_hit(lp)
                                 ));
                             }
-                            if !game.within_entity_range(hit_id) {
+                            if !game.within_entity_range(lp, hit_id) {
                                 failures.push(format!(
                                     "{name}: within_entity_range({hit_id}) was false for {hit_kind}"
                                 ));
                             }
-                            let swings_before = game.pl.swings_started;
-                            let consumed = game.remote_use_entity(Hand::Main);
-                            if consumed || game.pl.swings_started != swings_before {
+                            let swings_before = lp.common.pl.swings_started;
+                            let consumed = game.remote_use_entity(lp, Hand::Main);
+                            if consumed || lp.common.pl.swings_started != swings_before {
                                 failures.push(format!(
                                     "{name}: remote_use_entity must PASS without swinging for {hit_kind}"
                                 ));
                             }
                         }
                     }
+                })
                 });
             }
 
@@ -685,8 +717,10 @@ pub(crate) fn run_nested_ride_root_vehicle_exclusion_matches_26_3_witness() {
 
             for tc in cases {
                 with_client_game(|game| {
-                    let _server = replay_witness_case(game, tc);
-                    check_case_hit(game, tc, &mut failures);
+                    game.with_here(|game, lp| {
+                        let _server = replay_witness_case(game, lp, tc);
+                        check_case_hit(game, lp, tc, &mut failures);
+                    });
                 });
             }
 
@@ -736,8 +770,10 @@ pub(crate) fn run_review_parity_cases_match_26_3_witness() {
 
             for tc in cases {
                 with_client_game(|game| {
-                    let _server = replay_witness_case(game, tc);
-                    check_case_hit(game, tc, &mut failures);
+                    game.with_here(|game, lp| {
+                        let _server = replay_witness_case(game, lp, tc);
+                        check_case_hit(game, lp, tc, &mut failures);
+                    });
                 });
             }
 
@@ -765,13 +801,14 @@ pub(crate) fn run_middle_click_sends_pick_item_from_entity_for_tnt_and_falling_b
         || {
             for (id, kind) in [(10, "minecraft:tnt"), (20, "minecraft:falling_block")] {
                 with_client_game(|game| {
-                    let server = setup_remote_overworld(game, 1, [0.5, 64.0, 0.5]);
+                    game.with_here(|game, lp| {
+                    let server = setup_remote_overworld(game, lp, 1, [0.5, 64.0, 0.5]);
                     let mut conn = Connection::local(server);
                     conn.reader
                         .set_read_timeout(Some(std::time::Duration::from_secs(5)))
                         .unwrap();
-                    finish_login(game, &mut conn);
-                    ensure_chunk(game, 0, 0);
+                    finish_login(game, lp, &mut conn);
+                    ensure_chunk(game, lp, 0, 0);
                     let stone = game
                         .pack
                         .assets
@@ -784,25 +821,25 @@ pub(crate) fn run_middle_click_sends_pick_item_from_entity_for_tnt_and_falling_b
                         .registry
                         .default_state("minecraft:sand")
                         .unwrap();
-                    game.lv.world.set(0, 65, 4, stone).unwrap();
+                    lp.common.lv.world.set(0, 65, 4, stone).unwrap();
                     let data = if kind == "minecraft:falling_block" {
                         sand.0 as i32
                     } else {
                         0
                     };
-                    add_entity_with_data(game, id, kind, [0.5, 65.1, 2.5], 0.0, 0.0, data);
-                    game.pl.yaw = 0.0;
-                    game.pl.pitch = 0.0;
-                    game.pl.block_reach = 4.5;
-                    game.pl.entity_reach = 3.0;
-                    game.refresh_client_pick(1.0);
-                    assert_eq!(game.crosshair_entity_id(), Some(id));
+                    add_entity_with_data(game, lp, id, kind, [0.5, 65.1, 2.5], 0.0, 0.0, data);
+                    lp.common.pl.yaw = 0.0;
+                    lp.common.pl.pitch = 0.0;
+                    lp.common.pl.block_reach = 4.5;
+                    lp.common.pl.entity_reach = 3.0;
+                    game.refresh_client_pick(lp, 1.0);
+                    assert_eq!(game.crosshair_entity_id(lp), Some(id));
                     assert!(
-                        game.pick_result_of(id).is_none(),
+                        game.pick_result_of(lp, id).is_none(),
                         "{kind} has no server getPickResult"
                     );
-                    game.test_remote_pick_click();
-                    game.send(play::Serverbound::Punch(sunrise_protocol::packets::Empty));
+                    game.test_remote_pick_click(lp);
+                    game.send(lp, play::Serverbound::Punch(sunrise_protocol::packets::Empty));
                     let (pkt_id, body) = conn.recv().expect("PickItemFromEntity packet");
                     let decoded = play::Serverbound::decode(pkt_id, &body).unwrap();
                     assert!(
@@ -815,6 +852,7 @@ pub(crate) fn run_middle_click_sends_pick_item_from_entity_for_tnt_and_falling_b
                         matches!(decoded, play::Serverbound::Punch(_)),
                         "expected the fence after the entity pick for {kind}, got {decoded:?}"
                     );
+                });
                 });
             }
         },
@@ -834,22 +872,23 @@ pub(crate) fn run_dynamic_redirectable_tag_controls_arrow_pick_and_in_ground_sto
         "cut_layout::game::client_side::crosshair_pick_tests::dynamic_redirectable_tag_controls_arrow_pick_and_in_ground_stops_it",
         || {
             with_client_game(|game| {
-                let _server = setup_remote_overworld(game, 1, [0.5, 64.0, 0.5]);
-                ensure_chunk(game, 0, 0);
+                game.with_here(|game, lp| {
+                let _server = setup_remote_overworld(game, lp, 1, [0.5, 64.0, 0.5]);
+                ensure_chunk(game, lp, 0, 0);
                 // Place arrow 0.8 blocks off-axis so only 1.0 pick radius hits it.
-                add_entity_with_data(game, 40, "minecraft:arrow", [1.3, 65.5, 2.5], 0.0, 0.0, 0);
-                game.pl.yaw = 0.0;
-                game.pl.pitch = 0.0;
-                game.pl.block_reach = 4.5;
-                game.pl.entity_reach = 3.0;
-                game.refresh_client_pick(1.0);
+                add_entity_with_data(game, lp, 40, "minecraft:arrow", [1.3, 65.5, 2.5], 0.0, 0.0, 0);
+                lp.common.pl.yaw = 0.0;
+                lp.common.pl.pitch = 0.0;
+                lp.common.pl.block_reach = 4.5;
+                lp.common.pl.entity_reach = 3.0;
+                game.refresh_client_pick(lp, 1.0);
                 assert_eq!(
-                    game.crosshair_entity_id(),
+                    game.crosshair_entity_id(lp),
                     None,
                     "default tags do not include arrow in #minecraft:redirectable_projectile"
                 );
                 let arrow_type = entity_type_id(game, "minecraft:arrow");
-                game.handle_packet(C::UpdateTags(UpdateTags {
+                game.handle_packet(lp, C::UpdateTags(UpdateTags {
                     registries: vec![RegistryTags {
                         registry: "minecraft:entity_type".into(),
                         tags: vec![TagEntry {
@@ -859,23 +898,24 @@ pub(crate) fn run_dynamic_redirectable_tag_controls_arrow_pick_and_in_ground_sto
                     }],
                 }))
                 .unwrap();
-                game.refresh_client_pick(1.0);
+                game.refresh_client_pick(lp, 1.0);
                 assert_eq!(
-                    game.crosshair_entity_id(),
+                    game.crosshair_entity_id(lp),
                     Some(40),
                     "flying arrow in synced #minecraft:redirectable_projectile is picked with 1.0 radius"
                 );
-                game.handle_packet(C::SetEntityData(play::SetEntityData {
+                game.handle_packet(lp, C::SetEntityData(play::SetEntityData {
                     id: 40,
                     values: vec![(10, 8, EntityDataValue::Bool(true))],
                 }))
                 .unwrap();
-                game.refresh_client_pick(1.0);
+                game.refresh_client_pick(lp, 1.0);
                 assert_eq!(
-                    game.crosshair_entity_id(),
+                    game.crosshair_entity_id(lp),
                     None,
                     "in-ground arrow is no longer pickable"
                 );
+            });
             });
         },
     );
@@ -893,39 +933,40 @@ pub(crate) fn run_singleplayer_and_unstored_pick_share_unified_query_and_root_ex
         "cut_layout::game::client_side::crosshair_pick_tests::singleplayer_and_unstored_pick_share_unified_query_and_root_exclusion_26_3",
         || {
             with_game(|game| {
+                game.with_turn(|game, lp| {
                 assert!(
                     !game.side_uses_stored_pick(),
                     "with_game exercises the unstored server pick path"
                 );
-                game.lv
+                lp.common.lv
                     .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                game.pl.block_reach = 4.5;
-                game.pl.entity_reach = 3.0;
+                lp.common.pl.block_reach = 4.5;
+                lp.common.pl.entity_reach = 3.0;
                 let registry = game.pack.assets.registry;
                 let stone = registry.default_state("minecraft:stone").unwrap();
                 let sand = registry.default_state("minecraft:sand").unwrap();
                 let air = registry.default_state("minecraft:air").unwrap();
 
-                let place_player = |game: &mut sunrise_gameplay::game::ServerGame<'_>,
+                let place_player = |game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
                                     pos: [f64; 3],
                                     yaw: f32,
                                     pitch: f32| {
                     let v = Vec3::new(pos[0], pos[1], pos[2]);
                     let mut p = PlayerMotion::new(game.motion, v);
                     p.entity_id = 1;
-                    game.pl.player = Some(Box::new(p));
+                    lp.common.pl.player = Some(Box::new(p));
                     game.previous_position = v;
-                    game.pl.yaw = yaw;
-                    game.pl.pitch = pitch;
+                    lp.common.pl.yaw = yaw;
+                    lp.common.pl.pitch = pitch;
                 };
 
                 // A: server primed TNT occludes stone behind it and reports no getPickResult.
-                place_player(game, [0.5, 64.0, 0.5], 0.0, 0.0);
-                game.lv.world.set(0, 65, 4, stone).unwrap();
+                place_player(game, lp, [0.5, 64.0, 0.5], 0.0, 0.0);
+                lp.common.lv.world.set(0, 65, 4, stone).unwrap();
                 let tnt_pos = Vec3::new(0.5, 65.1, 2.5);
-                game.lv.entities.tnts.push(PrimedTnt {
+                lp.common.lv.entities.tnts.push(PrimedTnt {
                     size_answer: None,
                     attachment_lifetime: Default::default(),
                     rotation: [0.0, 0.0],
@@ -944,19 +985,19 @@ pub(crate) fn run_singleplayer_and_unstored_pick_share_unified_query_and_root_ex
                     used_portal: false,
                     block_state: None,
                 });
-                let hit = game.server_crosshair_entity_hit().expect("server TNT hit");
+                let hit = game.server_crosshair_entity_hit(lp).expect("server TNT hit");
                 assert_eq!(hit.id, 10, "singleplayer TNT crosshair_entity_id");
                 assert!(!hit.pickable, "singleplayer TNT has no pick result");
-                assert!(game.pick().is_none(), "singleplayer TNT occludes stone");
+                assert!(game.pick(lp).is_none(), "singleplayer TNT occludes stone");
                 assert!(
-                    game.within_entity_range(10),
+                    game.within_entity_range(lp, 10),
                     "singleplayer TNT within_entity_range"
                 );
 
                 // B: server falling sand occludes stone behind it and reports no getPickResult.
-                game.lv.entities.tnts.clear();
+                lp.common.lv.entities.tnts.clear();
                 let fb_pos = Vec3::new(0.5, 65.1, 2.5);
-                game.lv.entities.falling.push(FallingBlock {
+                lp.common.lv.entities.falling.push(FallingBlock {
                     size_answer: None,
                     attachment_lifetime: Default::default(),
                     rotation: [0.0, 0.0],
@@ -978,7 +1019,7 @@ pub(crate) fn run_singleplayer_and_unstored_pick_share_unified_query_and_root_ex
                     saved: None,
                 });
                 let hit = game
-                    .server_crosshair_entity_hit()
+                    .server_crosshair_entity_hit(lp)
                     .expect("server falling block hit");
                 assert_eq!(hit.id, 20, "singleplayer falling block crosshair_entity_id");
                 assert!(
@@ -986,37 +1027,37 @@ pub(crate) fn run_singleplayer_and_unstored_pick_share_unified_query_and_root_ex
                     "singleplayer falling block has no pick result"
                 );
                 assert!(
-                    game.pick().is_none(),
+                    game.pick(lp).is_none(),
                     "singleplayer falling block occludes stone"
                 );
                 assert!(
-                    game.within_entity_range(20),
+                    game.within_entity_range(lp, 20),
                     "singleplayer falling block within_entity_range"
                 );
 
                 // C: unmounted server player carrying a pig excludes the pig and hits ceiling stone.
-                game.lv.entities.falling.clear();
-                game.lv.world.set(0, 65, 4, air).unwrap();
-                game.lv.world.set(0, 68, 0, stone).unwrap();
-                game.pl.riding = None;
-                place_player(game, [0.5, 64.0, 0.5], 0.0, -90.0);
+                lp.common.lv.entities.falling.clear();
+                lp.common.lv.world.set(0, 65, 4, air).unwrap();
+                lp.common.lv.world.set(0, 68, 0, stone).unwrap();
+                lp.common.pl.riding = None;
+                place_player(game, lp, [0.5, 64.0, 0.5], 0.0, -90.0);
                 let pig_type = game.res.mob_types().get("minecraft:pig").unwrap().clone();
                 let mut pig = Mob::new(150, pig_type, Vec3::new(0.5, 66.2, 0.5), 0.0);
                 pig.extra.mount = Some(1);
                 pig.extra.passenger = true;
-                game.lv.entities.mobs.push(pig);
+                lp.common.lv.entities.mobs.push(pig);
                 assert!(
-                    game.server_crosshair_entity_hit().is_none(),
+                    game.server_crosshair_entity_hit(lp).is_none(),
                     "pig riding unmounted player must be excluded"
                 );
-                assert_eq!(game.pick().map(|h| h.pos), Some([0, 68, 0]));
+                assert_eq!(game.pick(lp).map(|h| h.pos), Some([0, 68, 0]));
 
                 // D: server camel rider with eye inside camel box looks through co-passenger husk to external TNT.
-                game.lv.entities.mobs.clear();
-                game.lv.world.set(0, 68, 0, air).unwrap();
+                lp.common.lv.entities.mobs.clear();
+                lp.common.lv.world.set(0, 68, 0, air).unwrap();
                 let camel_type = game.res.mob_types().get("minecraft:camel").unwrap().clone();
                 let husk_type = game.res.mob_types().get("minecraft:husk").unwrap().clone();
-                game.lv.entities.mobs.push(Mob::new(
+                lp.common.lv.entities.mobs.push(Mob::new(
                     130,
                     camel_type,
                     Vec3::new(0.5, 64.0, 0.5),
@@ -1025,9 +1066,9 @@ pub(crate) fn run_singleplayer_and_unstored_pick_share_unified_query_and_root_ex
                 let mut husk = Mob::new(131, husk_type, Vec3::new(0.5, 64.17, 1.0), 0.0);
                 husk.extra.mount = Some(130);
                 husk.extra.passenger = true;
-                game.lv.entities.mobs.push(husk);
+                lp.common.lv.entities.mobs.push(husk);
                 let behind_tnt = Vec3::new(0.5, 65.3, 2.5);
-                game.lv.entities.tnts.push(PrimedTnt {
+                lp.common.lv.entities.tnts.push(PrimedTnt {
                     size_answer: None,
                     attachment_lifetime: Default::default(),
                     rotation: [0.0, 0.0],
@@ -1046,19 +1087,19 @@ pub(crate) fn run_singleplayer_and_unstored_pick_share_unified_query_and_root_ex
                     used_portal: false,
                     block_state: None,
                 });
-                game.pl.riding = Some(130);
-                place_player(game, [0.5, 64.17, 0.0], 0.0, 0.0);
+                lp.common.pl.riding = Some(130);
+                place_player(game, lp, [0.5, 64.17, 0.0], 0.0, 0.0);
                 assert_eq!(
-                    game.server_crosshair_entity_hit().map(|h| h.id),
+                    game.server_crosshair_entity_hit(lp).map(|h| h.id),
                     Some(201),
                     "unified unstored pick must pick TNT past camel co-passenger"
                 );
 
                 // E (server): server horse excludes ArmorStand co-passenger, picking external falling block.
-                game.lv.entities.mobs.clear();
-                game.lv.entities.tnts.clear();
+                lp.common.lv.entities.mobs.clear();
+                lp.common.lv.entities.tnts.clear();
                 let horse_type = game.res.mob_types().get("minecraft:horse").unwrap().clone();
-                game.lv.entities.mobs.push(Mob::new(
+                lp.common.lv.entities.mobs.push(Mob::new(
                     110,
                     horse_type,
                     Vec3::new(0.5, 64.0, 0.5),
@@ -1066,9 +1107,9 @@ pub(crate) fn run_singleplayer_and_unstored_pick_share_unified_query_and_root_ex
                 ));
                 let mut stand = ArmorStand::new(112, Vec3::new(0.5, 65.6, 1.4), 0.0);
                 stand.vehicle = Some(110);
-                game.lv.entities.armor_stands.push(stand);
+                lp.common.lv.entities.armor_stands.push(stand);
                 let behind_fb = Vec3::new(0.5, 66.1, 2.9);
-                game.lv.entities.falling.push(FallingBlock {
+                lp.common.lv.entities.falling.push(FallingBlock {
                     size_answer: None,
                     attachment_lifetime: Default::default(),
                     rotation: [0.0, 0.0],
@@ -1089,26 +1130,26 @@ pub(crate) fn run_singleplayer_and_unstored_pick_share_unified_query_and_root_ex
                     damage: Default::default(),
                     saved: None,
                 });
-                game.pl.riding = Some(110);
-                place_player(game, [0.5, 65.0, 0.5], 0.0, 0.0);
+                lp.common.pl.riding = Some(110);
+                place_player(game, lp, [0.5, 65.0, 0.5], 0.0, 0.0);
                 assert_eq!(
-                    game.server_crosshair_entity_hit().map(|h| h.id),
+                    game.server_crosshair_entity_hit(lp).map(|h| h.id),
                     Some(202),
                     "horse co-passenger stand must be excluded"
                 );
 
                 // F (Finding 9): out-of-reach TNT (at 3.2) in front of chest (at 3.5) yields MISS,
                 // and a block at exact block_reach (4.5) fails strict `<`.
-                game.lv.entities.mobs.clear();
-                game.lv.entities.armor_stands.clear();
-                game.lv.entities.falling.clear();
-                game.lv.entities.tnts.clear();
-                game.pl.riding = None;
+                lp.common.lv.entities.mobs.clear();
+                lp.common.lv.entities.armor_stands.clear();
+                lp.common.lv.entities.falling.clear();
+                lp.common.lv.entities.tnts.clear();
+                lp.common.pl.riding = None;
                 let chest = registry.default_state("minecraft:chest").unwrap();
-                place_player(game, [0.5, 64.0, 0.5], 0.0, 0.0);
-                game.lv.world.set(0, 65, 4, chest).unwrap();
+                place_player(game, lp, [0.5, 64.0, 0.5], 0.0, 0.0);
+                lp.common.lv.world.set(0, 65, 4, chest).unwrap();
                 let far_tnt = Vec3::new(0.5, 65.1, 4.19);
-                game.lv.entities.tnts.push(PrimedTnt {
+                lp.common.lv.entities.tnts.push(PrimedTnt {
                     size_answer: None,
                     attachment_lifetime: Default::default(),
                     rotation: [0.0, 0.0],
@@ -1127,19 +1168,19 @@ pub(crate) fn run_singleplayer_and_unstored_pick_share_unified_query_and_root_ex
                     used_portal: false,
                     block_state: None,
                 });
-                assert!(game.server_crosshair_entity_hit().is_none());
+                assert!(game.server_crosshair_entity_hit(lp).is_none());
                 assert!(
-                    game.pick().is_none(),
+                    game.pick(lp).is_none(),
                     "out-of-reach TNT occluding chest must not fall back to chest on unstored pick()"
                 );
-                game.lv.entities.tnts.clear();
-                game.lv.world.set(0, 65, 4, air).unwrap();
-                game.lv.world.set(0, 65, 5, stone).unwrap();
+                lp.common.lv.entities.tnts.clear();
+                lp.common.lv.world.set(0, 65, 4, air).unwrap();
+                lp.common.lv.world.set(0, 65, 5, stone).unwrap();
                 assert!(
-                    game.pick().is_none(),
+                    game.pick(lp).is_none(),
                     "block at exact block_reach (4.5) must fail strict <"
                 );
-                game.lv.world.set(0, 65, 5, air).unwrap();
+                lp.common.lv.world.set(0, 65, 5, air).unwrap();
 
                 // G (Finding 2): attacking with TNT or falling block in front of a zombie must not hurt it.
                 let zombie_type = game
@@ -1150,9 +1191,9 @@ pub(crate) fn run_singleplayer_and_unstored_pick_share_unified_query_and_root_ex
                     .clone();
                 let zombie = Mob::new(220, zombie_type, Vec3::new(0.5, 64.5, 2.8), 0.0);
                 let zombie_hp = zombie.health;
-                game.lv.entities.mobs.push(zombie);
+                lp.common.lv.entities.mobs.push(zombie);
                 let shield_tnt = Vec3::new(0.5, 65.1, 1.8);
-                game.lv.entities.tnts.push(PrimedTnt {
+                lp.common.lv.entities.tnts.push(PrimedTnt {
                     size_answer: None,
                     attachment_lifetime: Default::default(),
                     rotation: [0.0, 0.0],
@@ -1171,13 +1212,13 @@ pub(crate) fn run_singleplayer_and_unstored_pick_share_unified_query_and_root_ex
                     used_portal: false,
                     block_state: None,
                 });
-                game.attack();
+                game.attack(lp);
                 assert_eq!(
-                    game.lv.entities.mobs[0].health, zombie_hp,
+                    lp.common.lv.entities.mobs[0].health, zombie_hp,
                     "TNT in front must shield zombie from melee attack"
                 );
-                game.lv.entities.tnts.clear();
-                game.lv.entities.falling.push(FallingBlock {
+                lp.common.lv.entities.tnts.clear();
+                lp.common.lv.entities.falling.push(FallingBlock {
                     size_answer: None,
                     attachment_lifetime: Default::default(),
                     rotation: [0.0, 0.0],
@@ -1198,13 +1239,13 @@ pub(crate) fn run_singleplayer_and_unstored_pick_share_unified_query_and_root_ex
                     damage: Default::default(),
                     saved: None,
                 });
-                game.attack();
+                game.attack(lp);
                 assert_eq!(
-                    game.lv.entities.mobs[0].health, zombie_hp,
+                    lp.common.lv.entities.mobs[0].health, zombie_hp,
                     "falling block in front must shield zombie from melee attack"
                 );
-                game.lv.entities.falling.clear();
-                game.lv.entities.mobs.clear();
+                lp.common.lv.entities.falling.clear();
+                lp.common.lv.entities.mobs.clear();
 
                 // H (Finding 12): named interaction reaches a same-root co-passenger without ray root rejection.
                 let camel_type = game.res.mob_types().get("minecraft:camel").unwrap().clone();
@@ -1214,7 +1255,7 @@ pub(crate) fn run_singleplayer_and_unstored_pick_share_unified_query_and_root_ex
                     .get("minecraft:villager")
                     .unwrap()
                     .clone();
-                game.lv.entities.mobs.push(Mob::new(
+                lp.common.lv.entities.mobs.push(Mob::new(
                     230,
                     camel_type,
                     Vec3::new(0.5, 64.0, 0.5),
@@ -1223,10 +1264,10 @@ pub(crate) fn run_singleplayer_and_unstored_pick_share_unified_query_and_root_ex
                 let mut copassenger = Mob::new(231, villager_type, Vec3::new(0.5, 64.5, 1.0), 0.0);
                 copassenger.extra.mount = Some(230);
                 copassenger.extra.passenger = true;
-                game.lv.entities.mobs.push(copassenger);
-                game.pl.riding = Some(230);
+                lp.common.lv.entities.mobs.push(copassenger);
+                lp.common.pl.riding = Some(230);
                 assert_eq!(
-                    game.mob_interaction_target(Some(InteractTarget {
+                    game.mob_interaction_target(lp, Some(InteractTarget {
                         id: 231,
                         location: [0.0; 3],
                     })),
@@ -1235,8 +1276,8 @@ pub(crate) fn run_singleplayer_and_unstored_pick_share_unified_query_and_root_ex
                 );
 
                 // I (Finding 13): vehicle-root walk crosses retained off-level links past resident row count.
-                game.lv.entities.mobs.clear();
-                game.lv.persist.off_level.clear();
+                lp.common.lv.entities.mobs.clear();
+                lp.common.lv.persist.off_level.clear();
                 let pig_type = game.res.mob_types().get("minecraft:pig").unwrap().clone();
                 // Only 1 resident mob (id 305), linked through 5 retained off-level mobs (304 -> ... -> 300).
                 for link in 300..305 {
@@ -1246,7 +1287,7 @@ pub(crate) fn run_singleplayer_and_unstored_pick_share_unified_query_and_root_ex
                         retained.extra.mount = Some(link - 1);
                         retained.extra.passenger = true;
                     }
-                    game.lv
+                    lp.common.lv
                         .persist
                         .off_level
                         .insert(link, OffLevel::Mob(retained));
@@ -1254,42 +1295,44 @@ pub(crate) fn run_singleplayer_and_unstored_pick_share_unified_query_and_root_ex
                 let mut resident_rider = Mob::new(305, pig_type, Vec3::new(0.5, 65.0, 2.0), 0.0);
                 resident_rider.extra.mount = Some(304);
                 resident_rider.extra.passenger = true;
-                game.lv.entities.mobs.push(resident_rider);
-                game.pl.riding = Some(300);
-                place_player(game, [0.5, 64.0, 0.5], 0.0, 0.0);
+                lp.common.lv.entities.mobs.push(resident_rider);
+                lp.common.pl.riding = Some(300);
+                place_player(game, lp, [0.5, 64.0, 0.5], 0.0, 0.0);
                 assert!(
-                    game.side_pick_shares_vehicle(305),
+                    game.side_pick_shares_vehicle(lp, 305),
                     "vehicle-root walk must traverse retained off-level links past resident count"
                 );
                 assert!(
-                    game.server_crosshair_entity_hit().is_none(),
+                    game.server_crosshair_entity_hit(lp).is_none(),
                     "same-root rider linked through retained off-level mobs must be excluded"
                 );
             });
+            });
 
             with_client_game(|game| {
-                let _pipe = sunrise_client_gameplay::game::client_side::native_client_session::tests::logged_client(game);
+                game.with_here(|game, lp| {
+                let _pipe = sunrise_client_gameplay::game::client_side::native_client_session::tests::logged_client(game, lp);
                 game.client.remote.as_mut().unwrap().entity_id = 1;
-                ensure_chunk(game, 0, 0);
+                ensure_chunk(game, lp, 0, 0);
                 game.client.title.0 = None;
-                game.pl.block_reach = 4.5;
-                game.pl.entity_reach = 3.0;
+                lp.common.pl.block_reach = 4.5;
+                lp.common.pl.entity_reach = 3.0;
                 let registry = game.pack.assets.registry;
                 let stone = registry.default_state("minecraft:stone").unwrap();
                 let sand = registry.default_state("minecraft:sand").unwrap();
                 let air = registry.default_state("minecraft:air").unwrap();
 
-                let place_player = |game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
+                let place_player = |game: &mut sunrise_client_gameplay::game::ClientGame<'_>, lp: &mut sunrise_client_gameplay::game::ClientTurn,
                                     pos: [f64; 3],
                                     yaw: f32,
                                     pitch: f32| {
                     let v = Vec3::new(pos[0], pos[1], pos[2]);
                     let mut p = PlayerMotion::new(game.motion, v);
                     p.entity_id = 1;
-                    game.pl.player = Some(Box::new(p));
+                    lp.common.pl.player = Some(Box::new(p));
                     game.previous_position = v;
-                    game.pl.yaw = yaw;
-                    game.pl.pitch = pitch;
+                    lp.common.pl.yaw = yaw;
+                    lp.common.pl.pitch = pitch;
                 };
                 use sunrise_client_gameplay::game::client_side::remote_client::session_state::Tracked;
                 let track = |game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
@@ -1307,10 +1350,10 @@ pub(crate) fn run_singleplayer_and_unstored_pick_share_unified_query_and_root_ex
                 };
 
                 // A (client): primed TNT occludes stone behind it and reports no getPickResult.
-                place_player(game, [0.5, 64.0, 0.5], 0.0, 0.0);
-                game.lv.world.set(0, 65, 4, stone).unwrap();
+                place_player(game, lp, [0.5, 64.0, 0.5], 0.0, 0.0);
+                lp.common.lv.world.set(0, 65, 4, stone).unwrap();
                 let tnt_pos = Vec3::new(0.5, 65.1, 2.5);
-                game.lv.entities.tnts.push(PrimedTnt {
+                lp.common.lv.entities.tnts.push(PrimedTnt {
                     size_answer: None,
                     attachment_lifetime: Default::default(),
                     rotation: [0.0, 0.0],
@@ -1330,32 +1373,32 @@ pub(crate) fn run_singleplayer_and_unstored_pick_share_unified_query_and_root_ex
                     block_state: None,
                 });
                 track(game, 10, "minecraft:tnt", [0.5, 65.1, 2.5], None);
-                game.refresh_client_pick(1.0);
+                game.refresh_client_pick(lp, 1.0);
                 assert_eq!(
-                    game.crosshair_entity_id(),
+                    game.crosshair_entity_id(lp),
                     Some(10),
                     "client TNT crosshair_entity_id"
                 );
-                assert!(game.entity_targeted(), "client TNT entity_targeted");
+                assert!(game.entity_targeted(lp), "client TNT entity_targeted");
                 assert_eq!(
-                    game.spectator_click_target(),
+                    game.spectator_click_target(lp),
                     Some(10),
                     "client TNT spectator_click_target"
                 );
                 assert_eq!(
-                    game.pick_entity_hit(),
+                    game.pick_entity_hit(lp),
                     Some(None),
                     "client TNT has no pick result"
                 );
                 assert!(
-                    game.within_entity_range(10),
+                    game.within_entity_range(lp, 10),
                     "client TNT within_entity_range"
                 );
 
                 // B (client): falling sand occludes stone behind it and reports no getPickResult.
-                game.lv.entities.tnts.clear();
+                lp.common.lv.entities.tnts.clear();
                 let fb_pos = Vec3::new(0.5, 65.1, 2.5);
-                game.lv.entities.falling.push(FallingBlock {
+                lp.common.lv.entities.falling.push(FallingBlock {
                     size_answer: None,
                     attachment_lifetime: Default::default(),
                     rotation: [0.0, 0.0],
@@ -1377,39 +1420,39 @@ pub(crate) fn run_singleplayer_and_unstored_pick_share_unified_query_and_root_ex
                     saved: None,
                 });
                 track(game, 20, "minecraft:falling_block", [0.5, 65.1, 2.5], None);
-                game.refresh_client_pick(1.0);
+                game.refresh_client_pick(lp, 1.0);
                 assert_eq!(
-                    game.crosshair_entity_id(),
+                    game.crosshair_entity_id(lp),
                     Some(20),
                     "client falling block crosshair_entity_id"
                 );
                 assert!(
-                    game.entity_targeted(),
+                    game.entity_targeted(lp),
                     "client falling block entity_targeted"
                 );
                 assert_eq!(
-                    game.spectator_click_target(),
+                    game.spectator_click_target(lp),
                     Some(20),
                     "client falling block spectator_click_target"
                 );
                 assert_eq!(
-                    game.pick_entity_hit(),
+                    game.pick_entity_hit(lp),
                     Some(None),
                     "client falling block has no pick result"
                 );
                 assert!(
-                    game.within_entity_range(20),
+                    game.within_entity_range(lp, 20),
                     "client falling block within_entity_range"
                 );
 
                 // C (client): unmounted player carrying a pig excludes the pig and hits ceiling stone.
-                game.lv.entities.falling.clear();
-                game.lv.world.set(0, 65, 4, air).unwrap();
-                game.lv.world.set(0, 68, 0, stone).unwrap();
-                game.pl.riding = None;
-                place_player(game, [0.5, 64.0, 0.5], 0.0, -90.0);
+                lp.common.lv.entities.falling.clear();
+                lp.common.lv.world.set(0, 65, 4, air).unwrap();
+                lp.common.lv.world.set(0, 68, 0, stone).unwrap();
+                lp.common.pl.riding = None;
+                place_player(game, lp, [0.5, 64.0, 0.5], 0.0, -90.0);
                 let pig_type = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                game.lv
+                lp.common.lv
                     .entities
                     .mobs
                     .push(Mob::new(150, pig_type, Vec3::new(0.5, 66.2, 0.5), 0.0));
@@ -1425,35 +1468,35 @@ pub(crate) fn run_singleplayer_and_unstored_pick_share_unified_query_and_root_ex
                             index: 0,
                         },
                     );
-                game.refresh_client_pick(1.0);
+                game.refresh_client_pick(lp, 1.0);
                 assert_eq!(
-                    game.crosshair_entity_id(),
+                    game.crosshair_entity_id(lp),
                     None,
                     "pig riding unmounted client player must be excluded"
                 );
                 assert!(
-                    !game.entity_targeted(),
+                    !game.entity_targeted(lp),
                     "pig riding unmounted client player must not be targeted"
                 );
                 assert_eq!(
-                    game.spectator_click_target(),
+                    game.spectator_click_target(lp),
                     None,
                     "pig riding unmounted client player must not be spectator target"
                 );
-                assert_eq!(game.pick().map(|h| h.pos), Some([0, 68, 0]));
+                assert_eq!(game.pick(lp).map(|h| h.pos), Some([0, 68, 0]));
 
                 // D (client): camel rider looks through co-passenger husk to external TNT.
-                game.lv.entities.mobs.clear();
-                game.lv.world.set(0, 68, 0, air).unwrap();
+                lp.common.lv.entities.mobs.clear();
+                lp.common.lv.world.set(0, 68, 0, air).unwrap();
                 let camel_type = game.res.mob_types().get("minecraft:camel").unwrap().clone();
                 let husk_type = game.res.mob_types().get("minecraft:husk").unwrap().clone();
-                game.lv.entities.mobs.push(Mob::new(
+                lp.common.lv.entities.mobs.push(Mob::new(
                     130,
                     camel_type,
                     Vec3::new(0.5, 64.0, 0.5),
                     0.0,
                 ));
-                game.lv.entities.mobs.push(Mob::new(
+                lp.common.lv.entities.mobs.push(Mob::new(
                     131,
                     husk_type,
                     Vec3::new(0.5, 64.17, 1.0),
@@ -1472,7 +1515,7 @@ pub(crate) fn run_singleplayer_and_unstored_pick_share_unified_query_and_root_ex
                         },
                     );
                 let behind_tnt = Vec3::new(0.5, 65.3, 2.5);
-                game.lv.entities.tnts.push(PrimedTnt {
+                lp.common.lv.entities.tnts.push(PrimedTnt {
                     size_answer: None,
                     attachment_lifetime: Default::default(),
                     rotation: [0.0, 0.0],
@@ -1492,33 +1535,33 @@ pub(crate) fn run_singleplayer_and_unstored_pick_share_unified_query_and_root_ex
                     block_state: None,
                 });
                 track(game, 201, "minecraft:tnt", [0.5, 65.3, 2.5], None);
-                game.pl.riding = Some(130);
-                place_player(game, [0.5, 64.17, 0.0], 0.0, 0.0);
-                game.refresh_client_pick(1.0);
+                lp.common.pl.riding = Some(130);
+                place_player(game, lp, [0.5, 64.17, 0.0], 0.0, 0.0);
+                game.refresh_client_pick(lp, 1.0);
                 assert_eq!(
-                    game.crosshair_entity_id(),
+                    game.crosshair_entity_id(lp),
                     Some(201),
                     "client pick must pick TNT past camel co-passenger"
                 );
                 assert_eq!(
-                    game.spectator_click_target(),
+                    game.spectator_click_target(lp),
                     Some(201),
                     "client spectator_click_target must pick TNT past camel co-passenger"
                 );
-                assert!(game.entity_targeted());
+                assert!(game.entity_targeted(lp));
 
                 // E (client): connected client horse excludes RemoteInteraction co-passenger.
-                game.lv.entities.mobs.clear();
-                game.lv.entities.tnts.clear();
+                lp.common.lv.entities.mobs.clear();
+                lp.common.lv.entities.tnts.clear();
                 let horse_type = game.res.mob_types().get("minecraft:horse").unwrap().clone();
-                game.lv.entities.mobs.push(Mob::new(
+                lp.common.lv.entities.mobs.push(Mob::new(
                     110,
                     horse_type,
                     Vec3::new(0.5, 64.0, 0.5),
                     0.0,
                 ));
                 let behind_fb = Vec3::new(0.5, 66.1, 2.9);
-                game.lv.entities.falling.push(FallingBlock {
+                lp.common.lv.entities.falling.push(FallingBlock {
                     size_answer: None,
                     attachment_lifetime: Default::default(),
                     rotation: [0.0, 0.0],
@@ -1544,8 +1587,8 @@ pub(crate) fn run_singleplayer_and_unstored_pick_share_unified_query_and_root_ex
                 inter.vehicle = Some(110);
                 inter.dimensions_refreshed = true;
                 game.client.interactions.insert(113, inter);
-                game.pl.riding = Some(110);
-                place_player(game, [0.5, 65.0, 0.5], 0.0, 0.0);
+                lp.common.pl.riding = Some(110);
+                place_player(game, lp, [0.5, 65.0, 0.5], 0.0, 0.0);
                 track(
                     game,
                     113,
@@ -1565,29 +1608,29 @@ pub(crate) fn run_singleplayer_and_unstored_pick_share_unified_query_and_root_ex
                             index: 1,
                         },
                     );
-                game.refresh_client_pick(1.0);
+                game.refresh_client_pick(lp, 1.0);
                 assert_eq!(
-                    game.crosshair_entity_id(),
+                    game.crosshair_entity_id(lp),
                     Some(202),
                     "client horse co-passenger interaction must be excluded"
                 );
                 assert_eq!(
-                    game.spectator_click_target(),
+                    game.spectator_click_target(lp),
                     Some(202),
                     "client spectator_click_target must skip co-passenger interaction"
                 );
 
                 // F (client): out-of-reach TNT occluding chest yields MISS; exact block_reach fails strict `<`.
-                game.lv.entities.mobs.clear();
+                lp.common.lv.entities.mobs.clear();
                 game.client.interactions.clear();
-                game.lv.entities.falling.clear();
-                game.lv.entities.tnts.clear();
-                game.pl.riding = None;
+                lp.common.lv.entities.falling.clear();
+                lp.common.lv.entities.tnts.clear();
+                lp.common.pl.riding = None;
                 let chest = registry.default_state("minecraft:chest").unwrap();
-                place_player(game, [0.5, 64.0, 0.5], 0.0, 0.0);
-                game.lv.world.set(0, 65, 4, chest).unwrap();
+                place_player(game, lp, [0.5, 64.0, 0.5], 0.0, 0.0);
+                lp.common.lv.world.set(0, 65, 4, chest).unwrap();
                 let far_tnt = Vec3::new(0.5, 65.1, 4.19);
-                game.lv.entities.tnts.push(PrimedTnt {
+                lp.common.lv.entities.tnts.push(PrimedTnt {
                     size_answer: None,
                     attachment_lifetime: Default::default(),
                     rotation: [0.0, 0.0],
@@ -1607,20 +1650,21 @@ pub(crate) fn run_singleplayer_and_unstored_pick_share_unified_query_and_root_ex
                     block_state: None,
                 });
                 track(game, 210, "minecraft:tnt", [0.5, 65.1, 4.19], None);
-                game.refresh_client_pick(1.0);
-                assert_eq!(game.crosshair_entity_id(), None);
+                game.refresh_client_pick(lp, 1.0);
+                assert_eq!(game.crosshair_entity_id(lp), None);
                 assert!(
-                    game.pick().is_none(),
+                    game.pick(lp).is_none(),
                     "out-of-reach TNT occluding chest must not fall back to chest on client pick()"
                 );
-                game.lv.entities.tnts.clear();
-                game.lv.world.set(0, 65, 4, air).unwrap();
-                game.lv.world.set(0, 65, 5, stone).unwrap();
-                game.refresh_client_pick(1.0);
+                lp.common.lv.entities.tnts.clear();
+                lp.common.lv.world.set(0, 65, 4, air).unwrap();
+                lp.common.lv.world.set(0, 65, 5, stone).unwrap();
+                game.refresh_client_pick(lp, 1.0);
                 assert!(
-                    game.pick().is_none(),
+                    game.pick(lp).is_none(),
                     "block at exact block_reach (4.5) must fail strict <"
                 );
+            });
             });
         },
     );

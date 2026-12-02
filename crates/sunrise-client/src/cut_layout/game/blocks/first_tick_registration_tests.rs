@@ -56,8 +56,13 @@ fn game(
 
 /// The fluid ticks queued in chunk `key`, or None when the chunk has no
 /// fluid tick container.
-fn fluid_ticks(game: &sunrise_gameplay::game::ServerGame<'_>, key: (i32, i32)) -> Option<usize> {
-    game.lv
+fn fluid_ticks(
+    game: &sunrise_gameplay::game::ServerGame<'_>,
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    key: (i32, i32),
+) -> Option<usize> {
+    lp.common
+        .lv
         .block_ticks
         .fluids
         .chunk(ChunkPos::new(key.0, key.1))
@@ -73,35 +78,39 @@ fn water_placed_before_the_first_world_tick_keeps_its_flow_tick() {
     let mut game = game(&mut game_resources);
     let key = (80, 80);
     // Queue the ticket without a load barrier: the test supplies the worker result below.
-    assert!(game.server.lv.streaming.set_forced(key.0, key.1, true));
-    // The streaming worker's chunk, made resident as `streaming.update` does.
-    game.lv
-        .world
-        .chunks
-        .insert(key, Arc::new(Chunk::empty(key.0, key.1)));
-    assert_eq!(fluid_ticks(&game, key), None, "not registered yet");
-    let time = game.lv.world.game_time;
-    game.server_update_world();
-    assert!(
-        game.lv.world.chunks.contains_key(&key),
-        "the chunk stays loaded"
-    );
-    assert_eq!(game.lv.world.game_time, time, "no world tick ran");
-    assert!(game.run_command("setblock 1283 100 1283 stone"));
-    assert!(game.run_command("setblock 1283 101 1283 water"));
-    assert_eq!(
-        fluid_ticks(&game, key),
-        Some(1),
-        "the water's flow tick is queued"
-    );
-    assert!(
-        game.lv
-            .block_ticks
-            .blocks
-            .chunk(ChunkPos::new(key.0, key.1))
-            .is_some(),
-        "the block tick container too"
-    );
+    game.with_turn(|game, lp| {
+        assert!(lp.lv.streaming.set_forced(key.0, key.1, true));
+        // The streaming worker's chunk, made resident as `streaming.update` does.
+        lp.common
+            .lv
+            .world
+            .chunks
+            .insert(key, Arc::new(Chunk::empty(key.0, key.1)));
+        assert_eq!(fluid_ticks(game, lp, key), None, "not registered yet");
+        let time = lp.common.lv.world.game_time;
+        game.server_update_world(lp);
+        assert!(
+            lp.common.lv.world.chunks.contains_key(&key),
+            "the chunk stays loaded"
+        );
+        assert_eq!(lp.common.lv.world.game_time, time, "no world tick ran");
+        assert!(game.run_command(lp, "setblock 1283 100 1283 stone"));
+        assert!(game.run_command(lp, "setblock 1283 101 1283 water"));
+        assert_eq!(
+            fluid_ticks(game, lp, key),
+            Some(1),
+            "the water's flow tick is queued"
+        );
+        assert!(
+            lp.common
+                .lv
+                .block_ticks
+                .blocks
+                .chunk(ChunkPos::new(key.0, key.1))
+                .is_some(),
+            "the block tick container too"
+        );
+    });
 }
 
 /// Registration takes a chunk's saved ticks with their saved delays (they
@@ -117,45 +126,48 @@ fn early_registration_keeps_saved_ticks_and_ticks_nothing() {
     let mut game = game(&mut game_resources);
     let key = (80, 80);
     // Queue the ticket without a load barrier: the test supplies the worker result below.
-    assert!(game.server.lv.streaming.set_forced(key.0, key.1, true));
-    let saved = SavedTick {
-        kind: TickTypeId(sunrise_world::fluid::FluidKind::Water.tick_id()),
-        pos: sunrise_core::position::BlockPos::new(1285, 101, 1285),
-        delay: 3,
-        priority: TickPriority::Normal,
-    };
-    let mut chunk = Chunk::empty(key.0, key.1);
-    chunk.saved = Some(Arc::new(sunrise_level::chunk::ChunkExtras {
-        fluid_ticks: vec![saved],
-        ..Default::default()
-    }));
-    game.lv.world.chunks.insert(key, Arc::new(chunk));
-    let time = game.lv.world.game_time;
-    let random = game.lv.world.random.clone().next_long();
-    game.server_update_world();
-    game.server_update_world();
-    assert_eq!(game.lv.world.game_time, time, "no world tick ran");
-    assert_eq!(
-        game.lv.world.random.clone().next_long(),
-        random,
-        "no level random draw"
-    );
-    let ticks = game
-        .lv
-        .block_ticks
-        .fluids
-        .chunk(sunrise_core::position::ChunkPos::new(key.0, key.1))
-        .expect("registered");
-    assert_eq!(
-        ticks.pack(time),
-        vec![saved],
-        "the saved tick, its delay unchanged"
-    );
-    let extras = game.lv.world.chunks[&key].saved.clone().unwrap();
-    assert!(
-        extras.fluid_ticks.is_empty(),
-        "the scheduler holds the saved tick now"
-    );
+    game.with_turn(|game, lp| {
+        assert!(lp.lv.streaming.set_forced(key.0, key.1, true));
+        let saved = SavedTick {
+            kind: TickTypeId(sunrise_world::fluid::FluidKind::Water.tick_id()),
+            pos: sunrise_core::position::BlockPos::new(1285, 101, 1285),
+            delay: 3,
+            priority: TickPriority::Normal,
+        };
+        let mut chunk = Chunk::empty(key.0, key.1);
+        chunk.saved = Some(Arc::new(sunrise_level::chunk::ChunkExtras {
+            fluid_ticks: vec![saved],
+            ..Default::default()
+        }));
+        lp.common.lv.world.chunks.insert(key, Arc::new(chunk));
+        let time = lp.common.lv.world.game_time;
+        let random = lp.common.lv.world.random.clone().next_long();
+        game.server_update_world(lp);
+        game.server_update_world(lp);
+        assert_eq!(lp.common.lv.world.game_time, time, "no world tick ran");
+        assert_eq!(
+            lp.common.lv.world.random.clone().next_long(),
+            random,
+            "no level random draw"
+        );
+        let ticks = lp
+            .common
+            .lv
+            .block_ticks
+            .fluids
+            .chunk(sunrise_core::position::ChunkPos::new(key.0, key.1))
+            .expect("registered");
+        assert_eq!(
+            ticks.pack(time),
+            vec![saved],
+            "the saved tick, its delay unchanged"
+        );
+        let extras = lp.common.lv.world.chunks[&key].saved.clone().unwrap();
+        assert!(
+            extras.fluid_ticks.is_empty(),
+            "the scheduler holds the saved tick now"
+        );
+    });
 }
 
 /// `ServerLevel.startTickingChunk` unpacks a chunk's saved ticks at the
@@ -172,78 +184,86 @@ fn saved_block_and_fluid_ticks_unpack_when_the_chunk_starts_ticking() {
     let mut game = game(&mut game_resources);
     let key = (80, 80);
     // Queue the ticket without a load barrier: the test supplies the worker result below.
-    assert!(game.server.lv.streaming.set_forced(key.0, key.1, true));
-    let at = |y| sunrise_core::position::BlockPos::new(1285, y, 1285);
-    let block = SavedTick {
-        kind: TickTypeId(1),
-        pos: at(100),
-        delay: 2,
-        priority: TickPriority::Normal,
-    };
-    let fluid = SavedTick {
-        kind: TickTypeId(sunrise_world::fluid::FluidKind::Water.tick_id()),
-        pos: at(101),
-        delay: 3,
-        priority: TickPriority::Normal,
-    };
-    let mut chunk = Chunk::empty(key.0, key.1);
-    chunk.saved = Some(Arc::new(sunrise_level::chunk::ChunkExtras {
-        block_ticks: vec![block],
-        fluid_ticks: vec![fluid],
-        ..Default::default()
-    }));
-    // `ticking_chunk`: a lit chunk whose 3x3 neighbours are loaded.
-    chunk.lit = true;
-    for dx in -1..=1 {
-        for dz in -1..=1 {
-            if (dx, dz) != (0, 0) {
-                let (x, z) = (key.0 + dx, key.1 + dz);
-                game.lv
-                    .world
-                    .chunks
-                    .insert((x, z), Arc::new(Chunk::empty(x, z)));
+    game.with_turn(|game, lp| {
+        assert!(lp.lv.streaming.set_forced(key.0, key.1, true));
+        let at = |y| sunrise_core::position::BlockPos::new(1285, y, 1285);
+        let block = SavedTick {
+            kind: TickTypeId(1),
+            pos: at(100),
+            delay: 2,
+            priority: TickPriority::Normal,
+        };
+        let fluid = SavedTick {
+            kind: TickTypeId(sunrise_world::fluid::FluidKind::Water.tick_id()),
+            pos: at(101),
+            delay: 3,
+            priority: TickPriority::Normal,
+        };
+        let mut chunk = Chunk::empty(key.0, key.1);
+        chunk.saved = Some(Arc::new(sunrise_level::chunk::ChunkExtras {
+            block_ticks: vec![block],
+            fluid_ticks: vec![fluid],
+            ..Default::default()
+        }));
+        // `ticking_chunk`: a lit chunk whose 3x3 neighbours are loaded.
+        chunk.lit = true;
+        for dx in -1..=1 {
+            for dz in -1..=1 {
+                if (dx, dz) != (0, 0) {
+                    let (x, z) = (key.0 + dx, key.1 + dz);
+                    lp.common
+                        .lv
+                        .world
+                        .chunks
+                        .insert((x, z), Arc::new(Chunk::empty(x, z)));
+                }
             }
         }
-    }
-    game.lv.world.chunks.insert(key, Arc::new(chunk));
-    game.lv.world.game_time = 500;
-    game.server_update_world();
-    game.update_chunk_tickets();
-    assert!(
-        sunrise_gameplay_common::game::ticking_chunk(&game.lv.world, key.0, key.1),
-        "a ticking chunk"
-    );
-    assert!(
-        game.server
-            .lv
-            .chunk_ticking
-            .tickets
-            .levels()
-            .loaded_ticking(key.0, key.1),
-        "a ticking ticket level"
-    );
-    let pos = ChunkPos::new(key.0, key.1);
-    assert_eq!(
-        game.lv.block_ticks.blocks.chunk(pos).unwrap().pack(500),
-        vec![block],
-        "waiting"
-    );
-    game.start_ticking_chunks();
-    let triggers = |ticks: &sunrise_core::ticks::ChunkTicks| {
-        ticks
-            .queued()
-            .iter()
-            .map(|t| (t.pos, t.trigger_tick))
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(
-        triggers(game.lv.block_ticks.blocks.chunk(pos).unwrap()),
-        vec![(at(100), 501)]
-    );
-    assert_eq!(
-        triggers(game.lv.block_ticks.fluids.chunk(pos).unwrap()),
-        vec![(at(101), 502)]
-    );
+        lp.common.lv.world.chunks.insert(key, Arc::new(chunk));
+        lp.common.lv.world.game_time = 500;
+        game.server_update_world(lp);
+        game.update_chunk_tickets(lp);
+        assert!(
+            sunrise_gameplay_common::game::ticking_chunk(&lp.common.lv.world, key.0, key.1),
+            "a ticking chunk"
+        );
+        assert!(
+            lp.lv
+                .chunk_ticking
+                .tickets
+                .levels()
+                .loaded_ticking(key.0, key.1),
+            "a ticking ticket level"
+        );
+        let pos = ChunkPos::new(key.0, key.1);
+        assert_eq!(
+            lp.common
+                .lv
+                .block_ticks
+                .blocks
+                .chunk(pos)
+                .unwrap()
+                .pack(500),
+            vec![block],
+            "waiting"
+        );
+        game.start_ticking_chunks(lp);
+        let triggers = |ticks: &sunrise_core::ticks::ChunkTicks| {
+            ticks
+                .queued()
+                .iter()
+                .map(|t| (t.pos, t.trigger_tick))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            triggers(lp.common.lv.block_ticks.blocks.chunk(pos).unwrap()),
+            vec![(at(100), 501)]
+        );
+        assert_eq!(
+            triggers(lp.common.lv.block_ticks.fluids.chunk(pos).unwrap()),
+            vec![(at(101), 502)]
+        );
+    });
 }
 
 /// The unload route saves a chunk's queued ticks before its queue goes
@@ -258,50 +278,58 @@ fn an_unloaded_chunk_saves_its_ticks_and_a_reloaded_one_gets_them_back() {
     let key = (80, 80);
     let pos = ChunkPos::new(key.0, key.1);
     // Queue the ticket without a load barrier: the test supplies the worker result below.
-    assert!(game.server.lv.streaming.set_forced(key.0, key.1, true));
-    game.lv
-        .world
-        .chunks
-        .insert(key, Arc::new(Chunk::empty(key.0, key.1)));
-    game.server_update_world();
-    assert!(game.run_command("setblock 1283 100 1283 stone"));
-    assert!(game.run_command("setblock 1283 101 1283 water"));
-    assert_eq!(fluid_ticks(&game, key), Some(1));
-    // Left and back before the next update_world: the same queue, once.
-    let resident = game.lv.world.chunks.remove(&key).unwrap();
-    game.lv.world.chunks.insert(key, resident);
-    game.server_update_world();
-    game.server_update_world();
-    assert_eq!(fluid_ticks(&game, key), Some(1), "no second registration");
-    // The save an unloaded chunk is written with.
-    let mut saved = (*game.lv.world.chunks[&key]).clone();
-    game.attach_save_data(&mut saved);
-    let ticks = saved.saved.as_deref().unwrap().fluid_ticks.clone();
-    assert_eq!(ticks.len(), 1, "the water's tick goes into the save");
-    assert_eq!(
-        ticks[0].pos,
-        sunrise_core::position::BlockPos::new(1283, 101, 1283)
-    );
-    assert_eq!(ticks[0].delay, 5, "saved relative to the save time");
-    // Unloaded: the queue goes with the chunk.
-    game.lv.world.chunks.remove(&key);
-    game.server_update_world();
-    assert!(
-        game.lv.block_ticks.fluids.chunk(pos).is_none(),
-        "dropped after the save"
-    );
-    // Loaded back from that save.
-    game.lv.world.chunks.insert(key, Arc::new(saved));
-    game.server_update_world();
-    assert_eq!(
-        game.lv
-            .block_ticks
-            .fluids
-            .chunk(pos)
-            .unwrap()
-            .pack(game.lv.world.game_time),
-        ticks
-    );
+    game.with_turn(|game, lp| {
+        assert!(lp.lv.streaming.set_forced(key.0, key.1, true));
+        lp.common
+            .lv
+            .world
+            .chunks
+            .insert(key, Arc::new(Chunk::empty(key.0, key.1)));
+        game.server_update_world(lp);
+        assert!(game.run_command(lp, "setblock 1283 100 1283 stone"));
+        assert!(game.run_command(lp, "setblock 1283 101 1283 water"));
+        assert_eq!(fluid_ticks(game, lp, key), Some(1));
+        // Left and back before the next update_world: the same queue, once.
+        let resident = lp.common.lv.world.chunks.remove(&key).unwrap();
+        lp.common.lv.world.chunks.insert(key, resident);
+        game.server_update_world(lp);
+        game.server_update_world(lp);
+        assert_eq!(
+            fluid_ticks(game, lp, key),
+            Some(1),
+            "no second registration"
+        );
+        // The save an unloaded chunk is written with.
+        let mut saved = (*lp.common.lv.world.chunks[&key]).clone();
+        game.attach_save_data(lp, &mut saved);
+        let ticks = saved.saved.as_deref().unwrap().fluid_ticks.clone();
+        assert_eq!(ticks.len(), 1, "the water's tick goes into the save");
+        assert_eq!(
+            ticks[0].pos,
+            sunrise_core::position::BlockPos::new(1283, 101, 1283)
+        );
+        assert_eq!(ticks[0].delay, 5, "saved relative to the save time");
+        // Unloaded: the queue goes with the chunk.
+        lp.common.lv.world.chunks.remove(&key);
+        game.server_update_world(lp);
+        assert!(
+            lp.common.lv.block_ticks.fluids.chunk(pos).is_none(),
+            "dropped after the save"
+        );
+        // Loaded back from that save.
+        lp.common.lv.world.chunks.insert(key, Arc::new(saved));
+        game.server_update_world(lp);
+        assert_eq!(
+            lp.common
+                .lv
+                .block_ticks
+                .fluids
+                .chunk(pos)
+                .unwrap()
+                .pack(lp.common.lv.world.game_time),
+            ticks
+        );
+    });
 }
 
 use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;

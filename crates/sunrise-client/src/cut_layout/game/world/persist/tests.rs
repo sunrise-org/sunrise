@@ -68,13 +68,14 @@ mod refused_entity_unload {
 
     pub(super) fn pump_until(
         game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
         done: impl Fn(&sunrise_gameplay::game::ServerGame<'_>) -> bool,
     ) {
         let deadline = Instant::now() + Duration::from_secs(120);
-        while !done(game) || game.server.lv.streaming.busy() {
+        while !done(game) || lp.lv.streaming.busy() {
             assert!(Instant::now() < deadline, "streaming did not settle");
-            game.server.lv.streaming.wait(Duration::from_millis(5));
-            game.server_update_world();
+            lp.lv.streaming.wait(Duration::from_millis(5));
+            game.server_update_world(lp);
         }
     }
 
@@ -99,71 +100,72 @@ mod refused_entity_unload {
         let scratch = tempfile::tempdir().unwrap();
         mod_platform::testing::with_mods(Default::default(), || {
             with_game_at(fixture_root(), |game| {
-                game.load_world(request(&scratch.path().join("save")))
-                    .unwrap();
-                game.set_allow_commands(true);
-                assert!(game.run_command("forceload add 1600 1600"));
-                pump_until(game, |game| game.lv.world.chunks.contains_key(&CHUNK));
-                game.tick_world(true).unwrap();
-                let target = game
-                    .summon_with_nbt(
-                        "minecraft:armor_stand",
-                        [1604.5, 100.0, 1604.5],
-                        "{NoGravity:1b}",
-                    )
-                    .unwrap()
-                    .unwrap();
-                let id = game.resident_target_id(target).unwrap();
-
-                let fail = Arc::new(AtomicBool::new(false));
-                let map = game.entity_attachments.entry(id).or_default();
-                FALLIBLE
-                    .set(
-                        map,
-                        Holder::Entity(id),
-                        Fallible {
-                            value: 7,
-                            fail: fail.clone(),
-                        },
-                    )
-                    .unwrap();
-                SIBLING.set(map, Holder::Entity(id), 19).unwrap();
-
-                // Save once while healthy so a prior on-disk value exists, then fail on unload:
-                // the failing key is skipped with no last-good fallback while sibling keys and
-                // the entity still save and the column unloads.
-                game.save_level(true).unwrap();
-                fail.store(true, Ordering::Relaxed);
-
-                assert!(game.run_command("forceload remove 1600 1600"));
-                pump_until(game, |game| !game.lv.world.chunks.contains_key(&CHUNK));
-                assert!(game.entity(id).is_none());
-                game.server.lv.save.0.flush().unwrap();
-                let records = game
-                    .server
-                    .lv
-                    .save
-                    .0
-                    .load_entities(CHUNK.0, CHUNK.1)
-                    .unwrap();
-                assert_eq!(records.len(), 1);
-                let Some(Tag::Compound(saved)) = records[0].get(ATTACHMENTS_KEY) else {
-                    panic!("the entity saved without its sibling attachment");
-                };
-                let mut reloaded = Attachments::from_nbt(saved.clone());
-                assert!(
-                    FALLIBLE
-                        .get_existing(&mut reloaded, Holder::Entity(id))
+                game.with_turn(|game, lp| {
+                    game.load_world(lp, request(&scratch.path().join("save")))
+                        .unwrap();
+                    game.set_allow_commands(true);
+                    assert!(game.run_command(lp, "forceload add 1600 1600"));
+                    pump_until(game, lp, |game| {
+                        lp.common.lv.world.chunks.contains_key(&CHUNK)
+                    });
+                    game.tick_world(lp, true).unwrap();
+                    let target = game
+                        .summon_with_nbt(
+                            lp,
+                            "minecraft:armor_stand",
+                            [1604.5, 100.0, 1604.5],
+                            "{NoGravity:1b}",
+                        )
                         .unwrap()
-                        .is_none(),
-                    "a failing encode is skipped with no last-good fallback"
-                );
-                assert_eq!(
-                    SIBLING
-                        .get_existing(&mut reloaded, Holder::Entity(id))
-                        .unwrap(),
-                    Some(19)
-                );
+                        .unwrap();
+                    let id = game.resident_target_id(lp, target).unwrap();
+
+                    let fail = Arc::new(AtomicBool::new(false));
+                    let map = game.entity_attachments.entry(id).or_default();
+                    FALLIBLE
+                        .set(
+                            map,
+                            Holder::Entity(id),
+                            Fallible {
+                                value: 7,
+                                fail: fail.clone(),
+                            },
+                        )
+                        .unwrap();
+                    SIBLING.set(map, Holder::Entity(id), 19).unwrap();
+
+                    // Save once while healthy so a prior on-disk value exists, then fail on unload:
+                    // the failing key is skipped with no last-good fallback while sibling keys and
+                    // the entity still save and the column unloads.
+                    game.save_level(lp, true).unwrap();
+                    fail.store(true, Ordering::Relaxed);
+
+                    assert!(game.run_command(lp, "forceload remove 1600 1600"));
+                    pump_until(game, lp, |game| {
+                        !lp.common.lv.world.chunks.contains_key(&CHUNK)
+                    });
+                    assert!(game.entity(lp, id).is_none());
+                    lp.lv.save.0.flush().unwrap();
+                    let records = lp.lv.save.0.load_entities(CHUNK.0, CHUNK.1).unwrap();
+                    assert_eq!(records.len(), 1);
+                    let Some(Tag::Compound(saved)) = records[0].get(ATTACHMENTS_KEY) else {
+                        panic!("the entity saved without its sibling attachment");
+                    };
+                    let mut reloaded = Attachments::from_nbt(saved.clone());
+                    assert!(
+                        FALLIBLE
+                            .get_existing(&mut reloaded, Holder::Entity(id))
+                            .unwrap()
+                            .is_none(),
+                        "a failing encode is skipped with no last-good fallback"
+                    );
+                    assert_eq!(
+                        SIBLING
+                            .get_existing(&mut reloaded, Holder::Entity(id))
+                            .unwrap(),
+                        Some(19)
+                    );
+                });
             });
         });
     }
@@ -226,88 +228,106 @@ fn terrain_unload_keeps_entities_in_a_pending_entity_chunk() {
 
     mod_platform::testing::with_mods(Default::default(), || {
         with_game_at(fixture_root(), |game| {
-            game.load_world(refused_entity_unload::request(&save_root))
-                .unwrap();
-            game.set_allow_commands(true);
-            let root = game.server.lv.save.0.root.clone();
-            dim_root = Some(root.clone());
+            game.with_turn(|game, lp| {
+                game.load_world(lp, refused_entity_unload::request(&save_root))
+                    .unwrap();
+                game.set_allow_commands(true);
+                let root = lp.lv.save.0.root.clone();
+                dim_root = Some(root.clone());
 
-            // Seed B's entity region on disk and corrupt its record before the
-            // server ever touches B.
-            SaveDir::new(root.clone(), LevelShape::OVERWORLD, None)
-                .save_entities(vec![(b, vec![stored.clone()])])
-                .unwrap();
-            let region = root.join("entities/r.3.0.mca");
-            let saved = std::fs::read(&region).unwrap();
-            let mut broken = saved.clone();
-            let sector = u32::from_be_bytes(saved[..4].try_into().unwrap()) >> 8;
-            let compression = sector as usize * 4096 + 4;
-            // Make B fail decompression regardless of the configured save compression.
-            broken[compression..][..2]
-                .copy_from_slice(&[sunrise_world::compression::Compression::Zlib as u8, 0]);
-            std::fs::write(&region, &broken).unwrap();
+                // Seed B's entity region on disk and corrupt its record before the
+                // server ever touches B.
+                SaveDir::new(root.clone(), LevelShape::OVERWORLD, None)
+                    .save_entities(vec![(b, vec![stored.clone()])])
+                    .unwrap();
+                let region = root.join("entities/r.3.0.mca");
+                let saved = std::fs::read(&region).unwrap();
+                let mut broken = saved.clone();
+                let sector = u32::from_be_bytes(saved[..4].try_into().unwrap()) >> 8;
+                let compression = sector as usize * 4096 + 4;
+                // Make B fail decompression regardless of the configured save compression.
+                broken[compression..][..2]
+                    .copy_from_slice(&[sunrise_world::compression::Compression::Zlib as u8, 0]);
+                std::fs::write(&region, &broken).unwrap();
 
-            // Load A, summon a live display there, and save it to A's region.
-            assert!(game.run_command("forceload add 1012 4"));
-            refused_entity_unload::pump_until(game, |game| game.lv.world.chunks.contains_key(&a));
-            game.tick_world(true).unwrap();
-            let target = game
-                .summon_with_nbt("minecraft:text_display", at_a, "{UUID:[I;0,0,0,2]}")
-                .unwrap()
-                .unwrap();
-            let display = game
-                .entity(game.resident_target_id(target).unwrap())
-                .unwrap();
-            game.save_entities(true).unwrap();
-            assert_eq!(
-                game.server.lv.save.0.load_entities(a.0, a.1).unwrap().len(),
-                1
-            );
-
-            // Load B through streaming so its corrupt entity record fails to
-            // read and latches B pending, then move the live display into B.
-            assert!(game.run_command("forceload add 1540 4"));
-            refused_entity_unload::pump_until(game, |game| game.lv.world.chunks.contains_key(&b));
-            assert!(game.server.lv.save.0.is_entity_read_failed(b.0, b.1));
-            assert!(display.teleport_to(game, at_b, None));
-
-            // Unload both A and B through `server_update_world`: both terrain
-            // columns unload, A's old record clears, B's bytes stay untouched,
-            // and the live display remains in B.
-            assert!(game.run_command("forceload remove 1012 4"));
-            assert!(game.run_command("forceload remove 1540 4"));
-            refused_entity_unload::pump_until(game, |game| {
-                !game.lv.world.chunks.contains_key(&a) && !game.lv.world.chunks.contains_key(&b)
-            });
-            game.server.lv.save.0.flush().unwrap();
-            assert_eq!(display.position(game), Some(at_b));
-            assert!(
-                game.server
-                    .lv
-                    .save
-                    .0
-                    .load_entities(a.0, a.1)
+                // Load A, summon a live display there, and save it to A's region.
+                assert!(game.run_command(lp, "forceload add 1012 4"));
+                refused_entity_unload::pump_until(game, lp, |game| {
+                    lp.common.lv.world.chunks.contains_key(&a)
+                });
+                game.tick_world(lp, true).unwrap();
+                let target = game
+                    .summon_with_nbt(lp, "minecraft:text_display", at_a, "{UUID:[I;0,0,0,2]}")
                     .unwrap()
-                    .is_empty()
-            );
-            assert_eq!(std::fs::read(&region).unwrap(), broken);
+                    .unwrap();
+                let display = game
+                    .entity(lp, game.resident_target_id(lp, target).unwrap())
+                    .unwrap();
+                game.save_entities(lp, true).unwrap();
+                assert_eq!(lp.lv.save.0.load_entities(a.0, a.1).unwrap().len(), 1);
 
-            // An autosave while the display is still in the unloaded pending
-            // column must succeed without reopening or overwriting B's record.
-            game.save_all_levels(false).unwrap();
-            game.server.lv.save.0.flush().unwrap();
-            assert_eq!(display.position(game), Some(at_b));
-            assert!(!game.lv.world.chunks.contains_key(&b));
-            assert!(!game.lv.persist.hidden_entity_sections.contains(&b));
-            assert_eq!(std::fs::read(&region).unwrap(), broken);
+                // Load B through streaming so its corrupt entity record fails to
+                // read and latches B pending, then move the live display into B.
+                assert!(game.run_command(lp, "forceload add 1540 4"));
+                refused_entity_unload::pump_until(game, lp, |game| {
+                    lp.common.lv.world.chunks.contains_key(&b)
+                });
+                assert!(lp.lv.save.0.is_entity_read_failed(b.0, b.1));
+                assert!(display.teleport_to(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    at_b,
+                    None
+                ));
 
-            // Keep the unread record intact. The live display can be saved
-            // once it moves back out of the failed entity chunk.
-            std::fs::write(&region, &saved).unwrap();
-            assert!(game.run_command("forceload add 1012 4"));
-            refused_entity_unload::pump_until(game, |game| game.lv.world.chunks.contains_key(&a));
-            assert!(display.teleport_to(game, at_a, None));
-            game.save_entities(true).unwrap();
+                // Unload both A and B through `server_update_world`: both terrain
+                // columns unload, A's old record clears, B's bytes stay untouched,
+                // and the live display remains in B.
+                assert!(game.run_command(lp, "forceload remove 1012 4"));
+                assert!(game.run_command(lp, "forceload remove 1540 4"));
+                refused_entity_unload::pump_until(game, lp, |game| {
+                    !lp.common.lv.world.chunks.contains_key(&a)
+                        && !lp.common.lv.world.chunks.contains_key(&b)
+                });
+                lp.lv.save.0.flush().unwrap();
+                assert_eq!(
+                    display.position(&sunrise_gameplay::game::server_side::ServerAtRef {
+                        g: game,
+                        lp: &*lp
+                    }),
+                    Some(at_b)
+                );
+                assert!(lp.lv.save.0.load_entities(a.0, a.1).unwrap().is_empty());
+                assert_eq!(std::fs::read(&region).unwrap(), broken);
+
+                // An autosave while the display is still in the unloaded pending
+                // column must succeed without reopening or overwriting B's record.
+                game.save_all_levels(lp, false).unwrap();
+                lp.lv.save.0.flush().unwrap();
+                assert_eq!(
+                    display.position(&sunrise_gameplay::game::server_side::ServerAtRef {
+                        g: game,
+                        lp: &*lp
+                    }),
+                    Some(at_b)
+                );
+                assert!(!lp.common.lv.world.chunks.contains_key(&b));
+                assert!(!lp.common.lv.persist.hidden_entity_sections.contains(&b));
+                assert_eq!(std::fs::read(&region).unwrap(), broken);
+
+                // Keep the unread record intact. The live display can be saved
+                // once it moves back out of the failed entity chunk.
+                std::fs::write(&region, &saved).unwrap();
+                assert!(game.run_command(lp, "forceload add 1012 4"));
+                refused_entity_unload::pump_until(game, lp, |game| {
+                    lp.common.lv.world.chunks.contains_key(&a)
+                });
+                assert!(display.teleport_to(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    at_a,
+                    None
+                ));
+                game.save_entities(lp, true).unwrap();
+            });
         });
     });
     let reopened = SaveDir::new(dim_root.unwrap(), LevelShape::OVERWORLD, None);
@@ -329,21 +349,27 @@ mod transient_entities {
     fn with_server(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>)) {
         mod_platform::testing::with_mods(Default::default(), || {
             with_game(|game| {
-                game.lv
-                    .world
-                    .chunks
-                    .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                test(game);
+                game.with_turn(|game, lp| {
+                    lp.common
+                        .lv
+                        .world
+                        .chunks
+                        .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+                    test(game);
+                });
             });
         });
     }
 
-    fn display(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> EntityRef {
+    fn display(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    ) -> EntityRef {
         let target = game
-            .summon_with_nbt("minecraft:text_display", [4.0, 64.0, 4.0], "{}")
+            .summon_with_nbt(lp, "minecraft:text_display", [4.0, 64.0, 4.0], "{}")
             .unwrap()
             .unwrap();
-        game.entity(game.resident_target_id(target).unwrap())
+        game.entity(lp, game.resident_target_id(lp, target).unwrap())
             .unwrap()
     }
 
@@ -351,21 +377,46 @@ mod transient_entities {
     #[ignore = "daily"]
     fn a_transient_display_is_live_and_can_resume_saving_with_its_uuid() {
         with_server(|game| {
-            let display = display(game);
-            let chunks = HashSet::from([(0, 0)]);
-            assert_eq!(display.set_persistent(game, false), Ok(true));
-            assert_eq!(display.set_persistent(game, false), Ok(true));
-            assert_eq!(game.entity(display.id()), Some(display));
-            let uuid = sunrise_sim::lan::playerdata::uuid_ints(game.entity_uuid(display).unwrap());
-            assert_eq!(game.entity_chunks(&chunks, false), vec![((0, 0), vec![])]);
-            let (capture, _) = game.snapshot_entity_chunks(&chunks, EntitySnapshot::Structure);
-            assert_eq!(capture[0].1.len(), 1);
-            assert_eq!(entity_nbt::uuid(&capture[0].1[0]), Some(uuid));
+            game.with_turn(|game, lp| {
+                let display = display(game, lp);
+                let chunks = HashSet::from([(0, 0)]);
+                assert_eq!(
+                    display.set_persistent(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        false
+                    ),
+                    Ok(true)
+                );
+                assert_eq!(
+                    display.set_persistent(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        false
+                    ),
+                    Ok(true)
+                );
+                assert_eq!(game.entity(lp, display.id()), Some(display));
+                let uuid =
+                    sunrise_sim::lan::playerdata::uuid_ints(game.entity_uuid(lp, display).unwrap());
+                assert_eq!(
+                    game.entity_chunks(lp, &chunks, false),
+                    vec![((0, 0), vec![])]
+                );
+                let (capture, _) =
+                    game.snapshot_entity_chunks(lp, &chunks, EntitySnapshot::Structure);
+                assert_eq!(capture[0].1.len(), 1);
+                assert_eq!(entity_nbt::uuid(&capture[0].1[0]), Some(uuid));
 
-            assert_eq!(display.set_persistent(game, true), Ok(true));
-            let restored = game.entity_chunks(&chunks, false);
-            assert_eq!(restored[0].1.len(), 1);
-            assert_eq!(entity_nbt::uuid(&restored[0].1[0]), Some(uuid));
+                assert_eq!(
+                    display.set_persistent(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        true
+                    ),
+                    Ok(true)
+                );
+                let restored = game.entity_chunks(lp, &chunks, false);
+                assert_eq!(restored[0].1.len(), 1);
+                assert_eq!(entity_nbt::uuid(&restored[0].1[0]), Some(uuid));
+            });
         });
     }
 
@@ -373,29 +424,37 @@ mod transient_entities {
     #[ignore = "daily"]
     fn unloading_a_transient_display_erases_its_old_record() {
         with_server(|game| {
-            let display = display(game);
-            game.save_entities(true).unwrap();
-            assert_eq!(game.server.lv.save.0.load_entities(0, 0).unwrap().len(), 1);
-            assert_eq!(display.set_persistent(game, false), Ok(true));
-            assert_eq!(
-                game.server.lv.save.0.load_entities(0, 0).unwrap().len(),
-                1,
-                "setting the flag does not rewrite an old snapshot"
-            );
+            game.with_turn(|game, lp| {
+                let display = display(game, lp);
+                game.save_entities(lp, true).unwrap();
+                assert_eq!(lp.lv.save.0.load_entities(0, 0).unwrap().len(), 1);
+                assert_eq!(
+                    display.set_persistent(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        false
+                    ),
+                    Ok(true)
+                );
+                assert_eq!(
+                    lp.lv.save.0.load_entities(0, 0).unwrap().len(),
+                    1,
+                    "setting the flag does not rewrite an old snapshot"
+                );
 
-            let chunk = game.lv.world.chunks.remove(&(0, 0)).unwrap();
-            let keys = HashSet::from([(0, 0)]);
-            let (records, _) = game.unloading_entity_snapshots(&keys);
-            game.server.lv.save.0.save_entities_later(records).unwrap();
-            game.remove_unloading_entities(&keys);
-            game.server.lv.save.0.flush().unwrap();
-            assert_eq!(game.entity(display.id()), None);
-            let records = game.server.lv.save.0.load_entities(0, 0).unwrap();
-            assert!(records.is_empty());
-            game.lv.world.chunks.insert((0, 0), chunk);
-            game.lv.world.queue_entity_nbt((0, 0), records);
-            game.spawn_loaded_entities();
-            assert!(game.server.lv.others.0.is_empty());
+                let chunk = lp.common.lv.world.chunks.remove(&(0, 0)).unwrap();
+                let keys = HashSet::from([(0, 0)]);
+                let (records, _) = game.unloading_entity_snapshots(lp, &keys);
+                lp.lv.save.0.save_entities_later(records).unwrap();
+                game.remove_unloading_entities(lp, &keys);
+                lp.lv.save.0.flush().unwrap();
+                assert_eq!(game.entity(lp, display.id()), None);
+                let records = lp.lv.save.0.load_entities(0, 0).unwrap();
+                assert!(records.is_empty());
+                lp.common.lv.world.chunks.insert((0, 0), chunk);
+                lp.common.lv.world.queue_entity_nbt((0, 0), records);
+                game.spawn_loaded_entities(lp);
+                assert!(lp.lv.others.0.is_empty());
+            });
         });
     }
 
@@ -403,42 +462,60 @@ mod transient_entities {
     #[ignore = "daily"]
     fn the_root_controls_chunk_and_player_vehicle_saves_but_not_logout_removal() {
         with_server(|game| {
-            let root = game
-                .summon_with_nbt(
-                    "minecraft:pig",
-                    [4.0, 64.0, 4.0],
-                    r#"{Passengers:[{id:"minecraft:chicken",UUID:[I;0,0,0,321]}]}"#,
-                )
-                .unwrap()
-                .unwrap();
-            let root = game.entity(game.resident_target_id(root).unwrap()).unwrap();
-            let rider = game.mob_passenger_ids(root.id())[0];
-            let chunks = HashSet::from([(0, 0)]);
-            assert_eq!(
-                game.entity(rider).unwrap().set_persistent(game, false),
-                Ok(true)
-            );
-            let saved = game.entity_chunks(&chunks, false);
-            let Some(Tag::List(passengers)) = saved[0].1[0].get("Passengers") else {
-                panic!("marking the rider alone must not drop it from its vehicle");
-            };
-            assert_eq!(entity_nbt::uuid(&passengers[0]), Some([0, 0, 0, 321]));
-            let (wrapper, attach) = game.snapshot_parent_vehicle(rider, &[], false).unwrap();
-            assert_eq!(attach, [0, 0, 0, 321]);
-            assert_eq!(
-                wrapper
-                    .get("Entity")
-                    .and_then(|tree| tree.get("Passengers")),
-                Some(&Tag::List(passengers.clone()))
-            );
+            game.with_turn(|game, lp| {
+                let root = game
+                    .summon_with_nbt(
+                        lp,
+                        "minecraft:pig",
+                        [4.0, 64.0, 4.0],
+                        r#"{Passengers:[{id:"minecraft:chicken",UUID:[I;0,0,0,321]}]}"#,
+                    )
+                    .unwrap()
+                    .unwrap();
+                let root = game
+                    .entity(lp, game.resident_target_id(lp, root).unwrap())
+                    .unwrap();
+                let rider = game.mob_passenger_ids(lp, root.id())[0];
+                let chunks = HashSet::from([(0, 0)]);
+                assert_eq!(
+                    game.entity(lp, rider).unwrap().set_persistent(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        false
+                    ),
+                    Ok(true)
+                );
+                let saved = game.entity_chunks(lp, &chunks, false);
+                let Some(Tag::List(passengers)) = saved[0].1[0].get("Passengers") else {
+                    panic!("marking the rider alone must not drop it from its vehicle");
+                };
+                assert_eq!(entity_nbt::uuid(&passengers[0]), Some([0, 0, 0, 321]));
+                let (wrapper, attach) =
+                    game.snapshot_parent_vehicle(lp, rider, &[], false).unwrap();
+                assert_eq!(attach, [0, 0, 0, 321]);
+                assert_eq!(
+                    wrapper
+                        .get("Entity")
+                        .and_then(|tree| tree.get("Passengers")),
+                    Some(&Tag::List(passengers.clone()))
+                );
 
-            assert_eq!(root.set_persistent(game, false), Ok(true));
-            assert_eq!(game.entity_chunks(&chunks, false), vec![((0, 0), vec![])]);
-            assert_eq!(game.snapshot_parent_vehicle(rider, &[], false), None);
-            assert!(game.entity(root.id()).is_some());
-            assert_eq!(game.snapshot_parent_vehicle(rider, &[], true), None);
-            assert_eq!(game.entity(root.id()), None);
-            assert_eq!(game.entity(rider), None);
+                assert_eq!(
+                    root.set_persistent(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        false
+                    ),
+                    Ok(true)
+                );
+                assert_eq!(
+                    game.entity_chunks(lp, &chunks, false),
+                    vec![((0, 0), vec![])]
+                );
+                assert_eq!(game.snapshot_parent_vehicle(lp, rider, &[], false), None);
+                assert!(game.entity(lp, root.id()).is_some());
+                assert_eq!(game.snapshot_parent_vehicle(lp, rider, &[], true), None);
+                assert_eq!(game.entity(lp, root.id()), None);
+                assert_eq!(game.entity(lp, rider), None);
+            });
         });
     }
 
@@ -446,21 +523,46 @@ mod transient_entities {
     #[ignore = "daily"]
     fn a_persistence_write_refuses_players_stale_handles_clients_and_setup() {
         with_server(|game| {
-            let display = display(game);
-            game.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                game.motion,
-                Vec3::ZERO,
-            )));
-            bind_local_player(game, 100, 25);
-            let player = game.entity(100).unwrap();
-            assert_eq!(player.set_persistent(game, false), Ok(false));
-            game.options.execution_role =
-                sunrise_gameplay_common::game::execution_role::ExecutionRole::Client;
-            assert_eq!(display.set_persistent(game, false), Ok(false));
-            game.options.execution_role =
-                sunrise_gameplay_common::game::execution_role::ExecutionRole::IntegratedServer;
-            assert!(display.discard(game));
-            assert_eq!(display.set_persistent(game, false), Ok(false));
+            game.with_turn(|game, lp| {
+                let display = display(game, lp);
+                lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+                    game.motion,
+                    Vec3::ZERO,
+                )));
+                bind_local_player(game, lp, 100, 25);
+                let player = game.entity(lp, 100).unwrap();
+                assert_eq!(
+                    player.set_persistent(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        false
+                    ),
+                    Ok(false)
+                );
+                game.options.execution_role =
+                    sunrise_gameplay_common::game::execution_role::ExecutionRole::Client;
+                assert_eq!(
+                    display.set_persistent(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        false
+                    ),
+                    Ok(false)
+                );
+                game.options.execution_role =
+                    sunrise_gameplay_common::game::execution_role::ExecutionRole::IntegratedServer;
+                assert!(
+                    display.discard(&mut sunrise_gameplay::game::server_side::ServerAt {
+                        g: game,
+                        lp
+                    })
+                );
+                assert_eq!(
+                    display.set_persistent(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        false
+                    ),
+                    Ok(false)
+                );
+            });
         });
     }
 }
@@ -488,6 +590,7 @@ fn neutral_load_restores_only_the_saved_live_target_with_or_without_listeners() 
 
     fn check(
         game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
         observed: Option<&Mutex<Vec<(u32, Option<u32>)>>>,
     ) {
         let uuid = [274, 0, 0, 1];
@@ -505,7 +608,7 @@ fn neutral_load_restores_only_the_saved_live_target_with_or_without_listeners() 
         if let Tag::Compound(ref mut tag) = zombie {
             tag.insert("UUID".into(), Tag::IntArray(uuid.to_vec()));
         }
-        let zombie = game.load_mob(zombie, None).unwrap();
+        let zombie = game.load_mob(lp, zombie, None).unwrap();
         let saved_neutral = |kind: &str, target: [i32; 4]| {
             let mut mob = entity_at_origin(kind);
             if let Tag::Compound(ref mut tag) = mob {
@@ -516,16 +619,21 @@ fn neutral_load_restores_only_the_saved_live_target_with_or_without_listeners() 
             mob
         };
         let live = game
-            .load_mob(saved_neutral("minecraft:iron_golem", uuid), None)
+            .load_mob(lp, saved_neutral("minecraft:iron_golem", uuid), None)
             .unwrap();
         let absent = game
-            .load_mob(saved_neutral("minecraft:iron_golem", [274, 0, 0, 2]), None)
+            .load_mob(
+                lp,
+                saved_neutral("minecraft:iron_golem", [274, 0, 0, 2]),
+                None,
+            )
             .unwrap();
         let enderman = game
-            .load_mob(saved_neutral("minecraft:enderman", uuid), None)
+            .load_mob(lp, saved_neutral("minecraft:enderman", uuid), None)
             .unwrap();
         assert_eq!(
-            game.lv
+            lp.common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -536,7 +644,8 @@ fn neutral_load_restores_only_the_saved_live_target_with_or_without_listeners() 
             Some(sunrise_sim::mobs::Who::Mob(zombie))
         );
         assert_eq!(
-            game.lv
+            lp.common
+                .lv
                 .entities
                 .mobs
                 .iter()
@@ -547,7 +656,8 @@ fn neutral_load_restores_only_the_saved_live_target_with_or_without_listeners() 
             None,
             "an offline UUID must never become a different player"
         );
-        let enderman_state = game
+        let enderman_state = lp
+            .common
             .lv
             .entities
             .mobs
@@ -592,50 +702,53 @@ fn neutral_load_restores_only_the_saved_live_target_with_or_without_listeners() 
 #[ignore = "daily"]
 fn resident_other_and_fangs_load_tick_and_reset() {
     super::super::native_entity_refs::tests::with_game(|game| {
-        game.server.lv.others.0.clear();
-        game.lv.entities.fangs.list.clear();
-        let tag = |kind| {
-            let mut tag = entity(kind);
-            if let Tag::Compound(c) = &mut tag {
-                c.insert(
-                    "Pos".into(),
-                    Tag::List(vec![
-                        Tag::Double(0.0_f64.to_bits()),
-                        Tag::Double(80.0_f64.to_bits()),
-                        Tag::Double(0.0_f64.to_bits()),
-                    ]),
-                );
-                c.insert("Warmup".into(), Tag::Int(40));
-            }
-            tag
-        };
-        let id = game
-            .load_other(tag("minecraft:marker"), "minecraft:marker")
+        game.with_turn(|game, lp| {
+            lp.lv.others.0.clear();
+            lp.common.lv.entities.fangs.list.clear();
+            let tag = |kind| {
+                let mut tag = entity(kind);
+                if let Tag::Compound(c) = &mut tag {
+                    c.insert(
+                        "Pos".into(),
+                        Tag::List(vec![
+                            Tag::Double(0.0_f64.to_bits()),
+                            Tag::Double(80.0_f64.to_bits()),
+                            Tag::Double(0.0_f64.to_bits()),
+                        ]),
+                    );
+                    c.insert("Warmup".into(), Tag::Int(40));
+                }
+                tag
+            };
+            let id = game
+                .load_other(lp, tag("minecraft:marker"), "minecraft:marker")
+                .unwrap();
+            assert_eq!(lp.lv.others.0[0].id, id);
+            let snapshot = lp.lv.others.0.to_vec();
+            lp.lv.others.0.update(0, |o| o.yaw = 90.0);
+            assert_eq!(snapshot[0].yaw, 0.0);
+            game.load_unlisted(
+                lp,
+                (0, 0),
+                "minecraft:evoker_fangs",
+                None,
+                tag("minecraft:evoker_fangs"),
+            )
             .unwrap();
-        assert_eq!(game.server.lv.others.0[0].id, id);
-        let snapshot = game.server.lv.others.0.to_vec();
-        game.server.lv.others.0.update(0, |o| o.yaw = 90.0);
-        assert_eq!(snapshot[0].yaw, 0.0);
-        game.load_unlisted(
-            (0, 0),
-            "minecraft:evoker_fangs",
-            None,
-            tag("minecraft:evoker_fangs"),
-        )
-        .unwrap();
-        let survivor = game.lv.entities.fangs.list[0].id;
-        game.insert_fangs(survivor + 1, [0.0, 80.0, 0.0], 0.0, -30, 0);
-        game.lv.entities.fangs.list.update(1, |f| {
-            f.life = 0;
-            f.started = true;
+            let survivor = lp.common.lv.entities.fangs.list[0].id;
+            game.insert_fangs(&mut lp.common, survivor + 1, [0.0, 80.0, 0.0], 0.0, -30, 0);
+            lp.common.lv.entities.fangs.list.update(1, |f| {
+                f.life = 0;
+                f.started = true;
+            });
+            game.tick_fangs(lp);
+            assert_eq!(lp.common.lv.entities.fangs.list.len(), 1);
+            assert_eq!(lp.common.lv.entities.fangs.list[0].id, survivor);
+            assert_eq!(lp.common.lv.entities.fangs.list[0].warmup, 39);
+            lp.lv.others.0.clear();
+            lp.common.lv.entities.fangs.list.clear();
+            assert!(lp.lv.others.0.is_empty() && lp.common.lv.entities.fangs.list.is_empty());
         });
-        game.tick_fangs();
-        assert_eq!(game.lv.entities.fangs.list.len(), 1);
-        assert_eq!(game.lv.entities.fangs.list[0].id, survivor);
-        assert_eq!(game.lv.entities.fangs.list[0].warmup, 39);
-        game.server.lv.others.0.clear();
-        game.lv.entities.fangs.list.clear();
-        assert!(game.server.lv.others.0.is_empty() && game.lv.entities.fangs.list.is_empty());
     });
 }
 
@@ -652,9 +765,12 @@ pub(crate) fn run_comparator_and_hopper_live_state_survives_chunk_reload() {
     use sunrise_items::items::ItemStack;
     use sunrise_level::containers::BlockEntity;
     use sunrise_sim::save;
-    fn cooldown(game: &sunrise_gameplay::game::ServerGame<'_>) -> i32 {
+    fn cooldown(
+        game: &sunrise_gameplay::game::ServerGame<'_>,
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    ) -> i32 {
         match game
-            .block_entity_nbt([3, 64, 3])
+            .block_entity_nbt(lp, [3, 64, 3])
             .unwrap()
             .get("TransferCooldown")
         {
@@ -695,237 +811,245 @@ pub(crate) fn run_comparator_and_hopper_live_state_survives_chunk_reload() {
     let hopper = (3, 64, 3);
     let barrel = (3, 63, 3);
     let mut chunk = Chunk::empty(0, 0);
-    for (p, name) in [
-        ((1, 64, 1), "minecraft:comparator"),
-        (hopper, "minecraft:hopper"),
-        (barrel, "minecraft:barrel"),
-        ((1, 64, 0), "minecraft:redstone_block"),
-        ((1, 63, 1), "minecraft:stone"),
-    ] {
-        chunk.set(
-            p.0,
-            p.1,
-            p.2,
-            game.pack.assets.registry.default_state(name).unwrap().0,
+    game.with_turn(|game, lp| {
+        for (p, name) in [
+            ((1, 64, 1), "minecraft:comparator"),
+            (hopper, "minecraft:hopper"),
+            (barrel, "minecraft:barrel"),
+            ((1, 64, 0), "minecraft:redstone_block"),
+            ((1, 63, 1), "minecraft:stone"),
+        ] {
+            chunk.set(
+                p.0,
+                p.1,
+                p.2,
+                game.pack.assets.registry.default_state(name).unwrap().0,
+            );
+        }
+        let raw = |id: &str, p: (i32, i32, i32), key: &str, value: i32| {
+            Tag::compound([
+                ("id", Tag::String(id.into())),
+                ("x", Tag::Int(p.0)),
+                ("y", Tag::Int(p.1)),
+                ("z", Tag::Int(p.2)),
+                (key, Tag::Int(value)),
+                (
+                    "components",
+                    Tag::compound([(
+                        "minecraft:custom_data",
+                        Tag::compound([("mark", Tag::String("preserved".into()))]),
+                    )]),
+                ),
+            ])
+        };
+        let mut extras = ChunkExtras::default();
+        extras
+            .block_entities
+            .push(raw("minecraft:comparator", (1, 64, 1), "OutputSignal", 3));
+        extras.block_entity_sources.push((
+            hopper,
+            raw("minecraft:hopper", hopper, "TransferCooldown", 22),
+        ));
+        chunk.saved = Some(Arc::new(extras));
+        lp.common.lv.world.chunks.insert((0, 0), Arc::new(chunk));
+        lp.common.lv.world.block_entities.insert(
+            hopper,
+            BlockEntity::Chest(vec![Some(ItemStack::new("minecraft:stone", 64)); 5]),
         );
-    }
-    let raw = |id: &str, p: (i32, i32, i32), key: &str, value: i32| {
-        Tag::compound([
-            ("id", Tag::String(id.into())),
-            ("x", Tag::Int(p.0)),
-            ("y", Tag::Int(p.1)),
-            ("z", Tag::Int(p.2)),
-            (key, Tag::Int(value)),
-            (
-                "components",
-                Tag::compound([(
-                    "minecraft:custom_data",
-                    Tag::compound([("mark", Tag::String("preserved".into()))]),
-                )]),
-            ),
-        ])
-    };
-    let mut extras = ChunkExtras::default();
-    extras
-        .block_entities
-        .push(raw("minecraft:comparator", (1, 64, 1), "OutputSignal", 3));
-    extras.block_entity_sources.push((
-        hopper,
-        raw("minecraft:hopper", hopper, "TransferCooldown", 22),
-    ));
-    chunk.saved = Some(Arc::new(extras));
-    game.lv.world.chunks.insert((0, 0), Arc::new(chunk));
-    game.lv.world.block_entities.insert(
-        hopper,
-        BlockEntity::Chest(vec![Some(ItemStack::new("minecraft:stone", 64)); 5]),
-    );
-    game.lv
-        .world
-        .block_entities
-        .insert(barrel, BlockEntity::Chest(vec![None; 27]));
-    let mut trace = Vec::new();
-    for (index, value) in [
-        None,
-        Some(Tag::Byte(-1)),
-        Some(Tag::Short(23)),
-        Some(Tag::Int(i32::MIN)),
-        Some(Tag::Long(4_294_967_297)),
-        Some(Tag::Float((-1.5f32).to_bits())),
-        Some(Tag::Double(15.75f64.to_bits())),
-        Some(Tag::String("wrong".into())),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let mut extra = ChunkExtras::default();
-        let mut c = raw("minecraft:comparator", (1, 64, 1), "OutputSignal", 0);
-        let mut h = raw("minecraft:hopper", hopper, "TransferCooldown", -1);
-        for (tag, field) in [(&mut c, "OutputSignal"), (&mut h, "TransferCooldown")] {
-            if let Tag::Compound(map) = tag {
-                match &value {
-                    Some(v) => {
-                        map.insert(field.into(), v.clone());
-                    }
-                    None => {
-                        map.remove(&field.into());
+        lp.common
+            .lv
+            .world
+            .block_entities
+            .insert(barrel, BlockEntity::Chest(vec![None; 27]));
+        let mut trace = Vec::new();
+        for (index, value) in [
+            None,
+            Some(Tag::Byte(-1)),
+            Some(Tag::Short(23)),
+            Some(Tag::Int(i32::MIN)),
+            Some(Tag::Long(4_294_967_297)),
+            Some(Tag::Float((-1.5f32).to_bits())),
+            Some(Tag::Double(15.75f64.to_bits())),
+            Some(Tag::String("wrong".into())),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut extra = ChunkExtras::default();
+            let mut c = raw("minecraft:comparator", (1, 64, 1), "OutputSignal", 0);
+            let mut h = raw("minecraft:hopper", hopper, "TransferCooldown", -1);
+            for (tag, field) in [(&mut c, "OutputSignal"), (&mut h, "TransferCooldown")] {
+                if let Tag::Compound(map) = tag {
+                    match &value {
+                        Some(v) => {
+                            map.insert(field.into(), v.clone());
+                        }
+                        None => {
+                            map.remove(&field.into());
+                        }
                     }
                 }
             }
+            extra.block_entities.push(c);
+            extra.block_entity_sources.push((hopper, h));
+            let old = Arc::make_mut(lp.common.lv.world.chunks.get_mut(&(0, 0)).unwrap())
+                .saved
+                .replace(Arc::new(extra));
+            game.register_chunk_ticks(lp, (0, 0));
+            trace.push(format!(
+                "integer {index} {} {}",
+                lp.common
+                    .lv
+                    .block_ticks
+                    .comparator_outputs
+                    .get(&comparator)
+                    .copied()
+                    .unwrap_or(0),
+                cooldown(game, lp)
+            ));
+            Arc::make_mut(lp.common.lv.world.chunks.get_mut(&(0, 0)).unwrap()).saved = old;
         }
-        extra.block_entities.push(c);
-        extra.block_entity_sources.push((hopper, h));
-        let old = Arc::make_mut(game.lv.world.chunks.get_mut(&(0, 0)).unwrap())
-            .saved
-            .replace(Arc::new(extra));
-        game.register_chunk_ticks((0, 0));
-        trace.push(format!(
-            "integer {index} {} {}",
-            game.lv
+        game.sync_tick_chunks(lp);
+        assert_eq!(
+            lp.common
+                .lv
                 .block_ticks
                 .comparator_outputs
                 .get(&comparator)
                 .copied()
                 .unwrap_or(0),
-            cooldown(&game)
-        ));
-        Arc::make_mut(game.lv.world.chunks.get_mut(&(0, 0)).unwrap()).saved = old;
-    }
-    game.sync_tick_chunks();
-    assert_eq!(
-        game.lv
-            .block_ticks
-            .comparator_outputs
-            .get(&comparator)
-            .copied()
-            .unwrap_or(0),
-        3,
-        "restored comparator output"
-    );
-    assert_eq!(cooldown(&game), 22);
-    // A real circuit update and transfer change both values since load.
-    game.with_level(|b, level, ticks| b.scheduled_block_tick(level, ticks, comparator));
-    assert_eq!(game.lv.block_ticks.comparator_outputs[&comparator], 15);
-    game.build_registries();
-    game.set_allow_commands(true);
-    assert!(game.run_command_quietly("data merge block 3 64 3 {TransferCooldown:0}"));
-    for _ in 0..5 {
-        game.lv.world.game_time += 1;
-        game.tick_hopper(hopper);
-    }
-    assert_eq!(cooldown(&game), 4);
-    game.lv
-        .world
-        .block_entities
-        .insert(barrel, BlockEntity::Chest(vec![None; 27]));
-    let batch = game.with_entities(game.lv.world.chunks.values());
-    let encoded = save::encode(
-        &batch[0],
-        game.pack.assets.registry,
-        world_biomes!(game),
-        &Default::default(),
-    );
-    // Streaming removes the resident chunk before preparing its save.
-    let resident = game.lv.world.chunks.remove(&(0, 0)).unwrap();
-    let unloaded = game.with_entities([&resident]);
-    assert_eq!(
-        save::encode(
-            &unloaded[0],
+            3,
+            "restored comparator output"
+        );
+        assert_eq!(cooldown(game, lp), 22);
+        // A real circuit update and transfer change both values since load.
+        game.with_level(|b, level, ticks| b.scheduled_block_tick(level, ticks, comparator));
+        assert_eq!(lp.common.lv.block_ticks.comparator_outputs[&comparator], 15);
+        game.build_registries();
+        game.set_allow_commands(true);
+        assert!(game.run_command_quietly(lp, "data merge block 3 64 3 {TransferCooldown:0}"));
+        for _ in 0..5 {
+            lp.common.lv.world.game_time += 1;
+            game.tick_hopper(lp, hopper);
+        }
+        assert_eq!(cooldown(game, lp), 4);
+        lp.common
+            .lv
+            .world
+            .block_entities
+            .insert(barrel, BlockEntity::Chest(vec![None; 27]));
+        let batch = game.with_entities(lp, lp.common.lv.world.chunks.values());
+        let encoded = save::encode(
+            &batch[0],
             game.pack.assets.registry,
             world_biomes!(game),
-            game.res.items()
-        )
-        .tag,
-        encoded.tag
-    );
-    game.lv.world.chunks.insert((0, 0), resident);
-    let Some(Tag::List(tags)) = encoded.tag.get("block_entities") else {
-        panic!("missing entities")
-    };
-    for (id, key, expected) in [
-        ("minecraft:comparator", "OutputSignal", 15),
-        ("minecraft:hopper", "TransferCooldown", 4),
-    ] {
-        let tag = tags
-            .iter()
-            .find(|t| text(t.get("id")).as_deref() == Some(id))
-            .unwrap();
-        assert_eq!(tag.get(key), Some(&Tag::Int(expected)), "{id} live save");
+            &Default::default(),
+        );
+        // Streaming removes the resident chunk before preparing its save.
+        let resident = lp.common.lv.world.chunks.remove(&(0, 0)).unwrap();
+        let unloaded = game.with_entities(lp, [&resident]);
         assert_eq!(
-            text(
-                tag.get("components")
-                    .unwrap()
-                    .get("minecraft:custom_data")
-                    .unwrap()
-                    .get("mark")
+            save::encode(
+                &unloaded[0],
+                game.pack.assets.registry,
+                world_biomes!(game),
+                game.res.items()
             )
-            .as_deref(),
-            Some("preserved")
+            .tag,
+            encoded.tag
         );
-    }
-    // Snapshotting must not rewrite either the source chunk or its raw NBT.
-    assert_eq!(
-        game.lv.world.chunks[&(0, 0)]
-            .saved
-            .as_ref()
-            .unwrap()
-            .block_entity_sources[0]
-            .1
-            .get("TransferCooldown"),
-        Some(&Tag::Int(22))
-    );
-    let restored = save::decode(&encoded, game.pack.assets.registry, world_biomes!(game)).unwrap();
-    game.lv.world.block_entities.clear();
-    for (p, entity) in &restored.block_entities {
-        game.lv.world.block_entities.insert(*p, entity.clone());
-    }
-    game.lv.world.chunks.insert((0, 0), Arc::new(restored));
-    game.server.lv.hoppers.clear();
-    game.lv.block_ticks = sunrise_world::level::Ticks::new(0);
-    game.server.lv.tick_chunks.clear();
-    // Frozen: data must already show the saved values before any tick.
-    assert_eq!(
-        game.block_entity_nbt([1, 64, 1])
-            .unwrap()
-            .get("OutputSignal"),
-        Some(&Tag::Int(15))
-    );
-    assert_eq!(
-        game.block_entity_nbt([3, 64, 3])
-            .unwrap()
-            .get("TransferCooldown"),
-        Some(&Tag::Int(4))
-    );
-    game.sync_tick_chunks();
-    println!("persistence state 15 {} 0", cooldown(&game));
-    trace.push("state 15 4 0".to_owned());
-    for tick in 1..=6 {
-        game.lv.world.game_time += 1;
-        game.tick_hopper(hopper);
-        let BlockEntity::Chest(items) = game.lv.world.block_entities.get(&barrel).unwrap() else {
-            panic!("barrel")
+        lp.common.lv.world.chunks.insert((0, 0), resident);
+        let Some(Tag::List(tags)) = encoded.tag.get("block_entities") else {
+            panic!("missing entities")
         };
-        let count: u32 = items.iter().flatten().map(|s| s.count).sum();
-        assert_eq!(count, u32::from(tick >= 4), "transfer tick {tick}");
-        let line = format!("tick {tick} {} {count}", cooldown(&game));
-        println!("persistence {line}");
-        trace.push(line);
-    }
-    if let Some(path) = std::env::var_os("SUNRISE_PERSISTENCE_ORACLE") {
+        for (id, key, expected) in [
+            ("minecraft:comparator", "OutputSignal", 15),
+            ("minecraft:hopper", "TransferCooldown", 4),
+        ] {
+            let tag = tags
+                .iter()
+                .find(|t| text(t.get("id")).as_deref() == Some(id))
+                .unwrap();
+            assert_eq!(tag.get(key), Some(&Tag::Int(expected)), "{id} live save");
+            assert_eq!(
+                text(
+                    tag.get("components")
+                        .unwrap()
+                        .get("minecraft:custom_data")
+                        .unwrap()
+                        .get("mark")
+                )
+                .as_deref(),
+                Some("preserved")
+            );
+        }
+        // Snapshotting must not rewrite either the source chunk or its raw NBT.
         assert_eq!(
-            trace.join("\n"),
-            std::fs::read_to_string(path).unwrap().trim()
+            lp.common.lv.world.chunks[&(0, 0)]
+                .saved
+                .as_ref()
+                .unwrap()
+                .block_entity_sources[0]
+                .1
+                .get("TransferCooldown"),
+            Some(&Tag::Int(22))
         );
-    }
-    game.lv.world.chunks.clear();
-    game.sync_tick_chunks();
-    assert!(!game.server.lv.hoppers.contains_key(&hopper));
-    assert!(
-        !game
-            .lv
-            .block_ticks
-            .comparator_outputs
-            .contains_key(&comparator)
-    );
+        let restored =
+            save::decode(&encoded, game.pack.assets.registry, world_biomes!(game)).unwrap();
+        lp.common.lv.world.block_entities.clear();
+        for (p, entity) in &restored.block_entities {
+            lp.common.lv.world.block_entities.insert(*p, entity.clone());
+        }
+        lp.common.lv.world.chunks.insert((0, 0), Arc::new(restored));
+        lp.lv.hoppers.clear();
+        lp.common.lv.block_ticks = sunrise_world::level::Ticks::new(0);
+        lp.lv.tick_chunks.clear();
+        // Frozen: data must already show the saved values before any tick.
+        assert_eq!(
+            game.block_entity_nbt(lp, [1, 64, 1])
+                .unwrap()
+                .get("OutputSignal"),
+            Some(&Tag::Int(15))
+        );
+        assert_eq!(
+            game.block_entity_nbt(lp, [3, 64, 3])
+                .unwrap()
+                .get("TransferCooldown"),
+            Some(&Tag::Int(4))
+        );
+        game.sync_tick_chunks(lp);
+        println!("persistence state 15 {} 0", cooldown(game, lp));
+        trace.push("state 15 4 0".to_owned());
+        for tick in 1..=6 {
+            lp.common.lv.world.game_time += 1;
+            game.tick_hopper(lp, hopper);
+            let BlockEntity::Chest(items) = lp.common.lv.world.block_entities.get(&barrel).unwrap()
+            else {
+                panic!("barrel")
+            };
+            let count: u32 = items.iter().flatten().map(|s| s.count).sum();
+            assert_eq!(count, u32::from(tick >= 4), "transfer tick {tick}");
+            let line = format!("tick {tick} {} {count}", cooldown(game, lp));
+            println!("persistence {line}");
+            trace.push(line);
+        }
+        if let Some(path) = std::env::var_os("SUNRISE_PERSISTENCE_ORACLE") {
+            assert_eq!(
+                trace.join("\n"),
+                std::fs::read_to_string(path).unwrap().trim()
+            );
+        }
+        lp.common.lv.world.chunks.clear();
+        game.sync_tick_chunks(lp);
+        assert!(!lp.lv.hoppers.contains_key(&hopper));
+        assert!(
+            !lp.common
+                .lv
+                .block_ticks
+                .comparator_outputs
+                .contains_key(&comparator)
+        );
+    });
 }
 
 #[cfg(test)]
@@ -935,64 +1059,67 @@ const MOUNT: [i32; 4] = [1, 2, 3, 4];
 #[ignore = "daily"]
 fn deferred_zombie_finalization_keeps_unknown_profession_through_save_and_cure() {
     super::super::native_entity_refs::tests::with_game(|game| {
-        let mut tag = entity("minecraft:zombie_villager");
-        if let Tag::Compound(c) = &mut tag {
-            c.insert("sunrise:finalize".into(), Tag::Byte(1));
-            c.insert(
-                "Pos".into(),
-                Tag::List(vec![
-                    Tag::Double(0.0_f64.to_bits()),
-                    Tag::Double(64.0_f64.to_bits()),
-                    Tag::Double(0.0_f64.to_bits()),
-                ]),
+        game.with_turn(|game, lp| {
+            let mut tag = entity("minecraft:zombie_villager");
+            if let Tag::Compound(c) = &mut tag {
+                c.insert("sunrise:finalize".into(), Tag::Byte(1));
+                c.insert(
+                    "Pos".into(),
+                    Tag::List(vec![
+                        Tag::Double(0.0_f64.to_bits()),
+                        Tag::Double(64.0_f64.to_bits()),
+                        Tag::Double(0.0_f64.to_bits()),
+                    ]),
+                );
+                c.insert(
+                    "VillagerData".into(),
+                    Tag::compound([
+                        ("type", Tag::String("minecraft:plains".into())),
+                        ("profession", Tag::String("example:engineer".into())),
+                        ("level", Tag::Int(1)),
+                    ]),
+                );
+            }
+            let id = game.load_mob(lp, tag, None).unwrap();
+            let zombie = lp
+                .common
+                .lv
+                .entities
+                .mobs
+                .iter()
+                .find(|m| m.core.id == id)
+                .unwrap();
+            assert_eq!(zombie.extra.profession.id(), "example:engineer");
+            let saved = entity_nbt::mob_to_nbt(
+                zombie,
+                [0; 4],
+                None,
+                Some(game.pack.assets.registry),
+                |_| None,
+                &Default::default(),
             );
-            c.insert(
-                "VillagerData".into(),
-                Tag::compound([
-                    ("type", Tag::String("minecraft:plains".into())),
-                    ("profession", Tag::String("example:engineer".into())),
-                    ("level", Tag::Int(1)),
-                ]),
-            );
-        }
-        let id = game.load_mob(tag, None).unwrap();
-        let zombie = game
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == id)
+            let restored = entity_nbt::mob_from_nbt(
+                &saved,
+                game.res.mob_types(),
+                id,
+                Some(game.pack.assets.registry),
+            )
             .unwrap();
-        assert_eq!(zombie.extra.profession.id(), "example:engineer");
-        let saved = entity_nbt::mob_to_nbt(
-            zombie,
-            [0; 4],
-            None,
-            Some(game.pack.assets.registry),
-            |_| None,
-            &Default::default(),
-        );
-        let restored = entity_nbt::mob_from_nbt(
-            &saved,
-            game.res.mob_types(),
-            id,
-            Some(game.pack.assets.registry),
-        )
-        .unwrap();
-        let mut cured = sunrise_sim::mobs::Mob::new(
-            id + 1,
-            game.res
-                .mob_types()
-                .get("minecraft:villager")
-                .unwrap()
-                .clone(),
-            restored.core.position,
-            0.0,
-        );
-        sunrise_gameplay::game::server_side::zombie_villagers::convert_to_villager(
-            &restored, &mut cured, false,
-        );
-        assert_eq!(cured.extra.profession.id(), "example:engineer");
+            let mut cured = sunrise_sim::mobs::Mob::new(
+                id + 1,
+                game.res
+                    .mob_types()
+                    .get("minecraft:villager")
+                    .unwrap()
+                    .clone(),
+                restored.core.position,
+                0.0,
+            );
+            sunrise_gameplay::game::server_side::zombie_villagers::convert_to_villager(
+                &restored, &mut cured, false,
+            );
+            assert_eq!(cured.extra.profession.id(), "example:engineer");
+        });
     });
 }
 
@@ -1275,63 +1402,70 @@ fn an_older_save_loads_its_entities_attachments_back_onto_them() {
         tags.push(Tag::compound(fields));
     }
     // The level is a server's, whose attachments a mod reaches.
-    game.options.dedicated = Some(Vec::new());
-    game.lv.world.queue_entity_nbt((0, 0), tags);
-    game.spawn_loaded_entities();
-    let saved = game.entity_chunks(&HashSet::from([(0, 0)]), false);
-    let saved: Vec<&Tag> = saved.iter().flat_map(|(_, tags)| tags).collect();
-    for &(kind, uuid, n) in &uuids {
-        let id = game
+    game.with_turn(|game, lp| {
+        game.options.dedicated = Some(Vec::new());
+        lp.common.lv.world.queue_entity_nbt((0, 0), tags);
+        game.spawn_loaded_entities(lp);
+        let saved = game.entity_chunks(lp, &HashSet::from([(0, 0)]), false);
+        let saved: Vec<&Tag> = saved.iter().flat_map(|(_, tags)| tags).collect();
+        for &(kind, uuid, n) in &uuids {
+            let id = lp
+                .common
+                .lv
+                .persist
+                .uuids
+                .iter()
+                .find(|(_, u)| **u == uuid)
+                .map(|(id, _)| *id);
+            let id = id.unwrap_or_else(|| panic!("{kind}: loaded without its UUID"));
+            let map = game.attachment_map_quiet(
+                lp,
+                mod_api::Holder::Entity(id),
+                mod_api::AttachmentAccess::Existing,
+            );
+            let map = map.unwrap_or_else(|e| panic!("{kind}: not a holder: {e:?}"));
+            assert_eq!(
+                MARK.get(map, mod_api::Holder::Level),
+                Ok(n),
+                "{kind}: attachments not loaded"
+            );
+            let tag = saved.iter().find(|t| entity_nbt::uuid(t) == Some(uuid));
+            let tag = tag.unwrap_or_else(|| panic!("{kind}: saved without its UUID"));
+            assert_eq!(
+                tag.get(ATTACHMENTS_KEY),
+                Some(&mark(n)),
+                "{kind}: attachments not saved back"
+            );
+            println!("{kind}: id {id}, UUID kept, attachments loaded and saved back");
+        }
+        // Pruning drops the attachments of an entity that left the level and keeps every
+        // live one's, whatever list it lives in.
+        let (_, zombie, _) = uuids[0];
+        let zombie_id = lp
+            .common
             .lv
             .persist
             .uuids
             .iter()
-            .find(|(_, u)| **u == uuid)
+            .find(|(_, u)| **u == zombie)
             .map(|(id, _)| *id);
-        let id = id.unwrap_or_else(|| panic!("{kind}: loaded without its UUID"));
-        let map = game.attachment_map_quiet(
-            mod_api::Holder::Entity(id),
-            mod_api::AttachmentAccess::Existing,
-        );
-        let map = map.unwrap_or_else(|e| panic!("{kind}: not a holder: {e:?}"));
-        assert_eq!(
-            MARK.get(map, mod_api::Holder::Level),
-            Ok(n),
-            "{kind}: attachments not loaded"
-        );
-        let tag = saved.iter().find(|t| entity_nbt::uuid(t) == Some(uuid));
-        let tag = tag.unwrap_or_else(|| panic!("{kind}: saved without its UUID"));
-        assert_eq!(
-            tag.get(ATTACHMENTS_KEY),
-            Some(&mark(n)),
-            "{kind}: attachments not saved back"
-        );
-        println!("{kind}: id {id}, UUID kept, attachments loaded and saved back");
-    }
-    // Pruning drops the attachments of an entity that left the level and keeps every
-    // live one's, whatever list it lives in.
-    let (_, zombie, _) = uuids[0];
-    let zombie_id = game
-        .lv
-        .persist
-        .uuids
-        .iter()
-        .find(|(_, u)| **u == zombie)
-        .map(|(id, _)| *id);
-    game.lv
-        .entities
-        .mobs
-        .retain(|mob| Some(mob.core.id) != zombie_id);
-    game.prune_entity_attachments();
-    for (kind, uuid, _) in uuids {
-        let kept = game
+        lp.common
             .lv
-            .persist
-            .uuids
-            .iter()
-            .any(|(id, u)| *u == uuid && game.entity_attachments.contains_key(id));
-        assert_eq!(kept, uuid != zombie, "{kind}: pruned wrongly");
-    }
+            .entities
+            .mobs
+            .retain(|mob| Some(mob.core.id) != zombie_id);
+        game.prune_entity_attachments(lp);
+        for (kind, uuid, _) in uuids {
+            let kept = lp
+                .common
+                .lv
+                .persist
+                .uuids
+                .iter()
+                .any(|(id, u)| *u == uuid && game.entity_attachments.contains_key(id));
+            assert_eq!(kept, uuid != zombie, "{kind}: pruned wrongly");
+        }
+    })
 }
 
 /// A lingering potion's cloud is an entity of its chunk: unloading the chunk writes it and
@@ -1387,24 +1521,32 @@ fn a_lingering_cloud_leaves_with_its_chunk() {
             Tag::compound([("potion", Tag::String("minecraft:poison".into()))]),
         ),
     ]);
-    let clouds = |game: &sunrise_gameplay::game::ServerGame<'_>| {
-        game.lv
-            .entities
-            .breath_clouds
-            .iter()
-            .filter(|c| c.potion.is_some())
-            .count()
-    };
-    game.lv.world.queue_entity_nbt((0, 0), vec![cloud]);
-    game.spawn_loaded_entities();
-    assert_eq!(clouds(&game), 1, "the cloud loads");
-    let unloaded = game.entity_chunks(&HashSet::from([(0, 0)]), true);
-    let written: Vec<Tag> = unloaded.into_iter().flat_map(|(_, tags)| tags).collect();
-    assert_eq!(written.len(), 1, "the unload writes the cloud");
-    assert_eq!(clouds(&game), 0, "and takes it out of the level");
-    game.lv.world.queue_entity_nbt((0, 0), written);
-    game.spawn_loaded_entities();
-    assert_eq!(clouds(&game), 1, "loading the chunk again gives one cloud");
+    game.with_turn(|game, lp| {
+        let clouds = |game: &sunrise_gameplay::game::ServerGame<'_>,
+                      lp: &sunrise_gameplay::game::server_side::ServerTurn| {
+            lp.common
+                .lv
+                .entities
+                .breath_clouds
+                .iter()
+                .filter(|c| c.potion.is_some())
+                .count()
+        };
+        lp.common.lv.world.queue_entity_nbt((0, 0), vec![cloud]);
+        game.spawn_loaded_entities(lp);
+        assert_eq!(clouds(game, lp), 1, "the cloud loads");
+        let unloaded = game.entity_chunks(lp, &HashSet::from([(0, 0)]), true);
+        let written: Vec<Tag> = unloaded.into_iter().flat_map(|(_, tags)| tags).collect();
+        assert_eq!(written.len(), 1, "the unload writes the cloud");
+        assert_eq!(clouds(game, lp), 0, "and takes it out of the level");
+        lp.common.lv.world.queue_entity_nbt((0, 0), written);
+        game.spawn_loaded_entities(lp);
+        assert_eq!(
+            clouds(game, lp),
+            1,
+            "loading the chunk again gives one cloud"
+        );
+    });
 }
 
 #[test]
@@ -1507,32 +1649,34 @@ fn anger_at_a_mob_not_saved_yet_names_it() {
         crate::game::profile_resolver,
     )
     .unwrap();
-    let types = game.res.mob_types();
-    let golem = sunrise_sim::mobs::Mob::new(
-        1,
-        types.get("minecraft:iron_golem").unwrap().clone(),
-        Vec3::ZERO,
-        0.0,
-    );
-    let zombie = sunrise_sim::mobs::Mob::new(
-        2,
-        types.get("minecraft:zombie").unwrap().clone(),
-        Vec3::new(3.0, 0.0, 0.0),
-        0.0,
-    );
-    game.lv.entities.mobs.push(golem);
-    game.lv.entities.mobs.push(zombie);
-    game.lv.entities.mobs[0].extra.anger = 400;
-    game.lv.entities.mobs[0].extra.angry_at = Some(sunrise_sim::mobs::Who::Mob(2));
-    assert_eq!(game.lv.persist.uuid_of(2), None);
-    let tag = game.mob_tree_nbt(0);
-    let Some(Tag::IntArray(named)) = tag.get("angry_at") else {
-        panic!("no angry_at in {tag:?}");
-    };
-    assert_eq!(
-        Some(named.as_slice()),
-        game.lv.persist.uuid_of(2).as_ref().map(|u| &u[..])
-    );
+    game.with_turn(|game, lp| {
+        let types = game.res.mob_types();
+        let golem = sunrise_sim::mobs::Mob::new(
+            1,
+            types.get("minecraft:iron_golem").unwrap().clone(),
+            Vec3::ZERO,
+            0.0,
+        );
+        let zombie = sunrise_sim::mobs::Mob::new(
+            2,
+            types.get("minecraft:zombie").unwrap().clone(),
+            Vec3::new(3.0, 0.0, 0.0),
+            0.0,
+        );
+        lp.common.lv.entities.mobs.push(golem);
+        lp.common.lv.entities.mobs.push(zombie);
+        lp.common.lv.entities.mobs[0].extra.anger = 400;
+        lp.common.lv.entities.mobs[0].extra.angry_at = Some(sunrise_sim::mobs::Who::Mob(2));
+        assert_eq!(lp.common.lv.persist.uuid_of(2), None);
+        let tag = game.mob_tree_nbt(lp, 0);
+        let Some(Tag::IntArray(named)) = tag.get("angry_at") else {
+            panic!("no angry_at in {tag:?}");
+        };
+        assert_eq!(
+            Some(named.as_slice()),
+            lp.common.lv.persist.uuid_of(2).as_ref().map(|u| &u[..])
+        );
+    });
 }
 
 /// `Entity.saveWithoutId` writes an experience orb's live `remainingFireTicks`
@@ -1572,103 +1716,118 @@ fn an_orb_saves_its_live_portal_cooldown() {
         return;
     }
     sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-        game.lv
-            .world
-            .chunks
-            .insert((0, 0), std::sync::Arc::new(Chunk::empty(0, 0)));
-        game.lv
-            .block_ticks
-            .add_empty_chunk(sunrise_core::position::ChunkPos::new(0, 0))
-            .unwrap();
-        game.load_orb(
-            sunrise_core::nbt::parse_snbt(
-                "{Pos:[4.5d,100d,4.5d],Value:3s,Count:1,Fire:40s,Air:299s,PortalCooldown:20}",
-            )
-            .unwrap()
-            .0,
-            Some([9, 0, 0, 1]),
-        );
-        let id = game.lv.entities.orbs[0].core.id;
-        // One tick: the orb's own (ordered) tick, then Entity.handlePortal's
-        // pass over the entities.
-        game.server.ordered.announced = sunrise_sim::join_seq::JoinSeq::MAX;
-        game.server.lv.chunk_ticking.tickets.update(None);
-        game.begin_ordered_ticks();
-        game.run_ordered_ticks(sunrise_sim::join_seq::JoinSeq::MAX, false)
-            .unwrap();
-        game.handle_entity_portals();
-        assert_eq!(game.lv.entities.orbs[0].fire_ticks, 39, "one tick of Fire");
-        assert_eq!(
-            game.lv.entities.orbs[0].air, 299,
-            "the stored air does not tick"
-        );
-        assert_eq!(
-            game.server
+        game.with_turn(|game, lp| {
+            lp.common
                 .lv
-                .portal_states
-                .entities
-                .get(&id)
-                .map(|p| p.cooldown),
-            Some(19),
-            "the tick's portal cooldown"
-        );
-        // The real persistence path: the chunk save takes the orb out of the
-        // level, and loading the chunk again builds it from the saved
-        // compound.
-        let written: Vec<Tag> = game
-            .entity_chunks(&HashSet::from([(0, 0)]), true)
-            .into_iter()
-            .flat_map(|(_, tags)| tags)
-            .collect();
-        assert_eq!(written.len(), 1, "the orb leaves with its chunk");
-        game.lv.world.queue_entity_nbt((0, 0), written);
-        game.spawn_loaded_entities();
-        assert_eq!(
-            game.lv.entities.orbs[0].fire_ticks, 39,
-            "the reload keeps the fire"
-        );
-        assert_eq!(game.lv.entities.orbs[0].air, 299, "and the air");
-        let read = game
-            .command_target_nbt(sunrise_gameplay_common::game::commands_common::Target::Orb(
-                game.lv.entities.orbs[0].core.id,
-            ))
-            .unwrap();
-        assert_eq!(read.get("PortalCooldown"), Some(&Tag::Int(19)));
-        assert_eq!(read.get("Fire"), Some(&Tag::Short(39)));
-        assert_eq!(read.get("Air"), Some(&Tag::Short(299)));
-        // `/data merge entity`: `Fire` and `Air` are read into the live orb,
-        // and a merge that does not name them leaves them alone.
-        game.build_registries();
-        game.set_allow_commands(true);
-        let sel = "00000009-0000-0000-0000-000000000001";
-        assert!(
-            game.run_command_quietly(&format!("data merge entity {sel} {{Fire:40s,Air:275s}}")),
-            "the merge runs"
-        );
-        let orb = &game.lv.entities.orbs[0];
-        assert_eq!(
-            (orb.fire_ticks, orb.air),
-            (40, 275),
-            "the merge reached the live orb"
-        );
-        assert!(
-            game.run_command_quietly(&format!("data merge entity {sel} {{Invulnerable:1b}}")),
-            "the unrelated merge runs"
-        );
-        let orb = &game.lv.entities.orbs[0];
-        assert_eq!(
-            (orb.fire_ticks, orb.air),
-            (40, 275),
-            "an unrelated edit preserves the live fire and air"
-        );
-        let read = game
-            .command_target_nbt(sunrise_gameplay_common::game::commands_common::Target::Orb(
-                game.lv.entities.orbs[0].core.id,
-            ))
-            .unwrap();
-        assert_eq!(read.get("Invulnerable"), Some(&Tag::Byte(1)));
-        assert_eq!(read.get("Fire"), Some(&Tag::Short(40)));
-        assert_eq!(read.get("Air"), Some(&Tag::Short(275)));
+                .world
+                .chunks
+                .insert((0, 0), std::sync::Arc::new(Chunk::empty(0, 0)));
+            lp.common
+                .lv
+                .block_ticks
+                .add_empty_chunk(sunrise_core::position::ChunkPos::new(0, 0))
+                .unwrap();
+            game.load_orb(
+                lp,
+                sunrise_core::nbt::parse_snbt(
+                    "{Pos:[4.5d,100d,4.5d],Value:3s,Count:1,Fire:40s,Air:299s,PortalCooldown:20}",
+                )
+                .unwrap()
+                .0,
+                Some([9, 0, 0, 1]),
+            );
+            let id = lp.common.lv.entities.orbs[0].core.id;
+            // One tick: the orb's own (ordered) tick, then Entity.handlePortal's
+            // pass over the entities.
+            game.server.ordered.announced = sunrise_sim::join_seq::JoinSeq::MAX;
+            lp.lv.chunk_ticking.tickets.update(None);
+            game.begin_ordered_ticks(lp);
+            game.run_ordered_ticks(lp, sunrise_sim::join_seq::JoinSeq::MAX, false)
+                .unwrap();
+            game.handle_entity_portals(lp);
+            assert_eq!(
+                lp.common.lv.entities.orbs[0].fire_ticks, 39,
+                "one tick of Fire"
+            );
+            assert_eq!(
+                lp.common.lv.entities.orbs[0].air, 299,
+                "the stored air does not tick"
+            );
+            assert_eq!(
+                lp.lv.portal_states.entities.get(&id).map(|p| p.cooldown),
+                Some(19),
+                "the tick's portal cooldown"
+            );
+            // The real persistence path: the chunk save takes the orb out of the
+            // level, and loading the chunk again builds it from the saved
+            // compound.
+            let written: Vec<Tag> = game
+                .entity_chunks(lp, &HashSet::from([(0, 0)]), true)
+                .into_iter()
+                .flat_map(|(_, tags)| tags)
+                .collect();
+            assert_eq!(written.len(), 1, "the orb leaves with its chunk");
+            lp.common.lv.world.queue_entity_nbt((0, 0), written);
+            game.spawn_loaded_entities(lp);
+            assert_eq!(
+                lp.common.lv.entities.orbs[0].fire_ticks, 39,
+                "the reload keeps the fire"
+            );
+            assert_eq!(lp.common.lv.entities.orbs[0].air, 299, "and the air");
+            let read = game
+                .command_target_nbt(
+                    lp,
+                    sunrise_gameplay_common::game::commands_common::Target::Orb(
+                        lp.common.lv.entities.orbs[0].core.id,
+                    ),
+                )
+                .unwrap();
+            assert_eq!(read.get("PortalCooldown"), Some(&Tag::Int(19)));
+            assert_eq!(read.get("Fire"), Some(&Tag::Short(39)));
+            assert_eq!(read.get("Air"), Some(&Tag::Short(299)));
+            // `/data merge entity`: `Fire` and `Air` are read into the live orb,
+            // and a merge that does not name them leaves them alone.
+            game.build_registries();
+            game.set_allow_commands(true);
+            let sel = "00000009-0000-0000-0000-000000000001";
+            assert!(
+                game.run_command_quietly(
+                    lp,
+                    &format!("data merge entity {sel} {{Fire:40s,Air:275s}}")
+                ),
+                "the merge runs"
+            );
+            let orb = &lp.common.lv.entities.orbs[0];
+            assert_eq!(
+                (orb.fire_ticks, orb.air),
+                (40, 275),
+                "the merge reached the live orb"
+            );
+            assert!(
+                game.run_command_quietly(
+                    lp,
+                    &format!("data merge entity {sel} {{Invulnerable:1b}}")
+                ),
+                "the unrelated merge runs"
+            );
+            let orb = &lp.common.lv.entities.orbs[0];
+            assert_eq!(
+                (orb.fire_ticks, orb.air),
+                (40, 275),
+                "an unrelated edit preserves the live fire and air"
+            );
+            let read = game
+                .command_target_nbt(
+                    lp,
+                    sunrise_gameplay_common::game::commands_common::Target::Orb(
+                        lp.common.lv.entities.orbs[0].core.id,
+                    ),
+                )
+                .unwrap();
+            assert_eq!(read.get("Invulnerable"), Some(&Tag::Byte(1)));
+            assert_eq!(read.get("Fire"), Some(&Tag::Short(40)));
+            assert_eq!(read.get("Air"), Some(&Tag::Short(275)));
+        });
     });
 }
 

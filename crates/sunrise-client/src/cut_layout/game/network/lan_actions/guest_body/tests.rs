@@ -254,65 +254,70 @@ fn guest_equipment_changes_powder_snow_support_on_the_same_move() {
             };
 
             with_game(|game| {
-                open_to_lan(game);
-                {
-                    let (common, server) =
-                        sunrise_gameplay_common::game::SideGame::common_and_state_mut(&mut *game);
-                    server
-                        .lv
-                        .streaming
-                        .insert_remote(&mut common.lv.world, Chunk::empty(0, 0));
-                }
-                let snow = game
-                    .pack
-                    .assets
-                    .registry
-                    .default_state("minecraft:powder_snow")
-                    .unwrap();
-                game.lv.world.set(1, 63, 1, snow).unwrap();
-                let mut guest = online_guest(1);
-                guest.loaded = true;
-                guest.position = [1.5, 64.0, 1.5];
-                guest.motion = Some(Box::new(PlayerMotion::new(
-                    game.motion,
-                    Vec3::new(1.5, 64.0, 1.5),
-                )));
-                game.server.lan.as_mut().unwrap().hub.guests.push(guest);
-                for boots in [true, false] {
-                    game.server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .hub
-                        .update_guest(1, |guest| {
-                            guest.armor[3] =
-                                boots.then(|| ItemStack::new("minecraft:leather_boots", 1));
-                            guest.on_ground = true;
-                        })
+                game.with_turn(|game, lp| {
+                    open_to_lan(game, lp);
+                    {
+                        let (common, server) =
+                            sunrise_gameplay_common::game::SideGame::common_and_state_mut(
+                                &mut *game,
+                            );
+                        server
+                            .lv
+                            .streaming
+                            .insert_remote(&mut common.lv.world, Chunk::empty(0, 0));
+                    }
+                    let snow = game
+                        .pack
+                        .assets
+                        .registry
+                        .default_state("minecraft:powder_snow")
                         .unwrap();
-                    game.guest_accepted_move(
-                        1,
-                        CommittedMove {
-                            horizontal_collision: boots,
-                            from: [1.5, 64.25, 1.5],
-                            jump_yaw: None,
-                            movement: sunrise_sim::lan::guest::GuestMove {
-                                position: [1.5, 64.0, 1.5],
-                                delta: [0.0, -0.25, 0.0],
-                                on_ground: true,
-                                sneaking: false,
+                    lp.common.lv.world.set(1, 63, 1, snow).unwrap();
+                    let mut guest = online_guest(1);
+                    guest.loaded = true;
+                    guest.position = [1.5, 64.0, 1.5];
+                    guest.motion = Some(Box::new(PlayerMotion::new(
+                        game.motion,
+                        Vec3::new(1.5, 64.0, 1.5),
+                    )));
+                    game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+                    for boots in [true, false] {
+                        game.server
+                            .lan
+                            .as_mut()
+                            .unwrap()
+                            .hub
+                            .update_guest(1, |guest| {
+                                guest.armor[3] =
+                                    boots.then(|| ItemStack::new("minecraft:leather_boots", 1));
+                                guest.on_ground = true;
+                            })
+                            .unwrap();
+                        game.guest_accepted_move(
+                            lp,
+                            1,
+                            CommittedMove {
+                                horizontal_collision: boots,
+                                from: [1.5, 64.25, 1.5],
+                                jump_yaw: None,
+                                movement: sunrise_sim::lan::guest::GuestMove {
+                                    position: [1.5, 64.0, 1.5],
+                                    delta: [0.0, -0.25, 0.0],
+                                    on_ground: true,
+                                    sneaking: false,
+                                },
                             },
-                        },
-                    );
-                    let guest = game.server.lan.as_ref().unwrap().hub.guest(1).unwrap();
-                    let ground = &guest.motion.as_ref().unwrap().ground;
-                    assert_eq!(ground.horizontal_collision, boots);
-                    assert_eq!(
-                        ground.supporting_block,
-                        boots.then_some(BlockPos::new(1, 63, 1)),
-                        "boots worn: {boots}"
-                    );
-                }
+                        );
+                        let guest = game.server.lan.as_ref().unwrap().hub.guest(1).unwrap();
+                        let ground = &guest.motion.as_ref().unwrap().ground;
+                        assert_eq!(ground.horizontal_collision, boots);
+                        assert_eq!(
+                            ground.supporting_block,
+                            boots.then_some(BlockPos::new(1, 63, 1)),
+                            "boots worn: {boots}"
+                        );
+                    }
+                })
             });
         },
     );
@@ -400,47 +405,51 @@ pub(crate) fn breathing_guest_tick(meddle: bool) -> (Option<String>, i32, i32) {
         .into(),
         || {
             with_game(|game| {
-                open_to_lan(game);
-                {
-                    let (common, server) =
-                        sunrise_gameplay_common::game::SideGame::common_and_state_mut(&mut *game);
-                    server
-                        .lv
-                        .streaming
-                        .insert_remote(&mut common.lv.world, Chunk::empty(0, 0));
-                }
-                let mut guest = online_guest(1);
-                guest.loaded = true;
-                guest.position = [1.5, 64.0, 1.5];
-                guest.motion = Some(Box::new(PlayerMotion::new(
-                    game.motion,
-                    Vec3::new(1.5, 64.0, 1.5),
-                )));
-                guest.armor[0] = Some(ItemStack::new("minecraft:turtle_helmet", 1));
-                guest.armor[1] = Some(ItemStack::new("minecraft:diamond_chestplate", 1));
-                game.server.lan.as_mut().unwrap().hub.guests.push(guest);
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .update_guest(1, |guest| {
-                        guest.on_ground = true;
-                        guest.moves_from_ground = false;
-                        guest.moves.push(sunrise_sim::lan::guest::GuestMove {
-                            position: guest.position,
-                            delta: [0.0, -0.25, 0.0],
-                            on_ground: true,
-                            sneaking: false,
-                        });
-                    })
-                    .unwrap();
-                game.guest_server_tick(1, true);
-                let guest = game.server.lan.as_ref().unwrap().hub.guest(1).unwrap();
-                left = (
-                    guest.motion.as_ref().unwrap().air,
-                    guest.armor[1].as_ref().unwrap().damage,
-                );
+                game.with_turn(|game, lp| {
+                    open_to_lan(game, lp);
+                    {
+                        let (common, server) =
+                            sunrise_gameplay_common::game::SideGame::common_and_state_mut(
+                                &mut *game,
+                            );
+                        server
+                            .lv
+                            .streaming
+                            .insert_remote(&mut common.lv.world, Chunk::empty(0, 0));
+                    }
+                    let mut guest = online_guest(1);
+                    guest.loaded = true;
+                    guest.position = [1.5, 64.0, 1.5];
+                    guest.motion = Some(Box::new(PlayerMotion::new(
+                        game.motion,
+                        Vec3::new(1.5, 64.0, 1.5),
+                    )));
+                    guest.armor[0] = Some(ItemStack::new("minecraft:turtle_helmet", 1));
+                    guest.armor[1] = Some(ItemStack::new("minecraft:diamond_chestplate", 1));
+                    game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+                    game.server
+                        .lan
+                        .as_mut()
+                        .unwrap()
+                        .hub
+                        .update_guest(1, |guest| {
+                            guest.on_ground = true;
+                            guest.moves_from_ground = false;
+                            guest.moves.push(sunrise_sim::lan::guest::GuestMove {
+                                position: guest.position,
+                                delta: [0.0, -0.25, 0.0],
+                                on_ground: true,
+                                sneaking: false,
+                            });
+                        })
+                        .unwrap();
+                    game.guest_server_tick(lp, 1, true);
+                    let guest = game.server.lan.as_ref().unwrap().hub.guest(1).unwrap();
+                    left = (
+                        guest.motion.as_ref().unwrap().air,
+                        guest.armor[1].as_ref().unwrap().damage,
+                    );
+                });
             });
         },
     );

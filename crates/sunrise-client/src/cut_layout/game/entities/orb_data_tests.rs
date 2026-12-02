@@ -9,20 +9,27 @@ const ORB: &str = "00000009-0000-0000-0000-000000000001";
 
 fn game(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>)) {
     sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-        game.build_registries();
-        game.set_allow_commands(true);
-        game.lv
-            .world
-            .chunks
-            .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-        test(game);
+        game.with_turn(|game, lp| {
+            game.build_registries();
+            game.set_allow_commands(true);
+            lp.common
+                .lv
+                .world
+                .chunks
+                .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
+            test(game);
+        });
     });
 }
 
 /// Runs `command`: whether it succeeded and what it said first.
-fn run(game: &mut sunrise_gameplay::game::ServerGame<'_>, command: &str) -> (bool, Option<String>) {
+fn run(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    command: &str,
+) -> (bool, Option<String>) {
     game.server.chat_capture = Some(Vec::new());
-    let ok = game.run_command(command);
+    let ok = game.run_command(lp, command);
     let said = game.server.chat_capture.take().unwrap_or_default();
     (ok, said.first().map(sunrise_game_data::text::Text::plain))
 }
@@ -31,85 +38,95 @@ fn run(game: &mut sunrise_gameplay::game::ServerGame<'_>, command: &str) -> (boo
 #[ignore = "daily"]
 fn a_merged_age_reaches_the_same_live_orb() {
     game(|game| {
-        let saved = parse_snbt(
-            "{Pos:[4.5d,100d,4.5d],Motion:[0d,0d,0d],NoGravity:1b,Value:3s,Age:0s,Health:5s,\
+        game.with_turn(|game, lp| {
+            let saved = parse_snbt(
+                "{Pos:[4.5d,100d,4.5d],Motion:[0d,0d,0d],NoGravity:1b,Value:3s,Age:0s,Health:5s,\
          Count:1,UUID:[I;9,0,0,1],Tags:[\"h009\"]}",
-        )
-        .unwrap()
-        .0;
-        game.load_orb(saved, Some([9, 0, 0, 1]));
-        assert_eq!(game.lv.entities.orbs.len(), 1);
-        // The live state a reload would lose: its id, join and tick count.
-        game.lv.entities.orbs[0].ticks = 17;
-        let (id, join) = (
-            game.lv.entities.orbs[0].core.id,
-            game.lv.entities.orbs[0].core.join,
-        );
-        let modified = Some("Modified entity data of Experience Orb".to_owned());
-        assert_eq!(
-            run(game, &format!("data merge entity {ORB} {{Age:42s}}")),
-            (true, modified.clone())
-        );
-        assert_eq!(
-            game.lv.entities.orbs.len(),
-            1,
-            "the same orb, no second one"
-        );
-        let o = &game.lv.entities.orbs[0];
-        assert_eq!(
-            (o.core.id, o.core.join, o.ticks),
-            (id, join, 17),
-            "the same live orb"
-        );
-        assert_eq!((o.age, o.value, o.count, o.health), (42, 3, 1, 5));
-        assert_eq!(game.lv.persist.uuids.get(&id), Some(&[9, 0, 0, 1]));
-        assert!(
-            run(
-                game,
-                &format!("execute if data entity {ORB} {{Age:42s,Tags:[\"h009\"]}}")
             )
-            .0
-        );
-        // Nothing to change: the same failure as before.
-        assert_eq!(
-            run(game, &format!("data merge entity {ORB} {{Age:42s}}")),
-            (
-                false,
-                Some(
-                    "Nothing changed. The specified properties already have these values"
-                        .to_owned()
+            .unwrap()
+            .0;
+            game.load_orb(lp, saved, Some([9, 0, 0, 1]));
+            assert_eq!(lp.common.lv.entities.orbs.len(), 1);
+            // The live state a reload would lose: its id, join and tick count.
+            lp.common.lv.entities.orbs[0].ticks = 17;
+            let (id, join) = (
+                lp.common.lv.entities.orbs[0].core.id,
+                lp.common.lv.entities.orbs[0].core.join,
+            );
+            let modified = Some("Modified entity data of Experience Orb".to_owned());
+            assert_eq!(
+                run(game, &format!("data merge entity {ORB} {{Age:42s}}")),
+                (true, modified.clone())
+            );
+            assert_eq!(
+                lp.common.lv.entities.orbs.len(),
+                1,
+                "the same orb, no second one"
+            );
+            let o = &lp.common.lv.entities.orbs[0];
+            assert_eq!(
+                (o.core.id, o.core.join, o.ticks),
+                (id, join, 17),
+                "the same live orb"
+            );
+            assert_eq!((o.age, o.value, o.count, o.health), (42, 3, 1, 5));
+            assert_eq!(lp.common.lv.persist.uuids.get(&id), Some(&[9, 0, 0, 1]));
+            assert!(
+                run(
+                    game,
+                    &format!("execute if data entity {ORB} {{Age:42s,Tags:[\"h009\"]}}")
                 )
-            )
-        );
-        // The UUID stays the orb's own.
-        assert_eq!(
-            run(
-                game,
-                &format!("data merge entity {ORB} {{UUID:[I;1,2,3,4]}}")
-            ),
-            (true, modified)
-        );
-        assert_eq!(game.lv.persist.uuids.get(&id), Some(&[9, 0, 0, 1]));
-        let tag = game
-            .command_target_nbt(sunrise_gameplay_common::game::commands_common::Target::Orb(
-                id,
-            ))
-            .unwrap();
-        assert_eq!(tag.get("UUID"), Some(&Tag::IntArray(vec![9, 0, 0, 1])));
-        assert_eq!(game.lv.entities.orbs[0].core.id, id);
+                .0
+            );
+            // Nothing to change: the same failure as before.
+            assert_eq!(
+                run(game, &format!("data merge entity {ORB} {{Age:42s}}")),
+                (
+                    false,
+                    Some(
+                        "Nothing changed. The specified properties already have these values"
+                            .to_owned()
+                    )
+                )
+            );
+            // The UUID stays the orb's own.
+            assert_eq!(
+                run(
+                    game,
+                    &format!("data merge entity {ORB} {{UUID:[I;1,2,3,4]}}")
+                ),
+                (true, modified)
+            );
+            assert_eq!(lp.common.lv.persist.uuids.get(&id), Some(&[9, 0, 0, 1]));
+            let tag = game
+                .command_target_nbt(
+                    lp,
+                    sunrise_gameplay_common::game::commands_common::Target::Orb(id),
+                )
+                .unwrap();
+            assert_eq!(tag.get("UUID"), Some(&Tag::IntArray(vec![9, 0, 0, 1])));
+            assert_eq!(lp.common.lv.entities.orbs[0].core.id, id);
+        });
     });
 }
 
 /// Loads an orb from `snbt` with the UUID `[9, 0, 0, n]`; returns its id.
-fn load(game: &mut sunrise_gameplay::game::ServerGame<'_>, snbt: &str, n: i32) -> u32 {
-    game.load_orb(parse_snbt(snbt).unwrap().0, Some([9, 0, 0, n]));
-    game.lv.entities.orbs.last().unwrap().core.id
+fn load(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    snbt: &str,
+    n: i32,
+) -> u32 {
+    game.load_orb(lp, parse_snbt(snbt).unwrap().0, Some([9, 0, 0, n]));
+    lp.common.lv.entities.orbs.last().unwrap().core.id
 }
 fn orb<'a>(
     game: &'a sunrise_gameplay::game::ServerGame<'_>,
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
     id: u32,
 ) -> &'a sunrise_sim::entities::ExperienceOrb {
-    game.lv
+    lp.common
+        .lv
         .entities
         .orbs
         .iter()
@@ -126,125 +143,132 @@ fn orb<'a>(
 fn the_merge_keeps_the_live_orb_and_its_portal_process() {
     use sunrise_sim::nether_portal::{PortalState, Process};
     game(|game| {
-        // No Tags, so no raw compound; a moving orb with a rotation.
-        let id = load(
-            game,
-            "{Pos:[4.5d,100d,4.5d],Motion:[0.1d,0d,0d],Rotation:[30f,10f],Value:3s,Age:0s,\
+        game.with_turn(|game, lp| {
+            // No Tags, so no raw compound; a moving orb with a rotation.
+            let id = load(
+                game,
+                lp,
+                "{Pos:[4.5d,100d,4.5d],Motion:[0.1d,0d,0d],Rotation:[30f,10f],Value:3s,Age:0s,\
          Health:5s,Count:2}",
-            1,
-        );
-        assert!(
-            !game.lv.persist.raw.contains_key(&id),
-            "no raw compound yet"
-        );
-        game.lv
-            .entities
-            .orbs
-            .iter_mut()
-            .find(|o| o.core.id == id)
-            .unwrap()
-            .ticks = 17;
-        let join = orb(game, id).core.join;
-        assert!(run(game, &format!("data merge entity {ORB} {{Age:42s}}")).0);
-        let o = orb(game, id);
-        assert_eq!(
-            (o.core.id, o.core.join, o.ticks, o.count, o.age),
-            (id, join, 17, 2, 42)
-        );
-        assert_eq!(
-            (o.core.velocity.x, o.rotation, o.no_gravity),
-            (0.1, [30.0, 10.0], false)
-        );
-        assert_eq!(game.lv.entities.orbs.len(), 1);
-        // A merge that moves it changes the same orb.
-        assert!(
-            run(
+                1,
+            );
+            assert!(
+                !lp.common.lv.persist.raw.contains_key(&id),
+                "no raw compound yet"
+            );
+            lp.common
+                .lv
+                .entities
+                .orbs
+                .iter_mut()
+                .find(|o| o.core.id == id)
+                .unwrap()
+                .ticks = 17;
+            let join = orb(game, lp, id).core.join;
+            assert!(run(game, &format!("data merge entity {ORB} {{Age:42s}}")).0);
+            let o = orb(game, lp, id);
+            assert_eq!(
+                (o.core.id, o.core.join, o.ticks, o.count, o.age),
+                (id, join, 17, 2, 42)
+            );
+            assert_eq!(
+                (o.core.velocity.x, o.rotation, o.no_gravity),
+                (0.1, [30.0, 10.0], false)
+            );
+            assert_eq!(lp.common.lv.entities.orbs.len(), 1);
+            // A merge that moves it changes the same orb.
+            assert!(
+                run(
+                    game,
+                    &format!("data merge entity {ORB} {{Motion:[0d,0.2d,0d],NoGravity:1b}}")
+                )
+                .0
+            );
+            let o = orb(game, lp, id);
+            assert_eq!(
+                (
+                    o.core.id,
+                    o.core.velocity.y,
+                    o.core.velocity.x,
+                    o.no_gravity,
+                    o.age
+                ),
+                (id, 0.2, 0.0, true, 42)
+            );
+            // A stale raw compound gives way to the edited one.
+            lp.common
+                .lv
+                .persist
+                .raw
+                .insert(id, parse_snbt("{Age:7s,Tags:[\"old\"]}").unwrap().0);
+            assert!(
+                run(
+                    game,
+                    &format!("data merge entity {ORB} {{Age:44s,Tags:[\"new\"]}}")
+                )
+                .0
+            );
+            assert_eq!(orb(game, lp, id).age, 44);
+            assert!(
+                run(
+                    game,
+                    &format!("execute if data entity {ORB} {{Age:44s,Tags:[\"new\"]}}")
+                )
+                .0
+            );
+            assert!(
+                !run(
+                    game,
+                    &format!("execute if data entity {ORB} {{Tags:[\"old\"]}}")
+                )
+                .0
+            );
+            // A live portal process stays; the cooldown is read, 0 when it is 0.
+            let process = Process {
+                entry: sunrise_core::position::BlockPos::new(1, 2, 3),
+                time: 5,
+                inside: true,
+            };
+            lp.lv.portal_states.entities.insert(
+                id,
+                PortalState {
+                    cooldown: 300,
+                    process: Some(process),
+                },
+            );
+            assert!(
+                run(
+                    game,
+                    &format!("data merge entity {ORB} {{Age:45s,PortalCooldown:0}}")
+                )
+                .0
+            );
+            let state = lp.lv.portal_states.entities.get(&id).unwrap();
+            let kept = state.process.map(|p| (p.entry, p.time, p.inside));
+            assert_eq!(
+                (state.cooldown, kept),
+                (0, Some((process.entry, process.time, process.inside)))
+            );
+            // An orb with no portal state gets the saved positive cooldown.
+            let other = load(
                 game,
-                &format!("data merge entity {ORB} {{Motion:[0d,0.2d,0d],NoGravity:1b}}")
-            )
-            .0
-        );
-        let o = orb(game, id);
-        assert_eq!(
-            (
-                o.core.id,
-                o.core.velocity.y,
-                o.core.velocity.x,
-                o.no_gravity,
-                o.age
-            ),
-            (id, 0.2, 0.0, true, 42)
-        );
-        // A stale raw compound gives way to the edited one.
-        game.lv
-            .persist
-            .raw
-            .insert(id, parse_snbt("{Age:7s,Tags:[\"old\"]}").unwrap().0);
-        assert!(
-            run(
-                game,
-                &format!("data merge entity {ORB} {{Age:44s,Tags:[\"new\"]}}")
-            )
-            .0
-        );
-        assert_eq!(orb(game, id).age, 44);
-        assert!(
-            run(
-                game,
-                &format!("execute if data entity {ORB} {{Age:44s,Tags:[\"new\"]}}")
-            )
-            .0
-        );
-        assert!(
-            !run(
-                game,
-                &format!("execute if data entity {ORB} {{Tags:[\"old\"]}}")
-            )
-            .0
-        );
-        // A live portal process stays; the cooldown is read, 0 when it is 0.
-        let process = Process {
-            entry: sunrise_core::position::BlockPos::new(1, 2, 3),
-            time: 5,
-            inside: true,
-        };
-        game.server.lv.portal_states.entities.insert(
-            id,
-            PortalState {
-                cooldown: 300,
-                process: Some(process),
-            },
-        );
-        assert!(
-            run(
-                game,
-                &format!("data merge entity {ORB} {{Age:45s,PortalCooldown:0}}")
-            )
-            .0
-        );
-        let state = game.server.lv.portal_states.entities.get(&id).unwrap();
-        let kept = state.process.map(|p| (p.entry, p.time, p.inside));
-        assert_eq!(
-            (state.cooldown, kept),
-            (0, Some((process.entry, process.time, process.inside)))
-        );
-        // An orb with no portal state gets the saved positive cooldown.
-        let other = load(
-            game,
-            "{Pos:[8.5d,100d,8.5d],Value:1s,Age:0s,Health:5s,Count:1}",
-            2,
-        );
-        assert!(!game.server.lv.portal_states.entities.contains_key(&other));
-        assert!(
-            run(
-                game,
-                "data merge entity 00000009-0000-0000-0000-000000000002 {PortalCooldown:120}"
-            )
-            .0
-        );
-        let state = game.server.lv.portal_states.entities.get(&other).unwrap();
-        assert_eq!((state.cooldown, state.process.is_none()), (120, true));
-        assert_eq!(game.lv.entities.orbs.len(), 2);
+                lp,
+                "{Pos:[8.5d,100d,8.5d],Value:1s,Age:0s,Health:5s,Count:1}",
+                2,
+            );
+            assert!(!lp.lv.portal_states.entities.contains_key(&other));
+            assert!(
+                run(
+                    game,
+                    lp,
+                    "data merge entity 00000009-0000-0000-0000-000000000002 {PortalCooldown:120}"
+                )
+                .0
+            );
+            let state = lp.lv.portal_states.entities.get(&other).unwrap();
+            assert_eq!((state.cooldown, state.process.is_none()), (120, true));
+            assert_eq!(lp.common.lv.entities.orbs.len(), 2);
+        });
     });
 }
 

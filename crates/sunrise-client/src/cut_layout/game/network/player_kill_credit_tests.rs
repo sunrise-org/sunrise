@@ -41,65 +41,70 @@ fn game<'a>(
     resources: &'a mut Option<Arc<sunrise_gameplay_common::game::Resources>>,
 ) -> sunrise_gameplay::game::game_tests::tests::TestServerGame<'a> {
     let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(resources);
-    let game = fixture.game_mut();
-    game.build_registries();
-    game.set_allow_commands(true);
-    for x in 0..2 {
-        game.lv
-            .world
-            .chunks
-            .insert((x, 0), Arc::new(Chunk::empty(x, 0)));
-        game.lv
-            .block_ticks
-            .add_empty_chunk(sunrise_core::position::ChunkPos::new(x, 0))
-            .unwrap();
-    }
-    assert!(game.run_command("fill 0 99 0 31 99 15 dirt"));
-    // A hostile mob spawns and the player takes damage on any but peaceful.
-    assert!(game.run_command("difficulty normal"));
-    game.pl.player = Some(Box::new(PlayerMotion::new(
-        game.motion,
-        Vec3::new(4.5, 100.0, 6.5),
-    )));
-    game.pl.player.as_mut().unwrap().entity_id = HOST as i32;
-    game.server.next_entity = game
-        .server
-        .next_entity
-        .max(HOST.max(VICTIM_ID).max(KILLER_ID));
-    game.lan_host(
-        sunrise_gameplay::game::lan::LanSettings {
-            port: 0,
-            guest_commands: true,
-            force_game_mode: false,
-        },
-        NetConfig {
-            announce: false,
-            ..NetConfig::lan(0, "h039-test".into(), 2)
-        },
-        HubConfig {
-            default_game_mode: 0,
-            guest_commands: true,
-            force_game_mode: false,
-            hardcore: false,
-            view_distance: 2,
-            simulation_distance: 2,
-            dimension: Dim::Overworld.id().into(),
-            allow_flight: false,
-            seed: 0,
-            max_players: 2,
-            integrated: false,
-            levels: Default::default(),
-            level_seeds: Default::default(),
-        },
-    )
-    .unwrap();
-    game.server.lan.as_mut().unwrap().hub.guests.push(guest(
-        CONN,
-        VICTIM_ID as i32,
-        VICTIM,
-        [22.5, 100.0, 9.5],
-    ));
-    fixture
+    let mut game = fixture.game_mut();
+    game.with_turn(|game, lp| {
+        game.build_registries();
+        game.set_allow_commands(true);
+        for x in 0..2 {
+            lp.common
+                .lv
+                .world
+                .chunks
+                .insert((x, 0), Arc::new(Chunk::empty(x, 0)));
+            lp.common
+                .lv
+                .block_ticks
+                .add_empty_chunk(sunrise_core::position::ChunkPos::new(x, 0))
+                .unwrap();
+        }
+        assert!(game.run_command(lp, "fill 0 99 0 31 99 15 dirt"));
+        // A hostile mob spawns and the player takes damage on any but peaceful.
+        assert!(game.run_command(lp, "difficulty normal"));
+        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+            game.motion,
+            Vec3::new(4.5, 100.0, 6.5),
+        )));
+        lp.common.pl.player.as_mut().unwrap().entity_id = HOST as i32;
+        game.server.next_entity = game
+            .server
+            .next_entity
+            .max(HOST.max(VICTIM_ID).max(KILLER_ID));
+        game.lan_host(
+            lp,
+            sunrise_gameplay::game::lan::LanSettings {
+                port: 0,
+                guest_commands: true,
+                force_game_mode: false,
+            },
+            NetConfig {
+                announce: false,
+                ..NetConfig::lan(0, "h039-test".into(), 2)
+            },
+            HubConfig {
+                default_game_mode: 0,
+                guest_commands: true,
+                force_game_mode: false,
+                hardcore: false,
+                view_distance: 2,
+                simulation_distance: 2,
+                dimension: Dim::Overworld.id().into(),
+                allow_flight: false,
+                seed: 0,
+                max_players: 2,
+                integrated: false,
+                levels: Default::default(),
+                level_seeds: Default::default(),
+            },
+        )
+        .unwrap();
+        game.server.lan.as_mut().unwrap().hub.guests.push(guest(
+            CONN,
+            VICTIM_ID as i32,
+            VICTIM,
+            [22.5, 100.0, 9.5],
+        ));
+        fixture
+    })
 }
 
 /// A connected, placed guest at `at`, whose client has loaded the world
@@ -136,21 +141,26 @@ enum Attacker {
 }
 
 /// Hurts the guest to death and checks that `ServerPlayer.die` ran inside the hit.
-fn kill(game: &mut sunrise_gameplay::game::ServerGame<'_>, attacker: Attacker, ty: &str) {
-    game.as_guest(CONN, |g| {
+fn kill(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    attacker: Attacker,
+    ty: &str,
+) {
+    game.as_guest(lp, CONN, |g, lp| {
         let known = match attacker {
             Attacker::Player(id, name) => {
-                g.note_player_attacker(ty, id, Text::literal(name), None);
+                g.note_player_attacker(lp, ty, id, Text::literal(name), None);
                 KnownCause::None
             }
             Attacker::Mob(id) => KnownCause::Entity(id),
             Attacker::None => KnownCause::None,
         };
         assert!(
-            g.hurt_player_from(100.0, Some([22.5, 100.0, 9.5]), ty, known, false),
+            g.hurt_player_from(lp, 100.0, Some([22.5, 100.0, 9.5]), ty, known, false),
             "the guest is hurt"
         );
-        assert_eq!(g.pl.player.as_ref().unwrap().health.health(), 0.0);
+        assert_eq!(lp.common.pl.player.as_ref().unwrap().health.health(), 0.0);
         assert!(g.server.lan.as_ref().unwrap().hub.guest(CONN).unwrap().dead);
     })
     .unwrap();
@@ -215,41 +225,47 @@ fn a_player_killing_another_player_credits_the_kill() {
     }
     let mut resources = None;
     let mut fixture = game(&mut resources);
-    let game = fixture.game_mut();
-    add_objectives(game);
-    let host_team = game.score.board.add_team("host");
-    host_team.color = Some("red".into());
-    host_team.prefix = sunrise_game_data::scoreboard::literal("Host: ");
-    game.score.board.add_team("guest").color = Some("blue".into());
-    assert!(game.score.board.add_to_team(PLAYER_NAME, "host"));
-    assert!(game.score.board.add_to_team(VICTIM, "guest"));
+    let mut game = fixture.game_mut();
+    game.with_turn(|game, lp| {
+        add_objectives(game);
+        let host_team = game.score.board.add_team("host");
+        host_team.color = Some("red".into());
+        host_team.prefix = sunrise_game_data::scoreboard::literal("Host: ");
+        game.score.board.add_team("guest").color = Some("blue".into());
+        assert!(game.score.board.add_to_team(PLAYER_NAME, "host"));
+        assert!(game.score.board.add_to_team(VICTIM, "guest"));
 
-    kill(
-        game,
-        Attacker::Player(HOST, PLAYER_NAME),
-        "minecraft:player_attack",
-    );
-    assert_player_kill(&*game, PLAYER_NAME);
-    assert_eq!(game.pl.stats.get("custom", "minecraft:player_kills"), 1);
-    assert_eq!(game.pl.stats.get("custom", "minecraft:deaths"), 0);
-    assert_eq!(game.pl.stats.get("killed_by", "minecraft:player"), 0);
-    assert_eq!(score(&*game, PLAYER_NAME, "teamkill"), Some(1));
-    assert_eq!(score(&*game, VICTIM, "killedbyteam"), Some(1));
-    let display = game
-        .score
-        .board
-        .score(PLAYER_NAME, "kills")
-        .unwrap()
-        .display
-        .as_ref()
-        .unwrap();
-    assert_eq!(
-        sunrise_game_data::scoreboard::comp_text(display).plain(),
-        format!("Host: {PLAYER_NAME}")
-    );
-    game.tick_scoreboard();
-    assert_eq!(score(&*game, PLAYER_NAME, "player_kills_stat"), Some(1));
-    assert_eq!(score(&*game, VICTIM, "player_kills_stat"), None);
+        kill(
+            game,
+            lp,
+            Attacker::Player(HOST, PLAYER_NAME),
+            "minecraft:player_attack",
+        );
+        assert_player_kill(&*game, PLAYER_NAME);
+        assert_eq!(
+            lp.common.pl.stats.get("custom", "minecraft:player_kills"),
+            1
+        );
+        assert_eq!(lp.common.pl.stats.get("custom", "minecraft:deaths"), 0);
+        assert_eq!(lp.common.pl.stats.get("killed_by", "minecraft:player"), 0);
+        assert_eq!(score(&*game, PLAYER_NAME, "teamkill"), Some(1));
+        assert_eq!(score(&*game, VICTIM, "killedbyteam"), Some(1));
+        let display = game
+            .score
+            .board
+            .score(PLAYER_NAME, "kills")
+            .unwrap()
+            .display
+            .as_ref()
+            .unwrap();
+        assert_eq!(
+            sunrise_game_data::scoreboard::comp_text(display).plain(),
+            format!("Host: {PLAYER_NAME}")
+        );
+        game.tick_scoreboard(lp);
+        assert_eq!(score(&*game, PLAYER_NAME, "player_kills_stat"), Some(1));
+        assert_eq!(score(&*game, VICTIM, "player_kills_stat"), None);
+    });
 }
 
 /// `Player.doSweepAttack` uses the local player's source for a secondary victim.
@@ -264,48 +280,54 @@ fn a_local_player_sweep_credits_the_secondary_kill() {
     }
     let mut resources = None;
     let mut fixture = game(&mut resources);
-    let game = fixture.game_mut();
-    add_objectives(game);
-    add_guest_killer(game);
-    game.pl.player.as_mut().unwrap().position = Vec3::new(20.5, 100.0, 9.5);
-    let primary = game.guest_index(KILLER_CONN).unwrap();
-    let victim = game.guest_index(CONN).unwrap();
-    let guests = &mut game.server.lan.as_mut().unwrap().hub.guests;
-    guests.update(victim, |g| g.health = 1.0);
-    guests.update(primary, |g| g.position = [21.5, 100.0, 9.5]);
-    let target = sunrise_gameplay::lan::mob_players::guest_bounds(&guests[primary]);
-    game.sweep_damage(
-        target,
-        sunrise_gameplay::game::server_side::mace::Spared::Player(KILLER_ID as i32),
-        1.0,
-    );
+    let mut game = fixture.game_mut();
+    game.with_turn(|game, lp| {
+        add_objectives(game);
+        add_guest_killer(game);
+        lp.common.pl.player.as_mut().unwrap().position = Vec3::new(20.5, 100.0, 9.5);
+        let primary = game.guest_index(KILLER_CONN).unwrap();
+        let victim = game.guest_index(CONN).unwrap();
+        let guests = &mut game.server.lan.as_mut().unwrap().hub.guests;
+        guests.update(victim, |g| g.health = 1.0);
+        guests.update(primary, |g| g.position = [21.5, 100.0, 9.5]);
+        let target = sunrise_gameplay::lan::mob_players::guest_bounds(&guests[primary]);
+        game.sweep_damage(
+            lp,
+            target,
+            sunrise_gameplay::game::server_side::mace::Spared::Player(KILLER_ID as i32),
+            1.0,
+        );
 
-    assert!(
-        game.server
-            .lan
-            .as_ref()
-            .unwrap()
-            .hub
-            .guest(CONN)
-            .unwrap()
-            .dead
-    );
-    assert!(
-        !game
-            .server
-            .lan
-            .as_ref()
-            .unwrap()
-            .hub
-            .guest(KILLER_CONN)
-            .unwrap()
-            .dead
-    );
-    assert_player_kill(&*game, PLAYER_NAME);
-    assert_eq!(game.pl.stats.get("custom", "minecraft:player_kills"), 1);
-    game.tick_scoreboard();
-    assert_eq!(score(&*game, PLAYER_NAME, "player_kills_stat"), Some(1));
-    assert_eq!(score(&*game, VICTIM, "player_kills_stat"), None);
+        assert!(
+            game.server
+                .lan
+                .as_ref()
+                .unwrap()
+                .hub
+                .guest(CONN)
+                .unwrap()
+                .dead
+        );
+        assert!(
+            !game
+                .server
+                .lan
+                .as_ref()
+                .unwrap()
+                .hub
+                .guest(KILLER_CONN)
+                .unwrap()
+                .dead
+        );
+        assert_player_kill(&*game, PLAYER_NAME);
+        assert_eq!(
+            lp.common.pl.stats.get("custom", "minecraft:player_kills"),
+            1
+        );
+        game.tick_scoreboard(lp);
+        assert_eq!(score(&*game, PLAYER_NAME, "player_kills_stat"), Some(1));
+        assert_eq!(score(&*game, VICTIM, "player_kills_stat"), None);
+    });
 }
 
 /// The same for a LAN guest's kill: a hosted world's players are all guests,
@@ -321,23 +343,29 @@ fn a_guest_killing_another_guest_credits_the_kill() {
     }
     let mut resources = None;
     let mut fixture = game(&mut resources);
-    let game = fixture.game_mut();
-    add_guest_killer(game);
-    add_objectives(game);
-    kill(
-        game,
-        Attacker::Player(KILLER_ID, KILLER),
-        "minecraft:player_attack",
-    );
-    assert_player_kill(&*game, KILLER);
-    assert_eq!(
-        guest_stats(&*game, KILLER_CONN).get("custom", "minecraft:player_kills"),
-        1
-    );
-    assert_eq!(score(&*game, KILLER, "player_kills_stat"), Some(1));
-    // The host's own body is not the killer.
-    assert_eq!(score(&*game, PLAYER_NAME, "kills"), None);
-    assert_eq!(game.pl.stats.get("custom", "minecraft:player_kills"), 0);
+    let mut game = fixture.game_mut();
+    game.with_turn(|game, lp| {
+        add_guest_killer(game);
+        add_objectives(game);
+        kill(
+            game,
+            lp,
+            Attacker::Player(KILLER_ID, KILLER),
+            "minecraft:player_attack",
+        );
+        assert_player_kill(&*game, KILLER);
+        assert_eq!(
+            guest_stats(&*game, KILLER_CONN).get("custom", "minecraft:player_kills"),
+            1
+        );
+        assert_eq!(score(&*game, KILLER, "player_kills_stat"), Some(1));
+        // The host's own body is not the killer.
+        assert_eq!(score(&*game, PLAYER_NAME, "kills"), None);
+        assert_eq!(
+            lp.common.pl.stats.get("custom", "minecraft:player_kills"),
+            0
+        );
+    });
 }
 
 fn add_guest_killer(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
@@ -386,31 +414,40 @@ fn a_guest_killing_another_guest_while_displaced_credits_the_kill() {
     mod_platform::testing::with_mods(mods, || {
         let mut resources = None;
         let mut fixture = game(&mut resources);
-        let game = fixture.game_mut();
-        add_guest_killer(game);
-        add_objectives(game);
-        game.as_guest(KILLER_CONN, |g| {
-            kill(
-                g,
-                Attacker::Player(KILLER_ID, KILLER),
-                "minecraft:player_attack",
+        let mut game = fixture.game_mut();
+        game.with_turn(|game, lp| {
+            add_guest_killer(game);
+            add_objectives(game);
+            game.as_guest(lp, KILLER_CONN, |g, lp| {
+                kill(
+                    g,
+                    lp,
+                    Attacker::Player(KILLER_ID, KILLER),
+                    "minecraft:player_attack",
+                );
+                assert_player_kill(g, KILLER);
+                assert_eq!(
+                    lp.common.pl.stats.get("custom", "minecraft:player_kills"),
+                    2
+                );
+                assert!(lp.common.pl.stats.take_dirty().contains(&(
+                    "minecraft:custom".into(),
+                    "minecraft:player_kills".into(),
+                    2,
+                )));
+            })
+            .unwrap();
+            assert_eq!(
+                guest_stats(&*game, KILLER_CONN).get("custom", "minecraft:player_kills"),
+                2
             );
-            assert_player_kill(g, KILLER);
-            assert_eq!(g.pl.stats.get("custom", "minecraft:player_kills"), 2);
-            assert!(g.pl.stats.take_dirty().contains(&(
-                "minecraft:custom".into(),
-                "minecraft:player_kills".into(),
-                2,
-            )));
-        })
-        .unwrap();
-        assert_eq!(
-            guest_stats(&*game, KILLER_CONN).get("custom", "minecraft:player_kills"),
-            2
-        );
-        assert_eq!(score(&*game, KILLER, "player_kills_stat"), Some(2));
-        assert_eq!(score(&*game, PLAYER_NAME, "kills"), None);
-        assert_eq!(game.pl.stats.get("custom", "minecraft:player_kills"), 0);
+            assert_eq!(score(&*game, KILLER, "player_kills_stat"), Some(2));
+            assert_eq!(score(&*game, PLAYER_NAME, "kills"), None);
+            assert_eq!(
+                lp.common.pl.stats.get("custom", "minecraft:player_kills"),
+                0
+            );
+        });
     });
 }
 
@@ -428,13 +465,13 @@ fn a_displaced_archer_receives_resistance_credit() {
     }
     let mut resources = None;
     let mut fixture = game(&mut resources);
-    let game = fixture.game_mut();
-    add_guest_killer(game);
-    assert!(game.run_command("summon pig 7.5 100 6.5 {NoAI:1b,NoGravity:1b}"));
+    let mut game = fixture.game_mut();
+    game.with_turn(|game, lp| {add_guest_killer(game);
+    assert!(game.run_command(lp, "summon pig 7.5 100 6.5 {NoAI:1b,NoGravity:1b}"));
     assert!(
-        game.run_command("effect give @e[type=pig,limit=1] minecraft:resistance infinite 0 true")
+        game.run_command(lp, "effect give @e[type=pig,limit=1] minecraft:resistance infinite 0 true")
     );
-    let pig = game.lv.entities.mobs.last().unwrap().core.id;
+    let pig = lp.common.lv.entities.mobs.last().unwrap().core.id;
     let mut arrow = Projectile::new(
         ProjectileKind::Arrow {
             base_damage: 2.0,
@@ -455,22 +492,22 @@ fn a_displaced_archer_receives_resistance_credit() {
         attacker_species: None,
     };
     let stat = "minecraft:damage_dealt_resisted";
-    game.as_guest(KILLER_CONN, |g| {
-        g.as_guest(CONN, |g| {
+    game.as_guest(lp, KILLER_CONN, |g, lp| {
+        g.as_guest(lp, CONN, |g, lp| {
             assert!(matches!(
-                g.combat_player(KILLER_ID),
+                g.combat_player(lp, KILLER_ID),
                 Some(sunrise_gameplay::game::server_side::lan_actions_server::turn_state::CombatPlayer::Parked(guest))
                     if g.test_lan_guest_swaps().contains(&guest.conn)
             ));
-            assert!(g.damage_projectile_with_weapon(&arrow, pig, 5.25, source, None));
-            assert_eq!(g.pl.stats.get("custom", stat), 0);
+            assert!(g.damage_projectile_with_weapon(lp, &arrow, pig, 5.25, source, None));
+            assert_eq!(lp.common.pl.stats.get("custom", stat), 0);
         })
         .unwrap();
-        assert_eq!(g.pl.stats.get("custom", stat), 11);
+        assert_eq!(lp.common.pl.stats.get("custom", stat), 11);
     })
     .unwrap();
     assert_eq!(guest_stats(&*game, KILLER_CONN).get("custom", stat), 11);
-    assert_eq!(guest_stats(&*game, CONN).get("custom", stat), 0);
+    assert_eq!(guest_stats(&*game, CONN).get("custom", stat), 0);});
 }
 
 struct ResistanceOrder(Arc<Mutex<Vec<&'static str>>>);
@@ -525,26 +562,27 @@ fn surviving_mob_hit_awards_resistance_before_pre_and_post() {
     mod_platform::testing::with_mods(mods, || {
         let mut resources = None;
         let mut fixture = game(&mut resources);
-        let game = fixture.game_mut();
-        assert!(game.run_command("summon pig 7.5 100 6.5 {NoAI:1b,NoGravity:1b}"));
-        assert!(
-            game.run_command(
+        let mut game = fixture.game_mut();
+        game.with_turn(|game, lp| {
+            assert!(game.run_command(lp, "summon pig 7.5 100 6.5 {NoAI:1b,NoGravity:1b}"));
+            assert!(game.run_command(
+                lp,
                 "effect give @e[type=pig,limit=1] minecraft:resistance infinite 0 true"
-            )
-        );
-        let pig = game.lv.entities.mobs.last().unwrap().core.id;
-        game.as_guest(CONN, |game| {
-            assert!(game.mob_hits_mob(pig, 2.5, Damage::player([5.5, 100.0, 6.5])));
-            let victim = game.mob_object(pig).unwrap();
-            assert!(victim.alive());
-            assert_eq!(victim.health, 8.0);
-        })
-        .unwrap();
-        assert_eq!(&*order.lock().unwrap(), &["award", "pre", "post"]);
-        assert_eq!(
-            guest_stats(&*game, CONN).get("custom", "minecraft:damage_dealt_resisted"),
-            5
-        );
+            ));
+            let pig = lp.common.lv.entities.mobs.last().unwrap().core.id;
+            game.as_guest(lp, CONN, |game, lp| {
+                assert!(game.mob_hits_mob(lp, pig, 2.5, Damage::player([5.5, 100.0, 6.5])));
+                let victim = game.mob_object(&lp.common, pig).unwrap();
+                assert!(victim.alive());
+                assert_eq!(victim.health, 8.0);
+            })
+            .unwrap();
+            assert_eq!(&*order.lock().unwrap(), &["award", "pre", "post"]);
+            assert_eq!(
+                guest_stats(&*game, CONN).get("custom", "minecraft:damage_dealt_resisted"),
+                5
+            );
+        });
     });
 }
 
@@ -587,29 +625,36 @@ fn a_stat_award_listener_reads_the_killers_pre_award_count() {
     mod_platform::testing::with_mods(mods, || {
         let mut resources = None;
         let mut fixture = game(&mut resources);
-        let game = fixture.game_mut();
-        add_guest_killer(game);
-        add_objectives(game);
-        game.as_guest(KILLER_CONN, |g| g.pl.stats.custom("player_kills", 7))
+        let mut game = fixture.game_mut();
+        game.with_turn(|game, lp| {
+            add_guest_killer(game);
+            add_objectives(game);
+            game.as_guest(lp, KILLER_CONN, |g, lp| {
+                lp.common.pl.stats.custom("player_kills", 7)
+            })
             .unwrap();
-        let hit = |g: &mut sunrise_gameplay::game::ServerGame<'_>| {
-            kill(
-                g,
-                Attacker::Player(KILLER_ID, KILLER),
-                "minecraft:player_attack",
+            let hit =
+                |g: &mut sunrise_gameplay::game::ServerGame<'_>,
+                 lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
+                    kill(
+                        g,
+                        lp,
+                        Attacker::Player(KILLER_ID, KILLER),
+                        "minecraft:player_attack",
+                    );
+                };
+            match std::env::var(FRESH).unwrap().as_str() {
+                "parked" => hit(game, lp),
+                "displaced" => game.as_guest(lp, KILLER_CONN, hit).unwrap(),
+                case => panic!("unexpected fresh case {case}"),
+            }
+            assert_player_kill(&*game, KILLER);
+            assert_eq!(
+                guest_stats(&*game, KILLER_CONN).get("custom", "minecraft:player_kills"),
+                10
             );
-        };
-        match std::env::var(FRESH).unwrap().as_str() {
-            "parked" => hit(game),
-            "displaced" => game.as_guest(KILLER_CONN, hit).unwrap(),
-            case => panic!("unexpected fresh case {case}"),
-        }
-        assert_player_kill(&*game, KILLER);
-        assert_eq!(
-            guest_stats(&*game, KILLER_CONN).get("custom", "minecraft:player_kills"),
-            10
-        );
-        assert_eq!(score(&*game, KILLER, "player_kills_stat"), Some(10));
+            assert_eq!(score(&*game, KILLER, "player_kills_stat"), Some(10));
+        });
     });
 }
 
@@ -630,8 +675,8 @@ fn a_victim_advancement_matches_the_displaced_killers_facts() {
     const TRIGGER: &str = "minecraft:entity_killed_player";
     let mut resources = None;
     let mut fixture = game(&mut resources);
-    let game = fixture.game_mut();
-    add_guest_killer(game);
+    let mut game = fixture.game_mut();
+    game.with_turn(|game, lp| {add_guest_killer(game);
     game.score.board.add_team("killers");
     assert!(game.score.board.add_to_team(PLAYER_NAME, "killers"));
     assert!(game.score.board.add_to_team(KILLER, "killers"));
@@ -670,26 +715,26 @@ fn a_victim_advancement_matches_the_displaced_killers_facts() {
     tree.index_player_facts();
     game.adv.tree = Arc::new(tree);
 
-    let hit = |g: &mut sunrise_gameplay::game::ServerGame<'_>, id, name| {
-        g.pl.selected = 4;
-        g.pl.inventory[4] = Some(ItemStack::new("minecraft:iron_sword", 1));
-        g.pl.offhand = Some(ItemStack::new("minecraft:shield", 1));
-        g.pl.armor[0] = Some(ItemStack::new("minecraft:iron_helmet", 1));
-        g.pl.experience.level = 13;
-        g.pl.stats.loaded = true;
-        g.pl.stats.custom("jump", 37);
+    let hit = |g: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn, id, name| {
+        lp.common.pl.selected = 4;
+        lp.common.pl.inventory[4] = Some(ItemStack::new("minecraft:iron_sword", 1));
+        lp.common.pl.offhand = Some(ItemStack::new("minecraft:shield", 1));
+        lp.common.pl.armor[0] = Some(ItemStack::new("minecraft:iron_helmet", 1));
+        lp.common.pl.experience.level = 13;
+        lp.common.pl.stats.loaded = true;
+        lp.common.pl.stats.custom("jump", 37);
         g.level.recipe_book.recipes.insert("minecraft:bread".into());
-        kill(g, Attacker::Player(id, name), "minecraft:player_attack");
+        kill(g, lp, Attacker::Player(id, name), "minecraft:player_attack");
     };
     match std::env::var(FRESH).unwrap().as_str() {
-        "local" => hit(game, HOST, PLAYER_NAME),
+        "local" => hit(game, lp, HOST, PLAYER_NAME),
         "nested" => game
-            .as_guest(KILLER_CONN, |g| hit(g, KILLER_ID, KILLER))
+            .as_guest(lp, KILLER_CONN, |g, lp| hit(g, KILLER_ID, KILLER))
             .unwrap(),
         case => panic!("unexpected fresh case {case}"),
     }
     let victim = game.server.lan.as_ref().unwrap().hub.guest(CONN).unwrap();
-    assert!(victim.advancements.has(ADVANCEMENT, "killed"));
+    assert!(victim.advancements.has(ADVANCEMENT, "killed"));});
 }
 
 /// No kill score for the victim's own hit, or for damage with no killer.
@@ -704,30 +749,35 @@ fn self_kills_and_uncredited_deaths_award_no_kill_score() {
     }
     let mut resources = None;
     let mut fixture = game(&mut resources);
-    let game = fixture.game_mut();
-    add_objectives(game);
-    let (attacker, ty, killed_by_player) = match std::env::var(FRESH).unwrap().as_str() {
-        "self" => (
-            Attacker::Player(VICTIM_ID, VICTIM),
-            "minecraft:player_attack",
-            1,
-        ),
-        "fall" => (Attacker::None, "minecraft:fall", 0),
-        case => panic!("unexpected fresh case {case}"),
-    };
-    kill(game, attacker, ty);
-    for holder in [PLAYER_NAME, VICTIM] {
-        assert_eq!(score(&*game, holder, "kills"), None);
-        assert_eq!(score(&*game, holder, "pvp"), None);
-    }
-    assert_eq!(game.pl.stats.get("custom", "minecraft:player_kills"), 0);
-    let victim = guest_stats(&*game, CONN);
-    assert_eq!(victim.get("custom", "minecraft:player_kills"), 0);
-    assert_eq!(victim.get("custom", "minecraft:deaths"), 1);
-    assert_eq!(
-        victim.get("killed_by", "minecraft:player"),
-        killed_by_player
-    );
+    let mut game = fixture.game_mut();
+    game.with_turn(|game, lp| {
+        add_objectives(game);
+        let (attacker, ty, killed_by_player) = match std::env::var(FRESH).unwrap().as_str() {
+            "self" => (
+                Attacker::Player(VICTIM_ID, VICTIM),
+                "minecraft:player_attack",
+                1,
+            ),
+            "fall" => (Attacker::None, "minecraft:fall", 0),
+            case => panic!("unexpected fresh case {case}"),
+        };
+        kill(game, lp, attacker, ty);
+        for holder in [PLAYER_NAME, VICTIM] {
+            assert_eq!(score(&*game, holder, "kills"), None);
+            assert_eq!(score(&*game, holder, "pvp"), None);
+        }
+        assert_eq!(
+            lp.common.pl.stats.get("custom", "minecraft:player_kills"),
+            0
+        );
+        let victim = guest_stats(&*game, CONN);
+        assert_eq!(victim.get("custom", "minecraft:player_kills"), 0);
+        assert_eq!(victim.get("custom", "minecraft:deaths"), 1);
+        assert_eq!(
+            victim.get("killed_by", "minecraft:player"),
+            killed_by_player
+        );
+    });
 }
 
 /// `LivingEntity.createWitherRose`: a player a wither kills leaves a rose where
@@ -740,25 +790,35 @@ fn a_wither_killing_a_player_leaves_a_rose() {
     }
     let mut resources = None;
     let mut fixture = game(&mut resources);
-    let game = fixture.game_mut();
-    add_objectives(game);
-    assert!(
-        game.run_command("summon wither 8.5 100 4.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b}")
-    );
-    let wither = game.lv.entities.mobs.last().unwrap().core.id;
-    kill(game, Attacker::Mob(wither), "minecraft:mob_attack");
-    let name = &*game.res.facts().get(game.lv.world.block(22, 100, 9)).name;
-    assert_eq!(name, "minecraft:wither_rose", "the rose block");
-    assert_eq!(
-        score(&*game, PLAYER_NAME, "kills"),
-        None,
-        "a mob's kill credits no score"
-    );
-    assert_eq!(game.pl.stats.get("custom", "minecraft:player_kills"), 0);
-    assert!(
-        game.lv.entities.dropped.is_empty(),
-        "the block leaves no item"
-    );
+    let mut game = fixture.game_mut();
+    game.with_turn(|game, lp| {
+        add_objectives(game);
+        assert!(game.run_command(
+            lp,
+            "summon wither 8.5 100 4.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b}"
+        ));
+        let wither = lp.common.lv.entities.mobs.last().unwrap().core.id;
+        kill(game, lp, Attacker::Mob(wither), "minecraft:mob_attack");
+        let name = &*game
+            .res
+            .facts()
+            .get(lp.common.lv.world.block(22, 100, 9))
+            .name;
+        assert_eq!(name, "minecraft:wither_rose", "the rose block");
+        assert_eq!(
+            score(&*game, PLAYER_NAME, "kills"),
+            None,
+            "a mob's kill credits no score"
+        );
+        assert_eq!(
+            lp.common.pl.stats.get("custom", "minecraft:player_kills"),
+            0
+        );
+        assert!(
+            lp.common.lv.entities.dropped.is_empty(),
+            "the block leaves no item"
+        );
+    });
 }
 
 /// The same with mobGriefing off: the rose is an item at the death position.
@@ -773,37 +833,44 @@ fn a_wither_killing_a_player_without_mob_griefing_drops_the_rose() {
     }
     let mut resources = None;
     let mut fixture = game(&mut resources);
-    let game = fixture.game_mut();
+    let mut game = fixture.game_mut();
     // Experience to drop: `dropAllDeathLoot` drops it before the rose.
-    game.server
-        .lan
-        .as_mut()
-        .unwrap()
-        .hub
-        .guests
-        .update(0, |g| g.xp_level = 5);
-    assert!(game.run_command("gamerule mob_griefing false"));
-    assert!(
-        game.run_command("summon wither 8.5 100 4.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b}")
-    );
-    let wither = game.lv.entities.mobs.last().unwrap().core.id;
-    kill(game, Attacker::Mob(wither), "minecraft:mob_attack");
-    let rose = game.lv.entities.dropped.last().expect("a rose item");
-    assert_eq!(&*rose.stack.item, "minecraft:wither_rose");
-    assert_eq!(rose.stack.count, 1);
-    let p = rose.core.position;
-    assert_eq!((p.x, p.y, p.z), (22.5, 100.0, 9.5));
-    // `dropAllDeathLoot` drops the experience first: the orbs take their ids
-    // and their own randoms' seeds before the rose's item entity.
-    assert!(!game.lv.entities.orbs.is_empty(), "the experience orbs");
-    assert!(
-        game.lv
-            .entities
-            .orbs
-            .iter()
-            .all(|o| o.core.id < rose.core.id),
-        "the rose's item entity comes after the orbs"
-    );
+    game.with_turn(|game, lp| {
+        game.server
+            .lan
+            .as_mut()
+            .unwrap()
+            .hub
+            .guests
+            .update(0, |g| g.xp_level = 5);
+        assert!(game.run_command(lp, "gamerule mob_griefing false"));
+        assert!(game.run_command(
+            lp,
+            "summon wither 8.5 100 4.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b}"
+        ));
+        let wither = lp.common.lv.entities.mobs.last().unwrap().core.id;
+        kill(game, lp, Attacker::Mob(wither), "minecraft:mob_attack");
+        let rose = lp.common.lv.entities.dropped.last().expect("a rose item");
+        assert_eq!(&*rose.stack.item, "minecraft:wither_rose");
+        assert_eq!(rose.stack.count, 1);
+        let p = rose.core.position;
+        assert_eq!((p.x, p.y, p.z), (22.5, 100.0, 9.5));
+        // `dropAllDeathLoot` drops the experience first: the orbs take their ids
+        // and their own randoms' seeds before the rose's item entity.
+        assert!(
+            !lp.common.lv.entities.orbs.is_empty(),
+            "the experience orbs"
+        );
+        assert!(
+            lp.common
+                .lv
+                .entities
+                .orbs
+                .iter()
+                .all(|o| o.core.id < rose.core.id),
+            "the rose's item entity comes after the orbs"
+        );
+    });
 }
 
 use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;

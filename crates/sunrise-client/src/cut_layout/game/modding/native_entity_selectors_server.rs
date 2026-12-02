@@ -77,19 +77,20 @@ mod tests {
             sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
             mod_platform::testing::with_mods(mods, || {
                 sunrise_gameplay::game::native_guest_turn_tests::with_guests(|game| {
+                    game.with_turn(|game, lp| {
                     game.build_registries();
                     // A body and level UUID alone do not identify a server command
                     // source. Enter a real guest turn so its UUID/name/permission
                     // and entity identity are installed by the production path.
-                    game.as_guest(12, |game| {
+                    game.as_guest(lp, 12, |game, lp| {
                         sunrise_gameplay::game::native_entity_refs::tests::fixture_resident_column(
-                            &mut game.lv.world,
+                            &mut lp.common.lv.world,
                             (0, 0),
                         );
                         let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
                         for (id, x) in [(111, 1.0), (112, 2.0), (113, 1.5), (114, 0.5), (115, 3.0)]
                         {
-                            game.lv.entities.mobs.push(sunrise_sim::mobs::Mob::new(
+                            lp.common.lv.entities.mobs.push(sunrise_sim::mobs::Mob::new(
                                 id,
                                 kind.clone(),
                                 Vec3::new(x, 0.0, 0.0),
@@ -106,7 +107,7 @@ mod tests {
                             ..Default::default()
                         };
 
-                        assert_eq!(game.select(&selector("allies")), [Target::Mob(112)]);
+                        assert_eq!(game.select(lp, &selector("allies")), [Target::Mob(112)]);
                         {
                             let calls = allies_calls.lock().unwrap();
                             for id in [111, 112, 113, 114, 115] {
@@ -126,7 +127,7 @@ mod tests {
                         // breaks out before remaining candidates, and emits a panic notice while
                         // its sibling selector keeps working.
                         let _ = mod_api::__private::take_hook_panics();
-                        assert_eq!(game.select(&selector("broken")), [Target::Mob(112)]);
+                        assert_eq!(game.select(lp, &selector("broken")), [Target::Mob(112)]);
                         let calls_after_panic = broken_calls.lock().unwrap().len();
                         assert!(
                             !broken_calls.lock().unwrap().contains(&114)
@@ -140,7 +141,7 @@ mod tests {
                         assert_eq!(notices.len(), 1);
                         assert_eq!(notices[0].hook, "entity_selector.matches");
 
-                        assert!(game.select(&selector("broken")).is_empty());
+                        assert!(game.select(lp, &selector("broken")).is_empty());
                         assert_eq!(broken_calls.lock().unwrap().len(), calls_after_panic);
                         assert_eq!(
                             sunrise_gameplay_common::game::native_entity_selectors::selector_tokens()
@@ -149,9 +150,10 @@ mod tests {
                                 .collect::<Vec<_>>(),
                             ["allies"]
                         );
-                        assert_eq!(game.select(&selector("allies")), [Target::Mob(112)]);
+                        assert_eq!(game.select(lp, &selector("allies")), [Target::Mob(112)]);
                     })
                     .unwrap();
+                });
                 });
             });
             Err(())

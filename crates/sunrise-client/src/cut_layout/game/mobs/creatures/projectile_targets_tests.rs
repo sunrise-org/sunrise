@@ -94,54 +94,60 @@ pub(crate) fn setup_game<'a>(
     resources: &'a mut Option<std::sync::Arc<sunrise_gameplay_common::game::Resources>>,
 ) -> sunrise_gameplay::game::game_tests::tests::TestServerGame<'a> {
     let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(resources);
-    let game = fixture.game_mut();
-    game.build_registries();
-    game.set_allow_commands(true);
-    game.load_ticking_neighbourhood(0, 0);
-    assert!(game.run_command("forceload add 0 0"));
-    assert!(game.run_command("difficulty normal"));
-    // The Java oracle has a live player as the owner of its creative arrows and fireballs.
-    let mut player =
-        sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 12.5));
-    player.client_loaded = true;
-    game.pl.player = Some(Box::new(player));
-    sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, 1, 1);
-    for command in [
-        "gamerule spawn_mobs false",
-        "gamerule advance_time false",
-        "gamerule advance_weather false",
-        "gamerule mob_griefing true",
-        "gamerule entity_drops true",
-        "gamerule random_tick_speed 0",
-    ] {
-        let _ = game.run_command(command);
-    }
-    fixture
+    let mut game = fixture.game_mut();
+    game.with_turn(|game, lp| {
+        game.build_registries();
+        game.set_allow_commands(true);
+        lp.common.load_ticking_neighbourhood(0, 0);
+        assert!(game.run_command(lp, "forceload add 0 0"));
+        assert!(game.run_command(lp, "difficulty normal"));
+        // The Java oracle has a live player as the owner of its creative arrows and fireballs.
+        let mut player =
+            sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 12.5));
+        player.client_loaded = true;
+        lp.common.pl.player = Some(Box::new(player));
+        sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, lp, 1, 1);
+        for command in [
+            "gamerule spawn_mobs false",
+            "gamerule advance_time false",
+            "gamerule advance_weather false",
+            "gamerule mob_griefing true",
+            "gamerule entity_drops true",
+            "gamerule random_tick_speed 0",
+        ] {
+            let _ = game.run_command(lp, command);
+        }
+        fixture
+    })
 }
 
 #[allow(unused_imports)]
 pub(crate) use sunrise_gameplay::game::server_side::creatures_server::projectile_targets_tests::clear_entities;
 
-pub(crate) fn reset_arena(game: &mut sunrise_gameplay::game::ServerGame<'_>, target: &str) {
-    clear_entities(game);
-    let _ = game.run_command("fill 0 63 0 9 63 9 minecraft:stone");
-    let _ = game.run_command("fill 0 64 0 9 70 9 minecraft:air");
-    let _ = game.run_command("fill 7 64 2 7 67 6 minecraft:stone");
+pub(crate) fn reset_arena(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    target: &str,
+) {
+    clear_entities(game, lp);
+    let _ = game.run_command(lp, "fill 0 63 0 9 63 9 minecraft:stone");
+    let _ = game.run_command(lp, "fill 0 64 0 9 70 9 minecraft:air");
+    let _ = game.run_command(lp, "fill 7 64 2 7 67 6 minecraft:stone");
     let wall = target == "painting"
         || target.starts_with("item_frame")
         || target.starts_with("glow_item_frame");
     if wall {
-        let _ = game.run_command("fill 4 64 2 4 66 6 minecraft:stone");
+        let _ = game.run_command(lp, "fill 4 64 2 4 66 6 minecraft:stone");
     }
     if target.starts_with("leash_knot") {
-        let _ = game.run_command("setblock 3 64 4 minecraft:oak_fence");
+        let _ = game.run_command(lp, "setblock 3 64 4 minecraft:oak_fence");
     }
-    game.set_mode(sunrise_command::args::GameMode::Spectator);
-    if let Some(p) = game.pl.player.as_mut() {
+    game.set_mode(lp, sunrise_command::args::GameMode::Spectator);
+    if let Some(p) = lp.common.pl.player.as_mut() {
         p.position = Vec3::new(0.5, 64.0, 12.5);
         p.velocity = Vec3::ZERO;
     }
-    game.tick_server(false).unwrap();
+    game.tick_server(lp, false).unwrap();
 }
 
 pub(crate) use sunrise_gameplay::game::server_side::creatures_server::projectile_targets_tests::TrackedTarget;
@@ -160,20 +166,24 @@ pub(crate) use sunrise_gameplay::game::server_side::creatures_server::projectile
 
 pub(crate) fn summon_projectile(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     proj: &str,
     y0: f64,
     proj_seed: i64,
 ) -> (TrackedProj, Option<u32>) {
     if proj == "arrow_skeleton" {
-        assert!(game.run_command("summon minecraft:skeleton 0.5 64.0 2.5 {NoAI:1b,Silent:1b}"));
-        let skel_id = game.lv.entities.mobs.last().unwrap().core.id;
-        let skel_uuid = Some(game.mob_uuid(skel_id));
+        assert!(game.run_command(
+            lp,
+            "summon minecraft:skeleton 0.5 64.0 2.5 {NoAI:1b,Silent:1b}"
+        ));
+        let skel_id = lp.common.lv.entities.mobs.last().unwrap().core.id;
+        let skel_uuid = Some(game.mob_uuid(lp, skel_id));
         let cmd =
             format!("summon minecraft:arrow 1.5 {y0} 4.5 {{pickup:1b,Motion:[1.0d,0.0d,0.0d]}}");
-        assert!(game.run_command(&cmd), "{cmd}");
-        let idx = game.lv.entities.projectiles.len() - 1;
-        let id = game.lv.entities.projectiles[idx].core.id;
-        game.lv.entities.projectiles.update(idx, |p| {
+        assert!(game.run_command(lp, &cmd), "{cmd}");
+        let idx = lp.common.lv.entities.projectiles.len() - 1;
+        let id = lp.common.lv.entities.projectiles[idx].core.id;
+        lp.common.lv.entities.projectiles.update(idx, |p| {
             p.entity_random().set_seed(proj_seed);
             p.owner = Some(Who::Mob(skel_id));
             p.owner_uuid = skel_uuid;
@@ -183,9 +193,9 @@ pub(crate) fn summon_projectile(
     }
     let owned = proj.ends_with("_owned") || proj.ends_with("_creative");
     if proj.ends_with("_creative") {
-        game.set_mode(sunrise_command::args::GameMode::Creative);
+        game.set_mode(lp, sunrise_command::args::GameMode::Creative);
     } else if proj.ends_with("_owned") {
-        game.set_mode(sunrise_command::args::GameMode::Survival);
+        game.set_mode(lp, sunrise_command::args::GameMode::Survival);
     }
     let base = proj
         .trim_end_matches("_creative")
@@ -216,12 +226,12 @@ pub(crate) fn summon_projectile(
         ),
         other => panic!("unexpected witness projectile {other}"),
     };
-    assert!(game.run_command(&cmd), "{cmd}");
+    assert!(game.run_command(lp, &cmd), "{cmd}");
     if base == "trident" {
-        let idx = game.lv.entities.tridents.len() - 1;
-        let id = game.lv.entities.tridents[idx].core.id;
+        let idx = lp.common.lv.entities.tridents.len() - 1;
+        let id = lp.common.lv.entities.tridents[idx].core.id;
         let owner_uuid = game.level.player_uuid;
-        game.lv.entities.tridents.update(idx, |t| {
+        lp.common.lv.entities.tridents.update(idx, |t| {
             t.random = LegacyRandom::new(proj_seed);
             if owned {
                 t.owner_uuid = owner_uuid;
@@ -229,10 +239,10 @@ pub(crate) fn summon_projectile(
         });
         (TrackedProj::Trident(id), None)
     } else {
-        let idx = game.lv.entities.projectiles.len() - 1;
-        let id = game.lv.entities.projectiles[idx].core.id;
+        let idx = lp.common.lv.entities.projectiles.len() - 1;
+        let id = lp.common.lv.entities.projectiles[idx].core.id;
         let owner_uuid = game.level.player_uuid;
-        game.lv.entities.projectiles.update(idx, |p| {
+        lp.common.lv.entities.projectiles.update(idx, |p| {
             p.entity_random().set_seed(proj_seed);
             if owned {
                 p.owner = Some(Who::Player);
@@ -248,17 +258,18 @@ pub(crate) use sunrise_gameplay::game::server_side::creatures_server::projectile
 
 pub(crate) fn check_case(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     case: &Case,
     proj_seed: i64,
     level_seed: i64,
 ) -> Vec<String> {
     let label = format!("{} x {}", case.target, case.projectile);
     let mut errors = Vec::new();
-    reset_arena(game, &case.target);
-    game.lv.world.random.set_seed(level_seed);
+    reset_arena(game, lp, &case.target);
+    lp.common.lv.world.random.set_seed(level_seed);
 
-    let tracked_target = summon_target(game, &case.target);
-    let box_now = target_bounds(game, tracked_target);
+    let tracked_target = summon_target(game, lp, &case.target);
+    let box_now = target_bounds(game, lp, tracked_target);
     let actual_box = [
         box_now.min_position().x,
         box_now.min_position().y,
@@ -280,22 +291,28 @@ pub(crate) fn check_case(
     }
 
     let (tracked_proj, skel_id) =
-        summon_projectile(game, &case.projectile, case.spawn_y, proj_seed);
-    game.lv.world.random.set_seed(level_seed);
-    let mut seen_drops: std::collections::HashSet<u32> =
-        game.lv.entities.dropped.iter().map(|d| d.core.id).collect();
+        summon_projectile(game, lp, &case.projectile, case.spawn_y, proj_seed);
+    lp.common.lv.world.random.set_seed(level_seed);
+    let mut seen_drops: std::collections::HashSet<u32> = lp
+        .common
+        .lv
+        .entities
+        .dropped
+        .iter()
+        .map(|d| d.core.id)
+        .collect();
     let mut expected_drops: BTreeMap<String, u32> = BTreeMap::new();
     let mut actual_drops: BTreeMap<String, u32> = BTreeMap::new();
 
     for expected in &case.ticks[1..] {
         sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS
             .with(|e| *e.borrow_mut() = Some(Vec::new()));
-        game.tick_server(false).unwrap();
+        game.tick_server(lp, false).unwrap();
         let posted = sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS
             .with(|e| e.borrow_mut().take().unwrap_or_default());
 
         // Record new non-terrain item drops surviving the tick.
-        for d in &game.lv.entities.dropped {
+        for d in &lp.common.lv.entities.dropped {
             if seen_drops.insert(d.core.id) {
                 let item = d.stack.item.to_string();
                 if item != "minecraft:oak_fence" && item != "minecraft:cobblestone" {
@@ -312,7 +329,8 @@ pub(crate) fn check_case(
         // Check projectile alive and bit-exact kinematics while alive.
         match tracked_proj {
             TrackedProj::Projectile(id) => {
-                let live = game
+                let live = lp
+                    .common
                     .lv
                     .entities
                     .projectiles
@@ -352,7 +370,13 @@ pub(crate) fn check_case(
                 }
             }
             TrackedProj::Trident(id) => {
-                let live = game.lv.entities.tridents.iter().find(|t| t.core.id == id);
+                let live = lp
+                    .common
+                    .lv
+                    .entities
+                    .tridents
+                    .iter()
+                    .find(|t| t.core.id == id);
                 let alive = live.is_some();
                 if alive != expected.projectile.alive {
                     errors.push(format!(
@@ -396,7 +420,7 @@ pub(crate) fn check_case(
         }
 
         // Check target liveness and target-specific state.
-        let t_alive = target_alive(game, tracked_target);
+        let t_alive = target_alive(game, lp, tracked_target);
         if t_alive != expected.target.alive {
             errors.push(format!(
                 "{label} t={}: target alive expected {} got {t_alive}",
@@ -405,7 +429,8 @@ pub(crate) fn check_case(
         }
         match tracked_target {
             TrackedTarget::Stand(id) => {
-                if let Some(a) = game
+                if let Some(a) = lp
+                    .common
                     .lv
                     .entities
                     .armor_stands
@@ -420,7 +445,14 @@ pub(crate) fn check_case(
                 }
             }
             TrackedTarget::Frame(id) => {
-                if let Some(f) = game.lv.entities.item_frames.iter().find(|f| f.id == id) {
+                if let Some(f) = lp
+                    .common
+                    .lv
+                    .entities
+                    .item_frames
+                    .iter()
+                    .find(|f| f.id == id)
+                {
                     let item = f.item.as_ref().map(|s| s.item.to_string());
                     if item != expected.target.item {
                         errors.push(format!(
@@ -432,7 +464,11 @@ pub(crate) fn check_case(
             }
             TrackedTarget::Falling(_) => {
                 if expected.target.block_at_floor.as_deref() == Some("minecraft:sand") {
-                    let block = &*game.res.facts().get(game.lv.world.block(3, 64, 4)).name;
+                    let block = &*game
+                        .res
+                        .facts()
+                        .get(lp.common.lv.world.block(3, 64, 4))
+                        .name;
                     if block != "minecraft:sand" {
                         errors.push(format!(
                             "{label} t={}: floor block expected minecraft:sand got {block}",
@@ -445,7 +481,8 @@ pub(crate) fn check_case(
                 if expected.tick == case.ticks.len() - 1
                     && let Some(exp_leashed) = expected.target.pig_leashed
                 {
-                    let leashed = game
+                    let leashed = lp
+                        .common
                         .lv
                         .entities
                         .mobs

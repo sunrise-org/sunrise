@@ -46,8 +46,9 @@ fn save_requested_during_pickup_keeps_lifted_items_on_disk() {
         std::fs::create_dir_all(&root).unwrap();
         let calls = Arc::new(AtomicUsize::new(0));
         native_guest_turn_tests::with_guests(|game| {
+            game.with_turn(|game, lp| {
             game.server.world_root = root.clone();
-            game.server.lv.save.0 = Arc::new(SaveDir::new(
+            lp.lv.save.0 = Arc::new(SaveDir::new(
                 root.clone(),
                 LevelShape::OVERWORLD,
                 Some(Default::default()),
@@ -71,11 +72,11 @@ fn save_requested_during_pickup_keeps_lifted_items_on_disk() {
             game.ui.dispatcher = sunrise_gameplay_common::game::chat_common::SessionDispatcher(
                 Arc::new(sunrise_command::vanilla::build_for(false, true)),
             );
-            game.lv
+            lp.common.lv
                 .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            game.lv.world.modified.insert((0, 0));
+            lp.common.lv.world.modified.insert((0, 0));
             // Each intrinsic family must refuse both full and single-level snapshots.
             macro_rules! refuses {
                 ($($field:ident).+) => {{
@@ -96,20 +97,20 @@ fn save_requested_during_pickup_keeps_lifted_items_on_disk() {
             refuses!(lv.entities.projectiles);
             refuses!(lv.entities.rockets);
             refuses!(lv.entities.tridents);
-            game.with_entity_held_out(999, |game| assert!(game.save_game().is_err()));
-            game.pl.player = Some(Box::new(PlayerMotion::new(
+            game.with_entity_held_out(lp, 999, |game, lp| assert!(game.save_game(lp).is_err()));
+            lp.common.pl.player = Some(Box::new(PlayerMotion::new(
                 game.motion,
                 Vec3::new(2.0, 64.0, 2.0),
             )));
             game.level.player_uuid = Some([0, 0, 0, 99]);
             game.spawn_item(
-                ItemStack::new("minecraft:diamond", 7),
+                lp, ItemStack::new("minecraft:diamond", 7),
                 [2.0, 64.0, 2.0],
                 [0.0; 3],
                 0,
             );
             game.spawn_item(
-                ItemStack::new("minecraft:iron_ingot", 11),
+                lp, ItemStack::new("minecraft:iron_ingot", 11),
                 [8.0, 64.0, 8.0],
                 [0.0; 3],
                 20,
@@ -124,19 +125,18 @@ fn save_requested_during_pickup_keeps_lifted_items_on_disk() {
             .into();
             mod_platform::testing::with_mods(mods, || {
                 mod_api::__private::mark_game_thread();
-                game.tick_items();
+                game.tick_items(lp);
             });
             assert_eq!(calls.load(Ordering::SeqCst), 1, "listener must really run");
             assert_eq!(
-                game.lv.entities.dropped.len(),
+                lp.common.lv.entities.dropped.len(),
                 2,
                 "refused pickup and untouched row survive"
             );
-            assert_eq!(game.lv.entities.dropped[0].stack.count, 7);
-            game.server.lv.save.0.flush().unwrap();
+            assert_eq!(lp.common.lv.entities.dropped[0].stack.count, 7);
+            lp.lv.save.0.flush().unwrap();
             assert!(
-                game.server
-                    .lv
+                lp.lv
                     .save
                     .0
                     .load_entities(0, 0)
@@ -144,7 +144,8 @@ fn save_requested_during_pickup_keeps_lifted_items_on_disk() {
                     .is_empty(),
                 "refused save wrote rows"
             );
-            game.save_game().unwrap();
+            game.save_game(lp).unwrap();
+        });
         });
         let disk = SaveDir::new(
             root.clone(),

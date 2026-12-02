@@ -4,9 +4,11 @@ use sunrise_sim::mobs::Mob;
 use sunrise_sim::motion::PlayerMotion;
 
 /// The game events the stung player's client was sent, as `(event, parameter)`.
-pub(crate) fn stings(game: &sunrise_gameplay::game::ServerGame<'_>) -> Vec<(u8, f32)> {
-    game.server
-        .pl
+pub(crate) fn stings(
+    game: &sunrise_gameplay::game::ServerGame<'_>,
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+) -> Vec<(u8, f32)> {
+    lp.pl
         .guest_packets
         .iter()
         .filter_map(|packet| match packet {
@@ -24,26 +26,28 @@ pub(crate) fn with_fish(
     test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>),
 ) {
     sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-        game.pl.creative = false;
-        // The acting body is the guest's, not a second local player with the same ID.
-        let mut body = PlayerMotion::new(game.motion, Vec3::new(8.5, 66.0, 8.5));
-        body.entity_id = 1;
-        game.pl.player = Some(Box::new(body));
-        game.server.pl.lan_acting_entity = Some(1);
-        game.server.pl.lan_acting_uuid = Some(1);
-        game.server.pl.lan_acting = Some(7);
-        game.server.pl.lan_acting_name = Some("PufferfishTest".into());
-        sunrise_gameplay::game::native_entity_refs::tests::bind_acting_guest(game);
-        let kind = game
-            .res
-            .mob_types()
-            .get("minecraft:pufferfish")
-            .unwrap()
-            .clone();
-        let mut fish = Mob::new(9001, kind, Vec3::new(8.5, 66.0, 8.5), 0.0);
-        fish.extra.size = 2;
-        fish.silent = silent;
-        game.lv.entities.mobs.push(fish);
-        test(game);
+        game.with_turn(|game, lp| {
+            lp.common.pl.creative = false;
+            // The acting body is the guest's, not a second local player with the same ID.
+            let mut body = PlayerMotion::new(game.motion, Vec3::new(8.5, 66.0, 8.5));
+            body.entity_id = 1;
+            lp.common.pl.player = Some(Box::new(body));
+            lp.pl.lan_acting_entity = Some(1);
+            lp.pl.lan_acting_uuid = Some(1);
+            lp.pl.lan_acting = Some(7);
+            lp.pl.lan_acting_name = Some("PufferfishTest".into());
+            sunrise_gameplay::game::native_entity_refs::tests::bind_acting_guest(game, lp);
+            let kind = game
+                .res
+                .mob_types()
+                .get("minecraft:pufferfish")
+                .unwrap()
+                .clone();
+            let mut fish = Mob::new(9001, kind, Vec3::new(8.5, 66.0, 8.5), 0.0);
+            fish.extra.size = 2;
+            fish.silent = silent;
+            lp.common.lv.entities.mobs.push(fish);
+            test(game);
+        });
     });
 }

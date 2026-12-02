@@ -38,54 +38,49 @@ fn spawn_batches_refuse_saves_until_all_rows_are_published() {
         let calls = Arc::new(AtomicUsize::new(0));
         let succeeded = Arc::new(AtomicUsize::new(0));
         visibility_unwind_tests::with_save_game(&root, |game| {
-            let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-            let mobs: Vec<_> = (1..=2)
-                .map(|i| {
-                    sunrise_sim::mobs::Mob::new(
-                        u32::MAX - i,
-                        kind.clone(),
-                        Vec3::new(5.0 + f64::from(i), 64.0, 5.0),
-                        0.0,
-                    )
-                })
-                .collect();
-            let mods: mod_api::Mods = vec![mod_api::ModEntry::new(
-                "save-spawn-batch",
-                Box::new(SaveOnSpawnJoin {
-                    calls: calls.clone(),
-                    succeeded: succeeded.clone(),
-                }),
-            )]
-            .into();
-            mod_platform::testing::with_mods(mods, || {
-                mod_api::__private::mark_game_thread();
-                if planned {
-                    game.add_planned(
-                        mobs.into_iter()
-                            .map(sunrise_gameplay::game::spawner::Planned::Finalized)
-                            .collect(),
-                        Vec::new(),
-                        Vec::new(),
-                    );
-                } else {
-                    game.add_spawned(mobs, Vec::new(), Vec::new(), false);
-                }
+            game.with_turn(|game, lp| {
+                let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
+                let mobs: Vec<_> = (1..=2)
+                    .map(|i| {
+                        sunrise_sim::mobs::Mob::new(
+                            u32::MAX - i,
+                            kind.clone(),
+                            Vec3::new(5.0 + f64::from(i), 64.0, 5.0),
+                            0.0,
+                        )
+                    })
+                    .collect();
+                let mods: mod_api::Mods = vec![mod_api::ModEntry::new(
+                    "save-spawn-batch",
+                    Box::new(SaveOnSpawnJoin {
+                        calls: calls.clone(),
+                        succeeded: succeeded.clone(),
+                    }),
+                )]
+                .into();
+                mod_platform::testing::with_mods(mods, || {
+                    mod_api::__private::mark_game_thread();
+                    if planned {
+                        game.add_planned(
+                            lp,
+                            mobs.into_iter()
+                                .map(sunrise_gameplay::game::spawner::Planned::Finalized)
+                                .collect(),
+                            Vec::new(),
+                            Vec::new(),
+                        );
+                    } else {
+                        game.add_spawned(lp, mobs, Vec::new(), Vec::new(), false);
+                    }
+                });
+                assert_eq!(calls.load(Ordering::SeqCst), 2);
+                assert_eq!(succeeded.load(Ordering::SeqCst), 0);
+                assert_eq!(lp.common.lv.entities.mobs.len(), 2);
+                lp.lv.save.0.flush().unwrap();
+                assert!(lp.lv.save.0.load_entities(0, 0).unwrap().is_empty());
+                game.save_game(lp).unwrap();
+                assert_eq!(lp.lv.save.0.load_entities(0, 0).unwrap().len(), 2);
             });
-            assert_eq!(calls.load(Ordering::SeqCst), 2);
-            assert_eq!(succeeded.load(Ordering::SeqCst), 0);
-            assert_eq!(game.lv.entities.mobs.len(), 2);
-            game.server.lv.save.0.flush().unwrap();
-            assert!(
-                game.server
-                    .lv
-                    .save
-                    .0
-                    .load_entities(0, 0)
-                    .unwrap()
-                    .is_empty()
-            );
-            game.save_game().unwrap();
-            assert_eq!(game.server.lv.save.0.load_entities(0, 0).unwrap().len(), 2);
         });
     }
 }

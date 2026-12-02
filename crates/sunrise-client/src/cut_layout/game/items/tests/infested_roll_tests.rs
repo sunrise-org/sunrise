@@ -49,29 +49,33 @@ fn floored_game<'a>(
         crate::game::profile_resolver,
     )
     .unwrap();
-    for cx in -2..=2 {
-        for cz in -2..=2 {
-            game.lv
-                .world
-                .chunks
-                .insert((cx, cz), Arc::new(Chunk::empty(cx, cz)));
-            game.lv
-                .block_ticks
-                .add_empty_chunk(ChunkPos::new(cx, cz))
-                .unwrap();
+    game.with_turn(|game, lp| {
+        for cx in -2..=2 {
+            for cz in -2..=2 {
+                lp.common
+                    .lv
+                    .world
+                    .chunks
+                    .insert((cx, cz), Arc::new(Chunk::empty(cx, cz)));
+                lp.common
+                    .lv
+                    .block_ticks
+                    .add_empty_chunk(ChunkPos::new(cx, cz))
+                    .unwrap();
+            }
         }
-    }
-    let stone = game
-        .pack
-        .assets
-        .registry
-        .default_state("minecraft:stone")
-        .unwrap();
-    for x in -32..48 {
-        for z in -32..48 {
-            game.lv.world.set(x, 3, z, stone).unwrap();
+        let stone = game
+            .pack
+            .assets
+            .registry
+            .default_state("minecraft:stone")
+            .unwrap();
+        for x in -32..48 {
+            for z in -32..48 {
+                lp.common.lv.world.set(x, 3, z, stone).unwrap();
+            }
         }
-    }
+    });
     game
 }
 
@@ -84,10 +88,12 @@ fn game_with_player<'a>(
             .expect("set SUNRISE_TEST_RESOURCES to prepared resources"),
     );
     let mut game = floored_game(resources, &root);
-    game.pl.creative = false;
-    game.server.pl.lan_acting = Some(7);
-    let at = Vec3::new(8.5, 4.0, 8.5);
-    game.pl.player = Some(Box::new(PlayerMotion::new(game.motion, at)));
+    game.with_turn(|game, lp| {
+        lp.common.pl.creative = false;
+        lp.pl.lan_acting = Some(7);
+        let at = Vec3::new(8.5, 4.0, 8.5);
+        lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, at)));
+    });
     game
 }
 
@@ -98,15 +104,21 @@ fn game_with_fish<'a>(
 ) -> sunrise_gameplay::game::ServerGame<'a> {
     let mut game = game_with_player(resources);
     let at = Vec3::new(8.5, 4.0, 8.5);
-    let kind = game.res.mob_types()["minecraft:pufferfish"].clone();
-    let mut fish = Mob::new(9001, kind, at, 0.0);
-    fish.extra.size = 2;
-    game.lv.entities.mobs.push(fish);
+    game.with_turn(|game, lp| {
+        let kind = game.res.mob_types()["minecraft:pufferfish"].clone();
+        let mut fish = Mob::new(9001, kind, at, 0.0);
+        fish.extra.size = 2;
+        lp.common.lv.entities.mobs.push(fish);
+    });
     game
 }
 
-fn silverfish(game: &sunrise_gameplay::game::ServerGame<'_>) -> usize {
-    game.lv
+fn silverfish(
+    game: &sunrise_gameplay::game::ServerGame<'_>,
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+) -> usize {
+    lp.common
+        .lv
         .entities
         .mobs
         .iter()
@@ -124,38 +136,45 @@ fn silverfish(game: &sunrise_gameplay::game::ServerGame<'_>) -> usize {
 fn an_absorbed_hit_still_rolls_the_infested_effect() {
     let mut resources = None;
     let mut g = game_with_fish(&mut resources);
-    g.give_player_effect("minecraft:infested", 200, 0);
-    g.apply_effect_status();
-    // Absorption IV: 20 above the health, more than the sting's 3.
-    g.add_player_effect(EffectInstance::new("absorption", 600, 4));
-    assert_eq!(g.pl.player.as_ref().unwrap().health.absorption(), 20.0);
-    let mut rolls = 0;
-    for i in 0..128i64 {
-        // Small seeds share their first draw, so spread them over the state.
-        let seed = i.wrapping_mul(0x9E37_79B9_7F4A_7C15u64 as i64);
-        let p = g.pl.player.as_mut().unwrap();
-        // Back to what the first sting left, and no cooldown to refuse it.
-        let _ = p.set_health(20.0, true);
-        p.health.hurt.cooldown = 0;
-        g.lv.entities
-            .mobs
-            .retain(|m| m.kind.id != "minecraft:silverfish");
-        g.lv.world.random.set_seed(seed);
-        g.touch_pufferfish();
-        let p = g.pl.player.as_ref().unwrap();
+    g.with_turn(|g, lp| {
+        g.give_player_effect(lp, "minecraft:infested", 200, 0);
+        g.apply_effect_status(lp);
+        // Absorption IV: 20 above the health, more than the sting's 3.
+        g.add_player_effect(lp, EffectInstance::new("absorption", 600, 4));
         assert_eq!(
-            (p.health.absorption(), p.health.health()),
-            (17.0, 20.0),
-            "seed {seed}: the sting was not absorbed whole"
+            lp.common.pl.player.as_ref().unwrap().health.absorption(),
+            20.0
         );
-        let events = std::mem::take(&mut g.pl.player.as_mut().unwrap().events);
-        g.record_combat(&events);
-        rolls += silverfish(&g);
-    }
-    assert!(
-        rolls > 0,
-        "no silverfish came out of 128 fully absorbed hits"
-    );
+        let mut rolls = 0;
+        for i in 0..128i64 {
+            // Small seeds share their first draw, so spread them over the state.
+            let seed = i.wrapping_mul(0x9E37_79B9_7F4A_7C15u64 as i64);
+            let p = lp.common.pl.player.as_mut().unwrap();
+            // Back to what the first sting left, and no cooldown to refuse it.
+            let _ = p.set_health(20.0, true);
+            p.health.hurt.cooldown = 0;
+            lp.common
+                .lv
+                .entities
+                .mobs
+                .retain(|m| m.kind.id != "minecraft:silverfish");
+            lp.common.lv.world.random.set_seed(seed);
+            g.touch_pufferfish(lp);
+            let p = lp.common.pl.player.as_ref().unwrap();
+            assert_eq!(
+                (p.health.absorption(), p.health.health()),
+                (17.0, 20.0),
+                "seed {seed}: the sting was not absorbed whole"
+            );
+            let events = std::mem::take(&mut lp.common.pl.player.as_mut().unwrap().events);
+            g.record_combat(lp, &events);
+            rolls += silverfish(g, lp);
+        }
+        assert!(
+            rolls > 0,
+            "no silverfish came out of 128 fully absorbed hits"
+        );
+    });
 }
 
 /// `FoodData.tick` starves a player with `player.hurtServer(level,

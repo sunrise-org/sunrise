@@ -152,70 +152,72 @@ pub(crate) mod shriek_capture_tests {
             crate::game::profile_resolver,
         )
         .unwrap();
-        client
-            .lv
-            .world
-            .chunks
-            .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        client.lv.world.set(4, 200, 4, dry_state).unwrap();
-        client.lv.world.set(7, 200, 4, wet_state).unwrap();
-        client.client.particles.0.requested = Some(Vec::new());
-        client.client.particles.0.seed_randoms(6500, 6501, 6502);
-        client.client.audio.0.capture = Some(Vec::new());
-        let mut random = LegacyRandom::new(6500);
-        let mut client_world_random = client.lv.world.random.clone();
-        client.lv.level_events.push(LevelEvent::LevelEvent {
-            source: None,
-            id: 3007,
-            pos: BlockPos::new(4, 200, 4),
-            data: 0,
+        client.with_here(|client, lp| {
+            lp.common
+                .lv
+                .world
+                .chunks
+                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+            lp.common.lv.world.set(4, 200, 4, dry_state).unwrap();
+            lp.common.lv.world.set(7, 200, 4, wet_state).unwrap();
+            client.client.particles.0.requested = Some(Vec::new());
+            client.client.particles.0.seed_randoms(6500, 6501, 6502);
+            client.client.audio.0.capture = Some(Vec::new());
+            let mut random = LegacyRandom::new(6500);
+            let mut client_world_random = lp.common.lv.world.random.clone();
+            lp.common.lv.level_events.push(LevelEvent::LevelEvent {
+                source: None,
+                id: 3007,
+                pos: BlockPos::new(4, 200, 4),
+                data: 0,
+            });
+            client.client_process_level_events(lp).unwrap();
+            assert_eq!(
+                client.client.audio.0.heard.get(effect),
+                Some(&1),
+                "dry effect must play locally on client"
+            );
+            random.next_float();
+            assert_eq!(
+                client.client.particles.0.random().next_long(),
+                random.next_long(),
+                "dry random continuation"
+            );
+            lp.common.lv.level_events.push(LevelEvent::LevelEvent {
+                source: None,
+                id: 3007,
+                pos: BlockPos::new(7, 200, 4),
+                data: 0,
+            });
+            client.client_process_level_events(lp).unwrap();
+            assert_eq!(
+                client.client.audio.0.heard.get(effect),
+                Some(&1),
+                "waterlogged effect stays silent"
+            );
+            assert_eq!(
+                client.client.particles.0.random().next_long(),
+                random.next_long(),
+                "wet branch consumes no pitch draw"
+            );
+            let requests = client.client.particles.0.requested.as_ref().unwrap();
+            assert_eq!(requests.len(), 20);
+            for (i, (options, position, velocity)) in requests.iter().enumerate() {
+                assert_eq!(options.ty, ParticleType::Shriek);
+                assert_eq!(options.scale, ((i % 10) * 5) as f32);
+                assert_eq!(*position, [if i < 10 { 4.5 } else { 7.5 }, 200.5, 4.5]);
+                assert_eq!(*velocity, [0.0; 3]);
+            }
+            assert_eq!(
+                lp.common.lv.world.random.next_long(),
+                client_world_random.next_long(),
+                "client level random untouched"
+            );
+            assert!(
+                client.client.audio.0.capture.as_ref().unwrap().is_empty(),
+                "client local shriek must not enter capture"
+            );
         });
-        client.client_process_level_events().unwrap();
-        assert_eq!(
-            client.client.audio.0.heard.get(effect),
-            Some(&1),
-            "dry effect must play locally on client"
-        );
-        random.next_float();
-        assert_eq!(
-            client.client.particles.0.random().next_long(),
-            random.next_long(),
-            "dry random continuation"
-        );
-        client.lv.level_events.push(LevelEvent::LevelEvent {
-            source: None,
-            id: 3007,
-            pos: BlockPos::new(7, 200, 4),
-            data: 0,
-        });
-        client.client_process_level_events().unwrap();
-        assert_eq!(
-            client.client.audio.0.heard.get(effect),
-            Some(&1),
-            "waterlogged effect stays silent"
-        );
-        assert_eq!(
-            client.client.particles.0.random().next_long(),
-            random.next_long(),
-            "wet branch consumes no pitch draw"
-        );
-        let requests = client.client.particles.0.requested.as_ref().unwrap();
-        assert_eq!(requests.len(), 20);
-        for (i, (options, position, velocity)) in requests.iter().enumerate() {
-            assert_eq!(options.ty, ParticleType::Shriek);
-            assert_eq!(options.scale, ((i % 10) * 5) as f32);
-            assert_eq!(*position, [if i < 10 { 4.5 } else { 7.5 }, 200.5, 4.5]);
-            assert_eq!(*velocity, [0.0; 3]);
-        }
-        assert_eq!(
-            client.lv.world.random.next_long(),
-            client_world_random.next_long(),
-            "client level random untouched"
-        );
-        assert!(
-            client.client.audio.0.capture.as_ref().unwrap().is_empty(),
-            "client local shriek must not enter capture"
-        );
     }
 }
 #[cfg(feature = "client")]

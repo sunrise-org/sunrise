@@ -32,22 +32,22 @@ pub(crate) fn state(
     game.pack.assets.registry.resolve(&state).unwrap()
 }
 
-pub(crate) fn block(game: &sunrise_gameplay::game::ServerGame<'_>, pos: [i32; 3]) -> String {
-    let state = game.lv.world.block(pos[0], pos[1], pos[2]);
+pub(crate) fn block(game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn, pos: [i32; 3]) -> String {
+    let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
     game.res.facts().get(state).name.to_string()
 }
 
 /// A server's player standing in the block at `pos` (feet on its floor), on
 /// fire: the tick `guest_server_tick` runs for it, its block effects and the
 /// consumer of their events.
-pub(crate) fn burn_in(game: &mut sunrise_gameplay::game::ServerGame<'_>, pos: [i32; 3]) {
+pub(crate) fn burn_in(game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn, pos: [i32; 3]) {
     let at = Vec3::new(
         f64::from(pos[0]) + 0.5,
         f64::from(pos[1]),
         f64::from(pos[2]) + 0.5,
     );
-    game.pl.player = Some(Box::new(PlayerMotion::new(game.motion, at)));
-    game.pl.player.as_mut().unwrap().fire_ticks = 100;
+    lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, at)));
+    lp.common.pl.player.as_mut().unwrap().fire_ticks = 100;
     let events = {
         let (common, state) = sunrise_gameplay_common::game::SideGame::common_and_state_mut(game);
         let player = common.pl.player.as_mut().unwrap();
@@ -69,7 +69,7 @@ pub(crate) fn burn_in(game: &mut sunrise_gameplay::game::ServerGame<'_>, pos: [i
         let side = sunrise_gameplay_common::game_side!(lp.common; 
             common,
             (
-                sunrise_gameplay_common::game::Side::lan_acting_uuid(state),
+                sunrise_gameplay_common::game::Side::lan_acting_uuid(state, lp),
                 level,
                 false
             ),
@@ -100,14 +100,14 @@ pub(crate) fn burn_in(game: &mut sunrise_gameplay::game::ServerGame<'_>, pos: [i
         std::mem::take(&mut w.player.events)
     };
     game.start_audio_capture();
-    game.block_extinguish_player(&events);
+    game.block_extinguish_player(lp, &events);
 }
 
 /// Outside the world border, as `/worldborder center 1000 1000` and
 /// `/worldborder set 100` put the origin.
-pub(crate) fn outside_the_border(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
-    game.lv.border.set_center([1000.0, 1000.0]).unwrap();
-    game.lv.border.set_size(100.0).unwrap();
+pub(crate) fn outside_the_border(game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn) {
+    lp.common.lv.border.set_center([1000.0, 1000.0]).unwrap();
+    lp.common.lv.border.set_size(100.0).unwrap();
 }
 
 /// `PowderSnowBlock.entityInside`: the powder snow is destroyed and the
@@ -118,20 +118,20 @@ fn powder_snow_puts_a_burning_player_out_with_the_hiss() {
     let Some(mut fixture) = server(&mut resources) else {
         return;
     };
-    let game = fixture.game_mut();
+    let mut game = fixture.game_mut();
     let pos = [4, 64, 4];
-    let snow = state(&*game, "minecraft:powder_snow", "");
-    game.lv.world.set(pos[0], pos[1], pos[2], snow).unwrap();
-    burn_in(game, pos);
-    assert!(game.pl.player.as_ref().unwrap().fire_ticks <= 0, "fire out");
-    assert_eq!(block(&*game, pos), "minecraft:air", "the snow is destroyed");
+     game.with_turn(|game, lp| {let snow = state(&*game, "minecraft:powder_snow", "");
+    lp.common.lv.world.set(pos[0], pos[1], pos[2], snow).unwrap();
+    burn_in(game, lp, pos);
+    assert!(lp.common.pl.player.as_ref().unwrap().fire_ticks <= 0, "fire out");
+    assert_eq!(block(&*game, lp, pos), "minecraft:air", "the snow is destroyed");
     let server_hiss = game
         .server
         .pending_sounds
         .iter()
         .filter(|s| s.event == "minecraft:entity.generic.extinguish_fire")
         .count();
-    assert_eq!(server_hiss, 1, "one hiss");
+    assert_eq!(server_hiss, 1, "one hiss");});
 }
 
 /// `LayeredCauldronBlock.handleEntityOnFireInside`: the level-3 water
@@ -142,17 +142,17 @@ fn a_cauldron_puts_a_burning_player_out_with_the_hiss() {
     let Some(mut fixture) = server(&mut resources) else {
         return;
     };
-    let game = fixture.game_mut();
+    let mut game = fixture.game_mut();
     let pos = [4, 64, 4];
-    let water = state(&*game, "minecraft:water_cauldron", "3");
-    game.lv.world.set(pos[0], pos[1], pos[2], water).unwrap();
-    burn_in(game, pos);
-    assert!(game.pl.player.as_ref().unwrap().fire_ticks <= 0, "fire out");
+     game.with_turn(|game, lp| {let water = state(&*game, "minecraft:water_cauldron", "3");
+    lp.common.lv.world.set(pos[0], pos[1], pos[2], water).unwrap();
+    burn_in(game, lp, pos);
+    assert!(lp.common.pl.player.as_ref().unwrap().fire_ticks <= 0, "fire out");
     let level = game
         .pack
         .assets
         .registry
-        .state(game.lv.world.block(pos[0], pos[1], pos[2]))
+        .state(lp.common.lv.world.block(pos[0], pos[1], pos[2]))
         .and_then(|s| s.properties.get("level").cloned());
     assert_eq!(level.as_deref(), Some("2"), "the water drops a level");
     let server_hiss = game
@@ -161,7 +161,7 @@ fn a_cauldron_puts_a_burning_player_out_with_the_hiss() {
         .iter()
         .filter(|s| s.event == "minecraft:entity.generic.extinguish_fire")
         .count();
-    assert_eq!(server_hiss, 1, "one hiss");
+    assert_eq!(server_hiss, 1, "one hiss");});
 }
 
 /// `ServerPlayer.mayInteract` outside the world border: the fire still goes
@@ -172,21 +172,21 @@ fn outside_the_border_powder_snow_stays_but_the_fire_goes_out() {
     let Some(mut fixture) = server(&mut resources) else {
         return;
     };
-    let game = fixture.game_mut();
+    let mut game = fixture.game_mut();
     let pos = [4, 64, 4];
-    let snow = state(&*game, "minecraft:powder_snow", "");
-    game.lv.world.set(pos[0], pos[1], pos[2], snow).unwrap();
-    outside_the_border(game);
-    burn_in(game, pos);
-    assert!(game.pl.player.as_ref().unwrap().fire_ticks <= 0, "fire out");
-    assert_eq!(block(&*game, pos), "minecraft:powder_snow", "it stays");
+     game.with_turn(|game, lp| {let snow = state(&*game, "minecraft:powder_snow", "");
+    lp.common.lv.world.set(pos[0], pos[1], pos[2], snow).unwrap();
+    outside_the_border(game, lp);
+    burn_in(game, lp, pos);
+    assert!(lp.common.pl.player.as_ref().unwrap().fire_ticks <= 0, "fire out");
+    assert_eq!(block(&*game, lp, pos), "minecraft:powder_snow", "it stays");
     let server_hiss = game
         .server
         .pending_sounds
         .iter()
         .filter(|s| s.event == "minecraft:entity.generic.extinguish_fire")
         .count();
-    assert_eq!(server_hiss, 1, "the hiss still plays");
+    assert_eq!(server_hiss, 1, "the hiss still plays");});
 }
 
 /// The same for a cauldron: level 3 stays level 3, the fire goes out and the
@@ -197,18 +197,18 @@ fn outside_the_border_a_cauldron_keeps_its_level_but_the_fire_goes_out() {
     let Some(mut fixture) = server(&mut resources) else {
         return;
     };
-    let game = fixture.game_mut();
+    let mut game = fixture.game_mut();
     let pos = [4, 64, 4];
-    let water = state(&*game, "minecraft:water_cauldron", "3");
-    game.lv.world.set(pos[0], pos[1], pos[2], water).unwrap();
-    outside_the_border(game);
-    burn_in(game, pos);
-    assert!(game.pl.player.as_ref().unwrap().fire_ticks <= 0, "fire out");
+     game.with_turn(|game, lp| {let water = state(&*game, "minecraft:water_cauldron", "3");
+    lp.common.lv.world.set(pos[0], pos[1], pos[2], water).unwrap();
+    outside_the_border(game, lp);
+    burn_in(game, lp, pos);
+    assert!(lp.common.pl.player.as_ref().unwrap().fire_ticks <= 0, "fire out");
     let level = game
         .pack
         .assets
         .registry
-        .state(game.lv.world.block(pos[0], pos[1], pos[2]))
+        .state(lp.common.lv.world.block(pos[0], pos[1], pos[2]))
         .and_then(|s| s.properties.get("level").cloned());
     assert_eq!(level.as_deref(), Some("3"), "it keeps its level");
     let server_hiss = game
@@ -217,5 +217,5 @@ fn outside_the_border_a_cauldron_keeps_its_level_but_the_fire_goes_out() {
         .iter()
         .filter(|s| s.event == "minecraft:entity.generic.extinguish_fire")
         .count();
-    assert_eq!(server_hiss, 1, "the hiss still plays");
+    assert_eq!(server_hiss, 1, "the hiss still plays");});
 }

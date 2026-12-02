@@ -60,11 +60,14 @@ fn with_observer(
     .into();
     mod_platform::testing::with_mods(mods, || {
         with_game(|game| {
-            game.lv
-                .world
-                .chunks
-                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            test(game, &state);
+            game.with_turn(|game, lp| {
+                lp.common
+                    .lv
+                    .world
+                    .chunks
+                    .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+                test(game, &state);
+            });
         })
     });
 }
@@ -73,16 +76,31 @@ fn with_observer(
 #[ignore = "daily"]
 fn boat_tick_refuses_a_write_from_a_leash_drop_hook() {
     with_observer(|game, state| {
-        let mut boat = Boat::new(100, "oak".into(), Vec3::new(0.5, 64.0, 0.5), 0.0);
-        boat.leash = Some(Holder::Knot([0, 64, 0]));
-        game.lv.entities.boats.push(boat);
-        let handle = game.entity(100).unwrap();
-        state.lock().unwrap().handles.push(handle);
-        game.tick_boats();
-        assert_eq!(state.lock().unwrap().reads.as_slice(), &[vec![None]]);
-        assert_eq!(state.lock().unwrap().results.as_slice(), &[vec![false]]);
-        assert!(handle.set_delta_movement(game, [2.0, 0.0, 0.0]).is_ok());
-        assert_eq!(handle.delta_movement(game), Some([2.0, 0.0, 0.0]));
+        game.with_turn(|game, lp| {
+            let mut boat = Boat::new(100, "oak".into(), Vec3::new(0.5, 64.0, 0.5), 0.0);
+            boat.leash = Some(Holder::Knot([0, 64, 0]));
+            lp.common.lv.entities.boats.push(boat);
+            let handle = game.entity(lp, 100).unwrap();
+            state.lock().unwrap().handles.push(handle);
+            game.tick_boats(lp);
+            assert_eq!(state.lock().unwrap().reads.as_slice(), &[vec![None]]);
+            assert_eq!(state.lock().unwrap().results.as_slice(), &[vec![false]]);
+            assert!(
+                handle
+                    .set_delta_movement(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        [2.0, 0.0, 0.0]
+                    )
+                    .is_ok()
+            );
+            assert_eq!(
+                handle.delta_movement(&sunrise_gameplay::game::server_side::ServerAtRef {
+                    g: game,
+                    lp: &*lp
+                }),
+                Some([2.0, 0.0, 0.0])
+            );
+        });
     });
 }
 
@@ -90,22 +108,37 @@ fn boat_tick_refuses_a_write_from_a_leash_drop_hook() {
 #[ignore = "daily"]
 fn statue_conversion_refuses_a_write_from_an_item_spawn_hook() {
     with_observer(|game, state| {
-        let kind = game
-            .res
-            .mob_types()
-            .get("minecraft:copper_golem")
-            .unwrap()
-            .clone();
-        let mut golem = Mob::new(101, kind, Vec3::new(0.5, 64.0, 0.5), 0.0);
-        transport_items::set_held(&mut golem, Some(ItemStack::new("minecraft:diamond", 1)));
-        game.lv.entities.mobs.push(golem);
-        let handle = game.entity(101).unwrap();
-        state.lock().unwrap().handles.push(handle);
-        assert!(handle.set_delta_movement(game, [2.0, 0.0, 0.0]).is_ok());
-        assert_eq!(handle.delta_movement(game), Some([2.0, 0.0, 0.0]));
-        game.golem_become_statue(101);
-        assert_eq!(state.lock().unwrap().reads.as_slice(), &[vec![None]]);
-        assert_eq!(state.lock().unwrap().results.as_slice(), &[vec![false]]);
+        game.with_turn(|game, lp| {
+            let kind = game
+                .res
+                .mob_types()
+                .get("minecraft:copper_golem")
+                .unwrap()
+                .clone();
+            let mut golem = Mob::new(101, kind, Vec3::new(0.5, 64.0, 0.5), 0.0);
+            transport_items::set_held(&mut golem, Some(ItemStack::new("minecraft:diamond", 1)));
+            lp.common.lv.entities.mobs.push(golem);
+            let handle = game.entity(lp, 101).unwrap();
+            state.lock().unwrap().handles.push(handle);
+            assert!(
+                handle
+                    .set_delta_movement(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        [2.0, 0.0, 0.0]
+                    )
+                    .is_ok()
+            );
+            assert_eq!(
+                handle.delta_movement(&sunrise_gameplay::game::server_side::ServerAtRef {
+                    g: game,
+                    lp: &*lp
+                }),
+                Some([2.0, 0.0, 0.0])
+            );
+            game.golem_become_statue(lp, 101);
+            assert_eq!(state.lock().unwrap().reads.as_slice(), &[vec![None]]);
+            assert_eq!(state.lock().unwrap().results.as_slice(), &[vec![false]]);
+        });
     });
 }
 
@@ -113,22 +146,38 @@ fn statue_conversion_refuses_a_write_from_an_item_spawn_hook() {
 #[ignore = "daily"]
 fn cart_tick_refuses_a_write_from_a_mount_hook() {
     with_observer(|game, state| {
-        game.options.dedicated = Some(Vec::new());
-        let mut cart = Minecart::new(102, CartKind::Rideable, Vec3::new(0.5, 64.0, 0.5));
-        cart.core.velocity = Vec3::new(0.5, 0.0, 0.0);
-        game.lv.entities.carts.push(cart);
-        let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-        game.lv
-            .entities
-            .mobs
-            .push(Mob::new(103, kind, Vec3::new(0.7, 64.0, 0.5), 0.0));
-        let handle = game.entity(102).unwrap();
-        state.lock().unwrap().handles.push(handle);
-        game.tick_carts();
-        assert_eq!(state.lock().unwrap().reads.as_slice(), &[vec![None]]);
-        assert_eq!(state.lock().unwrap().results.as_slice(), &[vec![false]]);
-        assert!(handle.set_delta_movement(game, [2.0, 0.0, 0.0]).is_ok());
-        assert_eq!(handle.delta_movement(game), Some([2.0, 0.0, 0.0]));
+        game.with_turn(|game, lp| {
+            game.options.dedicated = Some(Vec::new());
+            let mut cart = Minecart::new(102, CartKind::Rideable, Vec3::new(0.5, 64.0, 0.5));
+            cart.core.velocity = Vec3::new(0.5, 0.0, 0.0);
+            lp.common.lv.entities.carts.push(cart);
+            let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
+            lp.common
+                .lv
+                .entities
+                .mobs
+                .push(Mob::new(103, kind, Vec3::new(0.7, 64.0, 0.5), 0.0));
+            let handle = game.entity(lp, 102).unwrap();
+            state.lock().unwrap().handles.push(handle);
+            game.tick_carts(lp);
+            assert_eq!(state.lock().unwrap().reads.as_slice(), &[vec![None]]);
+            assert_eq!(state.lock().unwrap().results.as_slice(), &[vec![false]]);
+            assert!(
+                handle
+                    .set_delta_movement(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        [2.0, 0.0, 0.0]
+                    )
+                    .is_ok()
+            );
+            assert_eq!(
+                handle.delta_movement(&sunrise_gameplay::game::server_side::ServerAtRef {
+                    g: game,
+                    lp: &*lp
+                }),
+                Some([2.0, 0.0, 0.0])
+            );
+        });
     });
 }
 
@@ -136,14 +185,22 @@ fn cart_tick_refuses_a_write_from_a_mount_hook() {
 #[ignore = "daily"]
 fn leash_interaction_keeps_the_stored_boat_writable() {
     with_observer(|game, state| {
-        let mut boat = Boat::new(106, "oak".into(), Vec3::new(0.5, 64.0, 0.5), 0.0);
-        boat.leash = Some(Holder::Knot([0, 64, 0]));
-        game.lv.entities.boats.push(boat);
-        let handle = game.entity(106).unwrap();
-        state.lock().unwrap().handles.push(handle);
-        game.drop_boat_leashes(&[0]);
-        assert_eq!(state.lock().unwrap().results.as_slice(), &[vec![true]]);
-        assert_eq!(handle.delta_movement(game), Some([2.0, 0.0, 0.0]));
+        game.with_turn(|game, lp| {
+            let mut boat = Boat::new(106, "oak".into(), Vec3::new(0.5, 64.0, 0.5), 0.0);
+            boat.leash = Some(Holder::Knot([0, 64, 0]));
+            lp.common.lv.entities.boats.push(boat);
+            let handle = game.entity(lp, 106).unwrap();
+            state.lock().unwrap().handles.push(handle);
+            game.drop_boat_leashes(lp, &[0]);
+            assert_eq!(state.lock().unwrap().results.as_slice(), &[vec![true]]);
+            assert_eq!(
+                handle.delta_movement(&sunrise_gameplay::game::server_side::ServerAtRef {
+                    g: game,
+                    lp: &*lp
+                }),
+                Some([2.0, 0.0, 0.0])
+            );
+        });
     });
 }
 
@@ -151,33 +208,52 @@ fn leash_interaction_keeps_the_stored_boat_writable() {
 #[ignore = "daily"]
 fn nested_held_out_entities_both_refuse() {
     with_observer(|game, state| {
-        game.lv.entities.carts.push(Minecart::new(
-            104,
-            CartKind::Rideable,
-            Vec3::new(0.5, 64.0, 0.5),
-        ));
-        let mut boat = Boat::new(105, "oak".into(), Vec3::new(0.5, 64.0, 0.5), 0.0);
-        boat.leash = Some(Holder::Knot([0, 64, 0]));
-        game.lv.entities.boats.push(boat);
-        let handles = [game.entity(104).unwrap(), game.entity(105).unwrap()];
-        state.lock().unwrap().handles.extend(handles);
-        game.with_entity_held_out(104, |game| {
-            game.tick_boats();
-            assert!(
-                handles[0]
-                    .set_delta_movement(game, [2.0, 0.0, 0.0])
-                    .is_err()
+        game.with_turn(|game, lp| {
+            lp.common.lv.entities.carts.push(Minecart::new(
+                104,
+                CartKind::Rideable,
+                Vec3::new(0.5, 64.0, 0.5),
+            ));
+            let mut boat = Boat::new(105, "oak".into(), Vec3::new(0.5, 64.0, 0.5), 0.0);
+            boat.leash = Some(Holder::Knot([0, 64, 0]));
+            lp.common.lv.entities.boats.push(boat);
+            let handles = [game.entity(lp, 104).unwrap(), game.entity(lp, 105).unwrap()];
+            state.lock().unwrap().handles.extend(handles);
+            game.with_entity_held_out(lp, 104, |game, lp| {
+                game.tick_boats(lp);
+                assert!(
+                    handles[0]
+                        .set_delta_movement(
+                            &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                            [2.0, 0.0, 0.0]
+                        )
+                        .is_err()
+                );
+                assert!(
+                    handles[1]
+                        .set_delta_movement(
+                            &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                            [2.0, 0.0, 0.0]
+                        )
+                        .is_ok()
+                );
+            });
+            assert_eq!(state.lock().unwrap().reads.as_slice(), &[vec![None, None]]);
+            assert_eq!(
+                state.lock().unwrap().results.as_slice(),
+                &[vec![false, false]]
             );
-            assert!(handles[1].set_delta_movement(game, [2.0, 0.0, 0.0]).is_ok());
-        });
-        assert_eq!(state.lock().unwrap().reads.as_slice(), &[vec![None, None]]);
-        assert_eq!(
-            state.lock().unwrap().results.as_slice(),
-            &[vec![false, false]]
-        );
-        for handle in handles {
-            assert!(handle.set_delta_movement(game, [2.0, 0.0, 0.0]).is_ok());
-        }
+            for handle in handles {
+                assert!(
+                    handle
+                        .set_delta_movement(
+                            &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                            [2.0, 0.0, 0.0]
+                        )
+                        .is_ok()
+                );
+            }
+        })
     });
 }
 
