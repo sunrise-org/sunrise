@@ -665,6 +665,15 @@ impl<'a> ForwarderTarget<'a> {
             Self::Client => "ClientGame",
         }
     }
+
+    /// What the forwarders are implemented on: the side's view of its game and its turn.
+    fn view_name(self) -> &'a str {
+        match self {
+            Self::Table(path) => path,
+            Self::Server => "server_side::ServerAt",
+            Self::Client => "client_side::ClientAt",
+        }
+    }
 }
 
 struct ForwarderImpl<'a> {
@@ -806,16 +815,18 @@ fn render_forwarders(
         methods,
     } in plan
     {
+        let plan_target = *target;
         if split.is_none() && matches!(target, ForwarderTarget::Client) {
             code.push_str("#[cfg(feature = \"client\")]\n");
         }
         let target = match (split, target) {
             (Some(_), ForwarderTarget::Server | ForwarderTarget::Client) => {
-                Cow::Owned(format!("crate::game::{}", target.type_name()))
+                Cow::Owned(format!("crate::game::{}", target.view_name()))
             }
             _ => Cow::Borrowed(target.type_name()),
         };
-        writeln!(code, "#[deny(unconditional_recursion)]\nimpl mod_api::prelude::{trait_name} for {target}<'_> {{").unwrap();
+        let lifetimes = if matches!(plan_target, ForwarderTarget::Server | ForwarderTarget::Client) { "<'_, '_>" } else { "<'_>" };
+        writeln!(code, "#[deny(unconditional_recursion)]\nimpl mod_api::prelude::{trait_name} for {target}{lifetimes} {{").unwrap();
         for (entry, route) in methods {
             let name = &entry.name;
             let sig = entry.sig.to_token_stream();
@@ -905,12 +916,19 @@ fn render_forwarders(
                     } else {
                         Cow::Borrowed(*owner)
                     };
-                    let args = if receiver.is_none() {
-                        args
-                    } else if args.is_empty() {
-                        "self".into()
-                    } else {
-                        format!("self, {args}")
+                    // On the side's view the game is `self.g`, and a method that takes the turn gets `self.lp`.
+                    let view = split.is_some_and(|(_, package)| package != GameplayPackage::Common);
+                    let (this, turn) = match (view, receiver, crate::gameplay::takes_lp(&method)) {
+                        (true, Some(ForwarderBorrow::Mutable), turn) => ("&mut *self.g", turn.map(|_| "&mut *self.lp")),
+                        (true, Some(ForwarderBorrow::Shared), turn) => ("&*self.g", turn.map(|_| "&*self.lp")),
+                        _ => ("self", None),
+                    };
+                    let args = match (receiver.is_none(), args.is_empty(), turn) {
+                        (true, _, _) => args,
+                        (false, true, None) => this.into(),
+                        (false, true, Some(turn)) => format!("{this}, {turn}"),
+                        (false, false, None) => format!("{this}, {args}"),
+                        (false, false, Some(turn)) => format!("{this}, {turn}, {args}"),
                     };
                     let method = if matches!(
                         owner.as_ref(),

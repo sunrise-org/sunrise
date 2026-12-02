@@ -111,6 +111,89 @@ pub(crate) struct HostRoute {
     pub(crate) borrow: Borrow,
 }
 
+thread_local! {
+    /// The repository root while forwarders are written: where the game's signatures are read from.
+    static FORWARD_ROOT: std::cell::RefCell<Option<std::path::PathBuf>> = const { std::cell::RefCell::new(None) };
+    static LP_METHODS: std::cell::RefCell<Option<std::collections::HashMap<String, bool>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Whether a game method takes the turn as `lp`, and whether it takes it mutably: read from the source of the
+/// gameplay crates, since the catalog's signature is the mod API's and says nothing of it.
+pub(crate) fn takes_lp(method: &str) -> Option<bool> {
+    LP_METHODS.with(|cell| {
+        if cell.borrow().is_none() {
+            let mut found = std::collections::HashMap::new();
+            if let Some(root) = FORWARD_ROOT.with(|r| r.borrow().clone()) {
+                for krate in ["sunrise-gameplay", "sunrise-gameplay-common", "sunrise-client-gameplay"] {
+                    let mut stack = vec![root.join("crates").join(krate).join("src")];
+                    while let Some(dir) = stack.pop() {
+                        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+                        for entry in entries.flatten() {
+                            let path = entry.path();
+                            if path.is_dir() {
+                                stack.push(path);
+                            } else if path.extension().is_some_and(|e| e == "rs") {
+                                if let Ok(text) = std::fs::read_to_string(&path) {
+                                    scan_lp(&text, &mut found);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            *cell.borrow_mut() = Some(found);
+        }
+        cell.borrow().as_ref().and_then(|map| map.get(method).copied())
+    })
+}
+
+fn scan_lp(text: &str, found: &mut std::collections::HashMap<String, bool>) {
+    let bytes = text.as_bytes();
+    let mut at = 0;
+    while let Some(i) = text[at..].find("fn ") {
+        let start = at + i + 3;
+        at = start;
+        if start > 3 && (bytes[start - 4].is_ascii_alphanumeric() || bytes[start - 4] == b'_') {
+            continue;
+        }
+        let name_end = text[start..].find(|c: char| !(c.is_alphanumeric() || c == '_')).map_or(text.len(), |n| start + n);
+        let name = &text[start..name_end];
+        let Some(open) = text[name_end..].find('(').map(|n| name_end + n) else { continue };
+        if text[name_end..open].contains(['{', ';']) {
+            continue;
+        }
+        let mut depth = 0;
+        let mut close = open;
+        for (n, c) in text[open..].char_indices() {
+            match c {
+                '(' => depth += 1,
+                ')' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        close = open + n;
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let params = &text[open..close];
+        if let Some(p) = params.find("lp:") {
+            let after = params[p + 3..].trim_start();
+            if after.starts_with('&') {
+                let mutable = after[1..].trim_start().starts_with("mut ") || after[1..].trim_start().starts_with("'") && after.contains("mut ");
+                let entry = found.entry(name.to_owned()).or_insert(false);
+                *entry |= mutable;
+            }
+        }
+    }
+}
+
+pub(crate) fn set_forward_root(root: &Path) {
+    FORWARD_ROOT.with(|r| *r.borrow_mut() = Some(root.to_path_buf()));
+    LP_METHODS.with(|c| *c.borrow_mut() = None);
+}
+
 impl HostRoute {
     pub(crate) fn call(
         &self,
@@ -154,20 +237,35 @@ impl HostRoute {
                 "{method}: callee owner is outside the target's dependency graph"
             ));
         }
+        // The game's side answers through its view (`ServerAt`/`ClientAt`): `self.g` is the game and `self.lp` the turn.
+        let view = package != GameplayPackage::Common;
         let receiver = match (self.kind, self.borrow, package) {
             (_, Borrow::None, _) => None,
-            (RouteKind::Common, Borrow::Shared, p) if p != GameplayPackage::Common => {
-                Some("&self.common")
-            }
-            (RouteKind::Common, Borrow::Mutable, p) if p != GameplayPackage::Common => {
-                Some("&mut self.common")
-            }
+            (RouteKind::Common, Borrow::Shared, _) if view => Some("&self.g.common"),
+            (RouteKind::Common, Borrow::Mutable, _) if view => Some("&mut self.g.common"),
+            (_, Borrow::Shared, _) if view => Some("&*self.g"),
+            (_, Borrow::Mutable, _) if view => Some("&mut *self.g"),
             _ => Some("self"),
+        };
+        let lp = match (receiver, view, takes_lp(method)) {
+            (Some(_), true, Some(mutable)) => Some(match (self.kind, mutable) {
+                (RouteKind::Common, true) => "&mut self.lp.common",
+                (RouteKind::Common, false) => "&self.lp.common",
+                (_, true) => "&mut *self.lp",
+                (_, false) => "&*self.lp",
+            }),
+            _ => None,
         };
         let args = match (receiver, args.is_empty()) {
             (None, _) => args.to_owned(),
-            (Some(receiver), true) => receiver.to_owned(),
-            (Some(receiver), false) => format!("{receiver}, {args}"),
+            (Some(receiver), true) => match lp {
+                Some(lp) => format!("{receiver}, {lp}"),
+                None => receiver.to_owned(),
+            },
+            (Some(receiver), false) => match lp {
+                Some(lp) => format!("{receiver}, {lp}, {args}"),
+                None => format!("{receiver}, {args}"),
+            },
         };
         if trait_route {
             let game = package.game_type();
@@ -275,6 +373,7 @@ impl GameplayAudit {
 }
 
 pub fn audit_gameplay(root: &Path, out: &Path) -> Result<GameplayAudit, String> {
+    set_forward_root(root);
     let routing = Routing::load(root)?;
     let catalog = routing.catalog(root)?;
     let areas = crate::host::load(root)?;
@@ -298,6 +397,7 @@ pub(crate) fn generate_tracked(
     package: GameplayPackage,
     inputs: &mut crate::Inputs,
 ) -> Result<Vec<(&'static str, String)>, String> {
+    set_forward_root(root);
     let routing = Routing::load_tracked(root, inputs)?;
     let catalog = routing.catalog_tracked(root, inputs)?;
     let areas = crate::host::load_tracked(root, inputs)?;
@@ -315,6 +415,7 @@ pub(crate) fn generate_tracked(
 }
 
 pub(crate) fn host_source(root: &Path, package: GameplayPackage) -> Result<String, String> {
+    set_forward_root(root);
     let routing = Routing::load(root)?;
     let areas = crate::host::load(root)?;
     let mut audit = GameplayAudit::default();
